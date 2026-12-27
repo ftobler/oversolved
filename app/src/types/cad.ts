@@ -491,7 +491,7 @@ export interface SketchData {
   // The solve leaves them out of the geometry and the profile.
   projection_unpositioned?: string[]
   // The subset of `projection_unpositioned` the document shows never had
-  // geometry: what a full solve's write-back removes.
+  // geometry: what a full solve's write-back removes once its source is gone.
   projection_empty?: string[]
   // The projection constraints whose source did not resolve this solve: the
   // write-back marks them `dormant`, so their geometry is free. Narrower than
@@ -939,7 +939,7 @@ export interface SketchData {
   // The solve leaves them out of the geometry and the profile.
   projection_unpositioned?: string[]
   // The subset of `projection_unpositioned` the document shows never had
-  // geometry: what a full solve's write-back removes.
+  // geometry: what a full solve's write-back removes once its source is gone.
   projection_empty?: string[]
   // The projection constraints whose source did not resolve this solve: the
   // write-back marks them `dormant`, so their geometry is free. Narrower than
@@ -1080,8 +1080,8 @@ export type PlaneDefInput = Omit<PlaneDef, 'face' | 'edge' | 'line' | 'point' | 
 }
 
 /** What one sketch loses to a cleanup. `empty` names the projections the solver
- *  write-back proved never had geometry, and the constraints that went with
- *  them; the reducer removes those without asking the document again. */
+ *  write-back found to be gone and without geometry; the reducer removes those
+ *  without asking the document again. */
 export interface DanglingContentPlan {
   projections: string[]
   constraints: string[]

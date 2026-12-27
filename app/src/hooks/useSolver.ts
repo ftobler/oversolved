@@ -7,9 +7,10 @@ import type { SheetResult } from '@/kernel/sheet/sheetState'
 import { unflattenGeometry } from '@/utils/geometry/geometryMapping'
 import { applyEditFrame, applyGeometryToFeature, shouldBakeSketchGeometry } from '@/utils/yamlMutations/solveResult'
 import {
-  pulledByEmptyProjection, removeEmptyProjections,
+  planEmptyProjectionRemoval, pulledByRemoval,
   type EmptyProjectionPolicy, type EmptyProjectionRemoval, type RemovedProjection,
 } from '@/utils/yamlMutations/emptyProjections'
+import { applyPortedMutation } from '@/session/partMutationBridge'
 import type { RememberedSketchFrame } from '@/utils/geometry/sketchFrame'
 import { SKETCH_NEEDS_PLANE_STATUS } from '@/utils/core/sketchStatus'
 
@@ -245,6 +246,8 @@ export function useSolver(
     }>
 
     const emptyPolicy = fullSolve ? writeBack?.emptyProjectionPolicy?.() ?? 'leave' : 'leave'
+    // Decided first: a sketch that loses rows does not store this solve.
+    const planned = planEmptyProjectionRemoval(d, result, emptyPolicy)
     const cloned: PartDoc = structuredClone(d)
     const results: Record<string, SketchData> = {}
     for (const [id, feature] of Object.entries(result)) {
@@ -284,7 +287,7 @@ export function useSolver(
           resolvedKinds: feature.resolved_kinds,
           projectionMembers: feature.projection_members,
           dormant: feature.projection_dormant ?? [],
-        }, shouldBakeSketchGeometry(feature) && !pulledByEmptyProjection(feature, emptyPolicy))
+        }, shouldBakeSketchGeometry(feature) && !pulledByRemoval(planned, id))
         // A projection can resolve to a different kind than was declared at pick
         // time (a tilted circle -> ellipse, a partial ellipse -> spline). The
         // write-back adopts that kind on the document row; this render list
@@ -495,7 +498,8 @@ export function useSolver(
       }
     }
     setFeatureTimings(timings)
-    const removal = emptyPolicy === 'remove' ? removeEmptyProjections(cloned, result) : null
+    const removal = emptyPolicy === 'remove' ? planned : null
+    if (removal !== null) applyPortedMutation(cloned, removal.mutation)
     // A solve only re-derives geometry from the authored spec, so when nothing
     // in the doc actually changed the write-back must not mint a fresh doc
     // object: every user edit installs a new doc and the save identity guard

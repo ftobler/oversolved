@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import type { Sketch, Constraints, Topology, PlaneTransform, EntityStatus, PartEntityDef, SketchFeature, DroppedSketchConstraint } from '@/types/cad'
+import type { Sketch, Constraints, Topology, PlaneTransform, EntityStatus, PartEntityDef, PartFeature, SketchFeature, DroppedSketchConstraint } from '@/types/cad'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 
 // Vertex/point rendering
@@ -95,6 +95,9 @@ export interface Geometry3DProps {
   entityStatus?: EntityStatus
   otherSketches?: Record<string, Sketch>
   featureDef?: SketchFeature
+  /** Every feature of the document, so a broken projection can say whether its
+   *  source was deleted or only not found. */
+  documentFeatures?: readonly PartFeature[]
   /** The authored constraints this sketch's solve could not use; each draws a
    *  red, selectable tile so the dead row can be found and deleted. */
   droppedConstraints?: readonly DroppedSketchConstraint[]
@@ -113,7 +116,7 @@ export interface Geometry3DProps {
   onSelectionContextMenu?: (selectionId: string, pos: [number, number]) => void
 }
 
-export default function Geometry3D({ featureId, solved, entities, projectionMembers, constraints, topology, activeFeatureId, plane, result, rememberedFrame, editFrame, solveStatus, entityStatus, otherSketches, featureDef, droppedConstraints, visible, suppressed, onSelectionContextMenu }: Geometry3DProps) {
+export default function Geometry3D({ featureId, solved, entities, projectionMembers, constraints, topology, activeFeatureId, plane, result, rememberedFrame, editFrame, solveStatus, entityStatus, otherSketches, featureDef, documentFeatures, droppedConstraints, visible, suppressed, onSelectionContextMenu }: Geometry3DProps) {
   const groupRef = useRef<THREE.Group>(null)
   const drag = useSketchEditorStore(s => s.drag)
   // Whether the gesture that just ended dispatched a mutation. Read here (not
@@ -393,8 +396,8 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
   })
 
   const broken = useMemo(
-    () => (isEditing ? brokenProjections(featureDef, result) : []),
-    [isEditing, featureDef, result],
+    () => (isEditing ? brokenProjections(featureDef, result, documentFeatures) : []),
+    [isEditing, featureDef, result, documentFeatures],
   )
   const sourceMissing = new Set(broken.flatMap(projection => projection.entityIds))
   const getEntityColor = (entityId: string): string =>

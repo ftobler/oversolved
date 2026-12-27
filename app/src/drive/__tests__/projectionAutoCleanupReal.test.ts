@@ -15,6 +15,7 @@ import { replayJournal } from '../replay'
 import { authoredHashOf, docHashOf } from '../docHash'
 import type { ScriptStep } from '../scriptRunner'
 import { brokenProjections } from '@/utils/core/brokenProjections'
+import { makeAncestryQuery } from '@/kernel/query'
 import { loadOcc } from '@/kernel/occ/loadOcc'
 import { setOccLoader } from '@/kernel/solveLocally'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
@@ -71,6 +72,19 @@ async function loseSource(doc: PartDoc) {
   return { session, live, dead: session.getDoc()! }
 }
 
+/** Undo the delete: the link resumes, `ids` are held again and the red ends. */
+async function expectResumes(session: ReturnType<typeof part>, ids: string[]): Promise<void> {
+  expect(session.session.undo()).toBe(true)
+  await session.solve.flush()
+  const back = solve(session.getDoc())
+  expect(back.projection_errors).toBeUndefined()
+  expect(back.projection_dormant).toBeUndefined()
+  expect(Object.keys(back.geometry ?? {})).toEqual(expect.arrayContaining(ids))
+  expect(back.status).toBe('fully_constrained')
+  expect(sketchIn(session.getDoc()).constraints!.some(c => c.dormant)).toBe(false)
+  expect(brokenProjections(sketchIn(session.getDoc()), back)).toEqual([])
+}
+
 describe.skipIf(!oc || !solveBytes)('a projection that had geometry stays', () => {
   it('keeps an edge with its dimension and the extrude on it, and resumes on undo', async () => {
     const { geometry } = base()
@@ -118,7 +132,7 @@ describe.skipIf(!oc || !solveBytes)('a projection that had geometry stays', () =
     // The box edge along world y through the origin: end on, seen from Top.
     const at = edges.findIndex(e => e.kind === 'line'
       && [e.start[0], e.start[2], e.end[0], e.end[2]].every(v => Math.abs(v) < 1e-6))
-    const { dead } = await loseSource(docWith({
+    const { session, dead } = await loseSource(docWith({
       plane: '@builtin_plane_top',
       entities: [{ id: 'pt', kind: 'point' }],
       constraints: [{
@@ -128,6 +142,7 @@ describe.skipIf(!oc || !solveBytes)('a projection that had geometry stays', () =
     expect(sketchIn(dead).initial!.pt.map(v => v + 0)).toEqual([0, 0])
     expect(sketchIn(dead).constraints!.map(c => c.id)).toEqual(['p1'])
     expect(solve(dead).projection_unpositioned).toBeUndefined()
+    await expectResumes(session, ['pt'])
   }, 180_000)
 
   it('keeps a face outline', async () => {
@@ -140,8 +155,11 @@ describe.skipIf(!oc || !solveBytes)('a projection that had geometry stays', () =
     expect((await session.run([DELETE_BOX])).ok).toBe(true)
     const dead = sketchIn(session.getDoc())
     expect(dead.constraints).toHaveLength(1)
+    const memberIds = Object.values(dead.constraints![0].members!)
     const [broken] = brokenProjections(dead, solve(session.getDoc()))
-    expect(broken.entityIds.sort()).toEqual(Object.values(dead.constraints![0].members!).sort())
+    expect(broken.entityIds.sort()).toEqual([...memberIds].sort())
+    await expectResumes(session, memberIds)
+    expect(sketchIn(session.getDoc()).constraints![0].members).toEqual(dead.constraints![0].members)
   }, 180_000)
 
   it('keeps one that only ever solved in an overconstrained sketch', async () => {
@@ -179,6 +197,135 @@ describe.skipIf(!oc || !solveBytes)('a projection that had geometry stays', () =
   }, 180_000)
 })
 
+describe.skipIf(!oc || !solveBytes)('a projection without geometry stays while it may still get some', () => {
+  const idsAfterRun = async (doc: PartDoc) => {
+    const session = part(doc)
+    await session.run([])
+    return { session, ids: sketchIn(session.getDoc()).constraints!.map(c => c.id) }
+  }
+  const lines = (...ids: string[]) => ids.map(id => ({ id, kind: 'line' }))
+
+  it('a local source that is itself a projection listed later', async () => {
+    const { geometry } = base()
+    const { session, ids } = await idsAfterRun(docWith({
+      entities: lines('e1', 'e2'),
+      constraints: [
+        { id: 'p1', kind: 'projection', target: '$e1', source: '$e2' },
+        { id: 'p2', kind: 'projection', target: '$e2', source: geometry.topFrontEdge },
+      ],
+    }))
+    expect(ids).toEqual(['p1', 'p2'])
+    const { e1, e2 } = sketchIn(session.getDoc()).initial!
+    expect(e1).toEqual(e2)
+  }, 180_000)
+
+  it('a local source without a stored block', async () => {
+    const { ids } = await idsAfterRun(docWith({
+      entities: [{ id: 'e1', kind: 'circle' }, { id: 'l0', kind: 'circle' }],
+      constraints: [{ id: 'p1', kind: 'projection', target: '$e1', source: '$l0' }],
+    }))
+    expect(ids).toEqual(['p1'])
+  }, 180_000)
+
+  it('a face whose members are stored, though its cast is not', async () => {
+    const { geometry } = base()
+    const doc = docWith({
+      entities: [], constraints: [
+        { id: 'p1', kind: 'projection', source: geometry.frontFace, members: { t: 'p1.m' } },
+      ],
+    })
+    doc.features = doc.features!.filter(f => f.id !== BOX_EXTRUDE_ID)
+    expect((await idsAfterRun(doc)).ids).toEqual(['p1'])
+  }, 180_000)
+
+  // The box is in the document in every one of these; it only is not built.
+  it.each([
+    ['threw', { extrude: { sketch: '@missing', distance: 10, direction: 'normal', operation: 'new' } }],
+    ['is suppressed', { suppressed: true }],
+    ['misses its file', { kind: 'import_step', extrude: undefined, file_id: 'f_missing' }],
+  ])('a source feature that %s', async (_what, change) => {
+    const { geometry } = base()
+    const doc = docWith({
+      entities: lines('edge'),
+      constraints: [
+        { id: 'p1', kind: 'projection', target: '$edge', source: geometry.topFrontEdge },
+        { id: 'p2', kind: 'projection', source: geometry.frontFace },
+      ],
+    })
+    doc.features = doc.features!.map(f => (f.id === BOX_EXTRUDE_ID ? { ...f, ...change } as never : f))
+    const { session, ids } = await idsAfterRun(doc)
+    expect(['exception', 'suppressed']).toContain(session.solveStatuses()[BOX_EXTRUDE_ID])
+    expect(ids).toEqual(['p1', 'p2'])
+    expect(solve(session.getDoc()).projection_errors).toEqual(['p1', 'p2'])
+  }, 180_000)
+
+  it('a derived part whose source could not be read', async () => {
+    const doc = docWith({
+      entities: lines('edge'),
+      constraints: [{
+        id: 'p1', kind: 'projection', target: '$edge',
+        // The copy names its host feature and keeps its own document's profile.
+        source: makeAncestryQuery(
+          ['@u|e_1', '@dv1', '@body_dv1_origin_body_exS', '@skS/l0'], 'straightedge'),
+      }],
+    })
+    doc.features!.splice(0, 4, {
+      id: 'dv1', kind: 'derive_part', label: 'Copy', derive_part: { source: 'elsewhere' },
+    } as never)
+    const { session, ids } = await idsAfterRun(doc)
+    expect(session.solveStatuses().dv1).toBe('exception')
+    expect(ids).toEqual(['p1'])
+  }, 180_000)
+
+  // The projected edge is empty and its box is gone, but its dimension's name is
+  // still read, so the row is held back.
+  function heldDoc(): PartDoc {
+    const { geometry } = base()
+    const doc = docWith({
+      entities: lines('l0', 'edge'),
+      initial: { l0: [0, 0, 5, 0] },
+      constraints: [
+        { id: 'c0', kind: 'horizontal', target: '$l0' },
+        { id: 'd0', kind: 'length', target: '$l0', value: 9 },
+        { id: 'p1', kind: 'projection', target: '$edge', source: geometry.topFrontEdge },
+        // Between the two lines: a length on the placeholder itself cannot be met.
+        { id: 'd1', kind: 'point_distance', a: '$l0start', b: '$edgestart', value: 5, name: 'width' },
+      ],
+    }, { id: 'v1', kind: 'variable', label: 'twice', variable: { expression: 'width * 2' } })
+    doc.features = doc.features!.filter(f => f.id !== BOX_EXTRUDE_ID)
+    return doc
+  }
+
+  it('one whose dimension name is still read, and the sketch around it is stored', async () => {
+    const { session, ids } = await idsAfterRun(heldDoc())
+    expect(ids).toEqual(['c0', 'd0', 'p1', 'd1'])
+    expect(session.removalNotes()).toEqual([])
+    expect(session.solveStatuses().skP).toBe('underconstrained')
+    const [x0, , x1] = sketchIn(session.getDoc()).initial!.l0
+    expect(Math.abs(x1 - x0)).toBeCloseTo(9, 5)
+
+    // Nothing reads the name any more: now it goes.
+    expect((await session.run([{ mutation: { type: 'delete_feature', featureId: 'v1' } }])).ok).toBe(true)
+    expect(sketchIn(session.getDoc()).constraints!.map(c => c.id)).toEqual(['c0', 'd0'])
+    expect(session.removalNotes()).toHaveLength(1)
+  }, 180_000)
+
+  it('a replay stores the sketch around a held-back row as the recording did', async () => {
+    const start = heldDoc()
+    const journal = createDriveJournal(start)
+    const recorded = part(start, journal)
+    expect((await recorded.run([
+      { mutation: { type: 'rename_feature', featureId: 'skP', label: 'Renamed' } as Mutation },
+    ])).ok).toBe(true)
+    const repro = journal.repro()!
+    const fresh = part(repro.doc as PartDoc)
+    const replay = await replayJournal(repro, fresh.session, () => fresh.solve.flush().then(() => undefined))
+    expect(replay.ok).toBe(true)
+    expect(fresh.getDoc()).toEqual(recorded.getDoc())
+    expect(replay.finalHash).toBe(docHashOf(recorded.getDoc()!))
+  }, 180_000)
+})
+
 describe.skipIf(!oc || !solveBytes)('a projection that never had geometry goes', () => {
   // Written by hand and never solved before the box goes, so neither ever had
   // a position or a cast.
@@ -191,8 +338,7 @@ describe.skipIf(!oc || !solveBytes)('a projection that never had geometry goes',
         { id: 'c0', kind: 'horizontal', target: '$l0' },
         { id: 'p1', kind: 'projection', target: '$edge', source: geometry.topFrontEdge },
         { id: 'c1', kind: 'coincident', a: '$l0end', b: '$edgestart' },
-        { id: 'p2', kind: 'projection', source: geometry.frontFace, members: { t: 'p2.m' } },
-        { id: 'c2', kind: 'parallel', a: '$l0', b: '$p2.m' },
+        { id: 'p2', kind: 'projection', source: geometry.frontFace },
       ],
     })
   }
@@ -217,8 +363,23 @@ describe.skipIf(!oc || !solveBytes)('a projection that never had geometry goes',
     // One entry, the delete: undoing it brings rows and source back together.
     expect(session.session.undo()).toBe(true)
     await session.solve.flush()
-    expect(sketchIn(session.getDoc()).constraints!.map(c => c.id)).toEqual(['c0', 'p1', 'c1', 'p2', 'c2'])
+    expect(sketchIn(session.getDoc()).constraints!.map(c => c.id)).toEqual(['c0', 'p1', 'c1', 'p2'])
     expect(session.session.undo()).toBe(false)
+  }, 180_000)
+
+  it('not on the solve of a drag, but on the one after it', async () => {
+    const doc = emptyDoc()
+    doc.features = doc.features!.filter(f => f.id !== BOX_EXTRUDE_ID)
+    const session = part(doc)
+    // A script cannot drag, but a replayed browser journal can.
+    expect(session.session.execute({
+      type: 'move_vertex', featureId: 'skP', entityId: 'l0', vertexKey: 'start', to: [0, 1],
+    } as Mutation).ok).toBe(true)
+    await session.solve.flush()
+    expect(session.solveStatuses().skP).toBeDefined()
+    expect(sketchIn(session.getDoc()).constraints!.map(c => c.id)).toEqual(['c0', 'p1', 'c1', 'p2'])
+    await session.run([{ mutation: { type: 'rename_feature', featureId: 'skP', label: 'Renamed' } as Mutation }])
+    expect(sketchIn(session.getDoc()).constraints!.map(c => c.id)).toEqual(['c0'])
   }, 180_000)
 
   it('the reply carries the notice and no projection warning', async () => {

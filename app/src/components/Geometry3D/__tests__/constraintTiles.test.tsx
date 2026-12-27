@@ -472,6 +472,22 @@ describe('a projection whose source is gone', () => {
     useSketchUiStore.setState({ showConstraintTiles: true })
   })
 
+  it('sits beside an ordinary tile at the same place, not on top of it', () => {
+    // The middle of the outline's line, where a horizontal's tile sits too.
+    const constraints: Constraints = {
+      c_h: { residual: 0, render: { kind: 'symbol_horizontal', entity: 'm1', at: [5, 0] } } as Constraints[string],
+    }
+    const { container } = render(
+      <ConstraintOverlays
+        constraints={constraints} sketch={outline} extent={10} featureId="feat1" brokenProjections={broken}
+      />
+    )
+    const tiles = [...container.querySelectorAll('.icon')].map(icon => icon.parentElement!)
+    expect(tiles).toHaveLength(2)
+    expect(tiles[0].parentElement).toBe(tiles[1].parentElement)
+    expect(tiles[1].title).toBe(broken[0].message)
+  })
+
   it('has none when nothing of it is drawn', () => {
     const { container } = render(
       <ConstraintOverlays constraints={{}} sketch={{}} extent={10} featureId="feat1" brokenProjections={broken} />

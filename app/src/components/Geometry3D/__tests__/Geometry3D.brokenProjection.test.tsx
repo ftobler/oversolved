@@ -5,7 +5,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 import * as THREE from 'three'
 import type { PlaneTransform, Sketch, SketchFeature } from '@/types/cad'
-import { COLOR_ERROR, COLOR_FULLY_CONSTRAINED, COLOR_INACTIVE } from '@/utils/core/partColors'
+import {
+  COLOR_ERROR, COLOR_FULLY_CONSTRAINED, COLOR_HOVER, COLOR_INACTIVE, COLOR_SELECTED_SKETCH,
+} from '@/utils/core/partColors'
+import { markColor } from '@/components/Viewport/markColor'
+import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 
 const MockLine = vi.fn((_props: Record<string, unknown>) => null)
 
@@ -71,7 +75,10 @@ const hex = (color: string) => new THREE.Color(color).getHexString()
 
 describe('a projection whose source is gone in the viewport', () => {
   beforeEach(() => {
-    useEditorState.setState({ drag: null, normalSelection: new Set(), hoveredSelectionId: null, hoveredVertexId: null })
+    useEditorState.setState({
+      drag: null, normalSelection: new Set(), hoveredSelectionId: null, hoveredVertexId: null,
+      editingFeatureId: null, activeSketchFeatureId: null,
+    })
   })
   afterEach(cleanup)
 
@@ -89,9 +96,14 @@ describe('a projection whose source is gone in the viewport', () => {
 
   it('still shows hover and selection in their own colours', () => {
     useEditorState.setState({ hoveredSelectionId: 'entity:S1:held' })
-    expect(paint({})(0)).not.toBe(hex(COLOR_ERROR))
+    expect(paint({})(0)).toBe(hex(COLOR_HOVER))
     cleanup()
-    useEditorState.setState({ hoveredSelectionId: null, normalSelection: new Set(['entity:S1:held']) })
-    expect(paint({})(0)).not.toBe(hex(COLOR_ERROR))
+    // An open sketch edit, so the selection is the sketch's violet.
+    useEditorState.setState({
+      hoveredSelectionId: null, normalSelection: new Set(['entity:S1:held']),
+      editingFeatureId: 'S1', activeSketchFeatureId: 'S1',
+    })
+    const violet = markColor(COLOR_SELECTED_SKETCH, useViewOptionsStore.getState().brightness)
+    expect(paint({})(0)).toBe(violet.getHexString())
   })
 })

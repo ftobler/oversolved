@@ -34,9 +34,11 @@ describe('isProjectionPosition', () => {
 })
 
 describe('neverHadCast', () => {
-  it('is true only with no cast row and nothing excluded', () => {
+  it('is true only with no cast row, no member and nothing excluded', () => {
     expect(neverHadCast({})).toBe(true)
-    expect(neverHadCast({ cast: {}, excluded: [] })).toBe(true)
+    expect(neverHadCast({ cast: {}, members: {}, excluded: [] })).toBe(true)
+    // Documents older than the cast store the member map alone.
+    expect(neverHadCast({ members: { t: 'p.1' } })).toBe(false)
     expect(neverHadCast({ cast: { t: { kind: 'line', params: [0, 0, 1, 1] } } })).toBe(false)
     // A row nothing can draw was still written by a solve that resolved.
     expect(neverHadCast({ cast: { t: { kind: '', params: [] } } })).toBe(false)

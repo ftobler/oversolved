@@ -466,10 +466,10 @@ impl PartContext {
 pub struct DanglingContent {
     pub projections: Vec<String>,
     pub constraints: Vec<String>,
-    /// Projections the solve proved never had geometry, and the constraints
-    /// that went with them. They go without asking what the document stores: a
-    /// replay solves more often than the recording did, so it can hold a
-    /// position or another member map, and must still remove the same rows.
+    /// Projections the solver write-back found to be gone and without geometry.
+    /// They go without asking what the document stores: a replay solves more
+    /// often than the recording did, so it can hold a position or a cast, and
+    /// must still remove the same rows.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub empty: Vec<String>,
 }

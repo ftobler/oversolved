@@ -201,17 +201,11 @@ fn a_projection_named_empty_goes_whatever_the_document_stores() {
         "cast": { "u|e_aaaa": { "kind": "line", "params": [0, 0, 1, 1] } },
     }));
     rows.push(json!({ "id": "c_member", "kind": "horizontal", "target": "$proj_face.aaaaaaaa" }));
-    // Named by a member the replay's own solve no longer maps.
-    rows.push(json!({ "id": "d_moved", "kind": "length", "target": "$proj_face.bbbbbbbb", "value": 2, "name": "w" }));
     let mut doc = sketch_doc(json!(rows));
     let plans = BTreeMap::from([(
         "sk1".to_string(),
         DanglingContent {
-            empty: vec![
-                "proj_l1".to_string(),
-                "proj_face".to_string(),
-                "d_moved".to_string(),
-            ],
+            empty: vec!["proj_l1".to_string(), "proj_face".to_string()],
             ..Default::default()
         },
     )]);

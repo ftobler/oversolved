@@ -149,8 +149,8 @@ interface ConstraintOverlaysProps {
    *  operand that still resolves locally (or the sketch origin), so the user can
    *  find and delete the dead row instead of hunting the warning text. */
   droppedConstraints?: readonly DroppedSketchConstraint[]
-  /** The projections whose source is gone. Each gets a red tile that says so
-   *  and carries the freeze actions in its right-click menu. */
+  /** The projections whose source did not resolve. Each gets a red tile that
+   *  says so and carries the freeze actions in its right-click menu. */
   brokenProjections?: readonly BrokenProjection[]
   /** The authored constraint bodies, the only place a dropped constraint's
    *  operands still live; the solved map has no render for it. */
@@ -211,13 +211,14 @@ interface SymbolTile {
   atExtreme?: boolean
 }
 
-/** One red tile per projection that lost its source, on the first of its
- *  elements that is drawn. A face outline has no element of its own, so its
- *  tile sits on one member and lights them all. */
+/** One red tile per projection that lost its source, at the first of its
+ *  elements that is drawn; it joins the grid of the tiles already there. A face
+ *  outline has no element of its own, so its tile sits on one member and lights
+ *  them all. */
 function brokenProjectionTiles(
   broken: readonly BrokenProjection[],
   sketch: Sketch,
-): { id: string; at: [number, number]; url: string; title: string; highlightIds: string[] }[] {
+): { at: [number, number]; tile: SymbolTile }[] {
   const url = getIconUrl(CONSTRAINT_BY_KIND.get('projection')?.renderKind ?? '')
   if (!url) return []
   return broken.flatMap(({ constraint, entityIds, message }) => {
@@ -226,7 +227,8 @@ function brokenProjectionTiles(
     const render = computeConstraintRender({ ...constraint, target: `$${anchor}` }, sketch)
     if (!('at' in render) || !render.at) return []
     return [{
-      id: constraint.id, at: render.at as [number, number], url, title: message, highlightIds: entityIds,
+      at: render.at as [number, number],
+      tile: { key: constraint.id, url, title: message, highlightIds: entityIds, culprit: true },
     }]
   })
 }
@@ -257,6 +259,12 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
   // tile above it. Every tile of a joint now shares one grid, in authored
   // order, so a redundant twin sits beside the driver it duplicates.
   const atGroups = new Map<string, { at: [number, number]; icons: SymbolTile[] }>()
+  const pushTile = (at: [number, number], tile: SymbolTile): void => {
+    const atKey = `${Math.round(at[0] * 1000)}_${Math.round(at[1] * 1000)}`
+    const group = atGroups.get(atKey)
+    if (group === undefined) atGroups.set(atKey, { at, icons: [tile] })
+    else group.icons.push(tile)
+  }
 
   for (const [cid, c] of Object.entries(constraints)) {
     // One gate for the whole solve-derived overlay. A dimension's extension
@@ -282,8 +290,6 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
         const bounds = getEntityBounds(entity)
         at = [bounds.maxX, bounds.maxY]
       } else continue  // no position available
-      const atKey = `${Math.round(at[0] * 1000)}_${Math.round(at[1] * 1000)}`
-      if (!atGroups.has(atKey)) atGroups.set(atKey, { at, icons: [] })
 
       // The tile's anchor may be the bounds fallback rather than the render's
       // own `at`, so the proximity rule reads the anchor actually drawn.
@@ -313,7 +319,7 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
       const title = c.at_extreme
         ? extremeDimensionWarning(extremeNoun, extremeDimensionArcName(authored, naming))
         : tileName
-      atGroups.get(atKey)!.icons.push({
+      pushTile(at, {
         url, title, key: cid, highlightIds,
         superfluous: held ? undefined : c.superfluous, culprit: c.culprit, atExtreme: c.at_extreme,
       })
@@ -344,6 +350,12 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
       }, planeTransform)
       if (el) dimElements.push(el)
     }
+  }
+
+  // `culprit` makes it an error marker the symbol toggle does not hide: it is
+  // the only place the canvas says why the geometry is red.
+  if (!geometryStale) {
+    for (const { at, tile } of brokenProjectionTiles(brokenProjections ?? [], sketch)) pushTile(at, tile)
   }
 
   // A joint answers to the union of its tiles' highlight ids and the entities at
@@ -422,27 +434,6 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
               featureId={featureId}
               highlightIds={tile.highlightIds}
               culprit
-            />
-          </div>
-        </OverlayHtml>
-      )
-    }
-    // An error marker like the dropped rows, so the symbol toggle does not hide
-    // it: it is the only place the canvas says why the geometry is red.
-    for (const tile of brokenProjectionTiles(brokenProjections ?? [], sketch)) {
-      droppedElements.push(
-        <OverlayHtml key={`broken-${tile.id}`} position={[tile.at[0], tile.at[1], LABEL_Z_OFFSET]} style={{ pointerEvents: 'none' }}>
-          <div style={{ marginLeft: 20, marginTop: -8, display: 'flex' }}>
-            <ConstraintTile
-              url={tile.url}
-              title={tile.title}
-              id={tile.id}
-              featureId={featureId}
-              highlightIds={tile.highlightIds}
-              culprit
-              onContextMenu={onSelectionContextMenu
-                ? pos => onSelectionContextMenu(`constraint:${featureId}:${tile.id}`, pos)
-                : undefined}
             />
           </div>
         </OverlayHtml>

@@ -38,7 +38,7 @@ function makeDoc(): PartDoc {
       entities: [{ id: 'l1', kind: 'line' }, { id: 'l2', kind: 'line' }],
       initial: { l1: [0, 0, 1, 0] },
       constraints: [
-        { id: 'p1', kind: 'projection', target: '$l2', source: '?gone' },
+        { id: 'p1', kind: 'projection', target: '$l2', source: '@sk_gone/l9' },
         { id: 'c1', kind: 'coincident', a: '$l1end', b: '$l2start' },
       ],
     }],
@@ -153,7 +153,8 @@ describe('the browser write-back and an empty projection', () => {
     }))
     act(() => { result.current.handleMutation(rename('one')) })
     await flush()
-    // The second edit gives the row another source, so its own solve is clean.
+    // Only the first solve reports an empty row. The second one reports none, so
+    // a removal could only come from the answer that is out of date.
     mockSolveViaWorker.mockImplementation(async () => ({
       solve_ms: 0, result: { sk1: { status: 'ok', geometry: { l1: [0, 0, 1, 0], l2: [1, 0, 2, 0] } } },
       bodies: {}, _build_state: null,
@@ -164,6 +165,61 @@ describe('the browser write-back and an empty projection', () => {
     await flush()
     expect(constraintIds()).toEqual(['p1', 'c1'])
     expect(notice).not.toHaveBeenCalled()
+  })
+
+  it('leaves it alone while a transaction is open at the request', async () => {
+    const { result, notice } = mount()
+    act(() => { result.current.startEditSession(false) })
+    await act(async () => { await result.current.requestSolve() })
+    await flush()
+    expect(mockSolveViaWorker).toHaveBeenCalled()
+    expect(constraintIds()).toEqual(['p1', 'c1'])
+    // The next solve at rest takes it.
+    act(() => { result.current.cancelEditSession() })
+    await act(async () => { await result.current.requestSolve() })
+    await flush()
+    expect(constraintIds()).toEqual([])
+    expect(notice).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves it alone when a transaction opens before the answer lands', async () => {
+    const { result, notice } = mount()
+    let release: (() => void) | null = null
+    mockSolveViaWorker.mockImplementationOnce((payload: PartDoc) => new Promise(resolve => {
+      release = () => resolve(solveOf(payload))
+    }))
+    act(() => { void result.current.requestSolve() })
+    await flush()
+    act(() => { result.current.startEditSession(false) })
+    expect(result.current.session.transactions()).toHaveLength(1)
+    // Still the one solve that was requested at rest.
+    expect(mockSolveViaWorker).toHaveBeenCalledTimes(1)
+    await act(async () => { release!() })
+    expect(constraintIds()).toEqual(['p1', 'c1'])
+    expect(notice).not.toHaveBeenCalled()
+  })
+
+  it('stores the sketch around a row that is held back', async () => {
+    docRef.current!.features!.push(
+      { id: 'v1', kind: 'variable', label: 'twice', variable: { expression: 'width * 2' } } as never)
+    sketch().constraints!.push({ id: 'd1', kind: 'length', target: '$l2', value: 5, name: 'width' } as never)
+    const moved = (payload: PartDoc) => {
+      const answer = solveOf(payload)
+      Object.assign((answer.result as Record<string, object>).sk1, {
+        geometry: { l1: [0, 0, 7, 0] }, entity_moved: ['l1'],
+      })
+      return answer
+    }
+    mockSolveViaWorker.mockImplementation(async (payload: PartDoc) => moved(payload))
+    const { result, notice } = mount()
+    act(() => { result.current.handleMutation(rename('edited')) })
+    const edited = structuredClone(docRef.current!)
+    await flush()
+    expect(constraintIds()).toEqual(['p1', 'c1', 'd1'])
+    expect(sketch().initial).toEqual({ l1: [0, 0, 7, 0] })
+    expect(notice).not.toHaveBeenCalled()
+    expect(applySolveToDoc(edited, moved(edited), null, 'remove').doc).toEqual(docRef.current)
+    expect(applySolveToDoc(edited, moved(edited), null, 'hold').doc).toEqual(docRef.current)
   })
 
   it('writes the document the headless write-back writes, and journals it', async () => {

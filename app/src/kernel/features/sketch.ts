@@ -120,8 +120,10 @@ export interface SketchResult {
    *  rows the solve also leaves out of the geometry and the profile. */
   projection_unpositioned?: string[]
   /** The subset of `projection_unpositioned` the document shows never had
-   *  geometry: the rows a full solve's write-back removes. The others once
-   *  resolved and only cannot be drawn, so they stay. */
+   *  geometry. The others once resolved and only cannot be drawn. Whether the
+   *  source is gone or only not found is not answered here: a full solve's
+   *  write-back asks the document (`projectionSourceGone`) before it removes
+   *  one of these. */
   projection_empty?: string[]
   /** The projection constraints whose source did not resolve this solve. The
    *  write-back installs them as `dormant`, so their geometry lowers free. */

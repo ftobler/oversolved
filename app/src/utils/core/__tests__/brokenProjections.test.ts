@@ -1,8 +1,8 @@
-// What the open sketch editor marks as "source is gone": the elements and the
+// What the open sketch editor marks as broken: the elements and the
 // sentence, taken from the solve's own dormancy report.
 import { describe, it, expect } from 'vitest'
 import { brokenProjections } from '@/utils/core/brokenProjections'
-import type { SketchFeature } from '@/types/cad'
+import type { PartFeature, SketchFeature } from '@/types/cad'
 
 const sketch = {
   id: 'sk1', kind: 'sketch',
@@ -14,6 +14,7 @@ const sketch = {
       id: 'c_face', kind: 'projection', source: '?face',
       members: { t1: 'c_face.a', t2: 'c_face.b' }, excluded: ['t2'],
     },
+    { id: 'c_sketch', kind: 'projection', target: '$l2', source: '@sk0/l9' },
   ],
 } as unknown as SketchFeature
 
@@ -22,7 +23,16 @@ describe('brokenProjections', () => {
     const [broken, ...rest] = brokenProjections(sketch, { projection_dormant: ['c_edge'] })
     expect(rest).toEqual([])
     expect(broken.entityIds).toEqual(['l1'])
-    expect(broken.message).toBe('Projection 1: source is gone. The geometry stays where it was.')
+    expect(broken.message).toBe('Projection 1: source cannot be found. The geometry stays where it was.')
+  })
+
+  it('says "gone" only when the document no longer holds the source feature', () => {
+    const report = { projection_dormant: ['c_sketch'] }
+    const says = (...features: unknown[]) =>
+      brokenProjections(sketch, report, [...features, sketch] as PartFeature[])[0].message
+    expect(says()).toBe('Projection 4: source is gone. The geometry stays where it was.')
+    expect(says({ id: 'sk0', kind: 'sketch', suppressed: true }))
+      .toBe('Projection 4: source cannot be found. The geometry stays where it was.')
   })
 
   it('covers every member of a face outline the user kept', () => {
@@ -36,7 +46,7 @@ describe('brokenProjections', () => {
     const [broken] = brokenProjections(sketch, {
       projection_dormant: ['c_edge'], projection_unpositioned: ['c_edge'],
     })
-    expect(broken.message).toBe('Projection 1: source is gone. It has no geometry.')
+    expect(broken.message).toBe('Projection 1: source cannot be found. It has no geometry.')
   })
 
   it('leaves a refused second projection alone, and everything once the source is back', () => {

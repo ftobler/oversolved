@@ -982,6 +982,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
               entityStatus={solveResult?.features}
               otherSketches={isActiveFeature ? combinedOtherSketches : undefined}
               featureDef={fullFeatureDef}
+              documentFeatures={featureDefs}
               droppedConstraints={solveResult?.dropped_constraints}
               // activeSketchFeatures is already the folded visible set (and
               // drops suppressed rows), so these two are true/false for every

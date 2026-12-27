@@ -10,9 +10,8 @@
 //! - a second projection on an already projected element, the row alone;
 //! - a projection that never got geometry, with its element;
 //! - a face projection whose source is gone and that cast nothing;
-//! - a projection the plan lists as `empty`: the solver write-back proved it
-//!   never had geometry, so nothing stored is asked again. The same list names
-//!   the constraints that went with it.
+//! - a projection the plan lists as `empty`: the solver write-back found its
+//!   source gone and no geometry, so nothing stored is asked again.
 //!
 //! A broken projection that still has geometry stays, dimensions included: it
 //! is the user's to end (`freeze_projection`). The constraints naming a removed
@@ -71,10 +70,6 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
             continue;
         };
         if !is_projection(constraint) {
-            if flagged(&plan.empty, id) {
-                doomed.constraints.insert(id);
-                continue;
-            }
             // A driven row is a measurement, a held one keeps a branch and a
             // name feeds expressions, in this sketch and in later features:
             // none is dead weight, even when a plan names it.

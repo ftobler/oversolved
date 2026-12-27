@@ -5702,7 +5702,7 @@
           }
         },
         "empty": {
-          "description": "Projections the solve proved never had geometry, and the constraints\nthat went with them. They go without asking what the document stores: a\nreplay solves more often than the recording did, so it can hold a\nposition or another member map, and must still remove the same rows.",
+          "description": "Projections the solver write-back found to be gone and without geometry.\nThey go without asking what the document stores: a replay solves more\noften than the recording did, so it can hold a position or a cast, and\nmust still remove the same rows.",
           "type": "array",
           "items": {
             "type": "string"

@@ -97,14 +97,15 @@ export function neverHadPosition(stored: unknown, kind: string, handles?: unknow
 }
 
 /**
- * The face twin of `neverHadPosition`: no cast row at all and nothing excluded.
- * A row that cannot be drawn was still written by a solve that resolved, and
- * only a user who saw the boundary can have excluded an edge of it.
+ * The face twin of `neverHadPosition`: no cast row at all, no member and nothing
+ * excluded. A cast row that cannot be drawn and a member were both derived from
+ * a boundary that was there, in documents older than the cast the member alone,
+ * and only a user who saw the boundary can have excluded an edge of it.
  */
-export function neverHadCast(constraint: { cast?: unknown; excluded?: unknown }): boolean {
-  const { cast, excluded } = constraint
-  const hasCast = typeof cast === 'object' && cast !== null && Object.keys(cast).length > 0
-  return !hasCast && !(Array.isArray(excluded) && excluded.length > 0)
+export function neverHadCast(constraint: { cast?: unknown; members?: unknown; excluded?: unknown }): boolean {
+  const { cast, members, excluded } = constraint
+  const hasRows = (map: unknown) => typeof map === 'object' && map !== null && Object.keys(map).length > 0
+  return !hasRows(cast) && !hasRows(members) && !(Array.isArray(excluded) && excluded.length > 0)
 }
 
 /** One stored cast row of a face projection: the geometry a member last

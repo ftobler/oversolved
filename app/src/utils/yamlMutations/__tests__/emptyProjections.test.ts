@@ -1,7 +1,10 @@
 // The write-back's own removal: what goes with a projection that never had
 // geometry, what holds it back, and what the user is told.
 import { describe, it, expect } from 'vitest'
-import { mergeRemovals, removedProjectionsNotice, removeEmptyProjections } from '../emptyProjections'
+import {
+  mergeRemovals, planEmptyProjectionRemoval, pulledByRemoval, removedProjectionsNotice,
+} from '../emptyProjections'
+import { applyPortedMutation } from '@/session/partMutationBridge'
 import type { PartDoc, SketchFeature } from '@/types/cad'
 
 function doc(extra: { dimension?: Record<string, unknown>; features?: unknown[] } = {}): PartDoc {
@@ -15,7 +18,7 @@ function doc(extra: { dimension?: Record<string, unknown>; features?: unknown[] 
         constraints: [
           { id: 'c_h', kind: 'horizontal', target: '$l0' },
           { id: 'p_live', kind: 'projection', target: '$l2', source: '?live' },
-          { id: 'p_gone', kind: 'projection', target: '$l1', source: '?gone' },
+          { id: 'p_gone', kind: 'projection', target: '$l1', source: '@sk_gone/l9' },
           { id: 'c_on', kind: 'coincident', a: '$l1start', b: '$l0end' },
           { id: 'd_len', kind: 'length', target: '$l1', value: 5, ...extra.dimension },
         ],
@@ -27,13 +30,17 @@ function doc(extra: { dimension?: Record<string, unknown>; features?: unknown[] 
 
 const sketchOf = (d: PartDoc) => d.features![0] as SketchFeature
 const report = { sk1: { projection_empty: ['p_gone'] } }
+const plan = (d: PartDoc, results: Record<string, unknown> = report) => planEmptyProjectionRemoval(d, results, 'remove')
 
-describe('removeEmptyProjections', () => {
+describe('planEmptyProjectionRemoval', () => {
   it('takes the element, its stored block and the constraints on it, and nothing else', () => {
     const before = doc()
     const after = structuredClone(before)
-    const removal = removeEmptyProjections(after, report)
-    expect(removal?.removed.map(row => row.name)).toEqual(['Projection 2'])
+    const removal = plan(after)!
+    expect(removal.removed.map(row => row.name)).toEqual(['Projection 2'])
+    // Deciding changes nothing yet.
+    expect(after).toEqual(before)
+    applyPortedMutation(after, removal.mutation)
     const kept = sketchOf(before)
     expect(JSON.stringify(sketchOf(after))).toBe(JSON.stringify({
       ...kept,
@@ -43,25 +50,31 @@ describe('removeEmptyProjections', () => {
     }))
   })
 
-  it('changes nothing when the solve lists nothing, or a row the document does not hold', () => {
-    const d = doc()
-    const bytes = JSON.stringify(d)
-    expect(removeEmptyProjections(d, {})).toBeNull()
-    expect(removeEmptyProjections(d, { sk1: { projection_empty: ['proj_l1'] } })).toBeNull()
-    expect(removeEmptyProjections(d, { sk1: { projection_errors: ['p_gone'] } })).toBeNull()
-    expect(JSON.stringify(d)).toBe(bytes)
+  it('finds none when the solve lists none, or a row the document does not hold', () => {
+    expect(plan(doc(), {})).toBeNull()
+    expect(plan(doc(), { sk1: { projection_empty: ['proj_l1'] } })).toBeNull()
+    expect(plan(doc(), { sk1: { projection_errors: ['p_gone'] } })).toBeNull()
+  })
+
+  it('answers the same on hold as on remove, and nothing on leave', () => {
+    const removal = plan(doc())
+    expect(planEmptyProjectionRemoval(doc(), report, 'hold')).toEqual(removal)
+    expect(planEmptyProjectionRemoval(doc(), report, 'leave')).toBeNull()
+    expect(pulledByRemoval(removal, 'sk1')).toBe(true)
+    expect(pulledByRemoval(removal, 'sk2')).toBe(false)
+    expect(pulledByRemoval(null, 'sk1')).toBe(false)
+  })
+
+  it('keeps a projection whose source feature is still in the document', () => {
+    const source = { id: 'sk_gone', kind: 'sketch', entities: [], constraints: [] }
+    expect(plan(doc({ features: [source] }))).toBeNull()
   })
 
   it('keeps a projection whose dimension name another feature still reads', () => {
     const reader = { id: 'v1', kind: 'variable', label: 'twice', variable: { expression: 'width * 2' } }
-    const d = doc({ dimension: { name: 'width' }, features: [reader] })
-    const bytes = JSON.stringify(d)
-    expect(removeEmptyProjections(d, report)).toBeNull()
-    expect(JSON.stringify(d)).toBe(bytes)
-
+    expect(plan(doc({ dimension: { name: 'width' }, features: [reader] }))).toBeNull()
     // The name alone does not hold it: nothing reads it here.
-    const unread = doc({ dimension: { name: 'width' } })
-    expect(removeEmptyProjections(unread, report)?.removed).toHaveLength(1)
+    expect(plan(doc({ dimension: { name: 'width' } }))?.removed).toHaveLength(1)
   })
 })
 
@@ -79,15 +92,13 @@ describe('the notice', () => {
   })
 
   it('merges two passes into one mutation', () => {
-    const first = removeEmptyProjections(doc(), report)
-    const plan = (empty: string[]) => ({ projections: [], constraints: [], empty })
+    const rows = (empty: string[]) => ({ projections: [], constraints: [], empty })
     const second = {
-      mutation: { type: 'remove_dangling_content' as const, features: { sk1: plan(['x']), sk2: plan(['y']) } },
+      mutation: { type: 'remove_dangling_content' as const, features: { sk1: rows(['x']), sk2: rows(['y']) } },
       removed: [row('Projection 9', 'sk2')],
     }
-    const merged = mergeRemovals(first, second)
-    // The plan names the constraints that went along, not the projection alone.
-    expect(merged?.mutation.features).toEqual({ sk1: plan(['p_gone', 'c_on', 'd_len', 'x']), sk2: plan(['y']) })
+    const merged = mergeRemovals(plan(doc()), second)
+    expect(merged?.mutation.features).toEqual({ sk1: rows(['p_gone', 'x']), sk2: rows(['y']) })
     expect(merged?.removed).toHaveLength(2)
     expect(mergeRemovals(null, second)).toBe(second)
   })

@@ -15,8 +15,9 @@
 import type { PartDoc, PartResult, PlaneTransform } from '@/types/cad'
 import { applyEditFrame, applyGeometryToFeature, shouldBakeSketchGeometry, type ProjectionMemberEdit } from '@/utils/yamlMutations/solveResult'
 import {
-  pulledByEmptyProjection, removeEmptyProjections, type EmptyProjectionPolicy, type EmptyProjectionRemoval,
+  planEmptyProjectionRemoval, pulledByRemoval, type EmptyProjectionPolicy, type EmptyProjectionRemoval,
 } from '@/utils/yamlMutations/emptyProjections'
+import { applyPortedMutation } from '@/session/partMutationBridge'
 import { reconcilePartStyle } from '@/utils/core/partStyle'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 
@@ -88,6 +89,8 @@ export function applySolveToDoc(
   // knows, so the default is the safe answer.
   emptyPolicy: EmptyProjectionPolicy = 'leave',
 ): SolveWriteBack {
+  // Decided first: a sketch that loses rows does not store this solve.
+  const planned = planEmptyProjectionRemoval(doc, response.result ?? {}, emptyPolicy)
   const cloned: PartDoc = structuredClone(doc)
   const movedFeatureIds: string[] = []
   for (const [id, feature] of Object.entries(response.result ?? {})) {
@@ -117,7 +120,7 @@ export function applySolveToDoc(
         resolvedKinds: row.resolved_kinds,
         projectionMembers: row.projection_members,
         dormant: row.projection_dormant ?? [],
-      }, shouldBakeSketchGeometry(row) && !pulledByEmptyProjection(row, emptyPolicy))) {
+      }, shouldBakeSketchGeometry(row) && !pulledByRemoval(planned, id))) {
         movedFeatureIds.push(id)
       }
     }
@@ -135,11 +138,14 @@ export function applySolveToDoc(
     }
     reconcilePartStyle(cloned, response.bodies as Record<string, PartResult>)
   }
-  const removal = emptyPolicy === 'remove' ? removeEmptyProjections(cloned, response.result ?? {}) : null
-  // A sketch that lost rows is solved again like one that moved, so the reply
-  // never names a row the document no longer has.
-  for (const id of Object.keys(removal?.mutation.features ?? {})) {
-    if (!movedFeatureIds.includes(id)) movedFeatureIds.push(id)
+  const removal = emptyPolicy === 'remove' ? planned : null
+  if (removal !== null) {
+    applyPortedMutation(cloned, removal.mutation)
+    // A sketch that lost rows is solved again like one that moved, so the reply
+    // never names a row the document no longer has.
+    for (const id of Object.keys(removal.mutation.features)) {
+      if (!movedFeatureIds.includes(id)) movedFeatureIds.push(id)
+    }
   }
   return {
     doc: cloned,

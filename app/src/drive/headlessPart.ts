@@ -457,7 +457,8 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     let current = doc
     let response: NonNullable<Awaited<ReturnType<typeof solveLocally>>> | null = null
     let stillMoving: string[] = []
-    const emptyPolicy = editor.pickBoundary === null
+    // Not on a drag's solve either, as in the browser: the next solve decides.
+    const emptyPolicy = editor.pickBoundary === null && solveOpts?.dragAnchor === undefined
       ? sessionRef.current?.emptyProjectionPolicy() ?? 'leave'
       : 'leave'
     let removal: EmptyProjectionRemoval | null = null

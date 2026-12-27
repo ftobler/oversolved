@@ -4,13 +4,15 @@
 // that ever had geometry is not listed by the solve and stays in place.
 //
 // The browser and the headless write-back both call this, on a full solve of
-// the current document only, and hand the returned mutation to
-// `DocSession.applyDerived`, which journals it without an undo entry.
+// the current document only, before they store that solve's geometry, and hand
+// the returned mutation to `DocSession.applyDerived`, which journals it without
+// an undo entry.
 
 import type { DanglingContentPlan, Mutation, PartDoc } from '@/types/cad'
 import { lostNamesStillRead } from '@/kernel/features/variable'
 import { applyPortedMutation } from '@/session/partMutationBridge'
-import { constraintDisplayName, featureDisplayName } from '@/utils/core/displayNames'
+import { capitalized, constraintDisplayName, featureDisplayName } from '@/utils/core/displayNames'
+import { namedFeaturesBuilt, projectionSourceGone } from '@/utils/query/projectionSourceGone'
 
 export type RemoveDanglingContent = Extract<Mutation, { type: 'remove_dangling_content' }>
 
@@ -30,7 +32,7 @@ export interface EmptyProjectionRemoval {
 /**
  * What a write-back does with the projections that never had geometry:
  * - `leave`: the solve does not describe the whole document at rest.
- * - `remove`: they go.
+ * - `remove`: the ones whose source is gone go.
  * - `hold`: a journal replay is running, whose entries remove them; until then
  *   the write-back only keeps what they do to their neighbours out of the
  *   document, as the recording did.
@@ -40,10 +42,11 @@ export type EmptyProjectionPolicy = 'leave' | 'remove' | 'hold'
 /**
  * Whether a solve carries the pull of an element about to go. It sits at a
  * placeholder on the origin and moves whatever is constrained to it, so such a
- * solve is not stored; the solve that follows the removal is.
+ * solve is not stored; the solve that follows the removal is. A row that stays
+ * does not count: no solve without it would ever follow.
  */
-export function pulledByEmptyProjection(row: unknown, policy: EmptyProjectionPolicy): boolean {
-  return policy !== 'leave' && reportedEmpty(row).length > 0
+export function pulledByRemoval(removal: EmptyProjectionRemoval | null, featureId: string): boolean {
+  return removal?.mutation.features[featureId] !== undefined
 }
 
 /** The solve facts this reads per feature, off either host's result map. */
@@ -54,61 +57,47 @@ function reportedEmpty(row: unknown): readonly string[] {
   return Array.isArray(ids) ? ids as string[] : []
 }
 
-function constraintIdsOf(doc: PartDoc, featureId: string): string[] {
-  const feature = (doc.features ?? []).find(candidate => candidate.id === featureId)
-  return feature?.kind === 'sketch' ? (feature.constraints ?? []).map(row => row.id) : []
-}
-
-function planFor(featureId: string, empty: string[]): RemoveDanglingContent {
-  const plan: DanglingContentPlan = { projections: [], constraints: [], empty }
-  return { type: 'remove_dangling_content', features: { [featureId]: plan } }
-}
+const emptyPlan = (empty: string[]): DanglingContentPlan => ({ projections: [], constraints: [], empty })
 
 /**
- * Remove from `doc`, in place, every projection the solve proved never had
- * geometry, with its element and the constraints on it. A projection that would
- * take a dimension name something still reads stays, with its warning. Returns
- * null when nothing went.
+ * The removal one solve of `doc` calls for, or null: every projection the solve
+ * proved never had geometry and whose source the document no longer holds, with
+ * its element and the constraints on it. One stays, with its warning, while its
+ * source may still come back or something reads a dimension name it would take
+ * along. `doc` is not changed; the caller applies the mutation, or, on hold,
+ * only asks `pulledByRemoval`.
  */
-export function removeEmptyProjections(doc: PartDoc, results: EmptyProjectionReport): EmptyProjectionRemoval | null {
-  const candidates: RemovedProjection[] = []
-  const ids: string[] = []
-  for (const feature of doc.features ?? []) {
-    if (feature.kind !== 'sketch') continue
-    for (const id of reportedEmpty(results[feature.id])) {
-      // The kernel names a pre-migration row it synthesized itself; only a
-      // stored row can be removed.
-      const name = constraintDisplayName(feature, id)
-      if (name === null) continue
-      ids.push(id)
-      candidates.push({
-        featureId: feature.id,
-        sketchName: featureDisplayName(feature, doc.features ?? []),
-        name: name.charAt(0).toUpperCase() + name.slice(1),
-      })
-    }
-  }
-
+export function planEmptyProjectionRemoval(
+  doc: PartDoc,
+  results: EmptyProjectionReport,
+  policy: EmptyProjectionPolicy,
+): EmptyProjectionRemoval | null {
+  if (policy === 'leave') return null
+  const rows = doc.features ?? []
   const removed: RemovedProjection[] = []
   const features: RemoveDanglingContent['features'] = {}
-  candidates.forEach((candidate, index) => {
-    const mutation = planFor(candidate.featureId, [ids[index]])
-    // Each row is tried on its own, so one that must stay holds back only
-    // itself. A name read by a row that goes later in this pass keeps its owner
-    // until the next solve, which finds it free.
-    const trial = structuredClone(doc)
-    applyPortedMutation(trial, mutation)
-    if (lostNamesStillRead(doc, trial).length > 0) return
-    // The recorded plan names every row that went. Which constraints sit on a
-    // face's members is read from its member map, a solve fact that a replay
-    // may hold differently.
-    const kept = new Set(constraintIdsOf(trial, candidate.featureId))
-    const gone = constraintIdsOf(doc, candidate.featureId).filter(id => !kept.has(id))
-    applyPortedMutation(doc, mutation)
-    const plan = features[candidate.featureId] ??= { projections: [], constraints: [], empty: [] }
-    plan.empty!.push(...gone)
-    removed.push(candidate)
-  })
+  let current = doc
+  for (const sketch of rows) {
+    if (sketch.kind !== 'sketch') continue
+    for (const id of reportedEmpty(results[sketch.id])) {
+      // The kernel names a pre-migration row it synthesized itself; only a
+      // stored row can be removed.
+      const row = (sketch.constraints ?? []).find(candidate => candidate.id === id)
+      const name = constraintDisplayName(sketch, id)
+      if (row === undefined || name === null) continue
+      if (!projectionSourceGone(rows, sketch, row.source) || !namedFeaturesBuilt(rows, row.source, results)) continue
+      // Each row is tried on its own, so one that must stay holds back only
+      // itself. A name read by a row that goes later in this pass keeps its
+      // owner until the next solve, which finds it free.
+      const trial = structuredClone(current)
+      applyPortedMutation(trial, { type: 'remove_dangling_content', features: { [sketch.id]: emptyPlan([id]) } })
+      if (lostNamesStillRead(current, trial).length > 0) continue
+      current = trial
+      const plan = features[sketch.id] ??= emptyPlan([])
+      plan.empty!.push(id)
+      removed.push({ featureId: sketch.id, sketchName: featureDisplayName(sketch, rows), name: capitalized(name) })
+    }
+  }
   if (removed.length === 0) return null
   return { mutation: { type: 'remove_dangling_content', features }, removed }
 }
@@ -122,11 +111,7 @@ export function mergeRemovals(
   if (first === null || second === null) return first ?? second
   const features = { ...first.mutation.features }
   for (const [id, plan] of Object.entries(second.mutation.features)) {
-    features[id] = {
-      projections: [],
-      constraints: [],
-      empty: [...(features[id]?.empty ?? []), ...(plan.empty ?? [])],
-    }
+    features[id] = emptyPlan([...(features[id]?.empty ?? []), ...(plan.empty ?? [])])
   }
   return {
     mutation: { type: 'remove_dangling_content', features },
