@@ -19,8 +19,9 @@ pub const TEXT: u32 = 5;
 pub const HATCH: u32 = 6;
 pub const FRAME: u32 = 7;
 pub const TITLE: u32 = 8;
-/// An invisible, pickable area (a title cell, a note's leader tip). It shares the `TITLE` layer and paints
-/// nothing; the SVG writer gives it `pointer-events="all"` in interactive mode.
+/// An invisible, pickable area (a title cell). It shares the `TITLE` layer and
+/// paints nothing; the SVG writer gives it `pointer-events="all"` in
+/// interactive mode.
 pub const HIT: u32 = 9;
 /// One piece of a centre mark or centre line, on the `CENTER` layer but solid:
 /// the chain is drawn piece by piece, because a dash pattern counts from the
@@ -120,8 +121,6 @@ pub const CENTRE_REPEATS_MAX: f64 = 150.0;
 /// A note's leader runs into a line under the whole note, this far below the
 /// last baseline so it clears the descenders.
 pub const NOTE_UNDERLINE_GAP_MM: f64 = TEXT_NORMAL_MM * 0.3;
-/// The unpainted disc around a note's leader tip that a drag can grab.
-pub const NOTE_TIP_HIT_RADIUS_MM: f64 = 1.0;
 /// The dot a note's leader ends in when it points at a place, not at a line.
 pub const NOTE_DOT_DIAMETER_MM: f64 = 1.0;
 

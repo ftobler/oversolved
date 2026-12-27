@@ -17,7 +17,7 @@
 
 import type { PartConstraint, PartFeature, SketchFeature, DroppedSketchConstraint } from '@/types/cad'
 import { resolveVertexRef } from '@/types/vertexRef'
-import { colinearShapeProblem, constraintOperandSide } from '@/utils/constraintOperands'
+import { colinearShapeProblem, constraintOperandSide, distanceShapeProblem } from '@/utils/constraintOperands'
 import { entityPointKeys } from '@/registry/entityRegistry'
 import { constraintOperandProblem } from '@/registry/constraintRegistry'
 import { constraintOperandRefProblem } from '@/utils/constraintProblems'
@@ -474,7 +474,21 @@ export function partDocToSketches(
     const authoredKinds = new Map((feature.constraints ?? []).map((c) => [c.id, c.kind]))
     const constraints: Array<Record<string, unknown>> = []
     const droppedConstraints: DroppedConstraint[] = []
+    // A distance between operands no row measures (a line distance without a
+    // whole line, a whole ellipse, a horizontal distance to a rim). Judged
+    // here rather than in the lowering because a driven row never gets there and
+    // is just as dead, and by the resolved kinds: a projected circle seen
+    // edge-on is a line.
+    const kindById = new Map([...entityInfo].map(([id, info]) => [id, info.kind]))
+    const unmeasured = new Set<string>()
+    for (const c of feature.constraints ?? []) {
+      const problem = distanceShapeProblem(c.kind, c.a, c.b, (ref) => constraintOperandSide(ref, entityIds, kindById))
+      if (problem === null) continue
+      unmeasured.add(c.id)
+      droppedConstraints.push({ id: c.id, kind: c.kind, reason: problem })
+    }
     for (const c of expandSugarConstraints(feature, droppedConstraints)) {
+      if (unmeasured.has(c.id)) continue
       const authoredKind = authoredKinds.get(c.id) ?? c.kind
       const lowered = lowerConstraint(c, entityIds, originLocal, droppedConstraints, authoredKind, entityInfo)
       if (lowered) constraints.push(lowered)

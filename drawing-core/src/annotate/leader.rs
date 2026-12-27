@@ -165,14 +165,7 @@ fn shown_first<'a>(
 /// The tip on an element the view draws no curve for, from its analytic
 /// geometry. A point role is its point; an axis runs on without ends.
 fn analytic_tip(role: &AnchorRole, geometry: &AnchorGeometry, hint: [f64; 2]) -> [f64; 2] {
-    if matches!(
-        role,
-        AnchorRole::Start
-            | AnchorRole::End
-            | AnchorRole::Mid
-            | AnchorRole::Center
-            | AnchorRole::Vertex
-    ) {
+    if role.names_point() {
         return geometry.point;
     }
     let span = geometry.span.filter(|_| *role != AnchorRole::Axis);

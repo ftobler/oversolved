@@ -15,15 +15,18 @@ use crate::{
 };
 use finish::{finish_contract, keep_finished_else_restore, reread, Finish};
 use nalgebra::DMatrix;
+use rims::Rims;
 use solver_core::lm::{
     solve_lm_blocks, solve_lm_blocks_held, solve_lm_priced, solve_lm_sparse,
-    solve_lm_sparse_anchored, solve_lm_sparse_proximal, LmBlocksResult,
+    solve_lm_sparse_anchored, solve_lm_sparse_held, solve_lm_sparse_proximal, LmBlocksResult,
+    SpLmResult,
 };
 use status::Spectrum;
 use std::collections::HashSet;
 use system::{invalid_geometry, split, stated_curvature, Part, Space, System};
 
 mod finish;
+mod rims;
 mod status;
 mod system;
 
@@ -83,49 +86,20 @@ fn solve_drag(input: &Input) -> Output {
         problem.extended_seed(&pull),
     );
     let system = space.system(&part);
-    let seed = system.seed();
-    let f = |q: &[f64]| system.residuals(q);
-    let jac_sp = |q: &[f64]| system.jacobian_rows(q);
-
-    // Satisfiability comes from the CONSTRAINT system alone. Solve it
-    // unanchored first: an anchored solve pulls x off the manifold by
-    // design, so a satisfiable drag far from a constraint would otherwise
-    // read as Overconstrained and the caller would drop the frame, freezing
-    // the point instead of sliding it.
-    let clean = solve_lm_sparse(&seed, &f, &jac_sp);
-
-    // Drag only operates when there are free DOF; we assume underconstrained
-    // without calling the expensive matrix_rank SVD.
-    // A non-finite norm or Jacobian is an unsatisfiable/malformed solve, not
-    // a clean underconstrained one: report it as Overconstrained so NaN
-    // never reads as success.
-    let status = if satisfied(clean.residual_norm, problem.scale()) && clean.jacobian_finite {
-        Status::Underconstrained
-    } else {
-        Status::Overconstrained
-    };
-
-    // Second pass: the driver-owned seed anchor pulls free DOF toward the
-    // pre-drag state. The driver anchors toward its seed, so seed from the
-    // pre-drag x0: that is the cursor/pre-drag gauge reference, and the
-    // anchored solve starts from it with the constraint residual pulling
-    // onto the manifold. Each pass gets the full iteration budget.
-    let solved = if status == Status::Underconstrained {
-        let anchor = system.priced(&pull);
-        let anchored = solve_lm_sparse_anchored(&seed, &f, &jac_sp, &anchor).x;
-        // The anchored result is a compromise that violates the
-        // constraints in proportion to the cursor's distance from them (a
-        // point dragged 100 off its line sat 0.25 off it). It already
-        // picked the spot on the solution set nearest the cursor; a
-        // proximal pass from there projects back onto it. Its anchor
-        // follows the iterate, so it leaves no bias of its own while still
-        // holding the free directions: unanchored, a vertical line through
-        // the origin slid its dragged end off to ~1e4.
-        solve_lm_sparse_proximal(&anchored, &f, &jac_sp, &anchor).x
-    } else {
-        clean.x
-    };
-    system.load(&solved);
+    let rims = Rims::of_drag(&problem, input, space.start());
+    // The damping that gets round a curve without creeping: what pulls on a rim
+    // needs it with the radius free too.
+    let measures_rim = rims.is_some();
+    let held = rims.and_then(|rims| {
+        rims.solve_held(&space, &part, |hold, held| {
+            let frame = drag_frame(&hold.system(held), &pull, true);
+            system.load(&system.state_in(hold));
+            let sound = invalid_geometry(&problem, &part.entities, &space.candidate()).is_empty();
+            (frame.status == Status::Underconstrained && sound).then_some(frame)
+        })
+    });
+    let DragFrame { status, clean } =
+        held.unwrap_or_else(|| drag_frame(&system, &pull, measures_rim));
     let mut params_solved = space.candidate();
 
     // The drag path answers with a frame; degenerate solved geometry (an
@@ -167,6 +141,76 @@ fn solve_drag(input: &Input) -> Output {
     }
 }
 
+/// One drag solve, its answer left in the system's space.
+struct DragFrame {
+    status: Status,
+    /// The unanchored solve the verdict was read from.
+    clean: SpLmResult,
+}
+
+/// `hold_curvature` picks the damping that gets round a curve without creeping
+/// (see `solve_lm_sparse_held`); a drag beside no rim distance keeps the plain one,
+/// whose landings it was drawn with.
+fn drag_frame(system: &System, pull: &dyn Fn(usize) -> f64, hold_curvature: bool) -> DragFrame {
+    let seed = system.seed();
+    let f = |q: &[f64]| system.residuals(q);
+    let jac_sp = |q: &[f64]| system.jacobian_rows(q);
+
+    // Satisfiability comes from the CONSTRAINT system alone. Solve it
+    // unanchored first: an anchored solve pulls x off the manifold by
+    // design, so a satisfiable drag far from a constraint would otherwise
+    // read as Overconstrained and the caller would drop the frame, freezing
+    // the point instead of sliding it.
+    let clean = if hold_curvature {
+        solve_lm_sparse_held(&seed, &f, &jac_sp, &[], false)
+    } else {
+        solve_lm_sparse(&seed, &f, &jac_sp)
+    };
+
+    // Drag only operates when there are free DOF; we assume underconstrained
+    // without calling the expensive matrix_rank SVD.
+    // A non-finite norm or Jacobian is an unsatisfiable/malformed solve, not
+    // a clean underconstrained one: report it as Overconstrained so NaN
+    // never reads as success.
+    let status =
+        if satisfied(clean.residual_norm, system.space.problem.scale()) && clean.jacobian_finite {
+            Status::Underconstrained
+        } else {
+            Status::Overconstrained
+        };
+
+    // Second pass: the driver-owned seed anchor pulls free DOF toward the
+    // pre-drag state. The driver anchors toward its seed, so seed from the
+    // pre-drag x0: that is the cursor/pre-drag gauge reference, and the
+    // anchored solve starts from it with the constraint residual pulling
+    // onto the manifold. Each pass gets the full iteration budget.
+    let solved = if status == Status::Underconstrained {
+        let anchor = system.priced(pull);
+        let anchored = if hold_curvature {
+            solve_lm_sparse_held(&seed, &f, &jac_sp, &anchor, false).x
+        } else {
+            solve_lm_sparse_anchored(&seed, &f, &jac_sp, &anchor).x
+        };
+        // The anchored result is a compromise that violates the
+        // constraints in proportion to the cursor's distance from them (a
+        // point dragged 100 off its line sat 0.25 off it). It already
+        // picked the spot on the solution set nearest the cursor; a
+        // proximal pass from there projects back onto it. Its anchor
+        // follows the iterate, so it leaves no bias of its own while still
+        // holding the free directions: unanchored, a vertical line through
+        // the origin slid its dragged end off to ~1e4.
+        if hold_curvature {
+            solve_lm_sparse_held(&anchored, &f, &jac_sp, &anchor, true).x
+        } else {
+            solve_lm_sparse_proximal(&anchored, &f, &jac_sp, &anchor).x
+        }
+    } else {
+        clean.x.clone()
+    };
+    system.load(&solved);
+    DragFrame { status, clean }
+}
+
 /// One system after its iteration and contract finish.
 struct Solved {
     residual_norm: f64,
@@ -178,13 +222,23 @@ struct Solved {
 /// `curvature_floor` is the curvature of rows solved elsewhere that still sizes
 /// this system's damping and anchor (see `stated_curvature`).
 fn solve_system(system: &System, curvature_floor: f64) -> Solved {
+    let mut result = descend(system, curvature_floor);
+    let finish = settle(system, &mut result);
+    Solved {
+        residual_norm: result.residual_norm,
+        iters: result.iters,
+        finish,
+    }
+}
+
+fn descend(system: &System, curvature_floor: f64) -> LmBlocksResult {
     let scale = system.space.problem.scale();
     let seed = system.seed();
     // `Problem::new` already baked a signed case A row's side into the seed
     // (the chord's antipode is stationary, so the sign must win before the
     // iteration); every seed reader sees that same angle.
     let f = |q: &[f64]| system.residuals(q);
-    let mut result: LmBlocksResult = if system.bodies.is_empty() {
+    if system.bodies.is_empty() {
         let jac = |q: &[f64]| system.jacobians(q);
         let solves = |r: &LmBlocksResult| r.jacobian_finite && satisfied(r.residual_norm, scale);
         let first = solve_lm_blocks(&seed, &f, &jac, &system.blocks, curvature_floor);
@@ -208,25 +262,28 @@ fn solve_system(system: &System, curvature_floor: f64) -> Solved {
         let jac = |q: &[f64]| system.jacobians(q).remove(0);
         let prices = system.priced(&|_| 1.0);
         solve_lm_priced(&seed, &f, &jac, &prices, &system.swings()).into()
-    };
+    }
+}
 
+/// Finish a descent and leave its answer in the space.
+fn settle(system: &System, result: &mut LmBlocksResult) -> Finish {
     // The contract finish runs only on a solve that already reads satisfied
     // with a finite Jacobian: it is a precision tightening, never a rescue, so
     // an unsatisfied system keeps exactly the least-squares answer it had (and
     // the sketch reports NaN precision). It runs before `rebase_arc_branches`;
     // the shipped misses are recomputed afterwards.
-    let finish = if satisfied(result.residual_norm, scale) && result.jacobian_finite {
+    let finish = if reads_solved(system, result) {
         let pre_finish = result.x.clone();
         let mut finish = finish_contract(system, &mut result.x);
         if finish.steps > 0 {
             // The status pass reads the geometry we ship: rank, freedom and the
             // per-constraint walk all take the finished Jacobian and residual.
-            reread(system, &mut result);
+            reread(system, result);
             // The finish accepted steps on the contract rows, not on LM's own
             // norm. A nonlinear row set can lower its worst scaled row while the
             // stacked norm crosses the verdict width; a solve must never become
             // unsatisfied because a precision pass ran.
-            if !keep_finished_else_restore(system, pre_finish, &mut result) {
+            if !keep_finished_else_restore(system, pre_finish, result) {
                 finish = Finish::unsatisfied();
             }
         }
@@ -235,27 +292,86 @@ fn solve_system(system: &System, curvature_floor: f64) -> Solved {
         Finish::unsatisfied()
     };
     system.load(&result.x);
-    Solved {
-        residual_norm: result.residual_norm,
-        iters: result.iters,
-        finish,
-    }
+    finish
+}
+
+fn reads_solved(system: &System, result: &LmBlocksResult) -> bool {
+    result.jacobian_finite && satisfied(result.residual_norm, system.space.problem.scale())
+}
+
+/// Solve a part with the radii its rim distances measure to held (see `rims`).
+/// The error is the number of iterations that spent: the caller solves with the
+/// radii free from the same start.
+fn solve_with_rims_held(space: &Space, part: &Part) -> Result<Solved, u32> {
+    let real = space.system(part);
+    let mut spent = 0;
+    let rims = Rims::of(space.problem, part, space.start());
+    let solved = rims.solve_held(space, part, |hold, held| {
+        let system = hold.system(held);
+        // The damping that does not creep where a distance turns across an axis:
+        // a held try has no older landing to keep, and running out of iterations
+        // here would resize the curve after all.
+        let mut result = if system.bodies.is_empty() {
+            let f = |q: &[f64]| system.residuals(q);
+            let jac = |q: &[f64]| system.jacobians(q);
+            solve_lm_blocks_held(&system.seed(), &f, &jac, &system.blocks)
+        } else {
+            descend(&system, 0.0)
+        };
+        settle(&system, &mut result);
+
+        result.x = real.state_in(hold);
+        reread(&real, &mut result);
+        spent += result.iters;
+        if !reads_solved(&real, &result) || !real.invalid_geometry(&result.x).is_empty() {
+            return None;
+        }
+        // A radius a dimension already meets to the verdict width still has to
+        // meet it to the contract.
+        let finish = settle(&real, &mut result);
+        Some(Solved {
+            residual_norm: result.residual_norm,
+            iters: spent,
+            finish,
+        })
+    });
+    solved.ok_or(spent)
 }
 
 /// Solve every part that has a row, leaving the answers in the space. Shapes
-/// without a Group go in lockstep; a part with a body is solved alone.
+/// without a Group go in lockstep; a part with a body is solved alone, and so
+/// is one that answers a rim distance without a new radius.
 fn solve_parts(space: &Space, parts: &[Part]) -> Vec<Solved> {
     let (mut ordinary, mut rigid): (Vec<&Part>, Vec<&Part>) =
         parts.iter().partition(|part| part.bodies.is_empty());
     let mut solved = Vec::new();
-    ordinary.retain(|part| !part.rows.is_empty());
+    let mut spent = 0;
+    let mut needs_free_radii = |part: &&Part| match solve_with_rims_held(space, part) {
+        Ok(answer) => {
+            solved.push(answer);
+            false
+        }
+        Err(iters) => {
+            spent += iters;
+            true
+        }
+    };
+    ordinary.retain(|part| !part.rows.is_empty() && needs_free_radii(part));
+    let floor = if ordinary.is_empty() {
+        0.0
+    } else {
+        stated_curvature(space.problem, &rigid)
+    };
+    rigid.retain(|part| !part.rows.is_empty() && needs_free_radii(part));
     if !ordinary.is_empty() {
-        let floor = stated_curvature(space.problem, &rigid);
         solved.push(solve_system(&space.lockstep(&ordinary), floor));
     }
-    rigid.retain(|part| !part.rows.is_empty());
     for part in rigid {
         solved.push(solve_system(&space.system(part), 0.0));
+    }
+    // The caller counts every iteration, those of a held try that failed too.
+    if let Some(first) = solved.first_mut() {
+        first.iters += spent;
     }
     solved
 }
@@ -629,5 +745,14 @@ mod line_distance;
 #[cfg(test)]
 #[path = "solve/precision.rs"]
 mod precision;
+#[cfg(test)]
+#[path = "solve/rim_distance.rs"]
+mod rim_distance;
+#[cfg(test)]
+#[path = "solve/rim_drag.rs"]
+mod rim_drag;
+#[cfg(test)]
+#[path = "solve/rim_moves_first.rs"]
+mod rim_moves_first;
 #[cfg(test)]
 mod tests;

@@ -183,6 +183,7 @@ struct Candidate {
 pub(super) struct Space<'p, 'a> {
     pub problem: &'p Problem<'a>,
     seed: Vec<f64>,
+    /// `usize::MAX` for an index no part solves: a value that is held.
     column: Vec<usize>,
     candidate: RefCell<Candidate>,
 }
@@ -205,6 +206,17 @@ impl<'p, 'a> Space<'p, 'a> {
             column,
             candidate,
         }
+    }
+
+    /// A space of its own for a part that holds some of this one's unknowns, so a
+    /// try that fails leaves nothing behind here.
+    pub fn of_part(&self, held: &Part) -> Space<'p, 'a> {
+        Space::new(self.problem, std::slice::from_ref(held), self.seed.clone())
+    }
+
+    /// What the parts start from.
+    pub fn start(&self) -> &[f64] {
+        &self.seed
     }
 
     /// One part as a system of its own.
@@ -322,7 +334,12 @@ impl System<'_, '_, '_> {
 
     /// The state the shared candidate holds now.
     pub fn here(&self) -> Vec<f64> {
-        let candidate = self.space.candidate.borrow();
+        self.state_in(self.space)
+    }
+
+    /// This system's state as another space of the same problem holds it.
+    pub fn state_in(&self, space: &Space) -> Vec<f64> {
+        let candidate = space.candidate.borrow();
         self.unknowns.iter().map(|&i| candidate.x[i]).collect()
     }
 
@@ -364,6 +381,7 @@ impl System<'_, '_, '_> {
                     .chain(x, row, &|_| true)
                     .into_iter()
                     .map(|(i, v)| (self.space.column[i], v))
+                    .filter(|&(column, _)| column != usize::MAX)
                     .collect()
             })
             .collect()

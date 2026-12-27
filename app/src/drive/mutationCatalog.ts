@@ -801,7 +801,11 @@ const MIRROR_INLINE_NOTE =
 // note named `distance`, a kind the validator refuses (mountPlate F1).
 const CONSTRAINT_KIND_NOTE =
   `The constraint kind, one of: ${[...CONSTRAINT_BY_KIND.keys()].join(', ')}. A line's dimension is ` +
-  '`length`; two points take `point_distance`, and a zero `point_distance` is refused: coincident ' +
+  '`length`; two points take `point_distance`. In a distance a whole circle or arc means its rim, an arc as its ' +
+  'full circle, and its `center` vertex means the center: `point_distance` takes a point or a rim on either side ' +
+  '(two rims: the gap along the line through the centers), `line_distance` a line and a rim. `point_distance_x/_y` ' +
+  'take points only, no distance takes a whole ellipse or spline, and a `line_distance` without a whole line is ' +
+  'refused. Rims that share a center take `radius_difference`. A zero `point_distance` is refused: coincident ' +
   'points are a `coincident` constraint, not a dimension. `line_distance` takes a line and a point in either order ' +
   '(the document stores the line first, the order the solver reads), or two lines, which it also keeps parallel, ' +
   'so they need no extra `parallel`. `colinear` takes two lines (parallel and on ' +
@@ -864,7 +868,9 @@ const CONSTRAINT_SIGN_NOTE =
   'Orientation of a directional dimension, +1 or -1. point_distance_x/point_distance_y: the second ' +
   'target minus the first along that axis equals sign * value; absent, the distance is unsigned and ' +
   'the authored side is kept. line_distance: the point\'s offset along the line\'s left normal ' +
-  '(start to end) equals sign * value; absent means +1, so state it when the side matters. angle: ' +
+  '(start to end) equals sign * value; absent means +1, so state it when the side matters (a rim is measured on its near side). ' +
+  'point_distance with a whole circle or arc: +1 beside each other, -1 one inside the other; absent keeps the ' +
+  'drawn arrangement. angle: ' +
   'pins the turn from the first line to the second; absent, the unsigned angle is matched. Other ' +
   'kinds ignore it.'
 

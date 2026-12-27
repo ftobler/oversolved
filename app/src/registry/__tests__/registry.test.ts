@@ -174,7 +174,7 @@ describe('dimension rules', () => {
     expect(dimensionTrigger([curve('A1', 'arc'), curve('C1', 'circle')])).toEqual({ type: 'two_curves' })
     expect(dimensionTrigger([line('L1'), curve('C1', 'circle')])).toEqual({ type: 'two_entities' })
     expect(dimensionTrigger([vertex('V1'), line('L1')])).toEqual({ type: 'mixed' })
-    expect(dimensionTrigger([curve('C1', 'circle'), vertex('V1')])).toEqual({ type: 'mixed' })
+    expect(dimensionTrigger([curve('C1', 'circle'), vertex('V1')])).toEqual({ type: 'point_and_curve' })
     expect(dimensionTrigger([])).toBeNull()
     // Each trigger maps to its own rule's kind.
     for (const rule of DIMENSION_RULES) {
@@ -185,6 +185,7 @@ describe('dimension rules', () => {
         two_curves: [curve('A1', 'arc'), curve('A2', 'arc')],
         two_entities: [line('L1'), curve('C1', 'circle')],
         mixed: [vertex('V1'), line('L1')],
+        point_and_curve: [vertex('V1'), curve('C1', 'circle')],
       }[rule.trigger.type]
       if (rule.trigger.type === 'single_entity') {
         const single = [{ isVertex: false, target: 'X', entityKind: rule.trigger.entityKind }]
@@ -278,15 +279,15 @@ describe('dimension rules', () => {
     )).toEqual({ constraintKind: 'line_distance' })
   })
 
-  it('resolveDimension two picks: two circles/arcs → radius_difference', () => {
+  it('resolveDimension two picks: two circles/arcs → point_distance between the rims', () => {
     expect(resolveDimension([
       { isVertex: false, target: 'A1', entityKind: 'arc' },
       { isVertex: false, target: 'C1', entityKind: 'circle' },
-    ])).toEqual({ constraintKind: 'radius_difference' })
+    ])).toEqual({ constraintKind: 'point_distance' })
     expect(resolveDimension([
       { isVertex: false, target: 'C1', entityKind: 'circle' },
       { isVertex: false, target: 'C2', entityKind: 'circle' },
-    ])).toEqual({ constraintKind: 'radius_difference' })
+    ])).toEqual({ constraintKind: 'point_distance' })
   })
 
   it('resolveDimension two picks: a line and a curve → line_distance', () => {
@@ -296,7 +297,35 @@ describe('dimension rules', () => {
     ])).toEqual({ constraintKind: 'line_distance' })
   })
 
-  it('resolveDimension two picks: vertex+entity → line_distance', () => {
+  it.each(['circle', 'arc'])('resolveDimension two picks: a point and a %s → point_distance', entityKind => {
+    const round = { isVertex: false, target: 'C1', entityKind }
+    // An edge seen end-on is projected to a point entity, not a vertex.
+    for (const point of [{ isVertex: true, target: 'V1' }, { isVertex: false, target: 'P1', entityKind: 'point' }]) {
+      expect(resolveDimension([point, round])).toEqual({ constraintKind: 'point_distance' })
+      expect(resolveDimension([round, point])).toEqual({ constraintKind: 'point_distance' })
+    }
+  })
+
+  it('resolveDimension two picks: two point entities → point_distance, a point entity and a line → line_distance', () => {
+    const point = (target: string) => ({ isVertex: false, target, entityKind: 'point' })
+    expect(resolveDimension([point('P1'), point('P2')])).toEqual({ constraintKind: 'point_distance' })
+    expect(resolveDimension([point('P1'), { isVertex: false, target: 'L1', entityKind: 'line' }]))
+      .toEqual({ constraintKind: 'line_distance' })
+  })
+
+  it.each([
+    ['a point and a spline', { isVertex: true, target: 'V1' }, 'spline'],
+    ['a point and a fit spline', { isVertex: true, target: 'V1' }, 'fit_spline'],
+    ['a point and an ellipse', { isVertex: true, target: 'V1' }, 'ellipse'],
+    ['a line and an ellipse', { isVertex: false, target: 'L1', entityKind: 'line' }, 'ellipse'],
+    ['a circle and an ellipse', { isVertex: false, target: 'C1', entityKind: 'circle' }, 'ellipse'],
+  ])('resolveDimension two picks: %s have no dimension', (_name, first, entityKind) => {
+    const second = { isVertex: false, target: 'X1', entityKind }
+    expect(resolveDimension([first, second])).toBeNull()
+    expect(resolveDimension([second, first])).toBeNull()
+  })
+
+  it('resolveDimension two picks: vertex+line → line_distance', () => {
     expect(resolveDimension([
       { isVertex: true, target: 'V1' },
       { isVertex: false, target: 'L1', entityKind: 'line' },

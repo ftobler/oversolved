@@ -69,6 +69,7 @@ export interface DrawingWasmEngine {
   view_at(sheet: string, sheetX: number, sheetY: number): string
   select_anchors(view: string, predicateJson: string): string
   view_origin(view: string): string
+  grab_shapes(id: string): string
   free(): void
 }
 

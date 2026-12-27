@@ -40,7 +40,7 @@ export interface NoteDragOptions {
 export interface NoteDrag {
   // The element the dragged tip would land on.
   anchorHover: DrawingAnchorHover | null
-  // The dragged note's own picks, which follow the pointer and would hide the
+  // The dragged note's own pick, which follows the pointer and would hide the
   // element under it.
   ownPicks: readonly string[]
   onDragStart(id: string, part: NoteDragPart): void
@@ -71,7 +71,7 @@ export function useNoteDrag(options: NoteDragOptions): NoteDrag {
       ? [0, 0]
       : session.handle.viewOrigin(bareRef(textItemTarget(item))) ?? [0, 0]
     dragRef.current = { txn: started.id, item, part, origin, landing: null }
-    if (part === 'tip') setOwnPicks([`n:${id}`, `n:${id}:tip`])
+    if (part === 'tip') setOwnPicks([`n:${id}`])
     select(id)
   }, [session, doc, closeEdit, select, reject])
 

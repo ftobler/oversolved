@@ -503,12 +503,11 @@ pub(crate) fn add_constraint(
             return Err(Refusal::refused(problem));
         }
     }
-    if let Some(zero) = add
-        .value
-        .as_ref()
-        .and_then(ConstraintValue::evaluated)
-        .and_then(|value| point_distance_zero_message(kind, Some(value)))
-    {
+    let zero = find_sketch(doc, feature_id).and_then(|feature| {
+        let value = add.value.as_ref().and_then(ConstraintValue::evaluated);
+        point_distance_zero_message(&SketchFacts::new(feature), kind, &add.targets, value)
+    });
+    if let Some(zero) = zero {
         warn(
             env.warnings,
             format!("applyAddConstraint: {zero}"),

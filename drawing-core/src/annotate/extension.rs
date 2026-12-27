@@ -95,6 +95,20 @@ impl Element {
     }
 }
 
+/// Where the extension line along `dir` leaves `element`, before its gap. None
+/// when the dimension line at `dimension` meets an element that runs along it.
+pub(super) fn leaves(
+    object: [f64; 2],
+    element: Element,
+    dimension: [f64; 2],
+    dir: [f64; 2],
+) -> Option<[f64; 2]> {
+    match element {
+        Element::Line(ends) if runs_along(ends, dir) => nearest_end(ends, dimension, dir),
+        _ => Some(object),
+    }
+}
+
 /// The extension line, along `dir` in either sense, from the measured point
 /// `object` of `element` to its dimension line at `dimension`, all on the
 /// sheet. None when there is nothing to bridge: the dimension line meets the
@@ -105,10 +119,7 @@ pub(super) fn extension_line(
     dimension: [f64; 2],
     dir: [f64; 2],
 ) -> Option<[[f64; 2]; 2]> {
-    let from = match element {
-        Element::Line(ends) if runs_along(ends, dir) => nearest_end(ends, dimension, dir)?,
-        _ => object,
-    };
+    let from = leaves(object, element, dimension, dir)?;
     let run = [dimension[0] - from[0], dimension[1] - from[1]];
     let toward = normalised2(run)?;
     let gap = match element {

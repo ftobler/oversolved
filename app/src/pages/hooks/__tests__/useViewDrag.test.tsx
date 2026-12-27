@@ -106,7 +106,7 @@ describe('useViewDrag', () => {
     expect(preview).toHaveBeenCalledTimes(2)
 
     act(() => result.current.onDragEnd(true))
-    expect(result.current.family).toBeNull()
+    expect(result.current.views).toBeNull()
     expect(editTxnRef.current).toBeNull()
     expect(session.history().undo).toHaveLength(undoBefore + 1)
     expect(session.history().undo.at(-1)).toBe('move view')
@@ -246,11 +246,11 @@ describe('useViewDrag', () => {
 
     act(() => result.current.onDragStart('v1'))
     act(() => result.current.onDragMove([190, 200]))
-    expect(result.current.family).toEqual(['v1'])
+    expect(result.current.views).toEqual(['v1'])
     let cancelled = false
     act(() => { cancelled = result.current.cancel() })
     expect(cancelled).toBe(true)
-    expect(result.current.family).toBeNull()
+    expect(result.current.views).toBeNull()
     expect(editTxnRef.current).toBeNull()
     expect(session.history().undo).toHaveLength(undoBefore)
     expect(viewAt(session)).toEqual([160, 180])

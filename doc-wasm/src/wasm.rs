@@ -368,6 +368,11 @@ impl DrawingEngine {
         self.inner.reveal_hidden(view)
     }
 
+    #[wasm_bindgen(js_name = grab_shapes)]
+    pub fn grab_shapes(&mut self, id: &str) -> String {
+        self.inner.grab_shapes(id)
+    }
+
     #[wasm_bindgen(js_name = view_origin)]
     pub fn view_origin(&mut self, view: &str) -> String {
         self.inner.view_origin(view)

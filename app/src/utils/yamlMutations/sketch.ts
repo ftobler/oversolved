@@ -1,5 +1,6 @@
 import type { LinearAxis, Mutation, PartDoc } from '@/types/cad'
 import type { DragMember } from '@/types/drag'
+import { storedRimCount } from '@/utils/constraintOperands'
 import { warn, allFinite, findSketchFeature, pointDistanceZeroProblem, MutationRefusal } from './helpers'
 import { isConstraintKindName } from '@/wasm-kernel/codec'
 import { dimensionSizeProblem, entitySizeProblem } from '@/utils/entitySizeProblems'
@@ -226,7 +227,8 @@ export function applySetConstraintValue(
   // reducer deliberately does not print: both no-op the same seed, and a test
   // pins that the coincident case still warns. An expression is judged by its
   // constant value; a variable name defers to the solve.
-  const constraint = findSketchFeature(doc, featureId)?.constraints?.find(c => c.id === constraintId)
+  const sketch = findSketchFeature(doc, featureId)
+  const constraint = sketch?.constraints?.find(c => c.id === constraintId)
   if (constraint) {
     const evaluated = typeof value === 'string' ? evalExpr(value, {}) : value
     if (!Number.isNaN(evaluated)) {
@@ -237,7 +239,7 @@ export function applySetConstraintValue(
         return
       }
       const zeroProblem = isConstraintKindName(constraint.kind)
-        ? pointDistanceZeroProblem(constraint.kind, evaluated) : null
+        ? pointDistanceZeroProblem(constraint.kind, evaluated, storedRimCount(sketch, constraint)) : null
       const sizeProblem = zeroProblem === null ? dimensionSizeProblem(constraint.kind, evaluated) : null
       const problem = zeroProblem ?? sizeProblem
       if (problem !== null) {

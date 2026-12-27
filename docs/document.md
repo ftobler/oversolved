@@ -1364,13 +1364,13 @@ entity) and `{"external_xy": [x, y]}`. The app writes the string form.
 | `length` | Distance minus value |
 | `radius` | Radius minus value |
 | `diameter` | 2*radius minus value |
-| `line_distance` | Perpendicular distance minus value; between two lines also parallel |
+| `line_distance` | Perpendicular distance minus value, to the rim of a whole circle or arc; between two lines also parallel |
 | `normal` | Dot product of directions |
 | `parallel` | Cross product of directions |
 | `angle` | Angle between lines (deg) |
 | `tangent` | Line perpendicular to a circle/arc radius; circle/arc to circle/arc at a contact; circle/arc or spline to a spline at a pinned spline end |
 | `equal_length` | Length difference |
-| `point_distance` | Distance minus value |
+| `point_distance` | Distance minus value; a whole circle or arc is measured at its rim |
 | `point_distance_x` | X-component of point-to-point distance minus value |
 | `point_distance_y` | Y-component of point-to-point distance minus value |
 | `midpoint` | Point at midpoint of line |
@@ -1403,6 +1403,20 @@ operand names a key the target's current kind does not have (a `center` on a
 reported in `dropped_constraints`, with the key and the kind named, rather than
 bound to an arbitrary point. The row stays in the document, so a kind that
 returns to one with that key re-enables it.
+
+A `line_distance` needs one operand that names a whole line (`$l0`, not
+`$l0end`). A row without one is dropped and reported the same way: a distance
+without a line is a `point_distance`.
+
+In a distance a whole circle or arc (`$c0`) means its rim, an arc as its full
+circle; `$c0center` means the center. A `line_distance` runs from the line,
+extended, to the near rim. A `point_distance` measures the gap along the line
+through the centers, and its `sign` says how the two lie: +1 beside each other,
+-1 one inside the other (absent: as the geometry has it). A distance to a rim
+moves things before it resizes them: a radius changes only when moving is not
+enough, another constraint asks for it or its rim is dragged. `point_distance_x` and
+`point_distance_y` take points only, and no distance takes a whole ellipse or
+spline; such a row is dropped and reported.
 
 ## Query Syntax
 

@@ -1,10 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { DrawingEngineGroup } from '@/drawing/engine'
+import { GrabOutline } from './GrabOutline'
 import { viewGroupBounds, type SheetBounds } from './sheetBounds'
-
-/** How far a view's outline stands off its geometry, in sheet millimetres, so
- *  it scales with zoom like the paper. */
-export const VIEW_OUTLINE_MARGIN_MM = 5
 
 type ViewOutline = SheetBounds & { id: string }
 
@@ -18,17 +15,15 @@ function sameOutlines(a: readonly ViewOutline[], b: readonly ViewOutline[]): boo
 }
 
 /**
- * Thin boxes around whole views: solid around the hovered one, dashed around
- * the family a view drag belongs to. They live in the canvas overlay, so no
- * export ever contains them. The boxes are measured from the rendered groups,
- * so `groups` is a dependency: a drag preview re-renders a moved view and its
- * box follows in the same paint.
+ * The grab outline around whole views. The boxes are measured from the rendered
+ * groups, so `groups` is a dependency: a drag preview re-renders a moved view
+ * and its outline follows in the same paint.
  */
-export function ViewOutlines({ ids, dashed, groups, paperHeight }: {
+export function ViewOutlines({ ids, groups, paperHeight, mmPerPx }: {
   ids: readonly string[]
-  dashed: boolean
   groups: readonly DrawingEngineGroup[]
   paperHeight: number
+  mmPerPx: number
 }) {
   const layerRef = useRef<SVGGElement>(null)
   const [outlines, setOutlines] = useState<readonly ViewOutline[]>([])
@@ -44,21 +39,14 @@ export function ViewOutlines({ ids, dashed, groups, paperHeight }: {
   }, [ids, groups, paperHeight])
 
   return (
-    <g ref={layerRef} className="drawing-view-outlines">
+    <g ref={layerRef}>
       {outlines.map(({ id, minX, minY, maxX, maxY }) => (
-        <rect
+        <GrabOutline
           key={id}
-          className="drawing-view-outline"
-          data-view={id}
-          x={minX - VIEW_OUTLINE_MARGIN_MM}
-          y={paperHeight - maxY - VIEW_OUTLINE_MARGIN_MM}
-          width={maxX - minX + 2 * VIEW_OUTLINE_MARGIN_MM}
-          height={maxY - minY + 2 * VIEW_OUTLINE_MARGIN_MM}
-          fill="none"
-          strokeWidth={1}
-          strokeDasharray={dashed ? '4 3' : undefined}
-          vectorEffect="non-scaling-stroke"
-          pointerEvents="none"
+          name={id}
+          of={{ centre: [(minX + maxX) / 2, (minY + maxY) / 2], size: [maxX - minX, maxY - minY], angle: 0 }}
+          paperHeight={paperHeight}
+          mmPerPx={mmPerPx}
         />
       ))}
     </g>

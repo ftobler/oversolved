@@ -3,7 +3,7 @@
 import type { DimDiameterRender, LinearAxis, PartConstraint, Point, Sketch } from '@/types/cad'
 import { dimensionTargets, type DimensionPick } from '@/registry'
 import { canonicalLineDistanceTargets, isPointLikeEntityKind, parseTarget } from '@/utils/yamlMutations/helpers'
-import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
+import { computeConstraintRender, constraintRimGap } from '@/utils/geometry/geometryMapping'
 import { resolveDimPoints } from '@/utils/geometry/dimensionNaturalValue'
 
 export type PointDistanceKind = 'point_distance' | 'point_distance_x' | 'point_distance_y'
@@ -86,15 +86,24 @@ export function placedDimensionTargets(kind: string, picks: readonly DimensionPi
 export interface PlacedDimensionStyle {
   kind: string
   linearAxis?: LinearAxis
+  // Why the picks have no dimension on this geometry, as a sentence.
+  problem?: string
 }
+
+export const NO_RIM_GAP =
+  'These touch or cross, so there is no gap to dimension. Pick a center point to measure to the center instead.'
+export const POINT_AT_CENTER = 'The point is at the center, so dimension the radius instead.'
 
 /**
  * The kind and style a dimension takes once placed at `cursor`: a resolved
  * `point_distance` switches its kind by region of the points' box, a
  * `diameter` takes a linear axis by region of the circle's box, and every
  * other kind (or a missing cursor, or geometry that does not resolve) stays as
- * resolved. The live preview and the placement click both go through here, so
- * the ghost never shows a dimension the click would not insert.
+ * resolved. A whole circle or arc is measured the shortest way to its rim, so
+ * the cursor picks no axis there; two that share a centre take the difference
+ * of their radii, and where there is no gap the answer is a `problem`. The live
+ * preview and the placement click both go through here, so the ghost never shows
+ * a dimension the click would not insert.
  */
 export function placedDimensionStyle(
   kind: string,
@@ -104,6 +113,15 @@ export function placedDimensionStyle(
   cursor: Point | null | undefined,
   originLocal?: Point,
 ): PlacedDimensionStyle {
+  if ((kind === 'point_distance' || kind === 'line_distance') && targets.length >= 2) {
+    const c: PartConstraint = {
+      id: '__placement__', kind, a: parseTarget(targets[0], featureId), b: parseTarget(targets[1], featureId),
+    }
+    const rims = constraintRimGap(c, sketch, { originLocal })
+    if (rims?.concentric === 'rim') return { kind: 'radius_difference' }
+    if (rims?.concentric === 'point') return { kind, problem: POINT_AT_CENTER }
+    if (rims) return rims.open ? { kind } : { kind, problem: NO_RIM_GAP }
+  }
   if (!cursor) return { kind }
   if (kind === 'point_distance' && targets.length >= 2) {
     const pts = resolveDimPoints(kind, targets, sketch, featureId, originLocal)

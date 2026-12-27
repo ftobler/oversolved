@@ -17,6 +17,7 @@
 pub(crate) mod anchor;
 mod draw;
 mod extension;
+mod grab;
 mod infer;
 mod label;
 mod leader;
@@ -38,6 +39,8 @@ use crate::resolutions::ResolutionStore;
 
 pub use anchor::{AnchorGeometry, AnchorState, Line2};
 pub(crate) use draw::{arrow_points, body_shown, centre_mark, face_axis};
+pub(crate) use grab::note_box;
+pub use grab::{GrabPoint, GrabShapes, GrabSlot, TextBox};
 pub use infer::{infer_kind, InferredKind};
 pub(crate) use leader::leader_tip;
 pub use leader::{leader_anchor_at, LeaderAt};
@@ -53,7 +56,7 @@ pub use value::{effective_space, view_space, DimensionValue, Label, Measurement}
 
 pub(crate) use snap::dimension_geometry;
 pub(crate) use tool::outline_extreme;
-pub(crate) use value::lost_message;
+pub(crate) use value::{lost_message, INSERT_AGAIN};
 
 /// One dimension's three-valued render state. It is the same vocabulary the
 /// resolution states use: a pending dimension is grey, never a failure.
@@ -100,6 +103,8 @@ pub struct DimensionContext<'a> {
 /// the status card shows.
 pub struct DimensionOut {
     pub primitives: Vec<Primitive>,
+    /// What a drag can take hold of; absent when nothing is drawn.
+    pub grab: Option<GrabShapes>,
     pub status: DimensionStatus,
     pub message: Option<String>,
     /// An error no edit of the dimension can mend: its reference is gone.
@@ -126,24 +131,31 @@ pub(crate) fn mark_lost(primitives: &mut [Primitive]) {
 /// old number must never pass for a current one.
 pub fn dimension(context: &DimensionContext<'_>) -> DimensionOut {
     let value = value::measure(context);
-    let mut primitives = match (&value.label, &value.measurement, context.last) {
-        (Some(label), Some(measurement), _) => {
-            draw::dimension(context, label, measurement, value.elements)
-        }
+    let (drawn, swapped) = match (&value.label, &value.measurement, context.last) {
+        (Some(label), Some(measurement), _) => (
+            draw::dimension(context, label, measurement, value.elements),
+            value.swapped,
+        ),
         (_, _, Some(last)) => {
             let (label, measurement) = value::recall(context, last);
             // Lost, or pending until its projection and references are back:
             // the last state stores points, not the elements they lie on, so
             // the extension lines keep their gap to the points only.
-            draw::dimension(context, &label, &measurement, Default::default())
+            let drawn = draw::dimension(context, &label, &measurement, Default::default());
+            (drawn, last.swapped)
         }
-        _ => draw::placeholder(context),
+        _ => (draw::placeholder(context), false),
     };
+    let mut primitives = drawn.primitives;
     if value.status == DimensionStatus::Error {
         mark_lost(&mut primitives);
     }
     DimensionOut {
         primitives,
+        grab: drawn.text.map(|text| GrabShapes {
+            text,
+            points: grab::dimension_points(context.def, swapped, &drawn.sides),
+        }),
         measured: value::remember(context, &value),
         lost: value.lost,
         status: value.status,

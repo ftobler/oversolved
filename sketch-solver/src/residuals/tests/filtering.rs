@@ -373,6 +373,13 @@ fn dropped_constraints_are_flagged_on_the_wire() {
                 ab(e_ref(1, absent), e_ref(0, PointSelector::Xy)),
                 5.0,
             ),
+            // A point of the line is not the line: it must not be solved
+            // against the line that owns it.
+            cons_v(
+                ConstraintKind::LineDistance,
+                ab(e_ref(1, PointSelector::End), e_ref(0, PointSelector::Xy)),
+                5.0,
+            ),
             // A radius names a curve; a point has no radius slot.
             cons_v(ConstraintKind::Radius, vec![target(0, absent)], 1.0),
             // A stale entity index the host never revoked.
@@ -381,12 +388,13 @@ fn dropped_constraints_are_flagged_on_the_wire() {
     );
     let out = solve_sketch(&inp);
     let dropped = crate::CONSTRAINT_FLAG_DROPPED;
-    assert_eq!(out.constraint_flags.len(), 5);
+    assert_eq!(out.constraint_flags.len(), 6);
     assert_eq!(out.constraint_flags[0], dropped);
     assert_eq!(out.constraint_flags[1], dropped);
     assert_eq!(out.constraint_flags[2] & dropped, 0);
     assert_eq!(out.constraint_flags[3], dropped);
     assert_eq!(out.constraint_flags[4], dropped);
+    assert_eq!(out.constraint_flags[5], dropped);
 }
 
 #[test]

@@ -176,7 +176,7 @@ describeReal('a dimension follows its part (real OCC + doc-wasm)', () => {
     const lost = rows().find(row => row.id === 'd1')
     expect(lost?.status).toBe('error')
     expect(lost?.message)
-      .toBe('Dimension 1 in Base view 1 lost its reference. Delete it and insert a new one.')
+      .toBe('Dimension 1 in Base view 1 lost its reference. Drag its lost side to a new place, or delete it.')
     expect(rows().find(row => row.id === 'd2')?.status).toBe('ok')
     expect(values().d2).toBe(40)
     expect(values().d1).toBeUndefined()

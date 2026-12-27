@@ -9,6 +9,7 @@
 use export_2d::{Primitive, Style};
 use serde::Serialize;
 
+use crate::annotate::TextBox;
 use crate::doc::features::{DrawingFeature, LineOrientation, SectionEnds, SectionLine, Side};
 use crate::doc::DrawingDoc;
 use crate::layout::{view_ratio, Placement};
@@ -611,17 +612,25 @@ impl ViewLabel {
     /// Centred with the base-14 metrics, so a short `A-A` and a long name both
     /// sit over the view rather than over a fixed offset.
     pub fn primitive(&self, pick: Option<String>) -> Primitive {
-        let width = export_2d::text::width(&self.text, VIEW_LABEL_HEIGHT_MM);
         Primitive::Text {
-            at: [
-                self.centre[0] - width * 0.5,
-                self.centre[1] - VIEW_LABEL_HEIGHT_MM * 0.5,
-            ],
+            at: self.baseline(),
             height: VIEW_LABEL_HEIGHT_MM,
             text: self.text.clone(),
             angle: 0.0,
             style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize]).with_pick(pick),
         }
+    }
+
+    fn baseline(&self) -> [f64; 2] {
+        let width = export_2d::text::width(&self.text, VIEW_LABEL_HEIGHT_MM);
+        [
+            self.centre[0] - width * 0.5,
+            self.centre[1] - VIEW_LABEL_HEIGHT_MM * 0.5,
+        ]
+    }
+
+    pub(crate) fn text_box(&self) -> TextBox {
+        TextBox::level(self.baseline(), &self.text, VIEW_LABEL_HEIGHT_MM)
     }
 }
 

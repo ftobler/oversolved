@@ -231,18 +231,11 @@ fn a_note_leader_anchor_is_requested_with_its_view() {
     assert_eq!(anchors[0].instance, None);
 }
 
-/// The centre of a note's unpainted, draggable tip.
-fn tip_of(primitives: &[Primitive], id: &str) -> [f64; 2] {
-    let pick = format!("n:{id}:tip");
-    primitives
-        .iter()
-        .find_map(|primitive| match primitive {
-            Primitive::Circle { centre, style, .. } if style.pick.as_deref() == Some(&pick) => {
-                Some(*centre)
-            }
-            _ => None,
-        })
-        .expect("the note has a tip")
+/// Where a note's tip can be dragged from.
+fn tip_of(deriver: &Deriver, id: &str) -> [f64; 2] {
+    let shapes = deriver.model().grab_shapes(id).expect("the note is drawn");
+    assert_eq!(shapes.points.len(), 1, "the note has a tip");
+    shapes.points[0].at
 }
 
 type Segment = ([f64; 2], [f64; 2]);
@@ -260,10 +253,9 @@ fn leader_and_underline(deriver: &Deriver) -> (Segment, Segment) {
                 Some((*a, *b))
             }
             Primitive::Text { .. } => None,
-            // The symbol and the unpainted tip, asserted on their own.
-            Primitive::LwPolyline { style, .. } if style.pick.as_deref() == Some("n:n1") => None,
-            Primitive::Circle { style, .. }
-                if matches!(style.pick.as_deref(), Some("n:n1" | "n:n1:tip")) =>
+            // The symbol, asserted on its own.
+            Primitive::LwPolyline { style, .. } | Primitive::Circle { style, .. }
+                if style.pick.as_deref() == Some("n:n1") =>
             {
                 None
             }
@@ -432,11 +424,11 @@ fn an_unresolved_anchor_draws_the_text_only_and_reports_the_status() {
     let placement_tip = placement.to_sheet([0.0, 0.0]);
     let deriver = rendered(&doc, projection, resolutions);
     let notes = &deriver.model().views[0].notes;
-    // The text, the grabbable tip and the view's own label, but no line that
-    // claims a target.
-    assert_eq!(notes.primitives.len(), 3);
+    // The text and the view's own label, but no line that claims a target. The
+    // tip can still be dragged from where it was, which is the repair.
+    assert_eq!(notes.primitives.len(), 2);
     assert!(matches!(&notes.primitives[0], Primitive::Text { .. }));
-    assert_eq!(tip_of(&notes.primitives, "n1"), placement_tip);
+    assert_eq!(tip_of(&deriver, "n1"), placement_tip);
     assert_eq!(notes.reports[0].status, "error");
     assert_eq!(
         notes.reports[0].message.as_deref(),
@@ -529,7 +521,7 @@ fn a_free_tip_is_drawn_where_it_is_stored_and_requests_nothing() {
     let tip = view.placement.to_sheet([4.0, -3.0]);
     let (leader, _) = leader_and_underline(&deriver);
     assert_near(leader.0, tip);
-    assert_near(tip_of(&view.notes.primitives, "n1"), tip);
+    assert_near(tip_of(&deriver, "n1"), tip);
     assert_eq!(view.notes.reports[0].status, "ok");
 
     // A view-local tip follows its view.
@@ -578,16 +570,12 @@ fn a_sheet_note_draws_its_leader_and_a_text_draws_none() {
     assert_eq!(lines.len(), 2);
     assert_near(lines[0].0, [40.0, 30.0]);
     assert_near(lines[0].1, lines[1].0);
-    assert_near(tip_of(&sheet.primitives, "n1"), [40.0, 30.0]);
+    assert_near(tip_of(&deriver, "n1"), [40.0, 30.0]);
     assert!(lines_of("n:t1").is_empty());
 
     let info = |pick: &str| deriver.model().pick_info(pick).expect("the pick is known");
     assert_eq!(info("n:n1")["kind"], "note");
-    assert_eq!(info("n:n1:tip")["kind"], "note_tip");
-    assert_eq!(info("n:n1:tip")["feature"], "n1");
     assert_eq!(info("n:t1")["kind"], "text");
-    let svg = deriver.export_sheet("s1").expect("exports");
-    assert!(!svg.contains(":tip"), "no export draws the tip handle");
 }
 
 /// One leader dropped on a drawn element of the base view `v1`: the document
@@ -639,7 +627,7 @@ impl LeaderCase {
             "{:?}",
             notes.reports[0].message
         );
-        tip_of(&notes.primitives, "n1")
+        tip_of(&deriver, "n1")
     }
 
     /// Click a pick as the note tool does: the point the pick promises must be
@@ -1037,8 +1025,7 @@ fn hiding_lines_on_an_open_drawing_moves_a_tip_off_the_hidden_stretch() {
         let request = crate::render::projection_requests(&doc).remove(0);
         store.insert_decoded("v1", &request.key, GENERATION, case.projection.clone());
         deriver.update(&doc, &mut store, &resolutions);
-        let notes = &deriver.model().views[0].notes;
-        assert_near(tip_of(&notes.primitives, "n1"), case.sheet([x, 0.0]));
+        assert_near(tip_of(&deriver, "n1"), case.sheet([x, 0.0]));
     }
 }
 
@@ -1151,7 +1138,7 @@ fn a_leader_in_a_detail_view_lands_at_the_click_in_its_own_scale() {
         .find(|view| view.id == "d1")
         .expect("the detail draws");
     assert_eq!(view.notes.reports[0].status, "ok");
-    assert_near(tip_of(&view.notes.primitives, "n1"), click);
+    assert_near(tip_of(&deriver, "n1"), click);
 }
 
 #[test]

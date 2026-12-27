@@ -24,21 +24,21 @@ const RIGHT: usize = 8;
 const BOTTOM: usize = 1;
 const HOLE: usize = 12;
 
-fn fixture(name: &str) -> Projection {
+pub(super) fn fixture(name: &str) -> Projection {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/{name}.dvp"));
     let bytes =
         std::fs::read(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
     decode(&bytes).unwrap_or_else(|error| panic!("{name}: {error}"))
 }
 
-fn edge(projection: &Projection, index: usize, role: &str) -> Value {
+pub(super) fn edge(projection: &Projection, index: usize, role: &str) -> Value {
     let query = projection
         .edge_query(&projection.edges[index])
         .expect("the edge is named");
     json!({"ref": query, "role": role})
 }
 
-fn drawing(annotation: Value, orientation: &str) -> DrawingDoc {
+pub(super) fn drawing(annotation: Value, orientation: &str) -> DrawingDoc {
     let mut view = super::base_view_feature("v1", "@s1");
     view["base_view"]["orientation"] = json!({"named": orientation});
     serde_json::from_value(super::document(vec![
@@ -49,7 +49,7 @@ fn drawing(annotation: Value, orientation: &str) -> DrawingDoc {
     .expect("the drawing parses")
 }
 
-fn dimension(def: Value) -> Value {
+pub(super) fn dimension(def: Value) -> Value {
     let mut dimension = json!({"view": "@v1", "text_at": [12.0, -18.0]});
     for (key, value) in def.as_object().expect("the def is an object") {
         dimension[key] = value.clone();
@@ -67,7 +67,7 @@ fn width(projection: &Projection) -> Value {
     }))
 }
 
-fn edited(doc: &DrawingDoc, edit: impl FnOnce(&mut Value)) -> DrawingDoc {
+pub(super) fn edited(doc: &DrawingDoc, edit: impl FnOnce(&mut Value)) -> DrawingDoc {
     let mut value = serde_json::to_value(doc).expect("the document serialises");
     edit(&mut value);
     serde_json::from_value(value).expect("the edited document parses")
@@ -104,24 +104,57 @@ fn derive(
     projection: Option<&Projection>,
     status: ResolutionStatus,
 ) {
-    let mut store = ProjectionStore::default();
     let resolutions = projection.map_or_else(ResolutionStore::default, |projection| {
-        let request = crate::render::projection_requests(doc).remove(0);
-        store.insert_decoded("v1", &request.key, GENERATION, projection.clone());
         answers(projection, status)
     });
-    deriver.update(doc, &mut store, &resolutions);
+    derive_with(deriver, doc, projection, &resolutions);
 }
 
-fn good(deriver: &mut Deriver, doc: &DrawingDoc, projection: &Projection) {
+fn derive_with(
+    deriver: &mut Deriver,
+    doc: &DrawingDoc,
+    projection: Option<&Projection>,
+    resolutions: &ResolutionStore,
+) {
+    let mut store = ProjectionStore::default();
+    if let Some(projection) = projection {
+        let request = crate::render::projection_requests(doc).remove(0);
+        store.insert_decoded("v1", &request.key, GENERATION, projection.clone());
+    }
+    deriver.update(doc, &mut store, resolutions);
+}
+
+pub(super) fn good(deriver: &mut Deriver, doc: &DrawingDoc, projection: &Projection) {
     derive(deriver, doc, Some(projection), ResolutionStatus::Resolved);
 }
 
-fn lose(deriver: &mut Deriver, doc: &DrawingDoc, projection: &Projection) {
+pub(super) fn lose(deriver: &mut Deriver, doc: &DrawingDoc, projection: &Projection) {
     derive(deriver, doc, Some(projection), ResolutionStatus::Unresolved);
 }
 
-fn primitives(deriver: &Deriver) -> Vec<Primitive> {
+/// Lose the named elements alone; every other one still answers.
+pub(super) fn lose_only(
+    deriver: &mut Deriver,
+    doc: &DrawingDoc,
+    projection: &Projection,
+    gone: &[&str],
+) {
+    let mut resolutions = answers(projection, ResolutionStatus::Resolved);
+    resolutions.merge(
+        SOURCE,
+        GENERATION,
+        gone.iter().map(|query| ResolutionRow {
+            query: query.to_string(),
+            status: ResolutionStatus::Unresolved,
+            minted: None,
+            instance: None,
+            message: None,
+        }),
+    );
+    derive_with(deriver, doc, Some(projection), &resolutions);
+}
+
+pub(super) fn primitives(deriver: &Deriver) -> Vec<Primitive> {
     deriver.model().views[0].dimensions.primitives.clone()
 }
 
