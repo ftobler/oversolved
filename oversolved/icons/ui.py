@@ -92,6 +92,37 @@ def dimension_flip(ctx):
     half_arrow(-1)
 
 
+@icon("app/src/assets/icons/direction-reverse.svg")
+def direction_reverse(ctx):
+    """Reverse a length's direction: an arrow up beside an arrow down."""
+    head = px(7)
+    for x, tip, tail in ((0.32, 0.14, 0.74), (0.68, 0.86, 0.26)):
+        towards = math.copysign(1, tip - tail)
+        ctx.move_to(x, tail)
+        ctx.line_to(x, tip - towards * head / 2)
+        stroke(ctx, 1.5)
+        _arrowhead(ctx, x, tip, towards * 90, head)
+
+
+@icon("app/src/assets/icons/angle-add-90.svg")
+def angle_add_90(ctx):
+    """Add 90 degrees to an angle: a clockwise turn, its first half dotted."""
+    r = 0.34
+    base, tip = 38, 74
+    # The stroke stops inside the head, which lies along the arc's chord, so the
+    # tip stays sharp on so tight a curve.
+    ctx.arc(0.5, 0.5, r, math.radians(-112), math.radians(base + 6))
+    stroke(ctx, 1.5)
+    chord = 2 * r * math.sin(math.radians((tip - base) / 2))
+    x, y = 0.5 + r * math.cos(math.radians(tip)), 0.5 + r * math.sin(math.radians(tip))
+    _arrowhead(ctx, x, y, (base + tip) / 2 + 90, chord / math.cos(math.radians(30)))
+    # The dots carry the circle on from the head back to the start.
+    for deg in (106, 133, 160, 187, 214):
+        a = math.radians(deg)
+        ctx.arc(0.5 + r * math.cos(a), 0.5 + r * math.sin(a), px(1.0), 0, 2 * math.pi)
+        ctx.fill()
+
+
 @icon("app/src/assets/icons/bug-report.svg")
 def bug_report(ctx):
     """Icon for Report a bug: a beetle silhouette, so the card's white tint

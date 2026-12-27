@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { LengthUnit } from '@/types/cad'
 import { fieldAccessibleName, type Quantity } from '@/utils/fieldUnit'
 import { useWheelStep } from './useWheelStep'
@@ -20,6 +21,8 @@ interface WheelNumberInputProps {
   // Whether the box takes its row's spare width (a dialog field) or stays as
   // wide as its input (the n-gon side count in the toolbar).
   grow?: boolean
+  // One small button inside the box, after the unit (UnitBox).
+  action?: ReactNode
   style?: React.CSSProperties
   // The field's own validation; when provided and rejecting a candidate value
   // the wheel notch is swallowed (no commit) so the wheel holds at the boundary.
@@ -37,7 +40,7 @@ interface WheelNumberInputProps {
  *  is left alone. Commits through the caller's normal `onStep` path. */
 export function WheelNumberInput({
   value, ariaLabel, className = 'feature-field-input', placeholder, disabled, min, max, title,
-  quantity = 'none', lengthUnit = 'mm', grow = true, style, accept, onChange, onStep,
+  quantity = 'none', lengthUnit = 'mm', grow = true, action, style, accept, onChange, onStep,
   onBlur, onKeyDown, onPointerDown,
 }: WheelNumberInputProps) {
   const ref = useWheelStep({
@@ -47,7 +50,7 @@ export function WheelNumberInput({
     onStep,
   })
   return (
-    <UnitBox quantity={quantity} lengthUnit={lengthUnit} grow={grow}>
+    <UnitBox quantity={quantity} lengthUnit={lengthUnit} grow={grow} action={action}>
       <input
         ref={ref}
         type="number"

@@ -87,7 +87,8 @@ export const EXTRUDE_SCHEMA: FeatureEditorSchema = {
     { type: 'number', key: 'distance', label: 'Distance', default: DEFAULT_EXTRUDE_DISTANCE, quantity: 'length',
       // An absent termination is the blind default, so the distance stays for
       // a document that never wrote the key. A through_all cut stores none.
-      showWhen: (d) => (d.termination ?? 'blind') === 'blind', validate: positive },
+      showWhen: (d) => (d.termination ?? 'blind') === 'blind', validate: positive,
+      directionField: 'direction' },
     { type: 'number', key: 'taper', label: 'Taper', default: 0, quantity: 'angle',
       // A draft is only defined for a one-sided blind sweep: symmetric splits
       // the distance and the other terminations size their own tool. A twist

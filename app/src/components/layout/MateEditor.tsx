@@ -18,6 +18,7 @@
 
 import { useEffect, useState } from 'react'
 import removeIcon from '@/assets/icons/dialog-cancel.svg'
+import addQuarterTurnIcon from '@/assets/icons/angle-add-90.svg'
 import { Icon } from '@/components/shared/Icon'
 import { Switch } from '@/components/shared/Switch'
 import '@/components/sketch/PickChip.css'
@@ -275,7 +276,7 @@ export function MateEditor({
   }
 
   // Overflow cleans itself up: the +90 button steps forever and lands back in
-  // [0, 360), so three presses reach what a -90 button would have. Not used by
+  // [0, 360); shift-click steps back, so no second button is needed. Not used by
   // the free-text box's per-keystroke commit, which would
   // rewrite a leading '-' into 351 before the user could type the '90' after it.
   const commitAngle = (next: number) => {
@@ -340,45 +341,49 @@ export function MateEditor({
     if (param === 'angle') {
       const current = typeof mate.angle === 'number' ? mate.angle : 0
       return (
-        <div key={param} className="mate-param-angle">
-            <label className="feature-field-row">
-              <span className="feature-field-label">{MATE_PARAM_LABELS.angle}</span>
-              <WheelNumberInput
-                ariaLabel={MATE_PARAM_LABELS.angle}
-                value={angleText}
-                placeholder={mate.kind === 'rotating' ? 'free' : '0'}
-                quantity="angle"
-                onChange={raw => {
-                  setAngleText(raw)
-                  if (raw === '') { onUpdate({ angle: undefined }); return }
-                  const next = Number(raw)
-                  // Committed unnormalised so a negative stays typeable; the roll
-                  // residual wraps either way, so the document is never wrong in
-                  // between, only unnormalised. Garbage commits nothing and stays
-                  // on screen for the user to fix.
-                  if (Number.isFinite(next)) onUpdate({ angle: next })
-                }}
-                onStep={n => onUpdate({ angle: n })}
-                // Entry is finished: fold whatever was typed into [0, 360). 270
-                // and -90 name the same roll (mate_residuals.rs wraps the
-                // difference), so this is a display normalisation, not a change
-                // of pose.
-                onBlur={() => {
-                  if (angleText.trim() === '') return
-                  const typed = Number(angleText)
-                  if (!Number.isFinite(typed)) return
-                  const normalized = normalizeMateAngleDeg(typed)
-                  setAngleText(String(normalized))
-                  if (normalized !== typed) onUpdate({ angle: normalized })
-                }}
-              />
-            </label>
-          <div className="mate-angle-buttons">
-            <button type="button" onClick={() => commitAngle(current + 90)}>
-              +90&deg;
-            </button>
-          </div>
-        </div>
+        <label key={param} className="feature-field-row">
+          <span className="feature-field-label">{MATE_PARAM_LABELS.angle}</span>
+          <WheelNumberInput
+            action={
+              <button
+                type="button"
+                className="field-action-btn"
+                aria-label="Add 90 degrees"
+                title="Add 90°, shift-click subtracts 90°"
+                onClick={e => commitAngle(current + (e.shiftKey ? -90 : 90))}
+              >
+                <Icon src={addQuarterTurnIcon} />
+              </button>
+            }
+            ariaLabel={MATE_PARAM_LABELS.angle}
+            value={angleText}
+            placeholder={mate.kind === 'rotating' ? 'free' : '0'}
+            quantity="angle"
+            onChange={raw => {
+              setAngleText(raw)
+              if (raw === '') { onUpdate({ angle: undefined }); return }
+              const next = Number(raw)
+              // Committed unnormalised so a negative stays typeable; the roll
+              // residual wraps either way, so the document is never wrong in
+              // between, only unnormalised. Garbage commits nothing and stays
+              // on screen for the user to fix.
+              if (Number.isFinite(next)) onUpdate({ angle: next })
+            }}
+            onStep={n => onUpdate({ angle: n })}
+            // Entry is finished: fold whatever was typed into [0, 360). 270
+            // and -90 name the same roll (mate_residuals.rs wraps the
+            // difference), so this is a display normalisation, not a change
+            // of pose.
+            onBlur={() => {
+              if (angleText.trim() === '') return
+              const typed = Number(angleText)
+              if (!Number.isFinite(typed)) return
+              const normalized = normalizeMateAngleDeg(typed)
+              setAngleText(String(normalized))
+              if (normalized !== typed) onUpdate({ angle: normalized })
+            }}
+          />
+        </label>
       )
     }
     if (param === 'limit_min' || param === 'limit_max') {

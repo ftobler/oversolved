@@ -259,6 +259,51 @@
   pointer-events: none;
 }
 
+/* One small button inside the box, after the unit, for a step that belongs to
+   this value only (the Lit study's field action): 24px in the 28px field, so it
+   sits 2px in, and the unit and the value's text move left of it. */
+.field-unit-box--with-action {
+  --field-unit-slot: 53px;
+}
+
+.field-unit-box--with-action > .field-unit {
+  right: 30px;
+}
+
+.field-action-btn {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.field-action-btn .icon {
+  width: 17px;
+  height: 17px;
+}
+
+.field-action-btn:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+/* A toggle (reverse direction) that is on; a momentary step has no such state. */
+.field-action-btn[aria-pressed='true'] {
+  background: var(--select-bg);
+  color: var(--accent);
+}
+
 /* Reference B of an open mate editor wears the violet-blue token on its filled
    chip, matching the geometry highlight and orb (user, 2026-12-15). The fault
    fills in PickChip.css still win, so a stale or failed reference never borrows

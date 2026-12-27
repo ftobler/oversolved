@@ -39,6 +39,10 @@ export interface NumberFieldDef extends BaseFieldDef {
   // A unit word the document already carries, shown in the box when the
   // quantity has none of its own (a variable's free-form "mm" display hint).
   unitHint?: (data: SchemaData) => string | undefined
+  // The sibling Direction field this length runs along. The box then carries a
+  // button that swaps that field between normal and reverse; the number itself
+  // stays positive.
+  directionField?: string
   arrayField?: string
   arrayIndex?: number
   min?: number

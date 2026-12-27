@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { LengthUnit } from '@/types/cad'
 import { evalExpr } from '@/kernel/evalExpr'
 import { fieldAccessibleName, type Quantity } from '@/utils/fieldUnit'
@@ -40,6 +40,8 @@ interface ExpressionInputProps {
   // Whether this is a field that is deduced when empty, so clearing it writes
   // the clear rather than reverting to the stored value.
   deduced?: boolean
+  // One small button inside the box, after the unit (UnitBox).
+  action?: ReactNode
 }
 
 interface DraftState {
@@ -67,7 +69,7 @@ interface DraftState {
  *  slot as though empty were a valid expression. */
 export function ExpressionInput({
   value, onChange, context, laterVariables, validate, quantity = 'none', lengthUnit = 'mm',
-  unitHint, disabled, ariaLabel, placeholder, emptyValue, deduced = false,
+  unitHint, disabled, ariaLabel, placeholder, emptyValue, deduced = false, action,
 }: ExpressionInputProps) {
   // null = mirror external value; a held draft keeps the user's text.
   const [draft, setDraft] = useState<DraftState | null>(null)
@@ -136,7 +138,7 @@ export function ExpressionInput({
     <>
       {/* The box carries the unit in its own padding, so the eval readout still
           sits outside it. */}
-      <UnitBox quantity={quantity} lengthUnit={lengthUnit} label={unitHint}>
+      <UnitBox quantity={quantity} lengthUnit={lengthUnit} label={unitHint} action={action}>
         <input
           ref={wheelRef}
           type="text"

@@ -34,7 +34,7 @@ function renderEditor(m: MateFeatureDef, onUpdate = vi.fn()) {
 }
 
 const angleBox = () => screen.getByLabelText('Angle, degrees') as HTMLInputElement
-const plus90 = () => screen.getByRole('button', { name: /\+90/ })
+const plus90 = () => screen.getByRole('button', { name: 'Add 90 degrees' })
 
 describe('MateEditor angle buttons', () => {
   it('steps +90 forever, wrapping a full turn back to zero', () => {
@@ -48,12 +48,19 @@ describe('MateEditor angle buttons', () => {
     }
   })
 
-  it('offers stepping in one direction only', () => {
-    // Three presses of +90 reach everything a -90 button did, so the second
-    // button was sugar over the same onUpdate the box already writes.
+  it('sits inside the angle box, after the unit', () => {
     renderEditor(mate({ angle: 0 }))
-    expect(screen.queryByRole('button', { name: /-90/ })).toBeNull()
-    expect(plus90()).toBeTruthy()
+    const box = angleBox().closest('.field-unit-box')!
+    expect(box.classList.contains('field-unit-box--with-action')).toBe(true)
+    expect([...box.children].at(-2)!.textContent).toBe('deg')
+    expect(box.lastElementChild).toBe(plus90())
+  })
+
+  it('steps back on shift-click instead of having a second button', () => {
+    const { onUpdate } = renderEditor(mate({ angle: 0 }))
+    expect(angleBox().closest('.feature-field-row')!.querySelectorAll('button')).toHaveLength(1)
+    fireEvent.click(plus90(), { shiftKey: true })
+    expect(onUpdate).toHaveBeenCalledWith({ angle: 270 })
   })
 
   it('treats a mate with no authored angle as zero', () => {

@@ -280,9 +280,9 @@ describe('AssemblyEditor mate authoring (Stage 8)', () => {
     it('clicking +90 twice stores angle: 180', async () => {
       await renderWithMate('fixed')
       disarm()
-      fireEvent.click(screen.getByRole('button', { name: '+90°' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add 90 degrees' }))
       await tick()
-      fireEvent.click(screen.getByRole('button', { name: '+90°' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add 90 degrees' }))
       await tick()
       expect(mateDef().angle).toBe(180)
     })
@@ -293,7 +293,7 @@ describe('AssemblyEditor mate authoring (Stage 8)', () => {
       // wraps the target-to-measured difference, so 270 and -90 are one pose.
       await renderWithMate('fixed')
       disarm()
-      const plus90 = () => screen.getByRole('button', { name: '+90°' })
+      const plus90 = () => screen.getByRole('button', { name: 'Add 90 degrees' })
       for (const expected of [90, 180, 270, 0]) {
         fireEvent.click(plus90())
         await tick()

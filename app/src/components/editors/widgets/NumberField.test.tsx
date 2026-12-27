@@ -99,3 +99,33 @@ describe('NumberFieldWidget wheel step', () => {
     expect(onMutation).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('NumberFieldWidget direction shortcut', () => {
+  const distance: NumberFieldDef = {
+    type: 'number', key: 'distance', label: 'Distance', quantity: 'length', directionField: 'direction',
+  }
+  const renderWith = (data: Record<string, unknown>) => {
+    const onMutation = vi.fn()
+    render(<NumberFieldWidget field={distance} fid="e1" value={20} data={data} mutationType="set_extrude_field" onMutation={onMutation} />)
+    return onMutation
+  }
+  const button = () => screen.queryByRole('button', { name: 'Reverse direction' })
+
+  it.each([
+    [{}, 'false', 'reverse'],
+    [{ direction: 'normal' }, 'false', 'reverse'],
+    [{ direction: 'reverse' }, 'true', 'normal'],
+  ])('swaps the direction field and leaves the number alone: %j', (data, pressed, next) => {
+    const onMutation = renderWith(data)
+    expect(button()).toHaveAttribute('aria-pressed', pressed)
+    fireEvent.click(button()!)
+    expect(onMutation.mock.calls).toEqual([
+      [{ type: 'set_extrude_field', featureId: 'e1', field: 'direction', value: next }],
+    ])
+  })
+
+  it('is absent for a symmetric length, which has nothing to swap', () => {
+    renderWith({ direction: 'symmetric' })
+    expect(button()).toBeNull()
+  })
+})

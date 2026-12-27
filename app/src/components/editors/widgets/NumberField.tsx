@@ -1,4 +1,6 @@
 import type { Mutation } from '@/types/cad'
+import reverseIcon from '@/assets/icons/direction-reverse.svg'
+import { Icon } from '@/components/shared/Icon'
 import { ExpressionInput } from './ExpressionInput'
 import type { NumberFieldWidgetProps } from './fieldTypes'
 import { validateNumberFieldValue } from './numberFieldValidate'
@@ -15,6 +17,24 @@ export function NumberFieldWidget({
   const dv = showsPlaceholder ? '' : field.default ?? 0
   const emptyValue = deduced !== undefined && Number.isFinite(deduced) ? deduced : undefined
   const isArraySplice = field.arrayField != null && field.arrayIndex != null
+  // A shortcut to the Direction row, not a second state. A symmetric length has
+  // no direction to swap, so it offers no button.
+  const direction = field.directionField ? data?.[field.directionField] ?? 'normal' : undefined
+  const reversed = direction === 'reverse'
+  const reverseAction = (reversed || direction === 'normal') && (
+    <button
+      type="button"
+      className="field-action-btn"
+      aria-label="Reverse direction"
+      aria-pressed={reversed}
+      title="Reverse direction"
+      onClick={() => onMutation({
+        type: mutationType, featureId: fid, field: field.directionField, value: reversed ? 'normal' : 'reverse',
+      } as Mutation)}
+    >
+      <Icon src={reverseIcon} />
+    </button>
+  )
   return (
     <div className="feature-field-row">
       <span className="feature-field-label">{field.label}</span>
@@ -29,6 +49,7 @@ export function NumberFieldWidget({
         placeholder={isDeduced ? 'deduced' : field.placeholder}
         emptyValue={emptyValue}
         deduced={isDeduced}
+        action={reverseAction}
         validate={(v) => validateNumberFieldValue(field, v, data)}
         onChange={(v) => {
           if (v === null) {
