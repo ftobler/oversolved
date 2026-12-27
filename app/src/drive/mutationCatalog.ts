@@ -830,8 +830,10 @@ const CONSTRAINT_PART_OPERAND_NOTE =
 
 const CONSTRAINT_DUPLICATE_NOTE =
   'An exact duplicate of a stored row is refused before anything is written: same kind, same operands ' +
-  '(either order for a symmetric kind), same value and sign. A dimension with a different value is a ' +
-  'conflict, not a duplicate, so it is authored.'
+  '(either order for a symmetric kind), same value and sign. A driving row over a stored driven row is ' +
+  'the exception and is authored, because the driven row only measures; a driven-over-driven or ' +
+  'driving-over-driving duplicate is still refused. A dimension with a different value is a conflict, ' +
+  'not a duplicate, so it is authored.'
 
 // An angle's label can show the angle between the lines' direction vectors
 // (theta) or, in a supplement wedge, 180 - theta. The row stores the number
@@ -1005,15 +1007,21 @@ const FILLET_CORNERS_NOTE =
   'projected side is refused, as is a corner whose sides already meet tangentially. The material side is ' +
   'probed from the whole sketch profile unless `side` names it; a mixed construction/normal corner is ' +
   'refused, and the arc is construction only when both sides are. ' +
-  'A `length` dimension on a trimmed side measured the whole side, so it is replaced rather than left ' +
-  'stale: when the two perpendicular sides span exactly that value, the step writes the overall ' +
-  '`line_distance` between them (the rectangle keeps the size the user typed); otherwise it rewrites the ' +
-  'length to the remaining straight run. The step reply names both ids in `replacedConstraints`. An ' +
-  '`equal_length` whose two sides the trim leaves unequal becomes a `parallel` (or is dropped when they ' +
-  'were not parallel). The corner angle the joint coincident carried is restated: the matching ' +
-  'horizontal/vertical on the free side when the other side already names the axis, else an `angle` at ' +
-  'the measured direction angle. Every arc gets a `radius` dimension at the step radius, so a fully ' +
-  'constrained sketch stays fully constrained (the arcs introduce no free radius degree of freedom). ' +
+  'A driving `length` dimension on a trimmed side measured the whole side, so it is replaced rather ' +
+  'than left stale: when the two perpendicular sides span exactly that value, the step writes the ' +
+  'overall `line_distance` between them (the rectangle keeps the size the user typed); otherwise it ' +
+  'rewrites the length to the remaining straight run. A driven `length` row only measures and is left ' +
+  'in place to follow the trimmed side. The step reply names both ids in `replacedConstraints`. An ' +
+  '`equal_length` whose two sides the trim leaves unequal is dropped; it becomes a `parallel` when the ' +
+  'pair was parallel and the remaining constraints do not already fix their directions. A corner whose ' +
+  'remaining constraints do not hold its relative direction is restated: the matching horizontal/vertical ' +
+  'on the free side when the other side already names the axis, else an `angle` at the measured direction ' +
+  'angle. Parallel, valued `line_distance`, `angle`/`normal` and axis ties to an anchored line carry ' +
+  'direction, as does equal opposite-side inference in a simple closed four-line loop on the ' +
+  'parallelogram branch (a skewed quad included) or an equal pair with the other opposite pair parallel ' +
+  'and a perpendicular pair; equal_length alone does not, and driven or valueless rows carry nothing. ' +
+  'Every arc gets a `radius` dimension at the step radius, ' +
+  'so a fully constrained sketch stays fully constrained (the arcs introduce no free radius degree of freedom). ' +
   'The coincident joint between the two trimmed endpoints is consumed. A second coincident, a tangent ' +
   'between the sides, or a `fixed` or dimension that anchors a trimmed endpoint is refused by constraint ' +
   'id. Arc params are `[cx, cy, r, a0_deg, a1_deg]` and keep the CCW sweep. The step reply reports one ' +

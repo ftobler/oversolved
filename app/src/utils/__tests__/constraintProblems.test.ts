@@ -527,6 +527,36 @@ describe('duplicate constraint rows', () => {
     expect(addConstraintProblem(sketchAt(withValue), 'length', ['$ax'], 12)).toBeNull()
   })
 
+  const drivenDimension: PartConstraint = {
+    id: 'c_len_driven', kind: 'length', target: '$ax', value: 5, driven: true,
+  }
+  const drivingDimension: PartConstraint = {
+    id: 'c_len_driving', kind: 'length', target: '$ax', value: 5,
+  }
+
+  it('allows a driving dimension over a driven row', () => {
+    expect(duplicateConstraintOf([drivenDimension], 'sk1', 'length', ['$ax'], 5)).toBeNull()
+    expect(addConstraintProblem(sketchAt(withRows(drivenDimension)), 'length', ['$ax'], 5)).toBeNull()
+  })
+
+  it('refuses a driven dimension over a driven row', () => {
+    const problem = addConstraintProblem(
+      sketchAt(withRows(drivenDimension)), 'length', ['$ax'], 5, undefined, undefined, true,
+    )
+    expect(problem).toContain('length 1')
+    expect(duplicateConstraintOf(
+      [drivenDimension], 'sk1', 'length', ['$ax'], 5, undefined, true,
+    )?.id).toBe('c_len_driven')
+  })
+
+  it('refuses a driving dimension over a driving row', () => {
+    const problem = addConstraintProblem(sketchAt(withRows(drivingDimension)), 'length', ['$ax'], 5)
+    expect(problem).toContain('length 1')
+    expect(duplicateConstraintOf(
+      [drivingDimension], 'sk1', 'length', ['$ax'], 5,
+    )?.id).toBe('c_len_driving')
+  })
+
   it('matches a group row by member set, whatever the pick order', () => {
     const group: PartConstraint = { id: 'c_group', kind: 'group', refs: ['$ax', '$c1'] }
     expect(duplicateConstraintOf(

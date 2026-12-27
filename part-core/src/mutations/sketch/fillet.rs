@@ -3,11 +3,15 @@
 //!
 //! A port of `utils/yamlMutations/sketchFillet.ts`; the corner math is
 //! `fillet_geometry.rs`. Every corner is validated before the first write, and
-//! the constraint policy is the TypeScript one: the joint coincidents go, a
-//! side `length` becomes the overall size or the remaining straight run, an
-//! `equal_length` between differently trimmed sides becomes a `parallel` (or
-//! goes), and a corner whose angle the shared vertex carried gets an axis or
-//! `angle` constraint back. Every new arc carries a `radius`.
+//! this reducer owns the direction policy: the TypeScript planner stays for
+//! validation and the drive value rule. The joint coincidents go, a driving
+//! side `length` becomes the overall size or the remaining straight run (a
+//! driven length stays and measures the trimmed side), a
+//! differently trimmed `equal_length` becomes a `parallel` only when the pair
+//! was parallel and the remaining constraints do not already fix their
+//! directions (or goes), and a corner whose remaining constraints do not hold
+//! its relative direction gets an axis or `angle` constraint back. Every new
+//! arc carries a `radius`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -86,6 +90,604 @@ fn constraint_refs(c: &Map<String, Value>) -> Vec<&Value> {
         refs.push(circle);
     }
     refs
+}
+
+fn whole_entity_ref(reference: Option<&Value>, entity_ids: &BTreeSet<String>) -> Option<String> {
+    let id = reference?.as_str()?.strip_prefix('$')?;
+    entity_ids.contains(id).then(|| id.to_string())
+}
+
+fn vertex_ref_parts(
+    reference: Option<&Value>,
+    entity_ids: &BTreeSet<String>,
+) -> Option<(String, &'static str)> {
+    let bare = reference?.as_str()?.strip_prefix('$')?;
+    for key in ["start", "end"] {
+        if let Some(id) = bare.strip_suffix(key) {
+            if entity_ids.contains(id) {
+                return Some((id.to_string(), key));
+            }
+        }
+    }
+    None
+}
+
+fn constraint_whole_lines(c: &Map<String, Value>, line_ids: &BTreeSet<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for reference in constraint_refs(c) {
+        if let Some(id) = whole_entity_ref(Some(reference), line_ids) {
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    out
+}
+
+fn whole_line_operand(
+    c: &Map<String, Value>,
+    field: &str,
+    line_ids: &BTreeSet<String>,
+) -> Option<String> {
+    whole_entity_ref(c.get(field), line_ids)
+}
+
+/// The lines a horizontal or vertical constraint anchors. Besides the whole
+/// line `target` form, the same kind can name both endpoints of one line.
+fn axis_anchor_lines(c: &Map<String, Value>, line_ids: &BTreeSet<String>) -> Vec<String> {
+    if let Some(id) = whole_entity_ref(c.get("target"), line_ids) {
+        return vec![id];
+    }
+    if let (Some(a), Some(b)) = (c.get("a"), c.get("b")) {
+        if let (Some((la, ka)), Some((lb, kb))) = (
+            vertex_ref_parts(Some(a), line_ids),
+            vertex_ref_parts(Some(b), line_ids),
+        ) {
+            if la == lb && ka != kb {
+                return vec![la];
+            }
+        }
+    }
+    constraint_whole_lines(c, line_ids)
+}
+
+/// The direction relations that remain after a fillet step. A line is directed
+/// when its component reaches a line with an absolute direction of its own (an
+/// axis constraint, or a fixed line), directly or through line-to-line
+/// direction ties. `equal_length` carries no direction on its own; a closed
+/// four-side loop can turn its equal opposite pairs into parallel ties.
+#[derive(Default)]
+struct DirectionGraph {
+    adjacent: BTreeMap<String, BTreeSet<String>>,
+    relative_adjacent: BTreeMap<String, BTreeSet<String>>,
+    parallel_adjacent: BTreeMap<String, BTreeSet<String>>,
+    perpendicular_adjacent: BTreeMap<String, BTreeSet<String>>,
+    anchors: BTreeMap<String, Option<&'static str>>,
+}
+
+impl DirectionGraph {
+    fn connect(&mut self, a: &str, b: &str, relative: bool, parallel: bool) {
+        if a == b {
+            return;
+        }
+        self.adjacent
+            .entry(a.to_string())
+            .or_default()
+            .insert(b.to_string());
+        self.adjacent
+            .entry(b.to_string())
+            .or_default()
+            .insert(a.to_string());
+        if relative {
+            self.relative_adjacent
+                .entry(a.to_string())
+                .or_default()
+                .insert(b.to_string());
+            self.relative_adjacent
+                .entry(b.to_string())
+                .or_default()
+                .insert(a.to_string());
+        }
+        if parallel {
+            self.parallel_adjacent
+                .entry(a.to_string())
+                .or_default()
+                .insert(b.to_string());
+            self.parallel_adjacent
+                .entry(b.to_string())
+                .or_default()
+                .insert(a.to_string());
+        }
+    }
+
+    fn connect_perpendicular(&mut self, a: &str, b: &str) {
+        if a == b {
+            return;
+        }
+        self.perpendicular_adjacent
+            .entry(a.to_string())
+            .or_default()
+            .insert(b.to_string());
+        self.perpendicular_adjacent
+            .entry(b.to_string())
+            .or_default()
+            .insert(a.to_string());
+    }
+
+    fn anchor(&mut self, id: &str, axis: Option<&'static str>) {
+        self.anchors
+            .entry(id.to_string())
+            .and_modify(|existing| {
+                if existing.is_none() && axis.is_some() {
+                    *existing = axis;
+                }
+            })
+            .or_insert(axis);
+    }
+
+    fn component_in(
+        &self,
+        adjacency: &BTreeMap<String, BTreeSet<String>>,
+        start: &str,
+    ) -> (BTreeSet<String>, bool) {
+        let mut seen = BTreeSet::new();
+        let mut stack = vec![start.to_string()];
+        let mut anchored = false;
+        while let Some(id) = stack.pop() {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            if self.anchors.contains_key(&id) {
+                anchored = true;
+            }
+            if let Some(neighbours) = adjacency.get(&id) {
+                for neighbour in neighbours {
+                    if !seen.contains(neighbour) {
+                        stack.push(neighbour.clone());
+                    }
+                }
+            }
+        }
+        (seen, anchored)
+    }
+
+    fn component(&self, start: &str) -> (BTreeSet<String>, bool) {
+        self.component_in(&self.adjacent, start)
+    }
+
+    fn parallel_component(&self, start: &str) -> BTreeSet<String> {
+        self.component_in(&self.parallel_adjacent, start).0
+    }
+
+    /// Directed means the component reaches a line with an absolute direction
+    /// of its own (`fixed` or an axis constraint).
+    fn is_directed(&self, id: &str) -> bool {
+        self.component(id).1
+    }
+
+    /// Whether the two sides' relative direction is already fixed: either both
+    /// are directed, or a relative-direction tie joins them.
+    fn related(&self, a: &str, b: &str) -> bool {
+        if a == b {
+            return true;
+        }
+        if self.is_directed(a) && self.is_directed(b) {
+            return true;
+        }
+        self.component_in(&self.relative_adjacent, a).0.contains(b)
+    }
+
+    fn parallel_tied(&self, a: &str, b: &str) -> bool {
+        if a == b {
+            return true;
+        }
+        if self.parallel_component(a).contains(b) {
+            return true;
+        }
+        matches!(
+            (self.axis_kind(a), self.axis_kind(b)),
+            (Some(left), Some(right)) if left == right
+        )
+    }
+
+    fn perpendicular(&self, a: &str, b: &str) -> bool {
+        if a == b {
+            return false;
+        }
+        if let (Some(left), Some(right)) = (self.axis_kind(a), self.axis_kind(b)) {
+            if left != right {
+                return true;
+            }
+        }
+        let right_parallel = self.parallel_component(b);
+        for id in self.parallel_component(a) {
+            if let Some(neighbours) = self.perpendicular_adjacent.get(&id) {
+                if neighbours
+                    .iter()
+                    .any(|other| right_parallel.contains(other))
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn axis_kind(&self, start: &str) -> Option<&'static str> {
+        let mut seen = BTreeSet::new();
+        let mut stack = vec![start.to_string()];
+        let mut axis = None;
+        while let Some(id) = stack.pop() {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            if let Some(Some(kind)) = self.anchors.get(&id).copied() {
+                match axis {
+                    None => axis = Some(kind),
+                    Some(existing) if existing == kind => {}
+                    Some(_) => return None,
+                }
+            }
+            if let Some(neighbours) = self.parallel_adjacent.get(&id) {
+                for neighbour in neighbours {
+                    if !seen.contains(neighbour) {
+                        stack.push(neighbour.clone());
+                    }
+                }
+            }
+        }
+        axis
+    }
+}
+
+fn angle_is_right_angle(c: &Map<String, Value>) -> bool {
+    c.get("value")
+        .and_then(Value::as_f64)
+        .is_some_and(|value| (value - 90.0).abs() <= 1e-6)
+}
+
+/// Whether a stored directional dimension has a value the solver would read.
+/// A valueless `angle` or `line_distance` emits no residual row, so it holds no
+/// direction relation either.
+fn constraint_has_value(c: &Map<String, Value>) -> bool {
+    match c.get("value") {
+        Some(Value::Number(number)) => number.as_f64().is_some_and(f64::is_finite),
+        Some(Value::String(_)) => true,
+        _ => false,
+    }
+}
+
+fn direction_graph(
+    view: &SketchView,
+    line_ids: &BTreeSet<String>,
+    removed: &BTreeSet<String>,
+) -> DirectionGraph {
+    let mut graph = DirectionGraph::default();
+    for c in view.constraint_rows() {
+        // A driven row measures and is not sent to the solver; it drives nothing.
+        if removed.contains(&constraint_id(c)) || c.get("driven") == Some(&Value::Bool(true)) {
+            continue;
+        }
+        let Some(kind) = c.get("kind").and_then(Value::as_str) else {
+            continue;
+        };
+        match kind {
+            "horizontal" | "vertical" => {
+                let axis = Some(if kind == "horizontal" {
+                    "horizontal"
+                } else {
+                    "vertical"
+                });
+                for id in axis_anchor_lines(c, line_ids) {
+                    graph.anchor(&id, axis);
+                }
+            }
+            "fixed" => {
+                for id in constraint_whole_lines(c, line_ids) {
+                    graph.anchor(&id, None);
+                }
+            }
+            "parallel" | "colinear" => {
+                let Some(a) = whole_line_operand(c, "a", line_ids) else {
+                    continue;
+                };
+                let Some(b) = whole_line_operand(c, "b", line_ids) else {
+                    continue;
+                };
+                graph.connect(&a, &b, true, true);
+            }
+            "line_distance" if constraint_has_value(c) => {
+                let Some(a) = whole_line_operand(c, "a", line_ids) else {
+                    continue;
+                };
+                let Some(b) = whole_line_operand(c, "b", line_ids) else {
+                    continue;
+                };
+                graph.connect(&a, &b, true, true);
+            }
+            "normal" => {
+                let Some(a) = whole_line_operand(c, "a", line_ids) else {
+                    continue;
+                };
+                let Some(b) = whole_line_operand(c, "b", line_ids) else {
+                    continue;
+                };
+                graph.connect(&a, &b, true, false);
+                graph.connect_perpendicular(&a, &b);
+            }
+            "angle" if constraint_has_value(c) => {
+                let Some(a) = whole_line_operand(c, "a", line_ids) else {
+                    continue;
+                };
+                let Some(b) = whole_line_operand(c, "b", line_ids) else {
+                    continue;
+                };
+                graph.connect(&a, &b, true, false);
+                if angle_is_right_angle(c) {
+                    graph.connect_perpendicular(&a, &b);
+                }
+            }
+            _ => {}
+        }
+    }
+    graph
+}
+
+fn pair_key_tuple(a: &str, b: &str) -> (String, String) {
+    if a <= b {
+        (a.to_string(), b.to_string())
+    } else {
+        (b.to_string(), a.to_string())
+    }
+}
+
+/// A line's corner neighbours, each paired with the endpoint of this line where
+/// the two meet. Only these endpoint-keyed links prove a closed four-side loop.
+type EndpointAdjacency = BTreeMap<String, BTreeSet<(String, &'static str)>>;
+
+fn endpoint_key(key: &str) -> &'static str {
+    if key == "start" {
+        "start"
+    } else {
+        "end"
+    }
+}
+
+fn link_endpoint(adjacency: &mut EndpointAdjacency, a: &str, a_end: &str, b: &str, b_end: &str) {
+    if a == b {
+        return;
+    }
+    let a_end = endpoint_key(a_end);
+    let b_end = endpoint_key(b_end);
+    adjacency
+        .entry(a.to_string())
+        .or_default()
+        .insert((b.to_string(), a_end));
+    adjacency
+        .entry(b.to_string())
+        .or_default()
+        .insert((a.to_string(), b_end));
+}
+
+/// The endpoints at which a line meets its two expected cycle neighbours, when
+/// the line has exactly those two neighbour links at two different endpoints.
+fn cycle_endpoints<'a>(
+    adjacency: &'a EndpointAdjacency,
+    line: &str,
+    first: &str,
+    second: &str,
+) -> Option<(&'a str, &'a str)> {
+    let links = adjacency.get(line)?;
+    if links.len() != 2 {
+        return None;
+    }
+    let mut found: [Option<&'a str>; 2] = [None, None];
+    for (neighbour, endpoint) in links {
+        let slot = if neighbour.as_str() == first {
+            0
+        } else if neighbour.as_str() == second {
+            1
+        } else {
+            return None;
+        };
+        if found[slot].is_some() {
+            return None;
+        }
+        found[slot] = Some(*endpoint);
+    }
+    let (first_end, second_end) = (found[0]?, found[1]?);
+    (first_end != second_end).then_some((first_end, second_end))
+}
+
+/// Whether the four lines form a simple 4-cycle `a-b-c-d-a`: each has exactly
+/// its two cycle neighbours, and those attach at its two different endpoints.
+fn simple_four_cycle(adjacency: &EndpointAdjacency, a: &str, b: &str, c: &str, d: &str) -> bool {
+    if a == b || a == c || a == d || b == c || b == d || c == d {
+        return false;
+    }
+    cycle_endpoints(adjacency, a, b, d).is_some()
+        && cycle_endpoints(adjacency, c, b, d).is_some()
+        && cycle_endpoints(adjacency, b, a, c).is_some()
+        && cycle_endpoints(adjacency, d, a, c).is_some()
+}
+
+/// Which lines meet at a corner, directly or through a fillet arc, keyed by the
+/// endpoint at which each side meets the neighbour. Existing line-line joints,
+/// previously rounded corners (an arc joined to two distinct endpoints of two
+/// lines), and the corners this step rounds all link their two sides.
+fn line_corner_adjacency(
+    view: &SketchView,
+    line_ids: &BTreeSet<String>,
+    arc_ids: &BTreeSet<String>,
+    removed: &BTreeSet<String>,
+    planned: &[PlannedCorner],
+) -> EndpointAdjacency {
+    let mut adjacency: EndpointAdjacency = BTreeMap::new();
+    let mut arc_lines: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut arc_ends: BTreeMap<String, BTreeMap<String, (&'static str, &'static str)>> =
+        BTreeMap::new();
+    for c in view.constraint_rows() {
+        if removed.contains(&constraint_id(c)) || c.get("driven") == Some(&Value::Bool(true)) {
+            continue;
+        }
+        if kind_is(c, "coincident") {
+            let (Some(a), Some(b)) = (c.get("a"), c.get("b")) else {
+                continue;
+            };
+            let a_line = vertex_ref_parts(Some(a), line_ids);
+            let b_line = vertex_ref_parts(Some(b), line_ids);
+            if let (Some((left, left_end)), Some((right, right_end))) = (&a_line, &b_line) {
+                link_endpoint(&mut adjacency, left, left_end, right, right_end);
+                continue;
+            }
+            let a_arc = vertex_ref_parts(Some(a), arc_ids);
+            let b_arc = vertex_ref_parts(Some(b), arc_ids);
+            if let (Some((line, line_end)), Some((arc, arc_end))) = (&a_line, &b_arc) {
+                arc_lines
+                    .entry(arc.clone())
+                    .or_default()
+                    .insert(line.clone());
+                arc_ends
+                    .entry(arc.clone())
+                    .or_default()
+                    .insert(line.clone(), (*line_end, *arc_end));
+            } else if let (Some((arc, arc_end)), Some((line, line_end))) = (&a_arc, &b_line) {
+                arc_lines
+                    .entry(arc.clone())
+                    .or_default()
+                    .insert(line.clone());
+                arc_ends
+                    .entry(arc.clone())
+                    .or_default()
+                    .insert(line.clone(), (*line_end, *arc_end));
+            }
+        } else if kind_is(c, "tangent") {
+            let mut line = None;
+            let mut arc = None;
+            for reference in constraint_refs(c) {
+                if line.is_none() {
+                    if let Some(id) = whole_entity_ref(Some(reference), line_ids) {
+                        line = Some(id);
+                        continue;
+                    }
+                }
+                if arc.is_none() {
+                    if let Some(id) = whole_entity_ref(Some(reference), arc_ids) {
+                        arc = Some(id);
+                    }
+                }
+            }
+            if let (Some(line), Some(arc)) = (line, arc) {
+                arc_lines.entry(arc).or_default().insert(line);
+            }
+        }
+    }
+    for (arc, lines) in &arc_lines {
+        if lines.len() != 2 {
+            continue;
+        }
+        let mut sides = lines.iter();
+        let (Some(left), Some(right)) = (sides.next(), sides.next()) else {
+            continue;
+        };
+        let ends = arc_ends.get(arc);
+        let (Some((left_end, left_arc_end)), Some((right_end, right_arc_end))) = (
+            ends.and_then(|map| map.get(left)).copied(),
+            ends.and_then(|map| map.get(right)).copied(),
+        ) else {
+            continue;
+        };
+        if left_arc_end != right_arc_end {
+            link_endpoint(&mut adjacency, left, left_end, right, right_end);
+        }
+    }
+    for corner in planned {
+        let g = &corner.geometry;
+        if line_ids.contains(&g.a) && line_ids.contains(&g.b) {
+            link_endpoint(&mut adjacency, &g.a, &g.a_vertex, &g.b, &g.b_vertex);
+        }
+    }
+    adjacency
+}
+
+fn geometry_parallel(a: &str, b: &str, line_dirs: &BTreeMap<String, Point>) -> bool {
+    match (line_dirs.get(a), line_dirs.get(b)) {
+        (Some(a), Some(b)) => cross(*a, *b).abs() <= PARALLEL_TOL,
+        _ => false,
+    }
+}
+
+/// Equal lengths give no direction by themselves. In a closed four-side loop
+/// they do when the loop is a parallelogram: both opposite pairs equal length
+/// on the parallelogram branch of the current geometry, or one opposite pair
+/// equal length while the other is parallel and a side of each pair is known
+/// perpendicular to a side of the other. Then the equal pair is a parallel tie
+/// for direction inference.
+fn infer_equal_length_directions(
+    graph: &mut DirectionGraph,
+    equal_pairs: &BTreeSet<(String, String)>,
+    adjacency: &EndpointAdjacency,
+    line_dirs: &BTreeMap<String, Point>,
+) {
+    if equal_pairs.is_empty() {
+        return;
+    }
+    loop {
+        let mut inferred: Vec<(String, String)> = Vec::new();
+        let pairs: Vec<(String, String)> = equal_pairs.iter().cloned().collect();
+        for (a, c) in &pairs {
+            let (Some(a_next), Some(c_next)) = (adjacency.get(a), adjacency.get(c)) else {
+                continue;
+            };
+            let a_neighbours: BTreeSet<&str> = a_next.iter().map(|(id, _)| id.as_str()).collect();
+            let c_neighbours: BTreeSet<&str> = c_next.iter().map(|(id, _)| id.as_str()).collect();
+            let common: Vec<&str> = a_neighbours.intersection(&c_neighbours).copied().collect();
+            for i in 0..common.len() {
+                for j in (i + 1)..common.len() {
+                    let (b, d) = (common[i], common[j]);
+                    if b == a || b == c || d == a || d == c || b == d {
+                        continue;
+                    }
+                    if !simple_four_cycle(adjacency, a, b, c, d) {
+                        continue;
+                    }
+                    let other = pair_key_tuple(b, d);
+                    let other_equal = equal_pairs.contains(&other);
+                    let other_parallel = graph.parallel_tied(b, d);
+                    let this_parallel = graph.parallel_tied(a, c);
+                    let perpendicular = graph.perpendicular(a, b)
+                        || graph.perpendicular(a, d)
+                        || graph.perpendicular(c, b)
+                        || graph.perpendicular(c, d);
+                    if other_equal {
+                        // Equal opposite sides alone do not say which branch
+                        // the loop is on; a crossed bow-tie also has equal
+                        // opposite pairs. Infer only when the current geometry
+                        // is already a parallelogram.
+                        if geometry_parallel(a, c, line_dirs) && geometry_parallel(b, d, line_dirs)
+                        {
+                            if !this_parallel {
+                                inferred.push(pair_key_tuple(a, c));
+                            }
+                            if !other_parallel {
+                                inferred.push(other);
+                            }
+                        }
+                    } else if other_parallel && perpendicular && !this_parallel {
+                        inferred.push(pair_key_tuple(a, c));
+                    }
+                }
+            }
+        }
+        if inferred.is_empty() {
+            break;
+        }
+        for (left, right) in inferred {
+            if !graph.parallel_tied(&left, &right) {
+                graph.connect(&left, &right, true, true);
+            }
+        }
+    }
 }
 
 fn touches_entity(c: &Map<String, Value>, entity_id: &str) -> bool {
@@ -258,42 +860,6 @@ fn trim_total(side_id: &str, corners: &[PlannedCorner]) -> f64 {
         }
     }
     total
-}
-
-const DIRECTION_KINDS: [&str; 6] = [
-    "horizontal",
-    "vertical",
-    "angle",
-    "parallel",
-    "normal",
-    "colinear",
-];
-
-fn has_direction_constraint(view: &SketchView, entity_id: &str) -> bool {
-    view.constraint_rows().any(|c| {
-        c.get("kind")
-            .and_then(Value::as_str)
-            .is_some_and(|kind| DIRECTION_KINDS.contains(&kind))
-            && touches_entity(c, entity_id)
-    })
-}
-
-fn axis_constraint_kind(
-    view: &SketchView,
-    added_axis: &BTreeMap<String, &'static str>,
-    entity_id: &str,
-) -> Option<&'static str> {
-    if let Some(added) = added_axis.get(entity_id) {
-        return Some(added);
-    }
-    for c in view.constraint_rows() {
-        for axis in ["horizontal", "vertical"] {
-            if kind_is(c, axis) && touches_entity(c, entity_id) {
-                return Some(axis);
-            }
-        }
-    }
-    None
 }
 
 /// `directionAngle`: the solver's unsigned angle between the stored
@@ -473,16 +1039,19 @@ pub(crate) fn plan_fillet_corners(
     let mut remove_constraint_ids = Vec::new();
     let mut add_constraints = Vec::new();
     let mut used_pairs = BTreeSet::new();
-    let mut planned_parallel: BTreeSet<String> = BTreeSet::new();
 
-    // A `length` measured the side before the trim: replace it with what the
-    // user meant.
+    // A driving `length` measured the side before the trim: replace it with
+    // what the user meant. A driven row only measures, so it stays in place
+    // and follows the shortened side from the solved geometry.
     let mut sorted_sides = trimmed_sides.clone();
     sorted_sides.sort();
     let no_neighbours = BTreeSet::new();
     for id in &sorted_sides {
         for dimension in view.constraint_rows() {
-            if !kind_is(dimension, "length") || !dimension.contains_key("value") {
+            if !kind_is(dimension, "length")
+                || !dimension.contains_key("value")
+                || dimension.get("driven") == Some(&Value::Bool(true))
+            {
                 continue;
             }
             if !touches_entity(dimension, id) {
@@ -553,128 +1122,142 @@ pub(crate) fn plan_fillet_corners(
     }
 
     // An `equal_length` between differently trimmed sides keeps its direction
-    // as a `parallel` when the pair was parallel, and is dropped either way.
+    // as a `parallel` when the pair was parallel and no remaining tie already
+    // fixes their directions, and is dropped either way.
     let trim_total_by_id: BTreeMap<&str, f64> = trimmed_sides
         .iter()
         .map(|id| (id.as_str(), trim_total(id, &planned)))
         .collect();
+    let equal_length_lines = |c: &Map<String, Value>| -> Option<(String, String)> {
+        let a = c.get("a").and_then(Value::as_str)?.strip_prefix('$')?;
+        let b = c.get("b").and_then(Value::as_str)?.strip_prefix('$')?;
+        Some((a.to_string(), b.to_string()))
+    };
+    let line_ids: BTreeSet<String> = view
+        .entities
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|row| kind_is(row, "line"))
+        .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    let arc_ids: BTreeSet<String> = view
+        .entities
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|row| kind_is(row, "arc"))
+        .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    let mut broken_equal_ids = BTreeSet::new();
     for c in view.constraint_rows() {
-        if !kind_is(c, "equal_length") {
+        if !kind_is(c, "equal_length") || c.get("driven") == Some(&Value::Bool(true)) {
             continue;
         }
-        let (Some(a), Some(b)) = (
-            c.get("a").and_then(Value::as_str),
-            c.get("b").and_then(Value::as_str),
-        ) else {
+        let Some((left_id, right_id)) = equal_length_lines(c) else {
             continue;
         };
-        let (Some(left_id), Some(right_id)) = (a.strip_prefix('$'), b.strip_prefix('$')) else {
-            continue;
-        };
-        let left = trim_total_by_id.get(left_id).copied();
-        let right = trim_total_by_id.get(right_id).copied();
+        let left = trim_total_by_id.get(left_id.as_str()).copied();
+        let right = trim_total_by_id.get(right_id.as_str()).copied();
         if left.is_none() && right.is_none() {
             continue;
         }
         if (left.unwrap_or(0.0) - right.unwrap_or(0.0)).abs() <= 1e-6 {
             continue;
         }
+        broken_equal_ids.insert(constraint_id(c));
+    }
+    let mut graph = direction_graph(view, &line_ids, &broken_equal_ids);
+    for c in view.constraint_rows() {
+        if !kind_is(c, "equal_length") || !broken_equal_ids.contains(&constraint_id(c)) {
+            continue;
+        }
+        let Some((left_id, right_id)) = equal_length_lines(c) else {
+            continue;
+        };
         remove_constraint_ids.push(constraint_id(c));
-        let both_directed =
-            has_direction_constraint(view, left_id) && has_direction_constraint(view, right_id);
-        if let (false, Some(la), Some(lb)) =
-            (both_directed, line_by_id(left_id), line_by_id(right_id))
-        {
-            if cross(la.dir, lb.dir).abs() <= PARALLEL_TOL {
-                planned_parallel.insert(left_id.to_string());
-                planned_parallel.insert(right_id.to_string());
-                add_constraints.push(FilletConstraint::new(
-                    "parallel",
-                    vec![
-                        format!("entity:{fid}:{left_id}"),
-                        format!("entity:{fid}:{right_id}"),
-                    ],
-                ));
-            }
+        let (Some(la), Some(lb)) = (line_by_id(&left_id), line_by_id(&right_id)) else {
+            continue;
+        };
+        if cross(la.dir, lb.dir).abs() <= PARALLEL_TOL && !graph.related(&left_id, &right_id) {
+            add_constraints.push(FilletConstraint::new(
+                "parallel",
+                vec![
+                    format!("entity:{fid}:{left_id}"),
+                    format!("entity:{fid}:{right_id}"),
+                ],
+            ));
+            graph.connect(&left_id, &right_id, true, true);
         }
     }
 
+    // The sides still keep a closed loop through the joint coincidents and the
+    // fillet arcs; a parallelogram loop's opposite equal lengths give it the
+    // parallel ties that hold its directions.
+    let mut topology_removed = broken_equal_ids.clone();
+    for corner in &planned {
+        topology_removed.extend(corner.remove_constraint_ids.iter().cloned());
+    }
+    let adjacency = line_corner_adjacency(view, &line_ids, &arc_ids, &topology_removed, &planned);
+    let surviving_equal_pairs: BTreeSet<(String, String)> = view
+        .constraint_rows()
+        .filter(|c| {
+            kind_is(c, "equal_length")
+                && c.get("driven") != Some(&Value::Bool(true))
+                && !broken_equal_ids.contains(&constraint_id(c))
+        })
+        .filter_map(|c| {
+            let (a, b) = equal_length_lines(c)?;
+            (line_ids.contains(&a) && line_ids.contains(&b)).then(|| pair_key_tuple(&a, &b))
+        })
+        .collect();
+    let line_dirs: BTreeMap<String, Point> = lines
+        .iter()
+        .map(|line| (line.id.clone(), line.dir))
+        .collect();
+    infer_equal_length_directions(&mut graph, &surviving_equal_pairs, &adjacency, &line_dirs);
+
     // Once a tangent arc stands in for the shared vertex, restate the corner's
     // relative direction with the smallest constraint that fixes it.
-    let mut added_axis: BTreeMap<String, &'static str> = BTreeMap::new();
-    let mut added_angles: Vec<String> = Vec::new();
-    let mut handled: BTreeSet<usize> = BTreeSet::new();
-    for _pass in 0..=planned.len() {
-        let mut progressed = false;
-        for (index, corner) in planned.iter().enumerate() {
-            if handled.contains(&index) {
-                continue;
-            }
-            let g = &corner.geometry;
-            let side_has_direction =
-                |id: &str, added_axis: &BTreeMap<String, &'static str>, added_angles: &[String]| {
-                    planned_parallel.contains(id)
-                        || added_axis.contains_key(id)
-                        || added_angles
-                            .iter()
-                            .any(|key| key.split('|').any(|part| part == id))
-                        || has_direction_constraint(view, id)
-                };
-            let a_dir = side_has_direction(&g.a, &added_axis, &added_angles);
-            let b_dir = side_has_direction(&g.b, &added_axis, &added_angles);
-            if a_dir && b_dir {
-                handled.insert(index);
-                progressed = true;
-                continue;
-            }
-            let constrained = if a_dir { &g.a } else { &g.b };
-            let free = if a_dir { &g.b } else { &g.a };
-            let free_axis = line_by_id(free).and_then(axis_of);
-            let named_axis = if a_dir || b_dir {
-                axis_constraint_kind(view, &added_axis, constrained)
-            } else {
-                None
-            };
-            // A right-angle corner is made of the two different axes.
-            if let (Some(free_axis), Some(named_axis)) = (free_axis, named_axis) {
-                if named_axis != free_axis {
-                    added_axis.insert(free.clone(), free_axis);
-                    add_constraints.push(FilletConstraint::new(
-                        free_axis,
-                        vec![format!("entity:{fid}:{free}")],
-                    ));
-                    handled.insert(index);
-                    progressed = true;
-                    continue;
-                }
-            }
-            let (Some(a), Some(b)) = (line_by_id(&g.a), line_by_id(&g.b)) else {
-                handled.insert(index);
-                continue;
-            };
-            if let Some(theta) = direction_angle(a, b) {
-                added_angles.push(pair_key(&g.a, &g.b));
-                let pos = angle_label_pos(g);
-                add_constraints.push(FilletConstraint {
-                    value: Some(match pos {
-                        Some(pos) => displayed_corner_angle(a, b, theta, pos),
-                        None => theta,
-                    }),
-                    pos,
-                    ..FilletConstraint::new(
-                        "angle",
-                        vec![
-                            format!("entity:{fid}:{}", g.a),
-                            format!("entity:{fid}:{}", g.b),
-                        ],
-                    )
-                });
-            }
-            handled.insert(index);
-            progressed = true;
+    for corner in &planned {
+        let g = &corner.geometry;
+        if g.a == g.b || graph.related(&g.a, &g.b) {
+            continue;
         }
-        if !progressed {
-            break;
+        let a_dir = graph.is_directed(&g.a);
+        let constrained = if a_dir { &g.a } else { &g.b };
+        let free = if a_dir { &g.b } else { &g.a };
+        let free_axis = line_by_id(free).and_then(axis_of);
+        let named_axis = graph.axis_kind(constrained);
+        // A right-angle corner is made of the two different axes.
+        if let (Some(free_axis), Some(named_axis)) = (free_axis, named_axis) {
+            if named_axis != free_axis {
+                graph.anchor(free, Some(free_axis));
+                add_constraints.push(FilletConstraint::new(
+                    free_axis,
+                    vec![format!("entity:{fid}:{free}")],
+                ));
+                continue;
+            }
+        }
+        let (Some(a), Some(b)) = (line_by_id(&g.a), line_by_id(&g.b)) else {
+            continue;
+        };
+        if let Some(theta) = direction_angle(a, b) {
+            let pos = angle_label_pos(g);
+            add_constraints.push(FilletConstraint {
+                value: Some(match pos {
+                    Some(pos) => displayed_corner_angle(a, b, theta, pos),
+                    None => theta,
+                }),
+                pos,
+                ..FilletConstraint::new(
+                    "angle",
+                    vec![
+                        format!("entity:{fid}:{}", g.a),
+                        format!("entity:{fid}:{}", g.b),
+                    ],
+                )
+            });
+            graph.connect(&g.a, &g.b, true, false);
         }
     }
 
@@ -846,4 +1429,72 @@ pub(crate) fn fillet_corners(
         add_row(doc, feature_id, row, env)?;
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod direction_tests {
+    use super::*;
+
+    #[test]
+    fn equal_length_inference_needs_a_real_four_line_cycle() {
+        // a, b and d meet at one point; c joins the far ends of b and d. The
+        // equal pairs a~c and b~d share the neighbours b and d, but the graph
+        // is not a simple 4-cycle: a has both neighbours at its start and b
+        // and d have a third neighbour through the common point.
+        let feature = json!({
+            "id": "s", "kind": "sketch",
+            "entities": [
+                { "id": "a", "kind": "line" },
+                { "id": "b", "kind": "line" },
+                { "id": "c", "kind": "line" },
+                { "id": "d", "kind": "line" },
+            ],
+            "initial": {
+                "a": [0, 0, 10, 0],
+                "d": [0, 0, 0, 10],
+                "b": [0, 0, 6, 8],
+                "c": [6, 8, 0, 10],
+            },
+            "constraints": [
+                { "id": "k_ab", "kind": "coincident", "a": "$astart", "b": "$bstart" },
+                { "id": "k_ad", "kind": "coincident", "a": "$astart", "b": "$dstart" },
+                { "id": "k_bd", "kind": "coincident", "a": "$bstart", "b": "$dstart" },
+                { "id": "k_bc", "kind": "coincident", "a": "$bend", "b": "$cstart" },
+                { "id": "k_cd", "kind": "coincident", "a": "$cend", "b": "$dend" },
+                { "id": "ha", "kind": "horizontal", "target": "$a" },
+                { "id": "vd", "kind": "vertical", "target": "$d" },
+                { "id": "e1", "kind": "equal_length", "a": "$a", "b": "$c" },
+                { "id": "e2", "kind": "equal_length", "a": "$b", "b": "$d" },
+            ],
+        });
+        let feature = feature.as_object().unwrap();
+        let view = SketchView::of(feature);
+        let line_ids: BTreeSet<String> = ["a", "b", "c", "d"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let arc_ids = BTreeSet::new();
+        let removed = BTreeSet::new();
+        let adjacency = line_corner_adjacency(&view, &line_ids, &arc_ids, &removed, &[]);
+        let mut graph = direction_graph(&view, &line_ids, &removed);
+        let equal_pairs: BTreeSet<(String, String)> =
+            [pair_key_tuple("a", "c"), pair_key_tuple("b", "d")]
+                .into_iter()
+                .collect();
+        let line_dirs: BTreeMap<String, Point> = ["a", "b", "c", "d"]
+            .into_iter()
+            .map(|id| {
+                let params = view.params(id);
+                let dx = params[2] - params[0];
+                let dy = params[3] - params[1];
+                let len = js_hypot(dx, dy);
+                (id.to_string(), [dx / len, dy / len])
+            })
+            .collect();
+        infer_equal_length_directions(&mut graph, &equal_pairs, &adjacency, &line_dirs);
+        assert!(!graph.parallel_tied("a", "c"));
+        assert!(!graph.parallel_tied("b", "d"));
+        assert!(!graph.is_directed("b"));
+        assert!(!graph.is_directed("c"));
+    }
 }

@@ -694,6 +694,7 @@ function addConstraint(raw: RawStep, ctx: ValueContext): ValueViolation | null {
       authored.value,
       isFiniteNumber(raw.sign) ? raw.sign : undefined,
       ctx.doc?.features ?? [],
+      raw.driven === true,
     )
     if (problem !== null) return invalid(problem)
   }

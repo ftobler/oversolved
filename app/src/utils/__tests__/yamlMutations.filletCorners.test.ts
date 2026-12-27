@@ -183,6 +183,24 @@ describe('applyFilletCorners side dimensions', () => {
     }
   })
 
+  it('leaves a driven length on a trimmed side in place and unrewritten', () => {
+    const { doc, ids } = dimensionedRect()
+    const lengths = feat(doc).constraints!.filter(c => c.kind === 'length')
+    const driven = lengths[0]
+    driven.driven = true
+    const original = { ...driven }
+
+    const plan = planFilletCorners(sketchAt(doc) as SketchFeature, 3, cornersOf(ids))
+    expect('corners' in plan).toBe(true)
+    if (!('corners' in plan)) return
+    expect(plan.removeConstraintIds).not.toContain(driven.id)
+    expect(plan.removeConstraintIds).toEqual([lengths[1].id])
+    expect(plan.addConstraints.filter(c => c.kind === 'length' || c.kind === 'line_distance')).toHaveLength(1)
+
+    applyFilletCorners(doc, 'sk', 3, cornersOf(ids))
+    expect(feat(doc).constraints!.find(c => c.id === driven.id)).toEqual(original)
+  })
+
   it('leaves no length dimension that exceeds its line straight run', () => {
     const { doc, ids } = dimensionedRect()
     applyFilletCorners(doc, 'sk', 3, cornersOf(ids))
@@ -200,17 +218,14 @@ describe('applyFilletCorners side dimensions', () => {
     }
   })
 
-  it('keeps the corner direction the joint coincidents carried', () => {
+  it('does not restate a direction the surviving equal_length rows hold', () => {
     const { doc, ids } = dimensionedRect()
     applyFilletCorners(doc, 'sk', 3, cornersOf(ids))
     const f = feat(doc)
-    // The right side and the top side had no axis constraint of their own; the
-    // bottom is horizontal and the right vertical, so the fixer adds the
-    // matching axis to the free sides.
-    const on = (id: string, kind: string) =>
-      f.constraints!.some(c => c.kind === kind && String(c.target).replace(/^\$/, '') === id)
-    expect(on(ids[2], 'horizontal')).toBe(true)
-    expect(on(ids[3], 'vertical')).toBe(true)
+    // The bottom horizontal and right vertical constraints plus the two
+    // surviving equal_length pairs hold the top and left directions already.
+    expect(f.constraints!.filter(c => c.kind === 'horizontal')).toHaveLength(1)
+    expect(f.constraints!.filter(c => c.kind === 'vertical')).toHaveLength(1)
     expect(f.constraints!.filter(c => c.kind === 'angle')).toHaveLength(0)
   })
 

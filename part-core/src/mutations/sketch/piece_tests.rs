@@ -265,6 +265,43 @@ fn a_fillet_trims_both_sides_mints_a_tangent_arc_and_dimensions_its_radius() {
 }
 
 #[test]
+fn a_fillet_leaves_a_driven_length_on_a_trimmed_side_driven() {
+    let mut doc = sketch(
+        json!([{ "id": "a", "kind": "line" }, { "id": "b", "kind": "line" }]),
+        json!({ "a": [10, 0, 0, 0], "b": [0, 0, 0, 10] }),
+        json!([
+            { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            { "id": "d", "kind": "length", "target": "$a", "value": 10, "driven": true },
+        ]),
+    );
+    let report = apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 2,
+            "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+        }),
+    );
+    assert_eq!(report, json!({ "warnings": [] }));
+    let f = feature(&doc);
+    assert_eq!(f["initial"]["a"], json!([10, 0, 2, 0]));
+    let constraints = f["constraints"].as_array().unwrap();
+    let length = constraints
+        .iter()
+        .find(|c| c["kind"] == "length")
+        .expect("the driven length survives");
+    assert_eq!(length["id"], "d");
+    assert_eq!(length["target"], "$a");
+    assert_eq!(length["driven"], true);
+    assert_eq!(
+        constraints
+            .iter()
+            .filter(|c| c["kind"] == "length" || c["kind"] == "line_distance")
+            .count(),
+        1,
+    );
+}
+
+#[test]
 fn a_fillet_refuses_a_trimmed_side_with_an_expression_length() {
     let mut doc = sketch(
         json!([{ "id": "a", "kind": "line" }, { "id": "b", "kind": "line" }]),
@@ -311,6 +348,366 @@ fn a_fillet_too_large_for_its_side_is_refused_with_the_greatest_radius() {
         report["warnings"][0]["detail"],
         json!({ "featureId": "s", "reason": report["refused"] })
     );
+}
+
+fn rect_corners() -> Value {
+    json!([
+        { "a": "b", "aVertex": "start", "b": "l", "bVertex": "end" },
+        { "a": "b", "aVertex": "end", "b": "r", "bVertex": "start" },
+        { "a": "r", "aVertex": "end", "b": "t", "bVertex": "start" },
+        { "a": "t", "aVertex": "end", "b": "l", "bVertex": "start" },
+    ])
+}
+
+fn count_kind(doc: &Value, kind: &str) -> usize {
+    kinds(doc).iter().filter(|k| *k == kind).count()
+}
+
+#[test]
+fn a_fillet_keeps_directions_the_surviving_equal_length_pairs_hold() {
+    let mut doc = sketch(
+        json!([
+            { "id": "b", "kind": "line" },
+            { "id": "r", "kind": "line" },
+            { "id": "t", "kind": "line" },
+            { "id": "l", "kind": "line" },
+        ]),
+        json!({
+            "b": [0, 0, 40, 0],
+            "r": [40, 0, 40, 30],
+            "t": [40, 30, 0, 30],
+            "l": [0, 30, 0, 0],
+        }),
+        json!([
+            { "id": "k0", "kind": "coincident", "a": "$bstart", "b": "$lend" },
+            { "id": "k1", "kind": "coincident", "a": "$bend", "b": "$rstart" },
+            { "id": "k2", "kind": "coincident", "a": "$rend", "b": "$tstart" },
+            { "id": "k3", "kind": "coincident", "a": "$tend", "b": "$lstart" },
+            { "id": "e1", "kind": "equal_length", "a": "$b", "b": "$t" },
+            { "id": "e2", "kind": "equal_length", "a": "$r", "b": "$l" },
+            { "id": "h", "kind": "horizontal", "target": "$b" },
+            { "id": "v", "kind": "vertical", "target": "$r" },
+        ]),
+    );
+    apply(
+        &mut doc,
+        json!({ "type": "fillet_corners", "featureId": "s", "radius": 3, "corners": rect_corners() }),
+    );
+    assert_eq!(count_kind(&doc, "horizontal"), 1);
+    assert_eq!(count_kind(&doc, "vertical"), 1);
+    assert_eq!(count_kind(&doc, "equal_length"), 2);
+    assert_eq!(count_kind(&doc, "angle"), 0);
+}
+
+#[test]
+fn a_fillet_does_not_restate_directions_a_whole_line_distance_holds() {
+    let mut doc = sketch(
+        json!([
+            { "id": "b", "kind": "line" },
+            { "id": "r", "kind": "line" },
+            { "id": "t", "kind": "line" },
+            { "id": "l", "kind": "line" },
+        ]),
+        json!({
+            "b": [0, 0, 40, 0],
+            "r": [40, 0, 40, 30],
+            "t": [40, 30, 0, 30],
+            "l": [0, 30, 0, 0],
+        }),
+        json!([
+            { "id": "k0", "kind": "coincident", "a": "$bstart", "b": "$lend" },
+            { "id": "k1", "kind": "coincident", "a": "$bend", "b": "$rstart" },
+            { "id": "k2", "kind": "coincident", "a": "$rend", "b": "$tstart" },
+            { "id": "k3", "kind": "coincident", "a": "$tend", "b": "$lstart" },
+            { "id": "h", "kind": "horizontal", "target": "$b" },
+            { "id": "v", "kind": "vertical", "target": "$r" },
+            { "id": "dh", "kind": "line_distance", "a": "$b", "b": "$t", "value": 30 },
+            { "id": "dv", "kind": "line_distance", "a": "$r", "b": "$l", "value": 40 },
+        ]),
+    );
+    apply(
+        &mut doc,
+        json!({ "type": "fillet_corners", "featureId": "s", "radius": 3, "corners": rect_corners() }),
+    );
+    assert_eq!(count_kind(&doc, "horizontal"), 1);
+    assert_eq!(count_kind(&doc, "vertical"), 1);
+    assert_eq!(count_kind(&doc, "angle"), 0);
+}
+
+#[test]
+fn a_fillet_leaves_a_skewed_quads_directions_to_its_equal_length_pairs() {
+    let mut doc = sketch(
+        json!([
+            { "id": "b", "kind": "line" },
+            { "id": "r", "kind": "line" },
+            { "id": "t", "kind": "line" },
+            { "id": "l", "kind": "line" },
+        ]),
+        json!({
+            "b": [0, 0, 40, 0],
+            "r": [40, 0, 50, 17.320508075688773],
+            "t": [50, 17.320508075688773, 10, 17.320508075688773],
+            "l": [10, 17.320508075688773, 0, 0],
+        }),
+        json!([
+            { "id": "k0", "kind": "coincident", "a": "$bstart", "b": "$lend" },
+            { "id": "k1", "kind": "coincident", "a": "$bend", "b": "$rstart" },
+            { "id": "k2", "kind": "coincident", "a": "$rend", "b": "$tstart" },
+            { "id": "k3", "kind": "coincident", "a": "$tend", "b": "$lstart" },
+            { "id": "h", "kind": "horizontal", "target": "$b" },
+            { "id": "e1", "kind": "equal_length", "a": "$b", "b": "$t" },
+            { "id": "e2", "kind": "equal_length", "a": "$r", "b": "$l" },
+            { "id": "a1", "kind": "angle", "a": "$b", "b": "$r", "value": 60 },
+            { "id": "lb", "kind": "length", "target": "$b", "value": 40 },
+            { "id": "lr", "kind": "length", "target": "$r", "value": 20 },
+        ]),
+    );
+    apply(
+        &mut doc,
+        json!({ "type": "fillet_corners", "featureId": "s", "radius": 3, "corners": rect_corners() }),
+    );
+    assert_eq!(count_kind(&doc, "angle"), 1);
+    assert_eq!(count_kind(&doc, "horizontal"), 1);
+    assert_eq!(count_kind(&doc, "equal_length"), 2);
+}
+
+#[test]
+fn a_fillet_still_restates_a_corner_tied_only_to_a_free_line() {
+    for (kind, linked) in [("parallel", "$fr"), ("line_distance", "$fr")] {
+        let mut doc = sketch(
+            json!([
+                { "id": "a", "kind": "line" },
+                { "id": "b", "kind": "line" },
+                { "id": "fr", "kind": "line" },
+            ]),
+            json!({
+                "a": [0, 0, 5, 8.660254037844387],
+                "b": [5, 8.660254037844387, 13, 8.660254037844387],
+                "fr": [12, 0, 17, 8.660254037844387],
+            }),
+            json!([
+                { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+                { "id": "h", "kind": "horizontal", "target": "$b" },
+                { "id": "tie", "kind": kind, "a": "$a", "b": linked, "value": 10 },
+            ]),
+        );
+        apply(
+            &mut doc,
+            json!({
+                "type": "fillet_corners", "featureId": "s", "radius": 1,
+                "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+            }),
+        );
+        assert_eq!(count_kind(&doc, "angle"), 1, "{kind} to a free line");
+    }
+}
+
+#[test]
+fn a_fillet_still_states_the_angle_between_two_equal_length_free_sides() {
+    let mut doc = sketch(
+        json!([
+            { "id": "a", "kind": "line" },
+            { "id": "b", "kind": "line" },
+        ]),
+        json!({
+            "a": [0, 0, 5, 8.660254037844387],
+            "b": [5, 8.660254037844387, 13, 8.660254037844387],
+        }),
+        json!([
+            { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            { "id": "e", "kind": "equal_length", "a": "$a", "b": "$b" },
+        ]),
+    );
+    apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 1,
+            "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+        }),
+    );
+    assert_eq!(count_kind(&doc, "angle"), 1);
+}
+
+#[test]
+fn a_fillet_states_the_angle_for_a_line_tied_only_by_equal_length() {
+    let mut doc = sketch(
+        json!([
+            { "id": "h", "kind": "line" },
+            { "id": "a", "kind": "line" },
+        ]),
+        json!({
+            "h": [0, 0, 10, 0],
+            "a": [10, 0, 15, 8.660254037844387],
+        }),
+        json!([
+            { "id": "j", "kind": "coincident", "a": "$hend", "b": "$astart" },
+            { "id": "hh", "kind": "horizontal", "target": "$h" },
+            { "id": "eq", "kind": "equal_length", "a": "$h", "b": "$a" },
+        ]),
+    );
+    apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 1,
+            "corners": [{ "a": "h", "aVertex": "end", "b": "a", "bVertex": "start" }],
+        }),
+    );
+    assert_eq!(count_kind(&doc, "angle"), 1);
+    assert_eq!(count_kind(&doc, "horizontal"), 1);
+    assert_eq!(count_kind(&doc, "equal_length"), 1);
+}
+
+#[test]
+fn a_two_point_horizontal_and_vertical_anchor_their_line() {
+    let mut doc = sketch(
+        json!([
+            { "id": "b", "kind": "line" },
+            { "id": "r", "kind": "line" },
+            { "id": "t", "kind": "line" },
+            { "id": "l", "kind": "line" },
+        ]),
+        json!({
+            "b": [0, 0, 40, 0],
+            "r": [40, 0, 40, 30],
+            "t": [40, 30, 0, 30],
+            "l": [0, 30, 0, 0],
+        }),
+        json!([
+            { "id": "k0", "kind": "coincident", "a": "$bstart", "b": "$lend" },
+            { "id": "k1", "kind": "coincident", "a": "$bend", "b": "$rstart" },
+            { "id": "k2", "kind": "coincident", "a": "$rend", "b": "$tstart" },
+            { "id": "k3", "kind": "coincident", "a": "$tend", "b": "$lstart" },
+            { "id": "e1", "kind": "equal_length", "a": "$b", "b": "$t" },
+            { "id": "e2", "kind": "equal_length", "a": "$r", "b": "$l" },
+            { "id": "h", "kind": "horizontal", "a": "$bstart", "b": "$bend" },
+            { "id": "v", "kind": "vertical", "a": "$rstart", "b": "$rend" },
+        ]),
+    );
+    apply(
+        &mut doc,
+        json!({ "type": "fillet_corners", "featureId": "s", "radius": 3, "corners": rect_corners() }),
+    );
+    assert_eq!(count_kind(&doc, "horizontal"), 1);
+    assert_eq!(count_kind(&doc, "vertical"), 1);
+    assert_eq!(count_kind(&doc, "equal_length"), 2);
+    assert_eq!(count_kind(&doc, "angle"), 0);
+}
+
+#[test]
+fn a_fillet_ignores_a_driven_angle_when_deciding_a_corner_has_direction() {
+    let mut doc = sketch(
+        json!([
+            { "id": "a", "kind": "line" },
+            { "id": "b", "kind": "line" },
+        ]),
+        json!({
+            "a": [0, 0, 5, 8.660254037844387],
+            "b": [5, 8.660254037844387, 13, 8.660254037844387],
+        }),
+        json!([
+            { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            { "id": "driven_angle", "kind": "angle", "a": "$a", "b": "$b", "value": 60, "driven": true },
+        ]),
+    );
+    apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 1,
+            "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+        }),
+    );
+    assert_eq!(count_kind(&doc, "angle"), 2);
+    let driving = feature(&doc)["constraints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["kind"] == "angle" && c.get("driven").and_then(Value::as_bool) != Some(true))
+        .count();
+    assert_eq!(driving, 1);
+}
+
+#[test]
+fn a_crossed_bow_tie_equal_lengths_do_not_imply_parallel_sides() {
+    let mut doc = sketch(
+        json!([
+            { "id": "a", "kind": "line" },
+            { "id": "b", "kind": "line" },
+            { "id": "c", "kind": "line" },
+            { "id": "d", "kind": "line" },
+        ]),
+        json!({
+            "a": [0, 0, 5, 0],
+            "b": [5, 0, 5, 2.5],
+            "c": [5, 2.5, 2, -1.5],
+            "d": [2, -1.5, 0, 0],
+        }),
+        json!([
+            { "id": "k0", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            { "id": "k1", "kind": "coincident", "a": "$bend", "b": "$cstart" },
+            { "id": "k2", "kind": "coincident", "a": "$cend", "b": "$dstart" },
+            { "id": "k3", "kind": "coincident", "a": "$dend", "b": "$astart" },
+            { "id": "e1", "kind": "equal_length", "a": "$a", "b": "$c" },
+            { "id": "e2", "kind": "equal_length", "a": "$b", "b": "$d" },
+            { "id": "ha", "kind": "horizontal", "target": "$a" },
+            { "id": "vb", "kind": "vertical", "target": "$b" },
+        ]),
+    );
+    apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 0.25,
+            "corners": [
+                { "a": "a", "aVertex": "end", "b": "b", "bVertex": "start", "side": "convex" },
+                { "a": "b", "aVertex": "end", "b": "c", "bVertex": "start", "side": "convex" },
+                { "a": "c", "aVertex": "end", "b": "d", "bVertex": "start", "side": "convex" },
+                { "a": "d", "aVertex": "end", "b": "a", "bVertex": "start", "side": "convex" },
+            ],
+        }),
+    );
+    // Equal opposite pairs survive, but the crossed geometry is not a
+    // parallelogram: the free corners keep the angle rows they need.
+    assert_eq!(count_kind(&doc, "equal_length"), 2);
+    assert_eq!(count_kind(&doc, "horizontal"), 1);
+    assert_eq!(count_kind(&doc, "vertical"), 1);
+    assert_eq!(count_kind(&doc, "angle"), 2);
+}
+
+#[test]
+fn a_valueless_direction_row_does_not_suppress_a_corner_angle() {
+    for kind in ["angle", "line_distance"] {
+        let mut doc = sketch(
+            json!([
+                { "id": "a", "kind": "line" },
+                { "id": "b", "kind": "line" },
+            ]),
+            json!({
+                "a": [0, 0, 5, 8.660254037844387],
+                "b": [5, 8.660254037844387, 13, 8.660254037844387],
+            }),
+            json!([
+                { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+                { "id": "h", "kind": "horizontal", "target": "$b" },
+                { "id": "tie", "kind": kind, "a": "$a", "b": "$b" },
+            ]),
+        );
+        apply(
+            &mut doc,
+            json!({
+                "type": "fillet_corners", "featureId": "s", "radius": 1,
+                "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+            }),
+        );
+        let added = feature(&doc)["constraints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["kind"] == "angle" && c.get("value").is_some())
+            .count();
+        assert_eq!(
+            added, 1,
+            "valueless {kind} must not suppress the corner angle"
+        );
+    }
 }
 
 #[test]
