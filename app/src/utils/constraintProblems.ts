@@ -31,6 +31,8 @@ import {
   COLINEAR_SHAPE_REASON,
   colinearShapeProblem,
   constraintOperandSide,
+  distanceShapeProblem,
+  rimCount,
   type ConstraintOperandSide,
 } from './constraintOperands'
 
@@ -41,7 +43,7 @@ import {
  *  not an expressible pick). `unresolved` is a ref this sketch does not hold, or
  *  an inferred (`dock:`/`isect:`) handle that only materializes in the applier;
  *  the shape rules pass it so the applier, which can materialize, decides. */
-export type ConstraintTargetSide = ConstraintOperandSide  // 'line' | 'point' | 'curve' | 'unresolved'
+export type ConstraintTargetSide = ConstraintOperandSide  // 'line' | 'point' | 'rim' | 'curve' | 'unresolved'
 
 /**
  * Classify one constraint target by what it names rather than by its prefix.
@@ -743,8 +745,13 @@ function constraintShapeProblem(
   value: number | undefined,
   features: readonly NamingRow[] = [],
 ): string | null {
+  const featureId = feature?.id ?? ''
+  const entityIds = new Set((feature?.entities ?? []).map(e => e.id))
+  const kindById = new Map((feature?.entities ?? []).map(e => [e.id, e.kind]))
+  const sideOf = (target: string) => constraintTargetSide(target, featureId, entityIds, kindById)
+
   if (isConstraintKindName(kind)) {
-    const zero = pointDistanceZeroProblem(kind, value)
+    const zero = pointDistanceZeroProblem(kind, value, rimCount(targets[0], targets[1], target => sideOf(String(target))))
     if (zero !== null) return zero
     if (kind === 'length' && value !== undefined && value < 0) {
       return 'length must be greater than 0'
@@ -757,11 +764,6 @@ function constraintShapeProblem(
       if (size !== null) return size
     }
   }
-  const featureId = feature?.id ?? ''
-  const entityIds = new Set((feature?.entities ?? []).map(e => e.id))
-  const kindById = new Map((feature?.entities ?? []).map(e => [e.id, e.kind]))
-  const sideOf = (target: string) => constraintTargetSide(target, featureId, entityIds, kindById)
-
   // A target naming another sketch is dead on the wire: the solver resolves
   // sketch-local refs only. The UI snap and constraint paths project the picked
   // element first (applyAddConstraint does it in the applier); a drive or MCP
@@ -832,6 +834,9 @@ function constraintShapeProblem(
   // lowering.
   const operandProblem = constraintOperandProblem(kind, targets.length)
   if (operandProblem !== null) return operandProblem
+
+  const distanceProblem = distanceShapeProblem(kind, targets[0], targets[1], target => sideOf(String(target)))
+  if (distanceProblem !== null) return distanceProblem
 
   // A tangent's accepted kinds are a pair table, not a common group, and the
   // generic operand list below holds whole entities only: a point pick (a

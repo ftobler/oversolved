@@ -387,7 +387,7 @@ export const CONSTRAINTS: readonly ConstraintDef[] = [
   {
     kind: 'point_distance',
     label: 'Point Distance',
-    description: 'Sets the distance between two points to a specific value.',
+    description: 'Sets the distance between two points to a specific value. A whole circle or arc is measured at its rim, an arc as its full circle.',
     category: 'dimensional',
     hasValue: true,
     drivable: true,
@@ -423,7 +423,7 @@ export const CONSTRAINTS: readonly ConstraintDef[] = [
   {
     kind: 'line_distance',
     label: 'Line Distance',
-    description: 'Sets the perpendicular distance from a point to a line to a specific value. Between two lines it also keeps them parallel.',
+    description: 'Sets the perpendicular distance from a line to a point, or to the rim of a circle or arc, to a specific value. Between two lines it also keeps them parallel.',
     category: 'dimensional',
     hasValue: true,
     drivable: true,
@@ -455,7 +455,7 @@ export const CONSTRAINTS: readonly ConstraintDef[] = [
     refPattern: 'a_b',
     operands: 'pair',
     renderKind: 'dim_linear',  // drawn as a radial linear gap dimension
-    showInToolbar: false,  // accessed via the Dimension tool on two circles/arcs
+    showInToolbar: false,  // accessed via the Dimension tool on two circles/arcs with one center
   },
 ] as const
 
@@ -472,6 +472,7 @@ export interface DimensionRule {
     | { type: 'two_curves' }
     | { type: 'two_entities' }
     | { type: 'mixed' }
+    | { type: 'point_and_curve' }
 
   // The constraint kind to create.
   constraintKind: string
@@ -508,18 +509,23 @@ export const DIMENSION_RULES: readonly DimensionRule[] = [
   },
   {
     trigger: { type: 'two_curves' },
-    constraintKind: 'radius_difference',
-    description: 'Click two circles or arcs to set the difference between their radii.',
+    constraintKind: 'point_distance',
+    description: 'Click two circles or arcs to set the gap between them, or the difference of their radii when they share a center.',
   },
   {
     trigger: { type: 'two_entities' },
     constraintKind: 'line_distance',
-    description: 'Click two entities to set the perpendicular distance between them.',
+    description: 'Click a line and a circle or arc, or two parallel lines, to set the perpendicular distance between them.',
   },
   {
     trigger: { type: 'mixed' },
     constraintKind: 'line_distance',
-    description: 'Click a point and an entity to set the perpendicular distance.',
+    description: 'Click a point and a line to set the perpendicular distance.',
+  },
+  {
+    trigger: { type: 'point_and_curve' },
+    constraintKind: 'point_distance',
+    description: 'Click a point and a circle or arc to set the shortest distance to it. Click its center point to measure to the center.',
   },
 ] as const
 
@@ -792,9 +798,12 @@ export function dimensionTargets(picks: readonly DimensionPick[]): string[] {
 
 /** Which `DIMENSION_RULES` trigger a pick set names, before any geometry:
  *  the classification both the part sketcher and the drawing dimension tool
- *  share. A lone vertex, a lone entity of no known kind, and any count other
+ *  share. A lone vertex, a lone entity of no known kind, a pair with a whole
+ *  ellipse or spline (no simple distance leads to either), and any count other
  *  than one or two name none. */
 export type DimensionTrigger = DimensionRule['trigger']
+
+const UNMEASURED_CURVES: ReadonlySet<string> = new Set(['ellipse', 'spline', 'fit_spline'])
 
 export function dimensionTrigger(picks: readonly DimensionPick[]): DimensionTrigger | null {
   if (picks.length === 1) {
@@ -820,10 +829,15 @@ export function dimensionTrigger(picks: readonly DimensionPick[]): DimensionTrig
     }
 
     const isCurve = (k?: string | null) => k === 'circle' || k === 'arc'
-    if (a.isVertex && b.isVertex) return { type: 'two_vertices' }
-    if (a.isVertex || b.isVertex) return { type: 'mixed' }
+    if ([a, b].some(p => !p.isVertex && UNMEASURED_CURVES.has(p.entityKind ?? ''))) return null
+    const pointA = a.isVertex || a.entityKind === 'point'
+    const pointB = b.isVertex || b.entityKind === 'point'
+    if (pointA && pointB) return { type: 'two_vertices' }
+    if (pointA || pointB) {
+      const other = pointA ? b : a
+      return { type: isCurve(other.entityKind) ? 'point_and_curve' : 'mixed' }
+    }
     if (a.entityKind === 'line' && b.entityKind === 'line') return { type: 'two_lines' }
-    // Two circles/arcs -> dimension the radial gap between them.
     if (isCurve(a.entityKind) && isCurve(b.entityKind)) return { type: 'two_curves' }
     return { type: 'two_entities' }
   }

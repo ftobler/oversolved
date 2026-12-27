@@ -1606,6 +1606,18 @@ describe('sketchEditorStore', () => {
       })
     })
 
+    it('line_distance refuses a pair without a whole line and says what to use', () => {
+      for (const picks of [
+        ['vertex:S1:L1:start', 'entity:S1:C1'],
+        ['vertex:S1:L1:start', 'vertex:S1:L2:end'],
+        ['vertex:S1:L1:start', PART_VERTEX],
+      ]) {
+        const { reason, group } = run('line_distance', picks)
+        expect(reason).toBe('Line distance needs a whole line; use a point distance instead.')
+        expect(group).toBeUndefined()
+      }
+    })
+
     it('refuses every body-only pick and emits no orphan projection', () => {
       const { reason, group } = run('parallel', [EDGE, EDGE2])
       expect(reason).toBe('Both picks are body geometry; nothing in the sketch would move.')

@@ -8,6 +8,20 @@ import type { PartRenderItem } from '@/utils/partRender'
 import { PART_SNAP_FEAT_PREFIX } from '@/utils/geometry/partSnapProjection'
 
 describe('sketchForRender', () => {
+  it('derives no tile for a row the solve dropped, which has its own red one', () => {
+    // The dropped row is the only constraint, so the solve publishes no
+    // `constraints` at all and the derived ones stand in.
+    const only: SketchFeature = {
+      id: 'sk', kind: 'sketch', plane: '@builtin_plane_front',
+      entities: [{ id: 'l1', kind: 'line' }, { id: 'c1', kind: 'circle' }],
+      initial: { l1: [0, 0, 10, 0], c1: [13, 4, 2] },
+      constraints: [{ id: 'd1', kind: 'line_distance', a: '$l1end', b: '$c1', value: 5 }],
+    }
+    const dropped = [{ id: 'd1', kind: 'line_distance', reason: 'needs a line' }]
+    expect(sketchForRender({ dropped_constraints: dropped } as unknown as SketchData, only).constraints).toEqual({})
+    expect(Object.keys(sketchForRender(undefined, only).constraints)).toEqual(['d1'])
+  })
+
   const feature: SketchFeature = {
     id: 'S1',
     kind: 'sketch',

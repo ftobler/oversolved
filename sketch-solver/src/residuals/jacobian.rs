@@ -418,7 +418,7 @@ impl Problem<'_> {
                 Some(Membership::Absorbed(_)) => {}
                 Some(Membership::Held(body)) => self.jac_held(c, body, x, rows),
             },
-            ConstraintKind::LineDistance => self.jac_line_distance(c, x, xp, rows),
+            ConstraintKind::LineDistance => self.jac_line_distance(c, x, rows),
             // Direction-normalizing / atan2 residuals: finite-difference fallback.
             ConstraintKind::Normal
             | ConstraintKind::Angle
@@ -513,23 +513,52 @@ impl Problem<'_> {
         rows.push(self.parallel_jac_row(x, ai, bi));
     }
 
-    /// Finite differences, but the parallel row of a line pair is the analytic
-    /// one: the redundancy walk has to see the very row a `parallel` on the
-    /// same lines states, and a difference step grows with the coordinates.
-    fn jac_line_distance(
-        &self,
-        c: &Constraint,
-        x: &[f64],
-        xp: &mut [f64],
-        rows: &mut Vec<SparseRow>,
-    ) {
-        let mut own = self.fd_constraint_rows(c, x, xp);
-        if let (Some(a), Some(b)) = (c.ref_for(RefRole::A), c.ref_for(RefRole::B)) {
-            if let (Some((ai, bi)), Some(first)) = (self.whole_line_pair(&a, &b), own.first_mut()) {
-                *first = self.parallel_jac_row(x, ai, bi);
-            }
+    /// The parallel row of a line pair is the one a `parallel` on the same lines
+    /// states, so the redundancy walk sees the two as one row. The distance row
+    /// is the signed offset `u / n` of B from A's line, `u` the cross product of
+    /// the direction with the offset from A's start, less a rim's radius.
+    fn jac_line_distance(&self, c: &Constraint, x: &[f64], rows: &mut Vec<SparseRow>) {
+        let (Some(a), Some(b)) = (c.ref_for(RefRole::A), c.ref_for(RefRole::B)) else {
+            return;
+        };
+        let Ref::Entity { index: ai, .. } = a else {
+            return;
+        };
+        if c.value.is_none() {
+            return;
         }
-        rows.extend(own);
+        if let Some((a_line, b_line)) = self.whole_line_pair(&a, &b) {
+            rows.push(self.parallel_jac_row(x, a_line, b_line));
+        }
+        let rim = self.rim(b);
+        let ea = self.params(x, ai);
+        let pb = self.point(x, rim.at);
+        let (dx, dy) = (ea[2] - ea[0], ea[3] - ea[1]);
+        let (vx, vy) = (pb[0] - ea[0], pb[1] - ea[1]);
+        let n = (dx * dx + dy * dy).sqrt();
+        // A collapsed line reads the fixed normal the residual falls back to.
+        let (normal, turn) = if n > 0.0 {
+            let offset = (dx * vy - dy * vx) / n;
+            (
+                [-dy / n, dx / n],
+                [(vy - offset * dx / n) / n, (-vx - offset * dy / n) / n],
+            )
+        } else {
+            ([0.0, 1.0], [0.0, 0.0])
+        };
+        let oa = self.offset_of(ai);
+        let mut row = RowBuf::new();
+        for axis in 0..2 {
+            row.add(oa + axis, -normal[axis] - turn[axis]);
+            row.add(oa + 2 + axis, turn[axis]);
+        }
+        for (i, dpx, dpy) in self.point_jac(x, rim.at) {
+            row.add(i, normal[0] * dpx + normal[1] * dpy);
+        }
+        if let Some(slot) = rim.radius_slot {
+            row.add(slot, -c.sign.unwrap_or(1.0));
+        }
+        rows.push(row.finish());
     }
 
     /// Derivative of `parallel_row`.
@@ -639,21 +668,39 @@ impl Problem<'_> {
         if c.value.is_none() {
             return;
         }
-        let pa = self.point(x, a);
-        let pb = self.point(x, b);
-        let ux = pb[0] - pa[0];
-        let uy = pb[1] - pa[1];
-        let d = (ux * ux + uy * uy).sqrt();
+        let (a, b) = (self.rim(a), self.rim(b));
+        let pa = self.point(x, a.at);
+        let pb = self.point(x, b.at);
+        let (dx, dy) = (pb[0] - pa[0], pb[1] - pa[1]);
+        let d = (dx * dx + dy * dy).sqrt();
+        let plain = a.radius_slot.is_none() && b.radius_slot.is_none();
+        let beside = plain || self.rims_beside(c, a, b);
         let mut row = RowBuf::new();
-        // A zero euclidean distance is a coincident, which one row cannot
-        // express: the mutation layer refuses value 0 instead of authoring
-        // this kink.
-        if d > 0.0 {
-            for (i, dpx, dpy) in self.point_jac(x, a) {
-                row.add(i, (-ux / d) * dpx + (-uy / d) * dpy);
+        // The direction the gap grows in as B moves. Two points at distance zero
+        // have none: that is a coincident, which one row cannot express, and the
+        // mutation layer refuses value 0 instead of authoring this kink. A point
+        // or rim at a rim's own centre is a legal place, so it takes +x.
+        let slope = if beside { 1.0 } else { -1.0 };
+        let (ux, uy) = if d > 0.0 {
+            (slope * dx / d, slope * dy / d)
+        } else if plain {
+            (0.0, 0.0)
+        } else {
+            (slope, 0.0)
+        };
+        if ux != 0.0 || uy != 0.0 {
+            for (i, dpx, dpy) in self.point_jac(x, a.at) {
+                row.add(i, -ux * dpx - uy * dpy);
             }
-            for (i, dpx, dpy) in self.point_jac(x, b) {
-                row.add(i, (ux / d) * dpx + (uy / d) * dpy);
+            for (i, dpx, dpy) in self.point_jac(x, b.at) {
+                row.add(i, ux * dpx + uy * dpy);
+            }
+        }
+        // Beside, both rims eat into the gap; inside, the outer one widens it.
+        let a_is_outer = a.radius(x) >= b.radius(x);
+        for (rim, outer) in [(a, a_is_outer), (b, !a_is_outer)] {
+            if let Some(slot) = rim.radius_slot {
+                row.add(slot, if !beside && outer { 1.0 } else { -1.0 });
             }
         }
         rows.push(row.finish());

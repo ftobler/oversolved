@@ -134,6 +134,13 @@ describe('placedDimensionTargets', () => {
     }
   })
 
+  it.each(['circle', 'arc'])('names a picked %s whole, in pick order', entityKind => {
+    const round = { isVertex: false, target: 'entity:S1:C1', entityKind }
+    expect(placedDimensionTargets('point_distance', [corner, round])).toEqual([corner.target, round.target])
+    expect(placedDimensionTargets('point_distance', [round, corner])).toEqual([round.target, corner.target])
+    expect(placedDimensionTargets('line_distance', [round, line])).toEqual([line.target, round.target])
+  })
+
   it('reads an entity picked twice as one target', () => {
     expect(placedDimensionTargets('length', [line, line])).toEqual([line.target])
   })

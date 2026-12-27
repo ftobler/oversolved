@@ -143,6 +143,58 @@ fn a_point_first_line_distance_swaps_to_line_first() {
 }
 
 #[test]
+fn a_line_distance_without_a_whole_line_is_refused() {
+    for pair in [
+        ["vertex:sk:l1:end", "entity:sk:c1"],
+        ["entity:sk:c1", "vertex:sk:l1:end"],
+        ["$l1end", "$p1xy"],
+        ["@builtin_origin", "entity:sk:c1"],
+    ] {
+        let mut doc = sample();
+        let mut add = ConstraintAdd::plain("line_distance", targets(&pair));
+        add.value = Some(ConstraintValue::Number(5.0));
+        let (outcome, warnings) = run(&mut doc, add);
+        assert_eq!(outcome, Outcome::Refused, "{pair:?}");
+        assert_eq!(
+            warnings,
+            vec!["applyAddConstraint: line distance needs a whole line; use a point distance instead"]
+        );
+        assert!(rows(&doc).is_empty());
+    }
+}
+
+#[test]
+fn a_distance_takes_a_rim_where_a_row_can_hold_it() {
+    const RIM: [&str; 2] = ["vertex:sk:l1:end", "entity:sk:c1"];
+    let cases = [
+        ("point_distance", RIM, Outcome::Added),
+        (
+            "line_distance",
+            ["entity:sk:l1", "entity:sk:c1"],
+            Outcome::Added,
+        ),
+        ("point_distance_x", RIM, Outcome::Refused),
+        ("point_distance_y", RIM, Outcome::Refused),
+        (
+            "point_distance_x",
+            ["vertex:sk:l1:end", "vertex:sk:c1:center"],
+            Outcome::Added,
+        ),
+    ];
+    for (kind, pair, want) in cases {
+        let mut doc = sample();
+        let mut add = ConstraintAdd::plain(kind, targets(&pair));
+        add.value = Some(ConstraintValue::Number(5.0));
+        add.sign = Some(1.0);
+        let (outcome, _) = run(&mut doc, add);
+        assert_eq!(outcome, want, "{kind} {pair:?}");
+        if want == Outcome::Added {
+            assert_eq!(rows(&doc)[0]["sign"], 1, "{kind}");
+        }
+    }
+}
+
+#[test]
 fn a_non_finite_value_is_dropped_but_a_nan_radius_is_refused() {
     let mut doc = sample();
     let mut add = ConstraintAdd::plain("length", targets(&["entity:sk:l1"]));
