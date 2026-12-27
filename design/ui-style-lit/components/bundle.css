@@ -42,7 +42,6 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 /* ---------- buttons ---------- */
 .os-btn { height: var(--h-md); padding: 0 14px; border-radius: var(--radius-control); background: var(--control); color: var(--text); font-size: 14px; font-weight: 500; display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; white-space: nowrap; }
 .os-btn:hover, .os-btn.is-hover { filter: brightness(1.18); }
-.os-btn--lg { height: var(--h-lg); padding: 0 18px; font-size: 14px; }
 .os-btn--primary { background: linear-gradient(var(--accent-top), var(--accent-bottom)); color: var(--on-accent); box-shadow: var(--shadow-lit-color); }
 .os-btn--primary:hover, .os-btn--primary.is-hover { filter: brightness(1.1); }
 .os-btn--ghost { background: transparent; box-shadow: none; color: var(--text-2); }
@@ -54,7 +53,6 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 .os-icon-btn:hover, .os-icon-btn.is-hover { background: var(--raised); color: var(--text); }
 .os-icon-btn--sm { width: var(--h-sm); height: var(--h-sm); border-radius: var(--radius-control-sm); }
 .os-icon-btn--sm .ti { font-size: 17px; }
-.os-icon-btn--lg { width: var(--h-lg); height: var(--h-lg); }
 .os-icon-btn[aria-pressed="true"], .os-icon-btn.is-active { background: var(--select-bg); color: var(--text); }
 .os-icon-btn--commit { background: linear-gradient(var(--commit-top), var(--commit-bg)); box-shadow: var(--shadow-lit-color); color: var(--on-commit); }
 .os-icon-btn--commit:hover { filter: brightness(1.2); color: var(--on-commit); background: linear-gradient(var(--commit-top), var(--commit-bg)); }
@@ -71,7 +69,7 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 .os-field .ti { font-size: 18px; color: var(--text-3); }
 .os-field--lg { height: var(--h-lg); padding: 0 16px; }
 .os-field.is-invalid { box-shadow: inset 0 0 0 1px var(--error); }
-.os-textarea { background: var(--well); border-radius: var(--radius-control); padding: var(--space-3) var(--space-4); min-height: 88px; color: var(--text); width: 100%; box-sizing: border-box; resize: vertical; outline: none; }
+.os-textarea { background: var(--well); border-radius: var(--radius-block); padding: var(--space-3) var(--space-4); min-height: 88px; color: var(--text); width: 100%; box-sizing: border-box; resize: vertical; outline: none; }
 .os-textarea::placeholder { color: var(--text-3); }
 .os-select { justify-content: space-between; cursor: pointer; }
 .os-select .ti { color: var(--text-2); }
@@ -132,6 +130,7 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 .os-badge { position: absolute; right: -4px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); }
 .os-badge--warn { background: var(--warn); }
 .os-badge--error { background: var(--error); }
+.os-badge--free { background: var(--free); }
 .os-row.is-editing .os-badge { box-shadow: 0 0 0 2px color-mix(in srgb, var(--mutation) 30%, var(--surface)); }
 .os-row[aria-selected="true"] .os-badge { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, var(--surface)); }
 
@@ -144,20 +143,20 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 .os-rollback:hover { color: var(--text); }
 
 /* ---------- toolbar ---------- */
-.os-toolbar { display: inline-flex; align-items: center; gap: 2px; padding: 4px; background: var(--surface-frost); -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(1.2); backdrop-filter: blur(var(--frost-blur)) saturate(1.2); border-radius: var(--radius-panel); box-shadow: var(--shadow-float); }
-.os-toolbar .os-gap { width: var(--space-6); flex: none; }
+/* One header of two chrome rows: the app bar, and the tool band docked under it
+   in the same fill. */
 .os-appbar { height: 52px; background: var(--chrome); display: flex; align-items: center; gap: 2px; padding: 0 var(--space-2); }
 .os-appbar .os-crumb { font-size: 16px; color: var(--text-3); padding: 0 var(--space-2); }
 .os-appbar .os-crumb b { color: var(--text); font-weight: 500; }
 .os-appbar .os-spacer { flex: 1; }
+.os-toolband { display: flex; align-items: center; gap: 2px; padding: 0 var(--space-2) 4px; background: var(--chrome); }
+.os-toolband .os-gap { width: var(--space-6); flex: none; }
 
 /* ---------- menu ---------- */
 .os-menu { width: 220px; border-radius: var(--radius-menu); padding: 5px; }
 .os-menu-item { height: var(--h-sm); border-radius: var(--radius-control-sm); display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-3); color: var(--text); font-size: 14px; cursor: default; }
 .os-menu-item .ti { font-size: 18px; }
 .os-menu-item:hover, .os-menu-item.is-hover { background: var(--raised); }
-.os-menu-item--danger, .os-menu-item--danger .ti { color: var(--error-text); }
-.os-menu-sep { height: var(--space-2); }
 
 /* ---------- dialog ---------- */
 .os-scrim { background: linear-gradient(var(--scrim), var(--scrim)), var(--bg); padding: var(--space-8); display: flex; justify-content: center; }
@@ -186,30 +185,21 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 .os-choice span { font-size: 14px; line-height: 18px; color: var(--text-3); }
 
 /* ---------- edit panel ---------- */
-.os-edit { width: 380px; padding: var(--space-2) var(--space-2) var(--space-3); }
-.os-edit-head { display: flex; align-items: center; gap: var(--space-2); padding: 0 0 var(--space-2) var(--space-3); }
-.os-edit-head .os-ic { color: var(--mutation-text); }
-.os-edit-head .os-edit-title { flex: 1; font-size: 16px; color: var(--mutation-text); }
-.os-edit .os-prop { padding: 3px var(--space-2) 3px var(--space-3); }
-.os-edit .os-prop--stack { display: block; }
-.os-edit .os-prop--stack > label { display: block; margin-bottom: 6px; }
-
 /* Dense edit panel (user, 2026-12-05): the panel packs like the feature tree.
    Every one-line control inside it is h-sm at radius-control-sm, and a property
    row is that control plus 1px above and below, so rows step 30px, the tree's
-   28px row plus its 2px gap. Dialogs keep h-md and h-lg; only the panels that
-   sit beside the tree take the dense size. Declared after the generic
-   .os-prop min-height so it wins at equal specificity. */
-/* One grid for the panel and the status docked under it: content starts 20px
-   in (the surface's space-2 plus the row's space-3), an icon column is 20px,
-   text starts 48px in (icon column plus a space-2 gap), and the right edge is
-   the surface's space-2, where the commit pair and every control end. The
-   header is a 28px row like the others, 2px above the first property. */
-.os-edit { padding: var(--space-2); }
-/* Head and rows inset space-1 past the panel's space-2 padding: 12px, so with
-   the icon's own side bearing the left gap matches the ~14px above the head
-   icon (user, 2026-12-05: at 20px the left read wider than the top). */
-.os-edit .os-edit-head { height: var(--h-sm); padding: 0 0 0 var(--space-1); margin-bottom: 13px; position: relative; }
+   28px row plus its 2px gap. Dialogs keep h-md; only the panels that sit beside
+   the tree take the dense size. */
+/* One grid for the panel and the status docked under it: content starts 12px
+   in (the surface's space-2 plus the row's space-1), an icon column is 20px,
+   text starts 40px in (icon column plus a space-2 gap), and the right edge is
+   the surface's space-2, where the commit pair and every control end. The 12px
+   plus the icon's own side bearing matches the ~14px above the head icon
+   (user, 2026-12-05: at 20px the left read wider than the top). */
+.os-edit { width: 380px; padding: var(--space-2); }
+.os-edit .os-edit-head { display: flex; align-items: center; gap: var(--space-2); height: var(--h-sm); padding: 0 0 0 var(--space-1); margin-bottom: 13px; position: relative; }
+.os-edit-head .os-ic { color: var(--mutation-text); }
+.os-edit-head .os-edit-title { flex: 1; font-size: 16px; color: var(--mutation-text); }
 /* The dialog's header hairline, here too (user, 2026-12-05): the edge line,
    full bleed through the panel's padding. It sits space-2 under the head,
    the same as the panel padding above it, so the head (and the commit pair)
@@ -222,7 +212,9 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 .os-edit .os-edit-head .os-pair > .os-icon-btn:last-child { border-radius: 0 var(--radius-control-sm) var(--radius-control-sm) 0; }
 .os-edit .os-prop { padding: 1px 0 1px var(--space-1); }
 .os-edit .os-prop:not(.os-prop--stack) { min-height: var(--h-sm); }
-.os-edit .os-prop--stack > label { margin-bottom: 2px; }
+.os-edit .os-prop--stack { display: block; }
+.os-edit .os-prop--stack > label { display: block; margin-bottom: 2px; }
+.os-edit .os-btn { height: var(--h-sm); border-radius: var(--radius-control-sm); }
 .os-edit .os-field { height: var(--h-sm); border-radius: var(--radius-control-sm); padding: 0 var(--space-2); }
 .os-edit .os-field--action { padding-right: 2px; }
 .os-edit .os-field-btn { width: 24px; height: 24px; border-radius: 5px; }
@@ -274,7 +266,7 @@ a:hover { filter: brightness(1.15); }
 /* ---------- docked status: under the edit panel, outside it, never moves the panel ---------- */
 .os-edit-wrap { position: relative; width: 380px; flex: none; }
 .os-edit-wrap > .os-edit { width: auto; }
-/* On the edit panel's grid: icon column from 20px, text from 48px, space-2
+/* On the edit panel's grid: icon column from 12px, text from 40px, space-2
    above and below like the panel's own padding. */
 .os-status { position: absolute; top: calc(100% + var(--space-1)); left: 0; right: 0; display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-panel); box-shadow: var(--shadow-float); -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(1.2); backdrop-filter: blur(var(--frost-blur)) saturate(1.2); }
 .os-status--static { position: static; width: 380px; box-sizing: border-box; }
@@ -326,8 +318,8 @@ a:hover { filter: brightness(1.15); }
 .os-switch[disabled] { opacity: .4; cursor: default; }
 .os-prop:not(.os-prop--stack) { min-height: var(--h-md); }
 
-/* tile menu: icon tiles with a hint label instead of a list; the context menu
-   form (chosen over the list Menu, 2026-12-05) */
+/* tile menu: icon tiles with a hint label, the form of every command menu
+   (user, 2026-12-05) */
 .os-tiles { display: inline-flex; flex-direction: column; gap: 4px; padding: 5px; border-radius: var(--radius-menu); }
 .os-tile-grid { display: grid; grid-template-columns: repeat(4, 40px); gap: 2px; }
 .os-tile { position: relative; width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-control-sm); background: transparent; color: var(--text); cursor: pointer; }
@@ -370,7 +362,3 @@ kbd { font-family: var(--font-sans); font-size: 12px; color: var(--text-3); }
 .os-slot-label .os-count { color: var(--text-3); font-size: 12px; }
 .os-chips > * { flex: none; }
 .os-tile--danger .os-tile-tip { color: var(--error-text); }
-
-/* toolbar alternative: docked band, square chrome under the app bar */
-.os-toolband { display: flex; align-items: center; gap: 2px; padding: 0 var(--space-2) 4px; background: var(--chrome); }
-.os-toolband .os-gap { width: var(--space-6); flex: none; }

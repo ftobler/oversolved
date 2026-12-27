@@ -2,14 +2,14 @@
 
 A modal surface for a decision or a short form: the largest rounded surface in the system.
 
-In the app since 2026-12-08: every dialog is the one shell, `components/dialogs/Dialog.tsx` with its sheet `Dialog.css` (see RECONCILE). Not yet carried over: the lit primary and flat secondary button fills, the ghost-danger Discard, and sentence-case titles.
+In the app since 2026-12-08: every dialog is the one shell, `components/dialogs/Dialog.tsx` with its sheet `Dialog.css` (see RECONCILE). Not yet carried over: the ghost-danger Discard, and sentence case for many titles ("Rename Mate", "Export Model", "Unsaved Changes").
 
 - **Surface**: opaque `surface` on a `scrim` (dialogs are the one floating surface that is not frosted), `radius-surface`, `space-5` (20px) padding, `shadow-float`. 480px wide for confirmations, up to 1000px for pickers (Insert part).
 - **Header**: optional icon (info circle, warning triangle, pencil for rename), in the same color as the title (`text`); the shape carries the meaning. Title in `title`, ghost close button.
 - **Header hairline** (`.os-divider`): the `edge` line, full bleed under the header. Dialogs keep it; it gives them their structure.
 - **Media wells** (preview, thumbnails): a `well` block at `radius-block` with the `edge` frame (`.os-framed`).
 - **Body**: `body` style in `text-2`. Section labels left-aligned (`small-strong`, sentence case), help text left-aligned under its control.
-- **Footer**: right-aligned, primary first, `h-md` (36px) buttons (user, 2026-12-05: the study's `h-lg` 44px read big; see the DialogSize card), `space-2` apart. One primary per dialog.
+- **Footer**: right-aligned, primary first, `h-md` (36px) buttons (user, 2026-12-05), `space-2` apart. One primary per dialog.
 - **Enter and focus**: Enter runs the primary action; its fill already says so. No control shows a focus ring (user, 2026-12-05), the Rename field included: its caret shows where typing goes.
 - **Titles in sentence case**: "Unsaved changes", "Rename part", "Part color" (not Title Case). Spell out "and": "Save and exit".
 - **Icon by meaning**: a choice that can lose work is a `warn` triangle; the red error icon is for something that already failed. (Unsaved changes used the error icon.)

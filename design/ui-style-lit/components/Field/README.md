@@ -10,7 +10,7 @@ A single-line text or number input: a flat, darker `well` at `radius-control`: n
 - **Multi-line**: a textarea is more than one line tall, so it takes `radius-block` (16px), still filled `well`.
 - **Note**: a one-line filled note beside a field is a `well` at `radius-control`, no border, so the boxes beside the fields share their corner.
 
-Sizes: `h-md` in panels and dialogs, `h-lg` for the library search. Horizontal padding is 10px; the 9px corner barely touches text, so narrow fields (X/Y/Z groups) keep their space.
+Sizes: `h-md` in dialogs, `h-sm` in the dense edit panel, `h-lg` for the library search. Horizontal padding is 10px; the 9px corner barely touches text, so narrow fields (X/Y/Z groups) keep their space.
 
 Replaces: the outlined rectangular inputs in the edit panel and bug report, the 8px rounded input in the Create workspace dialog, and the pink-tinted fields in the edit panel.
 

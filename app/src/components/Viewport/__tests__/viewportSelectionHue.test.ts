@@ -76,6 +76,7 @@ describe('selection colour roles', () => {
     expect(COLOR_SELECTED.toLowerCase()).toBe(token('pick'))
     expect(COLOR_PART_EDGE_SEL.toLowerCase()).toBe(token('pick-edge'))
     expect(COLOR_HINT.toLowerCase()).toBe(token('pick-related'))
+    expect(COLOR_PREVIEW_EDGE.toLowerCase()).toBe(token('preview-edge'))
   })
 
   it('keeps the orange pick apart from the preview violet', () => {

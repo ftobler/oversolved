@@ -1,12 +1,12 @@
-<!-- @dsCard group="Viewport" height=320 width=1040 subtitle="Geometry states and the two pick colors" -->
+<!-- @dsCard group="Viewport" height=455 width=1100 subtitle="Geometry states and the three selection colors" -->
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>ViewportRoles — preview</title></head>
 <body>
 <div class="os-stage">
   <div class="os-col">
-    <div class="os-cap">Sketch edit: what you select while editing is pink</div>
-    <svg class="os-vp" width="420" height="260" viewBox="0 0 420 260" role="img" aria-label="Sketch with underconstrained, constrained, dimension, construction and picked geometry">
+    <div class="os-cap">Sketch open: what you select is violet</div>
+    <svg class="os-vp" width="420" height="260" viewBox="0 0 420 260" role="img" aria-label="Sketch with underconstrained, constrained, dimension, construction and selected geometry">
       <style>
         .pl{fill:none;stroke:var(--text-disabled);stroke-width:1}
         .rg{fill:var(--geo-fill)} .rgh{fill:var(--geo-fill-hover)}
@@ -14,7 +14,7 @@
         .fx{fill:none;stroke:var(--geo-fixed);stroke-width:2.5}
         .cn{fill:none;stroke:var(--geo-under);stroke-width:2;stroke-dasharray:6 5}
         .dm{fill:none;stroke:var(--geo-dim);stroke-width:1.5} .dmt{fill:var(--geo-dim);font:500 14px var(--font-sans)}
-        .pk{fill:none;stroke:var(--mutation-light);stroke-width:4}
+        .pk{fill:none;stroke:var(--preview-edge);stroke-width:4}
         .pt{fill:var(--geo-under)} .lb{fill:var(--text-3);font:11px var(--font-sans)}
       </style>
       <path class="pl" d="M20 16 L400 30 L392 248 L28 236 Z"/>
@@ -31,30 +31,46 @@
     </svg>
   </div>
   <div class="os-col">
-    <div class="os-cap">No edit open: selection is orange, related is a cyan edge</div>
+    <div class="os-cap">Feature edit open: picks are pink, the preview violet</div>
+    <svg class="os-vp" width="300" height="260" viewBox="0 0 300 260" role="img" aria-label="Part with a picked face and the preview wires of an open feature">
+      <style>
+        .bd2{fill:#2d5e50} .sk{fill:none;stroke:var(--text-disabled);stroke-width:1.5}
+        .ep{fill:var(--mutation-light);fill-opacity:.35;stroke:var(--mutation-light);stroke-width:2.5}
+        .pw{fill:none;stroke:var(--preview-edge);stroke-width:2}
+      </style>
+      <path class="bd2" d="M70 90 L190 50 L250 90 L250 190 L130 230 L70 190 Z"/>
+      <path class="ep" d="M70 90 L190 50 L250 90 L130 130 Z"/>
+      <path class="pw" d="M70 55 L190 15 L250 55 L130 95 Z M70 55 L70 90 M190 15 L190 50 M250 55 L250 90 M130 95 L130 130"/>
+    </svg>
+  </div>
+  <div class="os-col">
+    <div class="os-cap">Nothing open: selection is orange, related a cyan edge</div>
     <svg class="os-vp" width="300" height="260" viewBox="0 0 300 260" role="img" aria-label="Part with a selected face and a related edge">
       <style>
-        .bd{fill:var(--body-default)} .bd2{fill:#2d5e50} .sk{fill:none;stroke:var(--text-disabled);stroke-width:1.5}
         .sf{fill:var(--pick-fill);stroke:var(--pick-edge);stroke-width:2.5}
         .rl{fill:none;stroke:var(--pick-related);stroke-width:2}
       </style>
-      <path class="bd2" d="M70 90 L190 50 L250 90 L250 190 L130 230 L70 190 Z"/>
-      <path class="bd" d="M70 90 L190 50 L250 90 L130 130 Z"/>
+      <path style="fill:#2d5e50" d="M70 90 L190 50 L250 90 L250 190 L130 230 L70 190 Z"/>
+      <path style="fill:var(--body-default)" d="M70 90 L190 50 L250 90 L130 130 Z"/>
       <path class="sf" d="M70 90 L190 50 L250 90 L130 130 Z"/>
       <path class="rl" d="M130 130 L130 230"/>
       <line class="sk" x1="20" y1="40" x2="280" y2="150"/>
     </svg>
   </div>
-  <div class="os-col" style="width:220px;gap:10px">
+  <div class="os-col" style="width:1052px">
     <div class="os-cap">Legend</div>
-    <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--geo-under);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">geo-under</span></div>
-    <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--geo-fixed);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">geo-fixed</span></div>
-    <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--geo-dim);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">geo-dim</span></div>
-    <div class="os-row-flex"><span style="width:28px;height:3px;background:repeating-linear-gradient(90deg,var(--geo-under) 0 6px,transparent 6px 10px)"></span><span class="os-cap" style="color:var(--text-2)">construction (dashed)</span></div>
-    <div class="os-row-flex"><span style="width:28px;height:4px;background:var(--mutation-light);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">mutation-light: selected while editing</span></div>
-    <div class="os-row-flex"><span style="width:28px;height:14px;background:var(--pick-fill);box-shadow:inset 0 0 0 2px var(--pick-edge);border-radius:4px"></span><span class="os-cap" style="color:var(--text-2)">pick-fill + pick-edge: selected, no edit open</span></div>
-    <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--pick-related);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">pick-related, edge only: related to selection</span></div>
-    <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--geo-conflict);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">geo-conflict</span></div>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 16px">
+      <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--geo-under);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">geo-under</span></div>
+      <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--geo-fixed);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">geo-fixed</span></div>
+      <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--geo-dim);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">geo-dim</span></div>
+      <div class="os-row-flex"><span style="width:28px;height:3px;background:repeating-linear-gradient(90deg,var(--geo-under) 0 6px,transparent 6px 10px)"></span><span class="os-cap" style="color:var(--text-2)">construction (dashed)</span></div>
+      <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--geo-conflict);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">geo-conflict</span></div>
+      <div class="os-row-flex"><span style="width:28px;height:4px;background:var(--preview-edge);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">preview-edge: selected in a sketch, preview, removal</span></div>
+      <div class="os-row-flex"><span style="width:28px;height:4px;background:var(--mutation-light);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">mutation-light: picked in a feature or mate edit</span></div>
+      <div class="os-row-flex"><span style="width:28px;height:4px;background:var(--mate-ref-b);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">mate-ref-b: reference B of an open mate</span></div>
+      <div class="os-row-flex"><span style="width:28px;height:14px;background:var(--pick-fill);box-shadow:inset 0 0 0 2px var(--pick-edge);border-radius:4px"></span><span class="os-cap" style="color:var(--text-2)">pick-fill + pick-edge: selected, nothing open</span></div>
+      <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--pick-related);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">pick-related, edge only: related to selection</span></div>
+    </div>
   </div>
 </div>
 </body>

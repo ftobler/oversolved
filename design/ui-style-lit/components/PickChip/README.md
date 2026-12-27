@@ -7,12 +7,12 @@ A pick chip: a reference picked as input to the open edit (a profile face, a ske
 - **Active slot**: the slot that receives the next viewport pick shows the `focus-ring`, drawn inside the box so it never touches the rows around it in a dense panel. It is the only ring in the system: every other control dropped its focus ring (user, 2026-12-05). Replaces the orange outline in the bug report's selection set, since orange means warning.
 - **Empty slot**: a `text-3` hint saying what to pick.
 
-The same geometry is drawn in `mutation-light` in the viewport while it's referenced, so chip and geometry read as one thing.
+The same geometry is drawn in `mutation-light` in the viewport while it's referenced, so chip and geometry read as one thing. In a mate, reference B's chip and geometry are violet-blue instead (`mate-ref-b`, user, 2026-12-15), so the two references read apart.
 
 **Dragging to reorder** (the order matters for multi-profile features like loft and sweep):
 - Grab by the ≡ handle (`grab` cursor). The chip lifts: it gets the lit finish for colored fills (`mutation-top` → `mutation-bottom`, `shadow-lit-color`) plus a soft drop shadow, and follows the pointer slightly offset. It's the one time a chip is lit, because it's the one time it's physically raised.
 - Where it came from, an empty `well` placeholder with a faint inner edge keeps its place, so the list doesn't jump.
-- Where it will land, a 2px `insert-line` (white) shows between chips, centred in the 4px gap so the chips around it do not move. White, not `accent`: the drag moves a pick inside the open edit, it does not select anything. (App today: a 2px `#4fc3f7` border on the target chip, `.drop-target-top` / `.drop-target-bottom`.)
+- Where it will land, a 2px `insert-line` (white) shows between chips, centred in the 4px gap so the chips around it do not move. White, not `accent`: the drag moves a pick inside the open edit, it does not select anything.
 - Esc cancels and the chip drops back to its place; nothing else in the panel moves during the drag.
 
 **Faults on a pick** (the app's three states, `components/sketch/PickChip.tsx`). Shape, handle and remove stay; only the fill and label change, and each takes its hue job:

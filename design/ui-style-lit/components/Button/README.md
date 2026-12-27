@@ -8,7 +8,7 @@ A rounded-rectangle text button. The primary is lit; everything else is flat and
 - **Ghost** (no fill, `text-2`): low-emphasis actions inside panels, like "Add selection set".
 - **Danger** (`error` fill): only to confirm something destructive, and only in a confirmation dialog.
 
-**Sizes**: `h-lg` in dialogs and dialog footers, `h-md` inside panels. Horizontal padding is 14px at `h-md` and 18px at `h-lg`.
+**Size**: `h-md` (36px) with 14px horizontal padding, dialogs and their footers included (user, 2026-12-05). In the dense edit panel it is `h-sm` like every control there.
 
 **States**: hover is brighter (`filter: brightness`), never a new hue. No focus ring (user, 2026-12-05: the ring is gone from every control except the pick-chip box's active slot); the primary's fill marks the Enter action. Disabled drops the finish (flat `raised`, no highlight or ring) with `text-disabled`; it should be rare, so prefer an enabled button that explains itself.
 

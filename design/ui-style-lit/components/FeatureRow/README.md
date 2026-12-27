@@ -17,7 +17,7 @@ The grey row in the preview (revolve 1) is the hover state, frozen for the pictu
 
 "Related" is what the old UI showed in the same dark blue as "selected": the sketch behind a selected extrude, the features and part behind a picked face. It is now visibly weaker, so you can tell what you clicked.
 
-**Health (badge on the icon)**: none, `warn` dot, or `error` dot, ringed in the row's own fill. The label is **never** colored by status. Errors badge at the source; downstream features affected by it badge as warnings.
+**Health (badge on the icon)**: none, `warn` dot, `error` dot, or `free` dot, ringed in the row's own fill. The label is **never** colored by status. Errors badge at the source; downstream features affected by it badge as warnings. The blue `free` dot (user, 2026-12-21) is for assembly parts only: the part can still move. It is a status, not a selection, so it has its own token.
 
 **Presence (opacity 0.4)**: hidden rows (eye-off icon), suppressed rows, and rolled-back rows (below the rollback bar). The badge stays at full opacity, so a hidden sketch with a warning still shows it.
 
