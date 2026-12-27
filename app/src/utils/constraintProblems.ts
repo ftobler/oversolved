@@ -658,6 +658,7 @@ export function duplicateConstraintOf(
   targets: readonly string[],
   value?: number | string,
   sign?: number,
+  driven?: boolean,
 ): PartConstraint | null {
   if (constraints === undefined || constraints.length === 0 || targets.length === 0) return null
   // A valued angle is the same constraint when it pins the same theta, and
@@ -672,6 +673,9 @@ export function duplicateConstraintOf(
   const wantedValue = typeof value === 'number' ? round(value) : value
   for (const c of constraints) {
     if (c.kind !== kind) continue
+    // A driven row never reaches the solver, so a driving row over it adds the
+    // constraint rather than copying it (the Rust duplicate rule as well).
+    if (driven !== true && c.driven === true) continue
     // A second dimension with another value is a different row (and a conflict),
     // not a duplicate; the same stored value on the same operands is the exact
     // copy. The applier writes the rounded value, so compare that; an
@@ -722,9 +726,10 @@ export function duplicateConstraintProblem(
   targets: readonly string[],
   value?: number | string,
   sign?: number,
+  driven?: boolean,
 ): string | null {
   if (feature === undefined) return null
-  const duplicate = duplicateConstraintOf(feature.constraints, feature.id, kind, targets, value, sign)
+  const duplicate = duplicateConstraintOf(feature.constraints, feature.id, kind, targets, value, sign, driven)
   if (duplicate === null) return null
   const name = constraintDisplayName(feature, duplicate.id) ?? 'the same constraint'
   return `${kind.replace(/_/g, ' ')} on ${targets.map(target => operandSubject(target, feature)).join(', ')} `
@@ -914,7 +919,8 @@ export function addConstraintProblem(
   value: number | undefined,
   sign?: number,
   features: readonly NamingRow[] = [],
+  driven?: boolean,
 ): string | null {
   return constraintShapeProblem(feature, kind, targets, value, features)
-    ?? duplicateConstraintProblem(feature, kind, targets, value, sign)
+    ?? duplicateConstraintProblem(feature, kind, targets, value, sign, driven)
 }

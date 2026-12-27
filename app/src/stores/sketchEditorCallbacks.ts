@@ -127,6 +127,7 @@ export interface PendingConstraint {
   value?: number | string
   pos?: [number, number]
   sign?: number
+  driven?: boolean
   /** The projections the add depends on, applied to the probe's draft copy
    *  first so a target that does not exist in the document yet resolves. */
   prelude?: readonly ProjectionPrelude[]

@@ -1291,13 +1291,21 @@ banner on stdout, so a client config must use the direct node invocation.
   the endpoints that meet, trims each endpoint to its tangent point and adds one
   tangent arc per corner; each joint it leaves is a coincident on the trimmed
   endpoint and the arc end, plus a tangent between each side and the arc; a
-  trimmed side's `length` dimension is replaced (the overall `line_distance`
-  between the perpendicular sides when they span that value, else the remaining
-  straight run), the corner angle is restated by the matching
-  horizontal/vertical or an `angle`, every arc gets its `radius` dimension, so a
-  fully constrained sketch stays fully constrained; an `equal_length` the trim
-  leaves unequal becomes a `parallel` (or is dropped when the pair was not
-  parallel); an arc
+  trimmed side's driving `length` dimension is replaced (the overall
+  `line_distance` between the perpendicular sides when they span that value,
+  else the remaining straight run), while a driven `length` row is left alone
+  and keeps measuring the trimmed side; a corner's relative direction is
+  restated by the matching horizontal/vertical or an `angle` only where the
+  surviving constraints do not hold it, and every arc gets its `radius`
+  dimension, so a fully constrained sketch stays fully constrained. Direction
+  comes from axis constraints, `fixed`, and parallel/`colinear`, valued
+  `line_distance`, `angle`/`normal` ties, plus a simple four-line loop's
+  equal_length inference: equal opposite pairs on the parallelogram branch, or
+  one equal opposite pair with the other parallel and a perpendicular pair;
+  `equal_length` alone carries no direction, and driven or valueless rows are
+  ignored. An `equal_length` the trim leaves unequal is dropped, and becomes a
+  `parallel` only when the pair was parallel and the surviving constraints do
+  not already fix their relative direction; an arc
   or projected side, a mixed construction corner,
   a `fixed`/dimension on a trimmed endpoint, or a radius that would consume a
   side is refused by name, and one step is one undo entry;

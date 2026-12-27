@@ -6,7 +6,7 @@
 // and compares the Rust reducer's first warning with the TypeScript sentence.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import type { PartDoc } from '@/types/cad'
+import type { PartConstraint, PartDoc } from '@/types/cad'
 import { CONSTRAINTS } from '@/registry/constraintRegistry'
 import { addConstraintProblem, duplicateConstraintProblem } from '@/utils/constraintProblems'
 import { applyAddConstraint, applyAddEntity } from '@/utils/yamlMutations/sketch'
@@ -114,6 +114,54 @@ describe('add_constraint refuses what addConstraintProblem refuses', () => {
       // The only refusals after the shared rules are the applier's own
       // storage ones: a midpoint shape, a kind with no target.
       expect(messages[0]).toMatch(/midpoint|needs a target/)
+    }
+  })
+})
+
+describe('add_constraint driven rows match addConstraintProblem', () => {
+  let warnSpy: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  })
+  afterEach(() => warnSpy.mockRestore())
+
+  const storedDimension = (driven: boolean): PartConstraint => ({
+    id: driven ? 'c_len_driven' : 'c_len_driving',
+    kind: 'length',
+    target: '$l2',
+    value: 7,
+    ...(driven ? { driven: true } : {}),
+  })
+
+  const CASES = [
+    { name: 'driving over driven', storedDriven: true, wantedDriven: false, duplicate: false },
+    { name: 'driven over driven', storedDriven: true, wantedDriven: true, duplicate: true },
+    { name: 'driving over driving', storedDriven: false, wantedDriven: false, duplicate: true },
+  ]
+
+  it.each(CASES)('$name', ({ storedDriven, wantedDriven, duplicate }) => {
+    const doc = fixture()
+    const feature = findSketchFeature(doc, 'sk')!
+    feature.constraints = [...(feature.constraints ?? []), storedDimension(storedDriven)]
+    const expected = addConstraintProblem(
+      feature, 'length', ['entity:sk:l2'], 7, undefined, doc.features, wantedDriven,
+    )
+    warnSpy.mockClear()
+    const outcome = applyAddConstraint(
+      doc, 'sk', 'length', ['entity:sk:l2'], 7, undefined, undefined, undefined,
+      wantedDriven ? true : undefined,
+    )
+    const messages = warnSpy.mock.calls
+      .map(call => String(call[0]))
+      .filter(message => message.startsWith('applyAddConstraint: '))
+    if (duplicate) {
+      expect(expected).toContain('length')
+      expect(messages[0]).toBe(`applyAddConstraint: ${expected}`)
+      expect(outcome).toBe('duplicate')
+    } else {
+      expect(expected).toBeNull()
+      expect(outcome).toBe('added')
+      expect(messages).toEqual([])
     }
   })
 })

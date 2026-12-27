@@ -42,6 +42,7 @@ export interface PendingConstraintAdd {
   value?: number | string
   pos?: [number, number]
   sign?: number
+  driven?: boolean
   prelude?: readonly ProjectionPrelude[]
   // An existing angle row's authored wedge, re-added as a probe. Placement
   // would re-read the wedge from `pos` against the current geometry, which may
@@ -89,6 +90,7 @@ function draftPendingConstraintStatus(
   const before = probeFeature.constraints?.length ?? 0
   const outcome = applyAddConstraint(
     probeDoc, pending.featureId, pending.kind, pending.targets, pending.value, pending.pos, pending.sign,
+    undefined, pending.driven === true ? true : undefined,
   )
   if (outcome === 'duplicate') return { status: 'duplicate' }
   const after = probeFeature.constraints?.length ?? 0
@@ -168,6 +170,7 @@ export function classifyPendingAdd(
   // silent no-op.
   if (duplicateConstraintOf(
     feature.constraints, pending.featureId, pending.kind, pending.targets, pending.value, pending.sign,
+    pending.driven === true,
   ) !== null) {
     return 'redundant'
   }

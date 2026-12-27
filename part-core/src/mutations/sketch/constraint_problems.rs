@@ -898,6 +898,7 @@ fn duplicate_constraint_of<'a>(
     value: Option<&ConstraintValue>,
     sign: Option<f64>,
     supplement: Option<bool>,
+    wanted_driven: bool,
 ) -> Option<&'a Map<String, Value>> {
     if targets.is_empty() {
         return None;
@@ -916,6 +917,11 @@ fn duplicate_constraint_of<'a>(
         .map(|sign| if sign < 0.0 { -1 } else { 1 });
     for c in constraint_rows(facts.feature) {
         if c.get("kind").and_then(Value::as_str) != Some(kind) {
+            continue;
+        }
+        // A driven row is not sent to the solver, so a driving row over it
+        // adds the constraint rather than duplicating it.
+        if !wanted_driven && c.get("driven") == Some(&Value::Bool(true)) {
             continue;
         }
         let held_value = c.get("value");
@@ -1005,8 +1011,10 @@ pub(crate) fn duplicate_constraint_problem(
     value: Option<&ConstraintValue>,
     sign: Option<f64>,
     supplement: Option<bool>,
+    wanted_driven: bool,
 ) -> Option<String> {
-    let duplicate = duplicate_constraint_of(facts, kind, targets, value, sign, supplement)?;
+    let duplicate =
+        duplicate_constraint_of(facts, kind, targets, value, sign, supplement, wanted_driven)?;
     let id = duplicate.get("id").and_then(Value::as_str).unwrap_or("");
     let name = constraint_display_name(&facts.sketch_value(), id)
         .unwrap_or_else(|| "the same constraint".to_string());

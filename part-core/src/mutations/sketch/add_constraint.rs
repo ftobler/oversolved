@@ -587,6 +587,7 @@ pub(crate) fn add_constraint(
                     add.value.as_ref(),
                     add.sign,
                     None,
+                    add.driven,
                 )
             })
             .flatten()
@@ -692,6 +693,7 @@ pub(crate) fn add_constraint(
                 add.value.as_ref(),
                 add.sign,
                 Some(supplement),
+                add.driven,
             ) {
                 warn(
                     env.warnings,
