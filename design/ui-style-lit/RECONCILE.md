@@ -5,8 +5,8 @@ claims up against the app, and most of it was ported by 2026-12-08. What stays
 here is the record: what the study could not know, how its names map onto the
 app's, and every decision the user made. The cards show only the result; a
 rejected version and its reason live under "Decided" and nowhere else. The
-gallery at `/ui-style-lit` (dev server only) shows each study preview next to
-the app's current look, drawn with the app's own classes.
+gallery at `/ui-style-lit` (dev server only) shows each study preview with its
+README.
 
 ## Principle
 

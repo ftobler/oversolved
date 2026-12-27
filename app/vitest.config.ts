@@ -1,6 +1,8 @@
+import { realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'path'
 import { pathToFileURL } from 'node:url'
+import { searchForWorkspaceRoot } from 'vite'
 import { defineConfig, type ViteUserConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { loadDotenv, maxForks } from './scripts/forkBudget.mjs'
@@ -60,6 +62,18 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),
+    },
+  },
+  // The jsdom project loads modules behind the dev server's file fence, so the
+  // gallery page tests need design/ opened as vite.config.ts does. A worktree's
+  // `node_modules` is a symlink, so its real path is opened too.
+  server: {
+    fs: {
+      allow: [
+        searchForWorkspaceRoot(process.cwd()),
+        path.resolve(__dirname, '..', 'design'),
+        realpathSync(path.resolve(__dirname, 'node_modules')),
+      ],
     },
   },
   test: {

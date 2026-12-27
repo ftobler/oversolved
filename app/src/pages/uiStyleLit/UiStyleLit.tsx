@@ -1,13 +1,10 @@
 // The dev-only gallery for the "Oversolved Lit" UI style study
 // (design/ui-style-lit). Each study preview draws in its own iframe with the
 // study's tokens and component sheet, beside the component's README, so the
-// fine print and the picture are read together. Where the app already has the
-// component, its current look is drawn next to the study with the app's own
-// classes (appToday.tsx), which is what the reconciliation is checked against.
+// fine print and the picture are read together.
 import { useMemo, type CSSProperties } from 'react'
-import { AppToday, Markdown, StudyFrame, StudyShell, type StudyNavItem } from '@/pages/designStudy/StudyShell'
+import { Markdown, StudyFrame, StudyShell, type StudyNavItem } from '@/pages/designStudy/StudyShell'
 import { overviewReadme, parseTokens, previewDocument, reconcileSheet, studyCards, tokensCss, type StudyCard } from './studyFiles'
-import { APP_TODAY } from './appTodayIndex'
 
 const OVERVIEW = 'overview'
 const RECONCILE = 'reconcile'
@@ -47,7 +44,6 @@ function TokenTable() {
 
 function CardView({ card }: { card: StudyCard }) {
   const srcDoc = useMemo(() => previewDocument(card.html), [card.html])
-  const Today = APP_TODAY[card.name]
   return (
     <section className="dl-card">
       <header className="dl-card-head">
@@ -55,7 +51,6 @@ function CardView({ card }: { card: StudyCard }) {
         <span>{card.group}{card.subtitle && ` · ${card.subtitle}`}</span>
       </header>
       <StudyFrame title={`${card.name} preview`} srcDoc={srcDoc} height={card.height} width={card.width} />
-      {Today && <AppToday><Today /></AppToday>}
       {card.readme && <Markdown text={card.readme} />}
     </section>
   )
@@ -67,7 +62,7 @@ export default function UiStyleLit() {
     { key: OVERVIEW, label: 'Overview' },
     { key: RECONCILE, label: 'Reconcile' },
     { key: TOKENS, label: 'Tokens' },
-    ...cards.map((c) => ({ key: c.name, label: c.name, group: c.group, hasToday: Boolean(APP_TODAY[c.name]) })),
+    ...cards.map((c) => ({ key: c.name, label: c.name, group: c.group })),
   ]
   return (
     <StudyShell title="Oversolved Lit" items={items}>
