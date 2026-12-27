@@ -31,6 +31,7 @@ import {
 } from '@/wasm-kernel/codec'
 import type { DragMember } from '@/types/drag'
 import { entityVertexIndices, entityCoordPairs, fitSplineHandlesFromFlags } from '@/registry'
+import { displayedDimensionValue } from '@/utils/geometry/dimensionMeasure'
 import { deriveConstraints, unflattenGeometry } from '@/utils/geometry/geometryMapping'
 import { round } from '@/utils/yamlMutations/helpers'
 import { OCC_CONFUSION } from '../solverConstants'
@@ -1611,6 +1612,10 @@ export function probeRedundantConstraint(
 
 /** What the cleanup reads from a cold solve of a sketch it is about to change. */
 export interface SketchProbe {
+  // False when the constraints contradict each other. The solve is a compromise
+  // then, and `culprits` names the constraints it could not meet.
+  satisfied: boolean
+  culprits: string[]
   fullyConstrained: boolean
   // Entity ids the solve left free.
   free: Set<string>
@@ -1619,6 +1624,9 @@ export interface SketchProbe {
   superfluous: string[]
   // The constraints the solve could not use, at least in part.
   dropped: Set<string>
+  // What each driven dimension shows, by id. The solver never sees those rows.
+  // One that measures nothing is missing.
+  measured: Map<string, number>
 }
 
 /** The facts of the last full solve a probe needs to see the sketch the same way. */
@@ -1632,9 +1640,31 @@ export interface SketchProbeFacts {
   laterVariables: Record<string, number>
 }
 
+function measuredValues(
+  feature: SketchFeature,
+  entities: readonly SolvedEntity[],
+  facts: SketchProbeFacts,
+): Map<string, number> {
+  const driven = (feature.constraints ?? []).filter(c => c.driven === true)
+  if (driven.length === 0) return new Map()
+  const solved = unflattenGeometry(
+    Object.fromEntries(entities.map(entity => [entity.id, [...entity.params]])), feature.entities ?? [],
+  )
+  return shownValues(deriveConstraints({ ...feature, constraints: driven }, solved, {
+    originLocal: facts.originLocal, variables: facts.variables,
+  }))
+}
+
+/** The number each dimension's label shows, by constraint id. */
+export function shownValues(constraints: Constraints): Map<string, number> {
+  return new Map(Object.entries(constraints).flatMap(([id, { render }]) => {
+    const shown = displayedDimensionValue(render)
+    return shown === null ? [] : [[id, shown] as const]
+  }))
+}
+
 /** Solve a sketch as it stands, projections held where the last solve left
- *  them. Null without a solver, for a sketch that cannot be lowered and for one
- *  that cannot be satisfied. */
+ *  them. Null without a solver and for a sketch that cannot be lowered. */
 export function probeSketch(feature: SketchFeature, facts: SketchProbeFacts): SketchProbe | null {
   if (!solverBytes) return null
   try {
@@ -1649,18 +1679,23 @@ export function probeSketch(feature: SketchFeature, facts: SketchProbeFacts): Sk
     const { input, layout, constraintIds } = lowerSketch(sketch)
     const out = runSolverBytes(solverBytes, input)
     assertConstraintVerdictsMatchInput(out, input.constraints.length, false, featureDisplayName(feature))
-    if (out.overallStatus === Status.overconstrained) return null
-    const verdicts = [...constraintVerdicts(out, input, layout, constraintIds, true, new Set())]
+    const satisfied = out.overallStatus !== Status.overconstrained
+    const culprits = satisfied ? new Set<number>() : culpritConstraintIndices(out.constraintMiss)
+    const verdicts = [...constraintVerdicts(out, input, layout, constraintIds, satisfied, culprits)]
+    const entities = solvedEntities(layout, out, facts.unpositioned)
     return {
+      satisfied,
+      culprits: verdicts.filter(([, v]) => v.culprit).map(([id]) => id),
       fullyConstrained: out.overallStatus === Status.fully_constrained,
       free: new Set(layout.filter((_, i) => out.entityStatus[i] === Status.underconstrained).map(ent => ent.id)),
-      entities: new Map(solvedEntities(layout, out, facts.unpositioned).map(entity => [entity.id, entity])),
+      entities: new Map(entities.map(entity => [entity.id, entity])),
       superfluous: verdicts.filter(([, v]) => v.redundant && !v.atExtreme).map(([id]) => id),
       dropped: new Set([
         ...values.dropped.map(row => row.id),
         ...droppedConstraints.map(row => row.id),
         ...verdicts.filter(([, v]) => v.droppedRows.length > 0).map(([id]) => id),
       ]),
+      measured: measuredValues(loweredFeature, entities, facts),
     }
   } catch (e) {
     swallowUnlessTrap(e)

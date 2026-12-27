@@ -6,6 +6,7 @@
 // keeps its synchronous shape. A build with no package answers a named load
 // refusal instead of silently loading through a second implementation.
 
+import type { DuplicateElement } from '@/types/cad'
 import type { DocWasm, PartLoadEngine, PartLoadEngineClass } from '@/wasm-kernel/docWasm'
 
 /** The thrown open report, as Rust writes it. `field` is present when the gate
@@ -184,6 +185,18 @@ export function partMutationIdempotence(mutation: unknown): boolean | null {
   } catch {
     return null
   }
+}
+
+/** Which duplicate pairs of one sketch the cleanup reducer would merge, without
+ *  changing anything. Null while the document package is not loaded. */
+export function partMergeableDuplicates(
+  docJson: string,
+  sketchId: string,
+  pairs: readonly DuplicateElement[],
+): boolean[] | null {
+  const engineClass = installed?.PartEngine
+  if (!engineClass?.mergeable_duplicates) return null
+  return JSON.parse(engineClass.mergeable_duplicates(docJson, sketchId, JSON.stringify(pairs))) as boolean[]
 }
 
 function notLoadedMutation(): PartMutationFailure {

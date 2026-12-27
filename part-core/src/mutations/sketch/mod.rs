@@ -21,6 +21,7 @@ mod add_constraint_tests;
 mod angle;
 #[cfg(test)]
 mod angle_tests;
+mod constraint_duplicates;
 mod constraint_problems;
 // ─── copies and imports (mirror, pattern, paste, DXF, text) ───
 #[cfg(test)]
@@ -48,6 +49,7 @@ pub(crate) mod pattern;
 pub(crate) mod projection;
 #[cfg(test)]
 mod projection_tests;
+pub(crate) mod refs;
 pub(crate) mod registry;
 #[cfg(test)]
 mod ts_parity_tests;

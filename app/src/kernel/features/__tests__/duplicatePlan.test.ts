@@ -33,6 +33,8 @@ describe('planDuplicates', () => {
     ['a projected element', [held('b')], []],
     ['a picked element', [], [picked('b')]],
     ['a referenced element', [], [direct('b')]],
+    ['a curve picked as a whole', [], [{ id: 'ex', kind: 'extrude', extrude: { sketch: 'entity:sk1:b' } }]],
+    ['a curve whose point was picked', [], [{ id: 'ho', kind: 'hole', hole: { sketch: ['vertex:sk1:b:start'] } }]],
     ['a face member over a projected one', [held('a'), member('b')], []],
     ['a projected element over a picked one', [held('b')], [picked('a')]],
     ['a picked element over a referenced one', [], [direct('a'), picked('b')]],

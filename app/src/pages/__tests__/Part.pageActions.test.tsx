@@ -587,29 +587,50 @@ describe('Part page actions', () => {
     }
   })
 
-  it.skipIf(!solveBytes)('the board cleanup is live for duplicates alone, and grey without any', () => {
+  // Runs `check` with other geometry in Sketch 1, counting the solves the page
+  // does on the main thread.
+  function withSketch1(sketch: object, solve: object, check: (solves: () => number) => void) {
     const sketch1 = F.doc.features![2] as unknown as Record<string, unknown>
     const original = { ...sketch1 }
     const originalSolve = F.solve.sketch1
+    let solves = 0
+    Object.assign(sketch1, sketch)
+    F.solve.sketch1 = solve as typeof originalSolve
+    setSketchSolver((bytes) => {
+      solves++
+      return solveBytes!(bytes)
+    })
+    try {
+      check(() => solves)
+    } finally {
+      resetSketchSolver()
+      for (const key of Object.keys(sketch1)) delete sketch1[key]
+      Object.assign(sketch1, original)
+      F.solve.sketch1 = originalSolve
+    }
+  }
+  const openSketch1Menu = () => {
+    fireEvent.click(screen.getByTestId('feature-ctx-sketch1'))
+    return menuItem(/Remove dangling/)
+  }
+  const renderSketch1 = () => {
+    useEditorState.setState({ editingFeatureId: 'sketch1', rollbackPosition: F.doc.features!.length })
+    return renderPart()
+  }
+
+  it.skipIf(!solveBytes)('the board cleanup is live for duplicates alone, and grey without any', () => {
     const line = [0, 0, 10, 0]
-    Object.assign(sketch1, {
+    const solved = { solved: {}, constraints: {}, features: { a_: 'underconstrained', b_: 'underconstrained' } }
+    withSketch1({
       constraints: [], initial: { a_: line, b_: line },
       entities: [{ id: 'a_', kind: 'line' }, { id: 'b_', kind: 'line' }],
-    })
-    const solved = { solved: {}, constraints: {} }
-    F.solve.sketch1 = {
-      ...solved, duplicate_entities: [[{ id: 'a_', turn: 0 }, { id: 'b_', turn: 0 }]],
-    } as unknown as typeof originalSolve
-    const openSketch = () => {
-      useEditorState.setState({ editingFeatureId: 'sketch1', rollbackPosition: F.doc.features!.length })
-      return renderPart()
-    }
-    setSketchSolver(solveBytes!)
-    try {
-      const { unmount } = openSketch()
-      fireEvent.click(screen.getByTestId('feature-ctx-sketch1'))
-      expect(menuItem(/Remove dangling/)).not.toBeDisabled()
-      fireEvent.click(menuItem(/Remove dangling/))
+    }, { ...solved, duplicate_entities: [[{ id: 'a_', turn: 0 }, { id: 'b_', turn: 0 }]] }, (solves) => {
+      const { unmount } = renderSketch1()
+      const item = openSketch1Menu()
+      expect(item).not.toBeDisabled()
+      expect(solves(), 'the menu does not solve').toBe(0)
+      fireEvent.click(item)
+      expect(solves()).toBe(1)
       expect(h.handleMutation).toHaveBeenCalledWith({
         type: 'remove_dangling_content',
         features: { sketch1: {
@@ -617,16 +638,36 @@ describe('Part page actions', () => {
         } },
       })
       unmount()
-      F.solve.sketch1 = solved as unknown as typeof originalSolve
-      openSketch()
-      fireEvent.click(screen.getByTestId('feature-ctx-sketch1'))
-      expect(menuItem(/Remove dangling/)).toBeDisabled()
-    } finally {
-      resetSketchSolver()
-      for (const key of Object.keys(sketch1)) delete sketch1[key]
-      Object.assign(sketch1, original)
-      F.solve.sketch1 = originalSolve
-    }
+      F.solve.sketch1 = solved as unknown as typeof F.solve.sketch1
+      renderSketch1()
+      expect(openSketch1Menu()).toBeDisabled()
+    })
+  })
+
+  it.skipIf(!solveBytes)('the board cleanup says when it keeps the duplicates, and is grey after that', () => {
+    // The far end of the long line would swing if the two points became one.
+    withSketch1({
+      constraints: [
+        { id: 'c1', kind: 'fixed', target: '$a_xy' },
+        { id: 'c2', kind: 'fixed', target: '$b_xy' },
+        { id: 'c3', kind: 'coincident', a: '$long_start', b: '@builtin_origin' },
+        { id: 'c4', kind: 'coincident', a: '$b_xy', b: '$long_' },
+        { id: 'c5', kind: 'length', target: '$long_', value: Math.hypot(100, 0.08) },
+      ],
+      initial: { a_: [0.01, 0], b_: [0.01, 0.000008], long_: [0, 0, 100, 0.08] },
+      entities: [{ id: 'a_', kind: 'point' }, { id: 'b_', kind: 'point' }, { id: 'long_', kind: 'line' }],
+    }, {
+      solved: {}, constraints: {}, status: 'fully_constrained',
+      duplicate_entities: [[{ id: 'a_', turn: 0 }, { id: 'b_', turn: 0 }]],
+    }, () => {
+      renderSketch1()
+      const item = openSketch1Menu()
+      expect(item).not.toBeDisabled()
+      fireEvent.click(item)
+      expect(h.handleMutation).not.toHaveBeenCalled()
+      expect(screen.getByText(/duplicates were kept/)).toBeInTheDocument()
+      expect(openSketch1Menu()).toBeDisabled()
+    })
   })
 
   it('the board cleanup is enabled for a dormant face with nothing cast', () => {

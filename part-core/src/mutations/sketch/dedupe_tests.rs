@@ -465,6 +465,94 @@ fn a_direct_reference_of_another_feature_moves() {
     );
 }
 
+/// Every reference a feature may store to the removed element, in a hole, whose
+/// locations are points, and in an extrude, which takes the whole curve.
+#[test]
+fn the_selection_ids_a_pick_chip_stores_move_too() {
+    let hole = |at: &[&str]| json!({ "id": "ho", "kind": "hole", "hole": { "sketch": at } });
+    for (turn, end) in [(0, "start"), (2, "end")] {
+        let (doc, _) = with_later(false, hole(&["vertex:sk1:r:start", "vertex:sk1:m:start"]));
+        let doc = cleaned(doc, turn, &[]);
+        let moved = format!("vertex:sk1:k:{end}");
+        assert_eq!(doc["features"][1], hole(&[&moved, "vertex:sk1:m:start"]));
+    }
+    let extrude = |at: &[&str]| json!({ "id": "ex", "kind": "extrude", "extrude": { "sketch": at, "distance": 5 } });
+    let (doc, turn) = with_later(false, extrude(&["entity:sk1:r", "entity:sk1:m"]));
+    let after = cleaned(doc, turn, &[]);
+    assert_eq!(
+        after["features"][1],
+        extrude(&["entity:sk1:k", "entity:sk1:m"])
+    );
+    // Both copies picked, in two spellings.
+    let (doc, turn) = with_later(false, extrude(&["@sk1/k", "entity:sk1:r"]));
+    assert_eq!(cleaned(doc, turn, &[])["features"][1], extrude(&["@sk1/k"]));
+    // Read as a whole curve, which has a direction. A vertex pick on a path
+    // names the curve it is on.
+    for held in ["entity:sk1:r", "vertex:sk1:r:start"] {
+        let (doc, turn) = with_later(true, extrude(&[held]));
+        assert_eq!(cleaned(doc.clone(), turn, &[]), doc, "{held}");
+    }
+}
+
+#[test]
+fn a_bare_reversed_ellipse_still_means_its_centre() {
+    let row = |at: &str| json!([{ "id": "c", "kind": "point_distance", "a": at, "b": "$pxy", "value": 5, "driven": true }]);
+    let doc = cleaned(doc_of("ellipse", json!([0, 0, 6, 3, 0]), row("$r")), 2, &[]);
+    assert_eq!(constraints(&doc), row("$k"));
+}
+
+#[test]
+fn a_copy_of_a_copy_goes_where_the_last_one_stays() {
+    let mut doc = lines(json!([
+        { "id": "c1", "kind": "point_distance", "a": "$rstart", "b": "$pxy", "value": 4 },
+        { "id": "c2", "kind": "point_distance", "a": "$kstart", "b": "$pxy", "value": 5 },
+    ]));
+    clean(&mut doc, &[("r", "k", 2), ("k", "m", 2)], &[]);
+    let row = |id: &str, at: &str, value: u8| json!({ "id": id, "kind": "point_distance", "a": at, "b": "$pxy", "value": value });
+    assert_eq!(
+        constraints(&doc),
+        json!([row("c1", "$mstart", 4), row("c2", "$mend", 5)])
+    );
+}
+
+/// A pasted drawing brings a thousand copies: the work per pair must not grow
+/// with the sketch. Generous, so that only a squared step can fail it.
+#[test]
+fn a_thousand_pairs_merge_in_one_pass() {
+    let count = 4000;
+    let ids: Vec<String> = (0..count).map(|i| format!("e{i}_")).collect();
+    let pairs: Vec<(String, String)> = ids
+        .iter()
+        .map(|id| (format!("copy{id}"), id.clone()))
+        .collect();
+    let all = || {
+        ids.iter()
+            .cloned()
+            .chain(pairs.iter().map(|(copy, _)| copy.clone()))
+    };
+    let refs: Vec<String> = all().map(|id| format!("${id}")).collect();
+    let mut rows = vec![json!({ "id": "g", "kind": "group", "refs": refs })];
+    rows.extend(all().map(
+        |id| json!({ "id": format!("h{id}"), "kind": "horizontal", "target": format!("${id}") }),
+    ));
+    let mut doc = json!({ "version": 12, "kind": "part", "features": [{
+        "id": "sk1", "kind": "sketch", "constraints": rows,
+        "entities": all().map(|id| json!({ "id": id, "kind": "line" })).collect::<Vec<_>>(),
+        "initial": all().map(|id| (id, json!([0, 0, 1, 0]))).collect::<serde_json::Map<_, _>>(),
+    }]});
+    let plan: Vec<(&str, &str, u8)> = pairs
+        .iter()
+        .map(|(copy, id)| (copy.as_str(), id.as_str(), 0))
+        .collect();
+    let started = std::time::Instant::now();
+    clean(&mut doc, &plan, &[]);
+    let took = started.elapsed();
+    let rows = constraints(&doc);
+    assert_eq!(rows.as_array().map(Vec::len), Some(count + 1));
+    assert_eq!(rows[0]["refs"].as_array().map(Vec::len), Some(count));
+    assert!(took.as_secs() < 8, "{took:?}");
+}
+
 #[test]
 fn a_feature_that_takes_the_direction_of_a_curve_never_sees_it_flip() {
     let (doc, turn) = with_later(

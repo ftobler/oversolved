@@ -64,7 +64,8 @@ fn doomed_by_plan(
     projections: &[String],
     constraints: &[String],
 ) -> Doomed {
-    let flagged = |list: &[String], id: &str| list.iter().any(|held| held == id);
+    let projections: BTreeSet<&str> = projections.iter().map(String::as_str).collect();
+    let constraints: BTreeSet<&str> = constraints.iter().map(String::as_str).collect();
     let is_true = |row: &Value, key: &str| row.get(key).and_then(Value::as_bool) == Some(true);
     let mut doomed = Doomed::default();
     let mut unused: BTreeSet<&str> = BTreeSet::new();
@@ -78,7 +79,7 @@ fn doomed_by_plan(
             // A driven row is a measurement, a held one keeps a branch and a
             // name feeds expressions, in this sketch and in later features:
             // none is dead weight, even when a plan names it.
-            if flagged(constraints, id)
+            if constraints.contains(id)
                 && !is_true(constraint, "driven")
                 && !is_true(constraint, "hold")
                 && !has_name(constraint)
@@ -91,7 +92,7 @@ fn doomed_by_plan(
         let repeated = target
             .as_ref()
             .is_some_and(|target| !seen_targets.insert(target.clone()));
-        if !flagged(projections, id) {
+        if !projections.contains(id) {
             continue;
         }
         match target {

@@ -11,29 +11,28 @@
 import type { DuplicateElement, PartDoc, SketchFeature } from '@/types/cad'
 import { parseAncestry } from '../queryWire'
 import type { DuplicateEntity, QuarterTurns } from './duplicateEntities'
+import { parseSketchLocationRef } from './shared/partRef'
 
 // A pick names a face after the element that made it and cannot be rewritten,
 // a direct reference moves with the merge.
 const RANK = { none: 0, direct: 1, picked: 2, projected: 3, faceMember: 4 } as const
 
-/** The element an absolute reference names inside `sketchId`, or null. */
-function elementNamedBy(reference: string, sketchId: string): string | null {
-  const [feature, element] = reference.slice(1).split('/')
-  return reference.startsWith('@') && feature === sketchId && element ? element : null
-}
-
 /** Every element of the sketch that the rest of the document names, with the
  *  rank of the strongest reference. */
 function referencedElements(doc: PartDoc, sketchId: string): Map<string, number> {
   const ranks = new Map<string, number>()
+  const sketches = new Set([sketchId])
   const note = (reference: string, rank: number) => {
-    const element = elementNamedBy(reference, sketchId)
-    if (element !== null) ranks.set(element, Math.max(rank, ranks.get(element) ?? 0))
+    const named = parseSketchLocationRef(reference, sketches)
+    if (named === null || named.kind === 'sketch' || named.sketchId !== sketchId) return
+    ranks.set(named.entityId, Math.max(rank, ranks.get(named.entityId) ?? 0))
   }
   const walk = (value: unknown): void => {
     if (typeof value === 'string') {
-      if (value.startsWith('@')) note(value, RANK.direct)
-      if (!value.startsWith('?')) return
+      if (!value.startsWith('?')) {
+        note(value, RANK.direct)
+        return
+      }
       let tokens: string[]
       try {
         [tokens] = parseAncestry(value)

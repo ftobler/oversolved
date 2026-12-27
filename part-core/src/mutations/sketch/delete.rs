@@ -14,7 +14,7 @@
 //! query-scope fact and stays with the TypeScript adapter, which reads it
 //! before the crossing.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -37,22 +37,23 @@ pub struct MaterializedMember {
 }
 
 /// An insertion-ordered set: the TypeScript `Set` iteration order is the order
-/// the exclusion tokens are appended in.
+/// the exclusion tokens are appended in. The second field answers `contains`.
 #[derive(Default)]
-pub(super) struct OrderedSet(Vec<String>);
+pub(super) struct OrderedSet(Vec<String>, BTreeSet<String>);
 
 impl OrderedSet {
     pub(super) fn insert(&mut self, id: &str) {
-        if !self.contains(id) {
+        if self.1.insert(id.to_string()) {
             self.0.push(id.to_string());
         }
     }
 
     fn contains(&self, id: &str) -> bool {
-        self.0.iter().any(|held| held == id)
+        self.1.contains(id)
     }
 
     fn remove(&mut self, id: &str) {
+        self.1.remove(id);
         self.0.retain(|held| held != id);
     }
 
@@ -194,7 +195,7 @@ fn classify(doc: &Value, targets: &[String]) -> (Vec<(String, Doomed)>, Vec<FitD
 
 /// A derived member has no row: deleting it records the exclusion on its
 /// projection instead, so undo restores it under the same derived id.
-pub(super) fn exclude_derived_members(feature: &mut Map<String, Value>, doomed: &mut Doomed) {
+fn exclude_derived_members(feature: &mut Map<String, Value>, doomed: &mut Doomed) {
     let Some(constraints) = feature.get_mut("constraints").and_then(Value::as_array_mut) else {
         return;
     };

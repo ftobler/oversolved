@@ -27,9 +27,10 @@ use crate::mutations::names::{name_problem, NameOwner};
 use crate::mutations::{features_of, round_stored, ConstraintValue, IdMint};
 
 use super::angle::placed_angle_wedge;
+use super::constraint_duplicates::duplicate_constraint_problem;
 use super::constraint_problems::{
-    constraint_shape_problem, duplicate_constraint_problem, midpoint_operands,
-    midpoint_shape_reason, point_distance_zero_message, Midpoint, SketchFacts,
+    constraint_shape_problem, midpoint_operands, midpoint_shape_reason,
+    point_distance_zero_message, Midpoint, SketchFacts,
 };
 use super::copy_math::js_hypot;
 use super::ids::{fresh_entity_ids, mint_entity_id, unique_constraint_id};

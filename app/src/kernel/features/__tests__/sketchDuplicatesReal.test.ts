@@ -16,7 +16,7 @@ import type { PartDoc, SketchData } from '@/types/cad'
 import type { BuildResponse } from '../../builder'
 import { extrude, onlyFace, PLATE, probe, repoAfter, sketch, type Feature, type FaceRow } from '../../occ/__tests__/capPickDocs'
 import { faceBoundaryFromParts, faceProjectionConstraintId, type ProjectionMemberReport } from '../projectionMembers'
-import { sketchCleanupPlan } from '../sketchCleanup'
+import { hasCleanupWork, planSketchCleanup } from '../sketchCleanup'
 import type { SketchResult } from '../sketch'
 import {
   BOX_PART_ID, oc, partVolume, projectionBaseDoc, projectionTestHarness, solveBytes,
@@ -33,17 +33,20 @@ function dataOf(doc: PartDoc, built: BuildResponse, id: string): SketchData {
   const solved = out(built, id)
   const members = Object.values((solved.projection_members ?? {}) as Record<string, ProjectionMemberReport>)
   const entities = [...(featureById(doc, id, 'sketch').entities ?? []), ...members.flatMap(m => m.entities)]
-  return { ...solved, solved: unflattenGeometry(solved.geometry ?? {}, entities as never) } as unknown as SketchData
+  return {
+    ...solved,
+    solved: unflattenGeometry(solved.geometry ?? {}, entities as never),
+    features: Object.fromEntries(Object.entries(solved.features ?? {}).map(([eid, { status }]) => [eid, status])),
+  } as unknown as SketchData
 }
 
 /** Clean one sketch as the menu does and build again. */
 function cleanUp(doc: PartDoc, built: BuildResponse, id: string) {
-  const plan = sketchCleanupPlan(doc, id, { [id]: dataOf(doc, built, id) })
+  const { plan } = planSketchCleanup(doc, id, { [id]: dataOf(doc, built, id) })
   expect(hasDanglingContentInDoc(doc, { [id]: plan })).toBe(true)
   applyPortedMutation(doc, { type: 'remove_dangling_content', features: { [id]: plan } })
   const after = run(doc)
-  const again = sketchCleanupPlan(doc, id, { [id]: dataOf(doc, after, id) })
-  expect(hasDanglingContentInDoc(doc, { [id]: again })).toBe(false)
+  expect(hasCleanupWork(doc, id, { [id]: dataOf(doc, after, id) })).toBe(false)
   return { plan, after }
 }
 

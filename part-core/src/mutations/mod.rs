@@ -90,6 +90,21 @@ pub fn constraint_registry_json() -> String {
     sketch::registry::constraint_registry_json()
 }
 
+/// Which duplicate elements of one sketch the cleanup would merge, as a JSON
+/// list of booleans that lines up with the pairs. It changes nothing: the
+/// editor asks it before it offers the cleanup.
+pub fn mergeable_duplicates_json(
+    doc_json: &str,
+    sketch: &str,
+    pairs_json: &str,
+) -> Result<String, String> {
+    let read = |error: serde_json::Error| error.to_string();
+    let doc: Value = serde_json::from_str(doc_json).map_err(read)?;
+    let pairs: Vec<sketch::dedupe::DuplicateElement> =
+        serde_json::from_str(pairs_json).map_err(read)?;
+    serde_json::to_string(&sketch::dedupe::mergeable_duplicates(&doc, sketch, &pairs)).map_err(read)
+}
+
 /// A payload number that may arrive as a JSON null. NaN and Infinity cannot
 /// cross JSON, so `JSON.stringify` turns them into null; the TypeScript applier
 /// refused such a write, and this spelling lets the reducer see that same

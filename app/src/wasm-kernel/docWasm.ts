@@ -166,6 +166,9 @@ export interface PartLoadEngineClass {
   mutation_idempotent?: (mutationJson: string) => string
   // The undo label for one mutation payload.
   mutation_label?: (mutationJson: string) => string
+  // Which duplicate pairs of one sketch the cleanup would merge: a JSON list
+  // of booleans. It changes nothing.
+  mergeable_duplicates?: (docJson: string, sketchId: string, pairsJson: string) => string
   // The closed pick-field key set, as a JSON array of strings.
   pick_field_names?: () => string
   // `{ kind: word }` for the constraint names a refusal uses.

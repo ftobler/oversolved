@@ -9,8 +9,8 @@
 // Skips when the gitignored pkg-node build is absent (run `just wasm`).
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { solveSketch, setSketchSolver, resetSketchSolver, type SketchResult } from '../sketch'
-import { sketchCleanupPlan } from '../sketchCleanup'
+import { solveSketch, setSketchSolver, resetSketchSolver, shownValues, type SketchResult } from '../sketch'
+import { hasCleanupWork, MAX_TRIALS, planSketchCleanup } from '../sketchCleanup'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { initGlobalRepo } from '../../query'
 import { createDocSession } from '@/session/DocSession'
@@ -19,7 +19,7 @@ import { applyGeometryToFeature, hasDanglingContentInDoc } from '@/utils/yamlMut
 import { unflattenGeometry } from '@/utils/geometry/geometryMapping'
 import { makePrng } from '@/utils/core/prng'
 import { featureById } from '@/testing/featureAccess'
-import type { DanglingContentPlan, PartDoc, SketchData, Topology } from '@/types/cad'
+import type { PartDoc, SketchData, Topology } from '@/types/cad'
 
 const solveBytes = loadSolver()
 
@@ -46,11 +46,21 @@ const areas = (solved: SketchResult) => (solved.topology as Topology | undefined
 const solve = (doc: PartDoc): SketchResult =>
   solveSketch(sketchOf(doc) as unknown as Record<string, unknown>, initGlobalRepo(), {})
 
-function planOf(doc: PartDoc, solved: SketchResult): DanglingContentPlan {
-  const data = {
-    ...solved, solved: unflattenGeometry(solved.geometry ?? {}, sketchOf(doc).entities ?? []),
-  } as unknown as SketchData
-  return sketchCleanupPlan(doc, 'sk1', { sk1: data })
+/** What the page holds for the solved sketch. */
+const resultsOf = (doc: PartDoc, solved: SketchResult): Record<string, SketchData> => ({
+  sk1: {
+    ...solved,
+    solved: unflattenGeometry(solved.geometry ?? {}, sketchOf(doc).entities ?? []),
+    features: Object.fromEntries(Object.entries(solved.features ?? {}).map(([id, { status }]) => [id, status])),
+  } as unknown as SketchData,
+})
+
+let solves = 0
+/** The solves `work` does. */
+function solvesOf(work: () => unknown): number {
+  const before = solves
+  work()
+  return solves - before
 }
 
 function sessionOf(cell: { current: PartDoc | null }) {
@@ -71,11 +81,20 @@ function cleanUp(source: PartDoc) {
   const before = solve(stored)
   expect(before.status).not.toBe('overconstrained')
   applyGeometryToFeature(stored, 'sk1', before.geometry ?? {}, new Set(before.entity_moved), {}, true)
-  const plan = planOf(stored, before)
-  const offered = hasDanglingContentInDoc(stored, { sk1: plan })
+  const results = resultsOf(stored, before)
+  const menuSolves = solves
+  const offered = hasCleanupWork(stored, 'sk1', results)
+  expect(solves, 'the menu does not solve').toBe(menuSolves)
+  const { plan, keptDuplicates } = planSketchCleanup(stored, 'sk1', results)
+  const clickSolves = solves - menuSolves
+  expect(clickSolves).toBeLessThanOrEqual(MAX_TRIALS)
+  const works = hasDanglingContentInDoc(stored, { sk1: plan })
+  expect(offered).toBe(works || keptDuplicates)
+  // A refusal is offered once.
+  if (keptDuplicates && !works) expect(hasCleanupWork(stored, 'sk1', results)).toBe(false)
   const cell: { current: PartDoc | null } = { current: structuredClone(stored) }
   const session = sessionOf(cell)
-  if (offered) expect(session.execute({ type: 'remove_dangling_content', features: { sk1: plan } }).ok).toBe(true)
+  if (works) expect(session.execute({ type: 'remove_dangling_content', features: { sk1: plan } }).ok).toBe(true)
   const doc = structuredClone(cell.current!)
   const after = solve(doc)
 
@@ -85,12 +104,19 @@ function cleanUp(source: PartDoc) {
     params.forEach((v, i) => expect(Math.abs(v - before.geometry![id][i]), `${id}[${i}]`).toBeLessThan(2e-5))
   }
   expect(after.dropped_constraints ?? []).toEqual(before.dropped_constraints ?? [])
-  expect(hasDanglingContentInDoc(doc, { sk1: planOf(doc, after) }), 'offered again').toBe(false)
-  if (offered) {
+  for (const { id, driven } of sketchOf(doc).constraints ?? []) {
+    if (driven !== true) continue
+    const shown = (solved: SketchResult) => shownValues(solved.constraints ?? {}).get(id)
+    expect(shown(after), `${id} shows a number`).toBeTypeOf('number')
+    expect(shown(after), `${id} shows the same number`).toBeCloseTo(shown(before)!, 3)
+  }
+  const again = planSketchCleanup(doc, 'sk1', resultsOf(doc, after))
+  expect(hasDanglingContentInDoc(doc, { sk1: again.plan }), 'nothing left').toBe(false)
+  if (works) {
     session.undo()
     expect(cell.current).toEqual(stored)
   }
-  return { before, after, plan, offered, doc }
+  return { before, after, plan, offered, keptDuplicates, solves: clickSolves, doc }
 }
 
 // A 20 x 10 rectangle from the origin, its bottom side drawn twice.
@@ -102,7 +128,10 @@ const LOOP: Record<string, Shape> = {
 describe.skipIf(!solveBytes)('sketch cleanup merges duplicates (real solver)', () => {
   beforeAll(() => {
     resetSketchSolver()
-    setSketchSolver(solveBytes!)
+    setSketchSolver((bytes) => {
+      solves++
+      return solveBytes!(bytes)
+    })
   })
   afterAll(() => resetSketchSolver())
 
@@ -195,23 +224,6 @@ describe.skipIf(!solveBytes)('sketch cleanup merges duplicates (real solver)', (
     expect(cleanUp(oppositePair('a_', 'b_')).plan.duplicates).toEqual([{ remove: 'q_', keep: 'p_', turn: 0 }])
   })
 
-  it('leaves a pair that would turn something and still merges the others', () => {
-    // The long line passes through b, close to its pivot: moved onto a, which is
-    // a hair away, it would swing its far end by a visible distance.
-    const { plan, doc } = cleanUp(sketchDoc({
-      a_: ['point', [0.01, 0]], b_: ['point', [0.01, 0.000008]], long_: ['line', [0, 0, 100, 0.08]],
-      p_: ['point', [3, 3]], q_: ['point', [3, 3]], r_: ['point', [5, 5]], s_: ['point', [5, 5]],
-    }, [
-      { id: 'c1', kind: 'fixed', target: '$a_xy' },
-      { id: 'c2', kind: 'fixed', target: '$b_xy' },
-      { id: 'c3', kind: 'coincident', a: '$long_start', b: '@builtin_origin' },
-      { id: 'c4', kind: 'coincident', a: '$b_xy', b: '$long_' },
-      { id: 'c5', kind: 'length', target: '$long_', value: Math.hypot(100, 0.08) },
-    ]))
-    expect(plan.duplicates?.map(pair => pair.remove)).toEqual(['q_', 's_'])
-    expect(rowsOf(doc)).toHaveLength(5)
-  })
-
   it('offers nothing for a sketch that only has near misses', () => {
     const { offered, before } = cleanUp(sketchDoc({
       a_: ['line', [0, 0, 10, 0]], b_: ['line', [2, 0, 8, 0]], p_: ['point', [0, 0]],
@@ -235,18 +247,122 @@ describe.skipIf(!solveBytes)('sketch cleanup merges duplicates (real solver)', (
     const solved = solve(doc)
     expect(solved.duplicate_entities).toHaveLength(1)
     sketchOf(doc).initial!.b_ = [0, 5, 10, 5]
-    expect(hasDanglingContentInDoc(doc, { sk1: planOf(doc, solved) })).toBe(false)
+    const results = resultsOf(doc, solved)
+    expect(hasCleanupWork(doc, 'sk1', results)).toBe(false)
+    expect(planSketchCleanup(doc, 'sk1', results)).toEqual({
+      plan: { projections: [], constraints: [] }, keptDuplicates: false,
+    })
+  })
+
+  // A chain of joined lines, every line drawn twice and joined at either copy.
+  const doubledChain = (count: number, extra: Record<string, Shape> = {}, rows: Row[] = []) => {
+    const shapes: Record<string, Shape> = {}
+    for (let i = 0; i < count; i++) {
+      const line = i % 2 === 0 ? [i, i, i + 2, i] : [i + 1, i - 1, i + 1, i + 1]
+      shapes[`l${i}_`] = ['line', line]
+      shapes[`copy${i}_`] = ['line', line]
+    }
+    const joins = Array.from({ length: count - 1 }, (_, i) => ({
+      id: `j${i}`, kind: 'coincident', a: `$${i % 3 ? 'l' : 'copy'}${i}_end`, b: `$${i % 2 ? 'l' : 'copy'}${i + 1}_start`,
+    }))
+    return sketchDoc({ ...shapes, ...extra }, [...joins, ...rows])
+  }
+  // A long line through a point close to its pivot, and a copy of that point a
+  // hair away: merging the two would swing the far end of the line.
+  const LEVER: Record<string, Shape> = {
+    a_: ['point', [0.01, 0]], b_: ['point', [0.01, 0.000008]], long_: ['line', [0, 0, 100, 0.08]],
+  }
+  const LEVER_ROWS: Row[] = [
+    { id: 'c1', kind: 'fixed', target: '$a_xy' },
+    { id: 'c2', kind: 'fixed', target: '$b_xy' },
+    { id: 'c3', kind: 'coincident', a: '$long_start', b: '@builtin_origin' },
+    { id: 'c4', kind: 'coincident', a: '$b_xy', b: '$long_' },
+    { id: 'c5', kind: 'length', target: '$long_', value: Math.hypot(100, 0.08) },
+  ]
+
+  it('tries a merge with one solve, and one more for a pair it has to leave', () => {
+    const clean = cleanUp(doubledChain(30))
+    expect(clean.plan.duplicates).toHaveLength(30)
+    expect(clean.solves).toBe(1)
+    // The chain hangs on the long line, so everything is tied to the bad pair.
+    const tied = cleanUp(doubledChain(30, LEVER, [
+      ...LEVER_ROWS, { id: 'tie', kind: 'coincident', a: '$l0_start', b: '$long_start' },
+    ]))
+    expect(tied.plan.duplicates).toHaveLength(30)
+    expect(tied.solves).toBe(2)
+  })
+
+  it('leaves a pair that would turn something and still merges the others', () => {
+    const { plan, doc, keptDuplicates } = cleanUp(sketchDoc({
+      ...LEVER, p_: ['point', [3, 3]], q_: ['point', [3, 3]], r_: ['point', [5, 5]], s_: ['point', [5, 5]],
+    }, LEVER_ROWS))
+    expect(plan.duplicates?.map(pair => pair.remove)).toEqual(['q_', 's_'])
+    expect(rowsOf(doc)).toHaveLength(5)
+    expect(keptDuplicates).toBe(false)
+  })
+
+  it('a menu asks for the work once per document and solve, without a solve', () => {
+    const doc = doubledChain(4)
+    const results = resultsOf(doc, solve(doc))
+    expect(solvesOf(() => {
+      for (let i = 0; i < 5; i++) expect(hasCleanupWork(doc, 'sk1', results)).toBe(true)
+    })).toBe(0)
+  })
+
+  it('says so when it keeps the only duplicates', () => {
+    const kept = cleanUp(sketchDoc(LEVER, LEVER_ROWS))
+    expect(kept).toMatchObject({ offered: true, keptDuplicates: true })
+    expect(kept.plan.duplicates).toBeUndefined()
+    expect(kept.solves).toBeLessThanOrEqual(MAX_TRIALS)
+  })
+
+  it('a driven dimension on a reversed copy keeps its number', () => {
+    const { doc, plan } = cleanUp(sketchDoc({
+      l_: ['line', [0, 0, 10, 0]], lr_: ['line', [10, 0, 0, 0]],
+      e_: ['ellipse', [30, 0, 8, 4, 20]], er_: ['ellipse', [30, 0, 8, 4, 200]],
+      m_: ['line', [0, 0, 5, 5]], p_: ['point', [3, 7]],
+    }, [
+      { id: 'd1', kind: 'point_distance', a: '$lr_', b: '$p_xy', value: 1, driven: true },
+      { id: 'd2', kind: 'point_distance', a: '$er_', b: '$p_xy', value: 1, driven: true },
+      { id: 'd3', kind: 'point_distance', a: '$er_major1', b: '$p_xy', value: 1, driven: true },
+      { id: 'd4', kind: 'angle', a: '$lr_', b: '$m_', value: 1, driven: true },
+      { id: 'd5', kind: 'line_distance', a: '$lr_', b: '$p_xy', value: 1, driven: true },
+      { id: 'd6', kind: 'point_distance', a: '$er_', b: '$p_xy', value: Math.hypot(27, 7) },
+    ]))
+    expect(plan.duplicates).toHaveLength(2)
+    expect(row(doc, 'd1')).toMatchObject({ a: '$l_end' })
+    expect(row(doc, 'd2')).toMatchObject({ a: '$e_' })
+    expect(row(doc, 'd6')).toMatchObject({ a: '$e_' })
+  })
+
+  it('features that picked either copy keep a reference that exists', () => {
+    const source = sketchDoc({ a_: ['circle', [5, 5, 3]], b_: ['circle', [5, 5, 3]] }, [])
+    source.features!.push(
+      { id: 'ho', kind: 'hole', hole: { sketch: ['vertex:sk1:b_:center'], diameter: 2 } } as never,
+      { id: 'ex', kind: 'extrude', extrude: { sketch: ['entity:sk1:a_', 'entity:sk1:b_'], distance: 5 } } as never,
+    )
+    const { doc, plan } = cleanUp(source)
+    expect(plan.duplicates).toEqual([{ remove: 'b_', keep: 'a_', turn: 0 }])
+    expect(doc.features!.slice(1)).toMatchObject([
+      { hole: { sketch: ['vertex:sk1:a_:center'] } }, { extrude: { sketch: ['entity:sk1:a_'] } },
+    ])
   })
 
   it('random sketches with copied elements keep their shape', () => {
     let merged = 0
     for (let seed = 1; seed <= 150; seed++) {
       const doc = randomSketch(seed)
-      const { plan, after } = cleanUp(doc)
+      const { plan, after, doc: clean } = cleanUp(doc)
+      const held = JSON.stringify(clean.features!.slice(1))
+      for (const [, id] of held.matchAll(/sk1[:/]([^:/"]+)/g)) {
+        expect(sketchOf(clean).entities?.some(entity => entity.id === id), `seed ${seed}: ${id}`).toBe(true)
+      }
       const copies = Object.keys(sketchOf(doc).initial ?? {}).filter(id => id.startsWith('copy'))
-      expect(plan.duplicates ?? [], `seed ${seed}`).toHaveLength(copies.length)
-      expect(Object.keys(after.geometry ?? {}).some(id => id.startsWith('copy')), `seed ${seed}`).toBe(false)
-      merged += copies.length
+      // One element of each pair goes, unless two features read both directions.
+      const names = Object.keys(after.geometry ?? {})
+      expect(names, `seed ${seed}`).toHaveLength(Object.keys(sketchOf(doc).initial!).length - (plan.duplicates ?? []).length)
+      if (!held.includes('_pattern')) expect(plan.duplicates ?? [], `seed ${seed}`).toHaveLength(copies.length)
+      merged += plan.duplicates?.length ?? 0
     }
     expect(merged).toBeGreaterThan(150)
   }, 60_000)
@@ -320,6 +436,30 @@ function randomSketch(seed: number): PartDoc {
   if (chance(0.5)) add('fixed', { target: on('spline_', 'c1').ref })
   if (chance(0.5)) add('fixed', { target: on('fit_', 'start').ref })
   if (chance(0.5)) add('point_distance', { a: on('point_', 'xy').ref, b: '@builtin_origin', value: Math.hypot(30, 30) })
+  // Dimensions that only measure, on whole curves too, where a point is meant.
+  const curves = ['l0_', 'l1_', 'ellipse_', 'spline_', 'fit_', 'circle_']
+  for (let i = below(4); i > 0; i--) {
+    const id = curves[below(curves.length)]
+    // A bare open curve is its start, which on a reversed copy is the end.
+    const open = !['ellipse_', 'circle_'].includes(id)
+    const { ref } = on(id, open && !reversed.has(id) || !open ? '' : 'start')
+    add('point_distance', { a: ref, b: on('point_', 'xy').ref, value: 1, driven: true })
+  }
+  if (chance(0.5)) add('angle', { a: on('l0_').ref, b: on('l1_').ref, value: 1, driven: true })
+  if (chance(0.5)) add('line_distance', { a: on('l0_').ref, b: on('point_', 'xy').ref, value: 1, driven: true })
   if (chance(0.4)) add('group', { refs: [on('spline_').ref, on('point_', 'xy').ref, on('spline_').ref] })
-  return sketchDoc(shapes, rows)
+  const doc = sketchDoc(shapes, rows)
+  const pick = (id: string, key = '') => {
+    const [, name] = /^\$(.*_)/.exec(on(id, key).ref)!
+    return key === '' ? `entity:sk1:${name}` : `vertex:sk1:${name}:${key}`
+  }
+  const later: unknown[] = [
+    { id: 'ho', kind: 'hole', hole: { sketch: [pick('circle_', 'center'), pick('l1_', 'start'), pick('arc_', 'center')] } },
+    { id: 'ex', kind: 'extrude', extrude: { sketch: [pick('circle_')], distance: 5 } },
+    { id: 'pl', kind: 'plane', definition: { p1: pick('spline_', 'end').replace(/^vertex:/, '@').replaceAll(':', '/') } },
+    { id: 'pat', kind: 'linear_pattern', linear_pattern: { direction_query: `@sk1/${/\$(.*)/.exec(on('l2_').ref)![1]}` } },
+    { id: 'pat2', kind: 'linear_pattern', linear_pattern: { direction_query: `@sk1/${/\$(.*)/.exec(on('l2_').ref)![1]}` } },
+  ]
+  doc.features!.push(...later.filter(() => chance(0.4)) as NonNullable<PartDoc['features']>)
+  return doc
 }

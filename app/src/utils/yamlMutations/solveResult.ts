@@ -351,12 +351,15 @@ function elementHasPosition(feature: SketchFeature, entityId: string): boolean {
     && isProjectionPosition(feature.initial?.[entityId], entity.kind, entity.handles)
 }
 
-/** Whether the sketch has an element, as a row or as a member of a projected
- *  face. An excluded member is gone. */
-export function sketchHasElement(feature: SketchFeature, elementId: string): boolean {
-  return (feature.entities ?? []).some(entity => entity.id === elementId)
-    || (feature.constraints ?? []).some(constraint => Object.entries(constraint.members ?? {})
-      .some(([token, member]) => member === elementId && !constraint.excluded?.includes(token)))
+/** Every element of the sketch, the rows and the members of its projected
+ *  faces. An excluded member is gone. */
+export function sketchElementIds(feature: SketchFeature): Set<string> {
+  return new Set([
+    ...(feature.entities ?? []).map(entity => entity.id),
+    ...(feature.constraints ?? []).flatMap(constraint => Object.entries(constraint.members ?? {})
+      .filter(([token]) => !constraint.excluded?.includes(token))
+      .map(([, member]) => member)),
+  ])
 }
 
 /** Whether the cleanup reducer would remove anything from one sketch. The rules
@@ -366,8 +369,10 @@ function sketchHasDanglingContent(
   feature: SketchFeature,
   plan: DanglingContentPlan,
 ): boolean {
-  if (plan.duplicates?.some(pair => sketchHasElement(feature, pair.remove)
-    && sketchHasElement(feature, pair.keep))) return true
+  if (plan.duplicates?.length) {
+    const elements = sketchElementIds(feature)
+    if (plan.duplicates.some(pair => elements.has(pair.remove) && elements.has(pair.keep))) return true
+  }
   const flagged = new Set(plan.projections)
   const named = new Set(plan.constraints)
   const unused = new Set<string>()

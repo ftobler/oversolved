@@ -37,8 +37,6 @@ type Point = readonly [number, number]
 const TOL = TOL_TOPOLOGY_MERGE
 const HALF_TURN = 180
 
-const near = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= TOL
-const nearLength = (a: number, b: number) => Math.abs(a - b) <= TOL
 
 function pointsOf(params: readonly number[]): Point[] {
   const points: Point[] = []
@@ -63,10 +61,12 @@ function pathOf({ kind, params, handles }: SolvedEntity): Array<Point | null> | 
   return [first, ...points, last]
 }
 
-function samePath(a: ReadonlyArray<Point | null>, b: ReadonlyArray<Point | null>): boolean {
+const isNear = (a: Point, b: Point, tolerance: number) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= tolerance
+
+function samePath(a: ReadonlyArray<Point | null>, b: ReadonlyArray<Point | null>, tolerance: number): boolean {
   return a.length === b.length && a.every((point, i) => {
     const other = b[i]
-    return point === null || other === null ? point === other : near(point, other)
+    return point === null || other === null ? point === other : isNear(point, other, tolerance)
   })
 }
 
@@ -78,12 +78,14 @@ function arcSpan(start: number, end: number): number {
 
 /** How `b` is turned against `a` when the two are the same shape, else null.
  *  The construction flag is not looked at here. */
-export function duplicateTurn(a: SolvedEntity, b: SolvedEntity): QuarterTurns | null {
+export function duplicateTurn(a: SolvedEntity, b: SolvedEntity, tolerance = TOL): QuarterTurns | null {
+  const near = (p: Point, q: Point) => isNear(p, q, tolerance)
+  const nearLength = (p: number, q: number) => Math.abs(p - q) <= tolerance
   if (a.kind !== b.kind || a.params.length !== b.params.length) return null
   const [pathA, pathB] = [pathOf(a), pathOf(b)]
   if (pathA !== null && pathB !== null) {
-    if (samePath(pathA, pathB)) return 0
-    return samePath(pathA, pathB.toReversed()) ? 2 : null
+    if (samePath(pathA, pathB, tolerance)) return 0
+    return samePath(pathA, pathB.toReversed(), tolerance) ? 2 : null
   }
   const [centre, otherCentre]: Point[] = [[a.params[0], a.params[1]], [b.params[0], b.params[1]]]
   const [radius, otherRadius] = [a.params[2], b.params[2]]
@@ -122,7 +124,7 @@ function isDegenerate(entity: SolvedEntity): boolean {
   if (!entity.params.every(Number.isFinite) || entitySizeProblem(entity.kind, entity.params) !== null) return true
   if (entity.kind !== 'fit_spline') return false
   const points = pointsOf(entity.params)
-  return points.every(point => near(point, points[0]))
+  return points.every(point => isNear(point, points[0], TOL))
 }
 
 /** Every pair of equal elements, found through a grid so that a large drawing
