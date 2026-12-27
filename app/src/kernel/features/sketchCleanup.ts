@@ -27,8 +27,13 @@ import { laterVariablesAt, variableScopeAt, type SolveResultsByFeature } from '.
 
 type SolveResults = Readonly<Record<string, SketchData>>
 
-/** The sentence for a cleanup that found duplicates and removed nothing. */
-export const DUPLICATES_KEPT = 'The duplicates were kept, because removing them would change the sketch.'
+/** The sentences for a cleanup that found duplicates and removed nothing. */
+export const DUPLICATES_KEPT = {
+  // Every merge was tried and changed the sketch.
+  refused: 'The duplicates were kept, because removing them would change the sketch.',
+  // No merge could be tried, for example before the solver is loaded.
+  unchecked: 'The duplicates could not be checked, so they were kept.',
+}
 
 /** The most solves one click does. */
 export const MAX_TRIALS = 3
@@ -266,38 +271,40 @@ function suspects(
   return beside.length > 0 ? beside : tied.length > 0 ? tied : groups
 }
 
-/** The merges that leave the sketch as it is, with the solve that proved it.
- *  Not always all of them: finding out more would cost more solves. */
+/** The merges that leave the sketch as it is, with the solve that proved it, or
+ *  why there are none. Not always all of them: finding out more would cost more
+ *  solves. */
 function provenMerges(
   doc: PartDoc, sketchId: string, { groups, settled }: Duplicates, solveResults: SolveResults,
-): { duplicates: DuplicateElement[]; probe: SketchProbe } | null {
+): { duplicates: DuplicateElement[]; probe: SketchProbe } | keyof typeof DUPLICATES_KEPT {
   let left: readonly DuplicateElement[][] = groups
   for (let trials = 1; trials <= MAX_TRIALS && left.length > 0; trials++) {
     const duplicates = left.flat()
     const trial = tryMerge(doc, sketchId, duplicates, solveResults)
-    if (trial === null) return null
+    if (trial === null) return 'unchecked'
     const changed = changedElements(settled, trial)
     if (changed === null) return { duplicates, probe: trial.probe }
     const out = new Set(suspects(left, settled, trial, changed, trials === MAX_TRIALS - 1))
     left = left.filter(group => !out.has(group))
   }
-  return null
+  return 'refused'
 }
 
-/** The cleanup of one sketch. `keptDuplicates` says that there were some and
- *  that none could be merged. Solves the sketch when it has duplicates. */
+/** The cleanup of one sketch. `keptDuplicates` says why none of its duplicates
+ *  could be merged, null when some were or there are none. Solves the sketch when it has duplicates. */
 export function planSketchCleanup(
   doc: PartDoc, sketchId: string, solveResults: SolveResults,
-): { plan: DanglingContentPlan; keptDuplicates: boolean } {
+): { plan: DanglingContentPlan; keptDuplicates: keyof typeof DUPLICATES_KEPT | null } {
   const [feature, data] = [findSketch(doc, sketchId), solveResults[sketchId]]
   const plan = danglingCleanupPlan(data)
-  if (feature === undefined || data === undefined) return { plan, keptDuplicates: false }
+  if (feature === undefined || data === undefined) return { plan, keptDuplicates: null }
   const found = findings(doc, feature, data)
-  if (found.duplicates === null) return { plan, keptDuplicates: false }
-  const merged = found.refused ? null : provenMerges(doc, sketchId, found.duplicates, solveResults)
-  if (merged === null) {
-    found.refused = true
-    return { plan, keptDuplicates: true }
+  if (found.duplicates === null) return { plan, keptDuplicates: null }
+  const merged = found.refused ? 'refused' : provenMerges(doc, sketchId, found.duplicates, solveResults)
+  if (typeof merged === 'string') {
+    // Only a refusal is an answer. What could not be tried is offered again.
+    found.refused = merged === 'refused'
+    return { plan, keptDuplicates: merged }
   }
   const unused = danglingCleanupPlan({ dropped_constraints: data.dropped_constraints }).constraints
   return {
@@ -306,6 +313,6 @@ export function planSketchCleanup(
       constraints: [...new Set([...merged.probe.superfluous, ...unused])],
       duplicates: merged.duplicates,
     },
-    keptDuplicates: false,
+    keptDuplicates: null,
   }
 }

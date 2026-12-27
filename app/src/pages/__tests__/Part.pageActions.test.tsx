@@ -589,19 +589,20 @@ describe('Part page actions', () => {
 
   // Runs `check` with other geometry in Sketch 1, counting the solves the page
   // does on the main thread.
-  function withSketch1(sketch: object, solve: object, check: (solves: () => number) => void) {
+  function withSketch1(sketch: object, solve: object, check: (solves: () => number, installSolver: () => void) => void) {
     const sketch1 = F.doc.features![2] as unknown as Record<string, unknown>
     const original = { ...sketch1 }
     const originalSolve = F.solve.sketch1
     let solves = 0
     Object.assign(sketch1, sketch)
     F.solve.sketch1 = solve as typeof originalSolve
-    setSketchSolver((bytes) => {
+    const installSolver = () => setSketchSolver((bytes) => {
       solves++
       return solveBytes!(bytes)
     })
+    installSolver()
     try {
-      check(() => solves)
+      check(() => solves, installSolver)
     } finally {
       resetSketchSolver()
       for (const key of Object.keys(sketch1)) delete sketch1[key]
@@ -624,8 +625,16 @@ describe('Part page actions', () => {
     withSketch1({
       constraints: [], initial: { a_: line, b_: line },
       entities: [{ id: 'a_', kind: 'line' }, { id: 'b_', kind: 'line' }],
-    }, { ...solved, duplicate_entities: [[{ id: 'a_', turn: 0 }, { id: 'b_', turn: 0 }]] }, (solves) => {
+    }, { ...solved, duplicate_entities: [[{ id: 'a_', turn: 0 }, { id: 'b_', turn: 0 }]] }, (solves, installSolver) => {
       const { unmount } = renderSketch1()
+      // Before the solver is loaded the click cannot try the merge. It says
+      // that, and the item stays live.
+      resetSketchSolver()
+      fireEvent.click(openSketch1Menu())
+      expect(h.handleMutation).not.toHaveBeenCalled()
+      expect(screen.queryByText(/duplicates were kept/)).toBeNull()
+      expect(screen.getByText(/duplicates could not be checked/)).toBeInTheDocument()
+      installSolver()
       const item = openSketch1Menu()
       expect(item).not.toBeDisabled()
       expect(solves(), 'the menu does not solve').toBe(0)

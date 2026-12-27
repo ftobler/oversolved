@@ -494,6 +494,24 @@ fn the_selection_ids_a_pick_chip_stores_move_too() {
     }
 }
 
+/// Two sketches may use the same element id: a pick in the other one is a pick
+/// of its own.
+#[test]
+fn a_pick_of_the_same_id_in_another_sketch_stays() {
+    let sweep = |at: &[&str]| json!({ "id": "sw", "kind": "sweep", "sweep": { "path": at } });
+    let hole = |at: &[&str]| json!({ "id": "ho", "kind": "hole", "hole": { "sketch": at } });
+    for (before, after) in [
+        (sweep(&["@sk2/k", "@sk1/r"]), sweep(&["@sk2/k", "@sk1/k"])),
+        (
+            hole(&["vertex:sk2:k:start", "vertex:sk1:r:start"]),
+            hole(&["vertex:sk2:k:start", "vertex:sk1:k:start"]),
+        ),
+    ] {
+        let (doc, turn) = with_later(false, before);
+        assert_eq!(cleaned(doc, turn, &[])["features"][1], after);
+    }
+}
+
 #[test]
 fn a_bare_reversed_ellipse_still_means_its_centre() {
     let row = |at: &str| json!([{ "id": "c", "kind": "point_distance", "a": at, "b": "$pxy", "value": 5, "driven": true }]);

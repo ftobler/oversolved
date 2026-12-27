@@ -580,7 +580,7 @@ fn drop_repeated_picks(list: &mut Vec<Value>, moved: &[bool]) {
     let place = |value: &Value| {
         let named = parse_sketch_ref(value.as_str()?)?;
         let key = named.key.map(str::to_string);
-        Some((named.entity.to_string(), key))
+        Some((named.sketch.to_string(), named.entity.to_string(), key))
     };
     let mut seen: BTreeSet<_> = list
         .iter()

@@ -37,7 +37,6 @@ type Point = readonly [number, number]
 const TOL = TOL_TOPOLOGY_MERGE
 const HALF_TURN = 180
 
-
 function pointsOf(params: readonly number[]): Point[] {
   const points: Point[] = []
   for (let i = 0; i + 1 < params.length; i += 2) points.push([params[i], params[i + 1]])

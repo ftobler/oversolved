@@ -562,7 +562,7 @@ export default function Part() {
     if (hasDanglingContentInDoc(doc, perFeature)) {
       handleMutation({ type: 'remove_dangling_content', features: perFeature })
     } else if (keptDuplicates) {
-      toast.info(DUPLICATES_KEPT)
+      toast.info(DUPLICATES_KEPT[keptDuplicates])
     }
     setContextMenu(null)
   }, [docRef, solveResults, handleMutation, toast])

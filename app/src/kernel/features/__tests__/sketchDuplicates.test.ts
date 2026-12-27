@@ -56,6 +56,10 @@ const resultsOf = (doc: PartDoc, solved: SketchResult): Record<string, SketchDat
 })
 
 let solves = 0
+const installSolver = () => setSketchSolver((bytes) => {
+  solves++
+  return solveBytes!(bytes)
+})
 /** The solves `work` does. */
 function solvesOf(work: () => unknown): number {
   const before = solves
@@ -89,7 +93,7 @@ function cleanUp(source: PartDoc) {
   const clickSolves = solves - menuSolves
   expect(clickSolves).toBeLessThanOrEqual(MAX_TRIALS)
   const works = hasDanglingContentInDoc(stored, { sk1: plan })
-  expect(offered).toBe(works || keptDuplicates)
+  expect(offered).toBe(works || keptDuplicates === 'refused')
   // A refusal is offered once.
   if (keptDuplicates && !works) expect(hasCleanupWork(stored, 'sk1', results)).toBe(false)
   const cell: { current: PartDoc | null } = { current: structuredClone(stored) }
@@ -128,10 +132,7 @@ const LOOP: Record<string, Shape> = {
 describe.skipIf(!solveBytes)('sketch cleanup merges duplicates (real solver)', () => {
   beforeAll(() => {
     resetSketchSolver()
-    setSketchSolver((bytes) => {
-      solves++
-      return solveBytes!(bytes)
-    })
+    installSolver()
   })
   afterAll(() => resetSketchSolver())
 
@@ -250,7 +251,7 @@ describe.skipIf(!solveBytes)('sketch cleanup merges duplicates (real solver)', (
     const results = resultsOf(doc, solved)
     expect(hasCleanupWork(doc, 'sk1', results)).toBe(false)
     expect(planSketchCleanup(doc, 'sk1', results)).toEqual({
-      plan: { projections: [], constraints: [] }, keptDuplicates: false,
+      plan: { projections: [], constraints: [] }, keptDuplicates: null,
     })
   })
 
@@ -298,7 +299,7 @@ describe.skipIf(!solveBytes)('sketch cleanup merges duplicates (real solver)', (
     }, LEVER_ROWS))
     expect(plan.duplicates?.map(pair => pair.remove)).toEqual(['q_', 's_'])
     expect(rowsOf(doc)).toHaveLength(5)
-    expect(keptDuplicates).toBe(false)
+    expect(keptDuplicates).toBeNull()
   })
 
   it('a menu asks for the work once per document and solve, without a solve', () => {
@@ -309,9 +310,24 @@ describe.skipIf(!solveBytes)('sketch cleanup merges duplicates (real solver)', (
     })).toBe(0)
   })
 
+  it('a merge it could not try is not a refused one', () => {
+    const doc = doubledChain(4)
+    const results = resultsOf(doc, solve(doc))
+    resetSketchSolver()
+    try {
+      const { plan, keptDuplicates } = planSketchCleanup(doc, 'sk1', results)
+      expect(plan.duplicates).toBeUndefined()
+      expect(keptDuplicates).toBe('unchecked')
+    } finally {
+      installSolver()
+    }
+    expect(hasCleanupWork(doc, 'sk1', results), 'still offered').toBe(true)
+    expect(planSketchCleanup(doc, 'sk1', results).plan.duplicates).toHaveLength(4)
+  })
+
   it('says so when it keeps the only duplicates', () => {
     const kept = cleanUp(sketchDoc(LEVER, LEVER_ROWS))
-    expect(kept).toMatchObject({ offered: true, keptDuplicates: true })
+    expect(kept).toMatchObject({ offered: true, keptDuplicates: 'refused' })
     expect(kept.plan.duplicates).toBeUndefined()
     expect(kept.solves).toBeLessThanOrEqual(MAX_TRIALS)
   })
