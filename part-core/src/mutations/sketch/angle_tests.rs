@@ -1,6 +1,6 @@
 //! The angle row's authored wedge: `value` is the number the label shows and
 //! `supplement` says the solve reads `180 - value`. Geometry never re-derives
-//! the wedge; only placement and a label drag decide it.
+//! the wedge and neither does a label drag; only placement decides it.
 
 use serde_json::{json, Value};
 
@@ -81,36 +81,43 @@ fn a_value_edit_never_touches_the_flag() {
     assert_eq!(row(&doc)["supplement"], true);
 }
 
-#[test]
-fn dragging_the_label_into_the_other_pair_flips_the_flag_and_the_number() {
-    let mut doc = repro_doc(6.961524, repro_row());
-    // Straight up from the vertex: between line a (0 deg) and b's back ray
-    // (165 deg), a supplement wedge.
-    set_constraint_pos(&mut doc, "Sketch1", "c_angle", [0.0, 10.0]);
-    assert_eq!(row(&doc)["supplement"], true);
-    assert_eq!(row(&doc)["value"], 165.0);
-    assert_eq!(row(&doc)["pos"], json!([0, 10]));
-    // Moving within the pair leaves both alone.
-    set_constraint_pos(&mut doc, "Sketch1", "c_angle", [-1.0, -10.0]);
-    assert_eq!(row(&doc)["supplement"], true);
-    assert_eq!(row(&doc)["value"], 165.0);
-    // Back into the narrow wedge.
-    set_constraint_pos(&mut doc, "Sketch1", "c_angle", [30.0, -4.0]);
-    assert!(row(&doc).get("supplement").is_none());
-    assert_eq!(row(&doc)["value"], 15.0);
+/// Drops the label once in each of the four wedges: the narrow theta wedge,
+/// the supplement above it, the opposite theta wedge and the supplement below.
+fn assert_drops_only_move_the_label(stored: Value) {
+    let mut doc = repro_doc(6.961524, stored);
+    for (x, y) in [(30, -4), (0, 10), (-30, 4), (-1, -10)] {
+        let mut expected = doc.clone();
+        expected["features"][0]["constraints"][0]["pos"] = json!([x, y]);
+        set_constraint_pos(&mut doc, "Sketch1", "c_angle", [f64::from(x), f64::from(y)]);
+        assert_eq!(doc, expected, "drop at {x}, {y}");
+    }
 }
 
 #[test]
-fn dragging_an_expression_label_across_wraps_and_unwraps_its_text() {
+fn a_label_drop_in_any_wedge_keeps_the_number() {
+    assert_drops_only_move_the_label(repro_row());
+}
+
+#[test]
+fn a_label_drop_in_any_wedge_keeps_a_flagged_row() {
+    let mut flagged = repro_row();
+    flagged["supplement"] = json!(true);
+    flagged["value"] = json!(165);
+    assert_drops_only_move_the_label(flagged);
+}
+
+#[test]
+fn a_label_drop_in_any_wedge_keeps_an_expression_as_typed() {
     let mut expr = repro_row();
     expr["value"] = json!("width/2");
-    let mut doc = repro_doc(6.961524, expr);
-    set_constraint_pos(&mut doc, "Sketch1", "c_angle", [0.0, 10.0]);
-    assert_eq!(row(&doc)["supplement"], true);
-    assert_eq!(row(&doc)["value"], "180 - (width/2)");
-    set_constraint_pos(&mut doc, "Sketch1", "c_angle", [30.0, -4.0]);
-    assert!(row(&doc).get("supplement").is_none());
-    assert_eq!(row(&doc)["value"], "width/2");
+    assert_drops_only_move_the_label(expr);
+}
+
+#[test]
+fn a_label_drop_in_any_wedge_keeps_a_driven_row() {
+    let mut driven = repro_row();
+    driven["driven"] = json!(true);
+    assert_drops_only_move_the_label(driven);
 }
 
 #[test]

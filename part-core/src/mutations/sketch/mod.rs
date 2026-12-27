@@ -28,9 +28,11 @@ mod construction_tests;
 pub(crate) mod copy_math;
 #[cfg(test)]
 mod copy_tests;
+pub(crate) mod dangling;
 pub(crate) mod delete;
 #[cfg(test)]
 mod delete_tests;
+mod dependencies;
 pub(crate) mod fit_spline;
 pub(crate) mod freeze;
 pub(crate) mod geometry;
@@ -246,8 +248,8 @@ pub(crate) fn toggle_construction(doc: &mut Value, targets: &[String]) {
 }
 
 /// `applySetConstraintPos`: both coordinates are stored on the document grid.
-/// An angle label dropped in the other wedge pair also flips its `supplement`
-/// flag and restates its value, so theta and the geometry stay put.
+/// A drag only moves the label: an angle keeps its value and `supplement` flag
+/// even when the label lands outside its wedge pair.
 pub(crate) fn set_constraint_pos(
     doc: &mut Value,
     feature_id: &str,
@@ -257,28 +259,12 @@ pub(crate) fn set_constraint_pos(
     if !pos[0].is_finite() || !pos[1].is_finite() {
         return;
     }
-    // Dropping an angle label in the other wedge pair is the one moment the
-    // geometry decides the wedge: the user points at it on screen.
-    let flip = find_sketch(doc, feature_id).and_then(|feature| {
-        let constraint = constraint_row(feature, constraint_id)?;
-        angle::label_drop_flip(constraint, feature, pos)
-    });
     let Some(feature) = find_sketch_mut(doc, feature_id) else {
         return;
     };
     let Some(constraint) = constraint_row_mut(feature, constraint_id) else {
         return;
     };
-    if let Some(flip) = flip {
-        if let Some(value) = flip.value {
-            constraint.insert("value".to_string(), value);
-        }
-        if flip.supplement {
-            constraint.insert("supplement".to_string(), Value::Bool(true));
-        } else {
-            constraint.shift_remove("supplement");
-        }
-    }
     constraint.insert(
         "pos".to_string(),
         Value::Array(vec![

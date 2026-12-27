@@ -1,13 +1,13 @@
-//! The cleanup sweep (`remove_dangling_content`) on the shapes the TypeScript
-//! `applyRemoveDanglingContent` was tested against: a dormant face with nothing
-//! cast is dead and goes, a dormant face with a usable cast row stays, and the
-//! constraints that named a removed projection go with it.
+//! The cleanup (`remove_dangling_content`) case by case: what holds geometry
+//! stays (a broken projection with a position, a dormant face with a usable
+//! cast row), what never had any goes with every constraint naming it.
 
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
-use super::{remove_dangling_content, DanglingContent};
+use super::sketch::dangling::remove_dangling_content;
+use super::DanglingContent;
 
 fn plan(
     feature: &str,
@@ -113,31 +113,86 @@ fn a_live_targetless_projection_stays_even_with_an_empty_map() {
     assert_eq!(doc, before);
 }
 
+/// Every row a single projected line can carry, on `l1`.
+fn rows_on_l1() -> Vec<Value> {
+    vec![
+        json!({ "id": "c_join", "kind": "coincident", "a": "$l1end", "b": "$p1xy" }),
+        json!({ "id": "c_driven", "kind": "length", "target": "$l1", "value": 10, "driven": true }),
+        json!({ "id": "c_hold", "kind": "parallel", "a": "$l1", "b": "$l2", "hold": true }),
+        json!({ "id": "c_spare", "kind": "horizontal", "target": "$l2" }),
+    ]
+}
+
+fn projection(id: &str, target: &str) -> Value {
+    json!({ "id": id, "kind": "projection", "target": target, "source": "?edge", "dormant": true })
+}
+
 #[test]
-fn a_flagged_single_entity_projection_is_removed_with_its_constraints() {
-    let mut doc = sketch_doc(json!([
-        { "id": "proj_held", "kind": "projection", "target": "$l1", "source": "?edge" },
-        { "id": "c_on_held", "kind": "coincident", "a": "$l1end", "b": "$p1start" },
-        {
-            "id": "c_driven",
-            "kind": "length",
-            "target": "$l1",
-            "value": 4,
-            "driven": true
-        },
-        {
-            "id": "c_held_row",
-            "kind": "parallel",
-            "a": "$l1",
-            "b": "$p1",
-            "hold": true
-        },
-        { "id": "c_spare", "kind": "horizontal", "target": "$p1" },
-    ]));
-    remove_dangling_content(&mut doc, &plan("sk1", &["proj_held"], &[]));
-    // Every row naming the removed target went, driven and held included; an
-    // unrelated row on another entity is untouched.
-    assert_eq!(constraint_ids(&doc), ["c_spare"]);
+fn a_broken_projection_with_geometry_stays_with_its_constraints() {
+    let mut rows = vec![projection("proj_l1", "$l1")];
+    rows.extend(rows_on_l1());
+    let mut doc = sketch_doc(json!(rows));
+    let before = doc.clone();
+    remove_dangling_content(&mut doc, &plan("sk1", &["proj_l1"], &[]));
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn a_second_projection_on_an_element_goes_alone() {
+    let mut rows = vec![projection("proj_l1", "$l1")];
+    rows.extend(rows_on_l1());
+    let expected = sketch_doc(json!(rows));
+    rows.push(projection("proj_again", "$l1"));
+    // The first may be broken as well; it still has geometry and stays.
+    for flagged in [&["proj_again"][..], &["proj_l1", "proj_again"][..]] {
+        let mut doc = sketch_doc(json!(rows));
+        remove_dangling_content(&mut doc, &plan("sk1", flagged, &[]));
+        assert_eq!(doc, expected);
+    }
+}
+
+#[test]
+fn a_projection_without_geometry_goes_with_its_element_and_constraints() {
+    // No stored block, and the default block the old fallback baked, are the
+    // two spellings of "never had a position".
+    for stored in [None, Some(json!([0, 0, 0, 0]))] {
+        let mut rows = vec![projection("proj_l1", "$l1")];
+        rows.extend(rows_on_l1());
+        rows.push(json!({ "id": "g", "kind": "group", "refs": ["$l2", "$l1", "$l3"] }));
+        let mut doc = sketch_doc(json!(rows));
+        let sketch = &mut doc["features"][0];
+        sketch["entities"] = json!([
+            { "id": "l1", "kind": "line" },
+            { "id": "l2", "kind": "line" },
+            { "id": "l3", "kind": "line" },
+            { "id": "p1", "kind": "point" },
+        ]);
+        sketch["initial"] = json!({ "l2": [0, 1, 5, 1], "l3": [0, 2, 5, 3], "p1": [0, 0] });
+        let mut expected = doc.clone();
+        if let Some(block) = stored {
+            doc["features"][0]["initial"]["l1"] = block;
+        }
+        remove_dangling_content(&mut doc, &plan("sk1", &["proj_l1"], &[]));
+        expected["features"][0]["entities"]
+            .as_array_mut()
+            .expect("entities")
+            .remove(0);
+        // The group keeps holding the members that are left.
+        expected["features"][0]["constraints"] = json!([
+            { "id": "c_spare", "kind": "horizontal", "target": "$l2" },
+            { "id": "g", "kind": "group", "refs": ["$l2", "$l3"] },
+        ]);
+        assert_eq!(doc, expected);
+    }
+}
+
+#[test]
+fn an_unflagged_projection_without_geometry_stays() {
+    // One just added has no position before its first solve.
+    let mut doc = sketch_doc(json!([projection("proj_new", "$l9")]));
+    let before = doc.clone();
+    remove_dangling_content(&mut doc, &plan("sk1", &[], &[]));
+    assert_eq!(doc, before);
 }
 
 #[test]
@@ -216,4 +271,187 @@ fn a_nary_refs_array_is_swept_too() {
     ]));
     remove_dangling_content(&mut doc, &plan("sk1", &["proj_face"], &[]));
     assert_eq!(constraint_ids(&doc), ["c_keep"]);
+}
+
+#[test]
+fn a_projected_point_at_the_origin_has_geometry() {
+    // A point's default block is a real place, so a stored one is a position.
+    let mut doc = sketch_doc(json!([projection("proj_p", "$p1")]));
+    doc["features"][0]["entities"] = json!([{ "id": "p1", "kind": "point" }]);
+    doc["features"][0]["initial"] = json!({ "p1": [0, 0] });
+    let before = doc.clone();
+    remove_dangling_content(&mut doc, &plan("sk1", &["proj_p"], &[]));
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn a_named_dimension_stays() {
+    let mut doc = sketch_doc(json!([
+        { "id": "c_blank", "kind": "length", "target": "$l1", "value": 10, "name": " " },
+        { "id": "c_named", "kind": "length", "target": "$l1", "value": 10, "name": "w" },
+    ]));
+    remove_dangling_content(&mut doc, &plan("sk1", &[], &["c_blank", "c_named"]));
+    assert_eq!(constraint_ids(&doc), ["c_named"]);
+}
+
+/// The ids left of `rows` when the solve calls `unused` redundant, on a line, an
+/// arc, a spline and a point. `l1` is construction geometry and bounds no area.
+fn left_after(rows: &Value, unused: &[&str]) -> Vec<String> {
+    let mut doc = sketch_doc(rows.clone());
+    doc["features"][0]["entities"] = json!([
+        { "id": "l1", "kind": "line", "construction": true },
+        { "id": "l2", "kind": "line" },
+        { "id": "a1", "kind": "arc" },
+        { "id": "s1", "kind": "spline" },
+        { "id": "p1", "kind": "point" },
+        { "id": "x1", "kind": "line" },
+    ]);
+    remove_dangling_content(&mut doc, &plan("sk1", &["proj_x1"], unused));
+    constraint_ids(&doc)
+}
+
+#[test]
+fn a_dock_host_stays_while_its_dock_does() {
+    let host = json!({ "id": "t", "kind": "tangent", "a": "$l1", "b": "$a1" });
+    let dock = json!({ "id": "k", "kind": "dock", "point": "$p1xy", "host": "t" });
+    assert_eq!(left_after(&json!([host, dock]), &["t"]), ["t", "k"]);
+    assert!(left_after(&json!([host, dock]), &["t", "k"]).is_empty());
+}
+
+#[test]
+fn the_contact_of_a_tangent_stays_and_its_copy_goes() {
+    for curve in ["s1", "a1"] {
+        let join =
+            |id: &str, a: &str, b: &str| json!({ "id": id, "kind": "coincident", "a": a, "b": b });
+        let start = format!("${curve}start");
+        let rows = json!([
+            join("c_point", "$p1xy", "$l1end"),
+            join("c_contact", "$l1end", &start),
+            join("c_copy", &start, "$l1end"),
+            { "id": "t", "kind": "tangent", "a": format!("${curve}"), "b": "$l1" },
+        ]);
+        assert_eq!(
+            left_after(&rows, &["c_point", "c_contact", "c_copy"]),
+            ["c_contact", "t"],
+        );
+        assert!(left_after(&rows, &["c_point", "c_contact", "c_copy", "t"]).is_empty());
+    }
+}
+
+#[test]
+fn what_a_distance_to_an_arc_extreme_reads_stays() {
+    let rows = |value: Value| {
+        json!([
+            { "id": "c_radius", "kind": "diameter", "target": "$a1", "value": 10 },
+            { "id": "c_join", "kind": "coincident", "a": "$p1xy", "b": "$a1start" },
+            { "id": "d", "kind": "point_distance_x", "a": "$a1center", "b": "$p1xy", "value": value },
+        ])
+    };
+    let unused = ["c_radius", "c_join"];
+    // An expression may well be the same length, so it is read as one.
+    for value in [json!(-5), json!("w")] {
+        assert_eq!(
+            left_after(&rows(value), &unused),
+            ["c_radius", "c_join", "d"]
+        );
+    }
+    assert_eq!(left_after(&rows(json!(3)), &unused), ["c_join", "d"]);
+}
+
+#[test]
+fn a_tangent_between_profile_curves_stays_and_its_copy_goes() {
+    let tangent =
+        |id: &str, a: &str, b: &str| json!({ "id": id, "kind": "tangent", "a": a, "b": b });
+    let rows = json!([
+        tangent("t", "$l2", "$a1"),
+        tangent("t_copy", "$a1", "$l2"),
+        tangent("t_construction", "$l1", "$a1"),
+    ]);
+    assert_eq!(left_after(&rows, &["t", "t_copy", "t_construction"]), ["t"]);
+}
+
+#[test]
+fn a_coincident_that_closes_a_profile_corner_stays_while_nothing_else_does() {
+    let join =
+        |id: &str, a: &str, b: &str| json!({ "id": id, "kind": "coincident", "a": a, "b": b });
+    let (direct, copy) = (
+        join("c", "$l2end", "$s1start"),
+        join("copy", "$s1start", "$l2end"),
+    );
+    let (one, two) = (
+        join("p_l", "$p1xy", "$l2end"),
+        join("p_s", "$p1xy", "$s1start"),
+    );
+    let all = ["c", "copy", "p_l", "p_s", "o_l", "o_s", "on", "on_copy"];
+    assert_eq!(left_after(&json!([direct, copy]), &all), ["c"]);
+    // Through a point, or through the origin.
+    assert_eq!(left_after(&json!([one, two]), &all), ["p_l", "p_s"]);
+    let origin = json!([
+        join("o_l", "$l2end", "@builtin_origin"),
+        join("o_s", "@builtin_origin", "$s1start"),
+    ]);
+    assert_eq!(left_after(&origin, &all), ["o_l", "o_s"]);
+    // The builder only knows the direct one, so the way round the point goes.
+    assert_eq!(left_after(&json!([one, two, direct]), &all), ["c"]);
+    // An end on a curve, and the same on construction geometry.
+    let on = json!([
+        join("on", "$s1end", "$l2"),
+        join("on_copy", "$l2", "$s1end")
+    ]);
+    assert_eq!(left_after(&on, &all), ["on"]);
+    assert!(left_after(&json!([join("on", "$s1end", "$l1")]), &all).is_empty());
+}
+
+#[test]
+fn a_sketch_with_many_constraints_is_cleaned_up_quickly() {
+    // A chain of arcs and lines, each with a contact, a tangent, a radius and a
+    // distance to the arc's extreme, and most of them redundant. This takes well under a
+    // second; a check of every row against every other grows with the cube of the
+    // count. The limit is wide only so that a busy machine cannot fail it.
+    let links = 200;
+    let mut entities = Vec::new();
+    let mut rows = Vec::new();
+    let mut unused = Vec::new();
+    for i in 0..links {
+        let (line, arc) = (format!("$line{i}"), format!("$arc{i}"));
+        entities.push(json!({ "id": format!("line{i}"), "kind": "line" }));
+        entities.push(json!({ "id": format!("arc{i}"), "kind": "arc" }));
+        for (id, a, b) in [("c", &line, &arc), ("copy", &arc, &line)] {
+            let end = |curve: &String| {
+                let key = if *curve == line { "end" } else { "start" };
+                format!("{curve}{key}")
+            };
+            rows.push(
+                json!({ "id": format!("{id}{i}"), "kind": "coincident", "a": end(a), "b": end(b) }),
+            );
+            unused.push(format!("{id}{i}"));
+        }
+        rows.push(json!({ "id": format!("t{i}"), "kind": "tangent", "a": line, "b": arc }));
+        rows.push(json!({ "id": format!("r{i}"), "kind": "radius", "target": arc, "value": 5 }));
+        rows.push(json!({
+            "id": format!("d{i}"), "kind": "point_distance_x",
+            "a": format!("{arc}center"), "b": format!("{line}end"), "value": 5
+        }));
+        unused.push(format!("t{i}"));
+        unused.push(format!("r{i}"));
+    }
+    let mut doc = sketch_doc(json!(rows));
+    doc["features"][0]["entities"] = json!(entities);
+    let unused: Vec<&str> = unused.iter().map(String::as_str).collect();
+    let start = std::time::Instant::now();
+    remove_dangling_content(&mut doc, &plan("sk1", &[], &unused));
+    let took = start.elapsed();
+    assert_eq!(constraint_ids(&doc).len(), 4 * links);
+    assert!(took.as_secs() < 20, "took {took:?}");
+}
+
+#[test]
+fn a_constraint_that_goes_with_an_empty_element_reads_nothing() {
+    let rows = json!([
+        projection("proj_x1", "$x1"),
+        { "id": "c_contact", "kind": "coincident", "a": "$l1end", "b": "$s1start" },
+        { "id": "t_x", "kind": "tangent", "a": "$x1", "b": "$a1" },
+        { "id": "d_x", "kind": "point_distance_x", "a": "$x1start", "b": "$a1start", "value": 2 },
+    ]);
+    assert!(left_after(&rows, &["c_contact"]).is_empty());
 }

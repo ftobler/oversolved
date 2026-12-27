@@ -1137,7 +1137,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     // found; a click may still act on the whole view it belongs to, which the
     // view outline shows. A leader tip paints nothing, so its note lights.
     // It comes first and no rule below is less specific, so a hovered element
-    // keeps its selection, armed or mark colour.
+    // keeps its selection or armed colour. The error and pending marks leave
+    // out what is hovered or selected.
     const litPick = anchorHover?.pick ?? hovered?.replace(TIP_PICK, '$1') ?? null
     if (litPick !== null) {
       rules.push(...inkRules([`.drawing-visible [data-pick="${cssString(litPick)}"]`], 'var(--hover-ink)'))
@@ -1172,20 +1173,26 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     }
     // The overlay colours read against the dark paper; the brighter error red
     // matches the status panel instead of the old dim red that lost contrast.
-    // It comes after selection so an error wins over the highlight.
+    // Selected wins over hovered, and hovered over red or grey, as in the 3D
+    // view. The mark rules outrank both, so a feature that is itself selected or
+    // hovered gets none.
+    const isLit = (pick: string) => pick === litPick || pick === hoveredMark
     for (const view of failedViews ?? []) {
+      if (selection.includes(view)) continue
       const id = cssString(view)
-      rules.push(
-        ...inkRules([`.drawing-visible [data-group="view:${id}"] [data-pick]`], '#ff6b61'),
-        ...inkRules([`.drawing-visible [data-group] [data-pick="cl:${id}"]`], '#ff6b61'),
-      )
+      // A hovered view stays red: its outline already shows the hover.
+      rules.push(...inkRules([`.drawing-visible [data-group="view:${id}"] [data-pick]`], '#ff6b61'))
+      if (!isLit(`cl:${view}`)) {
+        rules.push(...inkRules([`.drawing-visible [data-group] [data-pick="cl:${id}"]`], '#ff6b61'))
+      }
     }
     for (const [id, level] of dimensionMarks ?? []) {
+      if (selection.includes(id) || isLit(`d:${id}`) || isLit(`m:${id}`)) continue
       const colour = level === 'error' ? '#ff6b61' : '#9aa0a6'
       const pick = cssString(id)
       // The group selector matches a selected view's dimensions-group rule in
       // specificity and comes later, so an error or pending dimension keeps
-      // its colour while its view is selected.
+      // its colour while only its view is selected.
       const selectors = ['d', 'm'].flatMap(kind => [
         `.drawing-visible [data-pick="${kind}:${pick}"]`,
         `.drawing-visible [data-group] [data-pick="${kind}:${pick}"]`,

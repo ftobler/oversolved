@@ -28,6 +28,7 @@ import { SelectMenu, type SelectMenuOption } from '@/components/shared/SelectMen
 import { StatusPanel } from '@/components/shared/StatusPanel'
 import { QuickDocContent } from '@/components/shared/QuickDocTip'
 import { quickDocFor } from '@/registry/featureQuickDocs'
+import { replaceDocumentLabel } from '@/utils/replaceDocumentItem'
 import { Switch } from '@/components/shared/Switch'
 import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 import { PickChip } from '@/components/sketch/PickChip'
@@ -493,12 +494,14 @@ export function DrawingEditPanel({
       next[axis][index] = value
       execute({ type: 'set_view_field', target, field: 'orientation', value: next })
     }
+    const sourceName = nameOf(view.source.doc_id) ?? 'Missing part'
     return header(
       <div className="plane-editor">
         <div className="feature-field-row feature-field-row--stacked">
           <span className="feature-field-label">Part</span>
           <PickChip
-            values={[nameOf(view.source.doc_id) ?? 'Missing part']}
+            values={[sourceName]}
+            valueTitles={{ [sourceName]: replaceDocumentLabel(view.source.kind) }}
             isPicking={false}
             removable={false}
             onActivate={() => onPickPart(feature.id, view.source.doc_id)}

@@ -20,6 +20,8 @@
 import { useState } from 'react'
 import type { PartInstance, Transform3D } from '@/types/cad'
 import { rotationFromTransform, type EulerDeg } from '@/utils/assemblyMutations'
+import type { DocumentKind } from '@/utils/documentKindIcons'
+import { replaceDocumentLabel } from '@/utils/replaceDocumentItem'
 import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 import { Switch } from '@/components/shared/Switch'
 
@@ -34,6 +36,8 @@ interface PartInstanceEditorProps {
   pose?: Transform3D
   // The bound document's workspace name, falling back to its id when missing.
   partName?: string
+  // What the bound document is, for the Part button's tip. Absent reads as a part.
+  docKind?: DocumentKind
   // The doc_id names no live document. The card still shows it, marked, because
   // that is what the document carries and the picker is its only repair.
   partMissing?: boolean
@@ -61,7 +65,7 @@ function round3(v: number): number {
 }
 
 export function PartInstanceEditor({
-  instance, pose, partName, partMissing = false, onOpenRepick, onSetFixed, onSetPosition, onSetRotation,
+  instance, pose, partName, docKind, partMissing = false, onOpenRepick, onSetFixed, onSetPosition, onSetRotation,
 }: PartInstanceEditorProps) {
   // The drawn pose is the basis, not the seed: the seed can sit where the part
   // was placed while the viewport draws it pulled onto its mates.
@@ -153,7 +157,7 @@ export function PartInstanceEditor({
               type="button"
               className={`feature-field-select instance-part-chip${partMissing ? ' missing' : ''}`}
               aria-label={`Part document: ${partName ?? instance.doc_id}${partMissing ? ' (missing)' : ''}`}
-              title={partMissing ? 'Pick a part to replace the missing document' : 'Replace part'}
+              title={partMissing ? 'Pick a part to replace the missing document' : replaceDocumentLabel(docKind)}
               onClick={onOpenRepick}
             >
               {`${partName ?? instance.doc_id}${partMissing ? ' (missing)' : ''}`}
@@ -161,7 +165,7 @@ export function PartInstanceEditor({
           </div>
           {partMissing && (
             <p className="instance-part-missing" role="status">
-              This part is missing. Pick a part to rebind the instance.
+              This part is missing. Pick a part to replace it.
             </p>
           )}
         </>

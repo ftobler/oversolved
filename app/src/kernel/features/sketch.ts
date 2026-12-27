@@ -63,6 +63,7 @@ import { memoizedLoad } from '../occ/memoizedLoad'
 import { resolveDragMode, resolveGroupDragMode, PROBE_STEP_REL, type CircleDragMode } from './circleDragMode'
 import { resolve3dGeometry, projectTo2d, projectCenter, type PlaneFrame } from './projectionLowering'
 import { reconcileFaceProjection, classifyProjectionSource, isProjectionPosition, defaultProjectionBlock, isDefaultProjectionBlock, pinnedProjectionIds, projectionCastRows, hasUsableCastRow, type ProjectionMemberEntity, type ProjectionMemberReport } from './projectionMembers'
+import { constraintVerdicts, type ConstraintVerdict } from './constraintVerdicts'
 import { resolveSketchConstraintValues } from '../featureExpressions'
 import type { FaceBoundaryLookup } from './faceBoundary'
 import type { PlaneLike } from './shared/planes'
@@ -1005,25 +1006,44 @@ function droppedConstraintReason(input: FlatInput, layout: EntityLayout[], index
  * constraint naming operands it cannot use (a point in the line slot, a Length
  * on a point, a stale ref) used to disappear without a trace; the dropped
  * verdict bit makes it a build warning the tree and the drive reply can name,
- * and the editor draws it as a red tile from the same record.
+ * and the editor draws it as a red tile from the same record. A constraint that
+ * lost only some of its rows still holds geometry with the others, so its record
+ * says `partial` and the cleanup leaves it.
  */
 export function droppedConstraintRecords(
-  out: SolverOutput,
+  verdicts: ReadonlyMap<string, ConstraintVerdict>,
   input: FlatInput,
   layout: EntityLayout[],
-  constraintIds: ReadonlyArray<string | null>,
   authoredById: ReadonlyMap<string, { kind: string }>,
 ): DroppedConstraint[] {
   const dropped: DroppedConstraint[] = []
-  for (let i = 0; i < out.constraintFlags.length; i++) {
-    if ((out.constraintFlags[i] & CONSTRAINT_FLAG.dropped) === 0) continue
-    const cid = constraintIds[i]
-    if (cid === null || cid === undefined) continue
+  for (const [cid, { droppedRows, partial }] of verdicts) {
+    if (droppedRows.length === 0) continue
+    const wire = droppedRows[0]
     const kind = authoredById.get(cid)?.kind
-      ?? CONSTRAINT_KIND_NAME[input.constraints[i]?.kind ?? -1] ?? 'constraint'
-    dropped.push({ id: cid, kind, reason: droppedConstraintReason(input, layout, i) })
+      ?? CONSTRAINT_KIND_NAME[input.constraints[wire]?.kind ?? -1] ?? 'constraint'
+    dropped.push({
+      id: cid, kind, reason: droppedConstraintReason(input, layout, wire),
+      ...(partial ? { partial: true } : {}),
+    })
   }
   return dropped
+}
+
+/**
+ * The constraints with every row naming one of `ids` moved behind the others,
+ * both halves in authored order. The solver blames the later of two rows that
+ * say the same, and a projection without geometry is about to be cleaned up
+ * together with its rows: a row on real geometry must not be called redundant
+ * because of one of those.
+ */
+function constraintsNamingLast<T extends object>(constraints: T[], ids: ReadonlySet<string>): T[] {
+  if (ids.size === 0) return constraints
+  const names = (ref: unknown) =>
+    typeof ref === 'object' && ref !== null && ids.has((ref as { entity?: string }).entity ?? '')
+  const naming = (row: T) =>
+    Object.values(row).some((value: unknown) => (Array.isArray(value) ? value.some(names) : names(value)))
+  return [...constraints.filter(row => !naming(row)), ...constraints.filter(naming)]
 }
 
 /**
@@ -1149,6 +1169,7 @@ export function solveSketch(
   }
 
   const { sketch, droppedConstraints } = extract.sketches[0]
+  sketch.constraints = constraintsNamingLast(sketch.constraints, unpositioned)
   const { input, layout, constraintIds } = lowerSketch(sketch)
   const out = runSolverBytes(solverBytes, input)
   const sketchName = sketchDisplayName(featureId, featureRows(featuresById))
@@ -1234,8 +1255,6 @@ export function solveSketch(
     : baseRenderEntities
   const solvedSketch = unflattenGeometry(geometry, renderEntities)
   const rendered = deriveConstraints(pf, solvedSketch, { originLocal })
-  const wireIndexById = new Map<string, number>()
-  constraintIds.forEach((cid, i) => { if (cid !== null) wireIndexById.set(cid, i) })
   const authoredById = new Map((pf.constraints ?? []).map(c => [c.id, c]))
   // Redundancy is only ever measured on a satisfied solve: the solver's walk
   // is a phase fact of a settled system (see solve.rs), and on an unsatisfied
@@ -1246,21 +1265,22 @@ export function solveSketch(
   const culprits = satisfiedSolve
     ? new Set<number>()
     : culpritConstraintIndices(out.constraintMiss)
+  const verdicts = constraintVerdicts(out, input, layout, constraintIds, satisfiedSolve, culprits)
   const constraintResults: Constraints = {}
   for (const [cid, c] of Object.entries(rendered)) {
-    const idx = wireIndexById.get(cid)
+    const verdict = verdicts.get(cid)
     // A driven reference has no wire row, so it has no verdict to carry. Its
     // render is still published (measured from the solved geometry), and it is
     // never marked redundant or conflicting: neither fact applies to a row the
     // solver never saw. One the lowering dropped measures nothing and shows as
     // its dropped tile alone.
-    if (idx === undefined) {
+    if (verdict === undefined) {
       if (authoredById.get(cid)?.driven === true && !droppedConstraints.some(d => d.id === cid)) {
         constraintResults[cid] = { ...c, residual: 0, driven: true }
       }
       continue
     }
-    const redundant = satisfiedSolve && (out.constraintFlags[idx] & CONSTRAINT_FLAG.redundant) !== 0
+    const { redundant } = verdict
     // A held row is a user choice to keep a branch the local rank walk cannot
     // see, not a non-driver. Publish it as `held` instead of `superfluous` so
     // the tile, the status and the cleanup plan all read it as a driver. The
@@ -1268,15 +1288,13 @@ export function solveSketch(
     const held = redundant && authoredById.get(cid)?.hold === true
     // The at-extreme verdict rides its own bit and is always accompanied by the
     // redundant bit. Both are published: the tile paints at-extreme in
-    // preference, and the cleanup/cleanup-plan paths still read `superfluous`.
-    const atExtreme = satisfiedSolve
-      && (out.constraintFlags[idx] & CONSTRAINT_FLAG.atExtreme) !== 0
+    // preference, and the cleanup plan keeps the row because of it.
     constraintResults[cid] = {
       ...c,
-      residual: out.constraintMiss[idx] ?? 0,
+      residual: verdict.residual,
       ...(held ? { held: true } : redundant ? { superfluous: true } : {}),
-      ...(culprits.has(idx) ? { culprit: true } : {}),
-      ...(atExtreme ? { at_extreme: true } : {}),
+      ...(verdict.culprit ? { culprit: true } : {}),
+      ...(verdict.atExtreme ? { at_extreme: true } : {}),
     }
   }
 
@@ -1290,9 +1308,8 @@ export function solveSketch(
   // underconstrained sentence, so the user reads one cause, not two. The ids
   // stay on the result for the drive reply and the tile mark.
   const extremeReports: Array<{ constraintId: string; message: string }> = []
-  for (const [wire, cid] of constraintIds.entries()) {
-    if (cid === null || cid === undefined) continue
-    if ((out.constraintFlags[wire] & CONSTRAINT_FLAG.atExtreme) === 0) continue
+  for (const [cid, { atExtreme }] of verdicts) {
+    if (!atExtreme) continue
     const authored = authoredById.get(cid)
     const message = extremeDimensionWarning(
       extremeDimensionNoun(authored?.kind, typeof authored?.value === 'number' ? authored.value : undefined),
@@ -1309,12 +1326,13 @@ export function solveSketch(
   }
   // Both drop routes in one list: the lowering drops (unresolvable refs, bad
   // shapes) and the solver's survivors filter. The editor draws a tile per record
-  // and the cleanup command removes them, so this list is the single answer to
-  // "which authored constraints does the solve not use".
+  // and the cleanup command removes those that do nothing at all (a `partial` one
+  // stays), so this list is the single answer to "which authored constraints does
+  // the solve not use, at least in part".
   const droppedList: DroppedConstraint[] = [
     ...resolvedValues.dropped,
     ...droppedConstraints,
-    ...droppedConstraintRecords(out, input, layout, constraintIds, authoredById),
+    ...droppedConstraintRecords(verdicts, input, layout, authoredById),
   ]
   warnings.push(...droppedList.map(d => ignoredConstraintWarning(d.id, d.kind, d.reason, pf)))
   // An unresolved projection used to be silent over MCP (it survives as a pinned

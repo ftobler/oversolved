@@ -1706,7 +1706,7 @@
           "additionalProperties": false
         },
         {
-          "description": "Two lines meeting at a vertex, with the drawn sweep in radians.",
+          "description": "Two lines meeting at a vertex, with the drawn sweep in radians. A span\nis the drawn ends of the edge its ray lies on, which may lie on either\nside of the vertex.",
           "type": "object",
           "properties": {
             "angle": {
@@ -1742,6 +1742,34 @@
                 "sweep": {
                   "type": "number",
                   "format": "double"
+                },
+                "r1_span": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "format": "double"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "r2_span": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "format": "double"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
                 }
               },
               "required": [

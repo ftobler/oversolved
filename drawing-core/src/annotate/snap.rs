@@ -1068,6 +1068,8 @@ mod tests {
                 r1: [1.0, 0.0],
                 r2: [0.0, 1.0],
                 sweep: std::f64::consts::FRAC_PI_2,
+                r1_span: None,
+                r2_span: None,
             },
             &origin,
         )

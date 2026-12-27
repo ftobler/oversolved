@@ -66,7 +66,9 @@ pub(crate) fn dimension(
             r1,
             r2,
             sweep,
-        } => pen.angle(label, *vertex, *r1, *r2, *sweep),
+            r1_span,
+            r2_span,
+        } => pen.angle(label, *vertex, *r1, *r2, *sweep, [*r1_span, *r2_span]),
     }
     pen.primitives
 }
@@ -235,7 +237,8 @@ impl<'a> Pen<'a> {
     /// close for two arrowheads, turns the arrows outside, pointing in at the
     /// extension lines: the line then continues past each arrow by a tail
     /// and, on the text's side, on under the label. The stretch between the
-    /// extension lines stays drawn throughout.
+    /// extension lines stays drawn throughout. A diameter runs between its two
+    /// rim points the same way, the rim standing in for the extension lines.
     fn linear_run(&mut self, da: [f64; 2], db: [f64; 2], line_dir: [f64; 2], label_box: &LabelBox) {
         // Stations along the line from `da`; `db` sits at `length` because
         // `line_dir` runs from `da` toward `db` whenever they differ.
@@ -339,8 +342,18 @@ impl<'a> Pen<'a> {
     /// reads along the arc's tangent there, lifted to the side away from the
     /// vertex. An arc too short for both arrows, or a label reaching past a leg
     /// or over an arrow, turns the arrows outside: they point in at the legs
-    /// and the arc continues past each leg by a tail.
-    fn angle(&mut self, label: &Label, vertex: [f64; 2], r1: [f64; 2], r2: [f64; 2], sweep: f64) {
+    /// and the arc continues past each leg by a tail. A leg is an extension
+    /// line off the edge its ray lies on, whose drawn ends are its entry in
+    /// `spans`: an arc that meets the edge itself draws none.
+    fn angle(
+        &mut self,
+        label: &Label,
+        vertex: [f64; 2],
+        r1: [f64; 2],
+        r2: [f64; 2],
+        sweep: f64,
+        spans: [Option<[[f64; 2]; 2]>; 2],
+    ) {
         let c = self.sheet(vertex);
         let text = self.text_point();
         let radius = distance(c, text).max(5.0);
@@ -397,12 +410,10 @@ impl<'a> Pen<'a> {
             ccw: true,
             style: self.pen_style(),
         });
-        // The extension lines run from the vertex a little past the arc.
-        let reach = radius + style::EXTENSION_OVERSHOOT_MM;
-        let a = [c[0] + r1[0] * reach, c[1] + r1[1] * reach];
-        let b = [c[0] + r2[0] * reach, c[1] + r2[1] * reach];
-        self.line(c, a);
-        self.line(c, b);
+        for ((tip, ray), span) in [(arc_a, r1), (arc_b, r2)].into_iter().zip(spans) {
+            // Without its edge's ends a leg can only start at the vertex.
+            self.extension(c, span.map_or(Element::Point, Element::Line), tip, ray);
+        }
         for (tip, direction) in arrows {
             self.arrow(tip, direction);
         }

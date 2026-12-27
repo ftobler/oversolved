@@ -129,7 +129,7 @@ fn every_variant_names_the_undo_row_the_ui_expects() {
         ),
         (
             json!({ "type": "set_part_doc", "handle": "a", "docId": "d" }),
-            "Set part document",
+            "Replace part",
         ),
         (
             json!({ "type": "set_part_transform", "handle": "a", "transform": { "tx": 0.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 } }),

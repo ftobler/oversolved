@@ -3943,7 +3943,7 @@ describe('drawing sheet edit affordances', () => {
     await waitFor(() => expect(rowFor('Base view 1').classList.contains('selected')).toBe(true))
     const menu = await screen.findByRole('menu')
     expect(within(menu).getAllByRole('menuitem').map(item => item.getAttribute('aria-label') ?? item.textContent))
-      .toEqual(['Edit', 'Open in new tab', 'Duplicate', 'Rename', 'Hide', 'Delete'])
+      .toEqual(['Edit', 'Open in new tab', 'Replace part', 'Duplicate', 'Rename', 'Hide', 'Delete'])
 
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Edit' }))
     await waitFor(() => expect(rowFor('Base view 1').classList.contains('editing')).toBe(true))
@@ -4013,6 +4013,89 @@ describe('drawing menu open and duplicate', () => {
     } finally {
       open.mockRestore()
     }
+  })
+
+  const sourceOf = (id: string) => {
+    const view = anchorStub.opened!.doc().features.find(feature => feature.id === id)
+    return view?.kind === 'base_view' ? view.base_view.source : undefined
+  }
+
+  it('replaces the root source from a projected view\'s row in one undo entry', async () => {
+    backend.content = drawingYaml(true)
+    installSession('part-1', [{ id: 'part-2', name: 'Shaft', docKind: 'part', text: PART_TEXT }])
+    renderEditor()
+    await screen.findByText('Projected view 1')
+    const execute = vi.spyOn(anchorStub.opened!, 'execute')
+
+    fireEvent.click(screen.getByLabelText('Projected view 1 options'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Replace part' }))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Replace part' })).toBeInTheDocument()
+    const tile = (name: string) => screen.getByText(name).closest('button')!
+    await waitFor(() => expect(tile('Bracket')).toHaveClass('selected'))
+    fireEvent.click(tile('Shaft'))
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+
+    await waitFor(() => expect(sourceOf('v1')).toEqual({ doc_id: 'part-2', kind: 'part' }))
+    expect(execute).toHaveBeenCalledTimes(1)
+    expect(anchorStub.opened!.history().undo).toHaveLength(1)
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(sourceOf('v1')).toEqual({ doc_id: 'part-1', kind: 'part' }))
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('writes nothing when the document the view already draws is confirmed', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    const edge = (await waitForEdges(container)).getAttribute('data-pick')!
+    const execute = vi.spyOn(anchorStub.opened!, 'execute')
+
+    rightClick(hitPick(container, edge))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Replace part' }))
+    await waitFor(() => expect(screen.getByText('Bracket').closest('button')).toHaveClass('selected'))
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Replace part' })).toBeNull())
+    expect(execute).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('titles the picker Replace assembly for an assembly source', async () => {
+    backend.content = drawingYaml(true, 'asm-1', 'assembly')
+    installSession('part-1', [{ id: 'asm-1', name: 'Gearbox', docKind: 'assembly', text: ASSEMBLY_TEXT }])
+    renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.click(screen.getByLabelText('Base view 1 options'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Replace assembly' }))
+    expect(screen.getByRole('heading', { name: 'Replace assembly' })).toBeInTheDocument()
+  })
+
+  it('commits an open card first, so the replacement is its own undo entry', async () => {
+    backend.content = drawingYaml(true)
+    installSession('part-1', [{ id: 'part-2', name: 'Shaft', docKind: 'part', text: PART_TEXT }])
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.doubleClick(screen.getByText('Base view 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    fireEvent.click(within(panel).getByRole('combobox', { name: 'Scale' }))
+    fireEvent.click(screen.getByRole('option', { name: '1:2' }))
+
+    fireEvent.click(screen.getByLabelText('Projected view 1 options'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Replace part' }))
+    expect(container.querySelector('.drawing-edit-panel')).toBeNull()
+    fireEvent.click(screen.getByText('Shaft').closest('button')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+    await waitFor(() => expect(sourceOf('v1')?.doc_id).toBe('part-2'))
+    expect(anchorStub.opened!.history().undo).toHaveLength(2)
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(sourceOf('v1')?.doc_id).toBe('part-1'))
+    const view = anchorStub.opened!.doc().features.find(feature => feature.id === 'v1')
+    expect(view?.kind === 'base_view' && view.base_view.scale).toEqual([1, 2])
   })
 
   it('duplicates a base view as one undo entry, then selects and edits the copy', async () => {

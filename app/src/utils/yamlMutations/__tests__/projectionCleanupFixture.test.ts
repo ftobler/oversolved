@@ -5,8 +5,8 @@
 // that is dormant with nothing cast, three single-edge projections whose
 // sources are gone, and three constraints left naming the face's phantom member
 // ids. Solving reports the dangling face; the Clean up plan Part.tsx derives
-// removes all four projections and the three phantom rows in one undoable
-// mutation, and a re-solve reads clean.
+// removes that face and the three phantom rows in one undoable mutation. The
+// three edges still have geometry, so their broken links stay and keep warning.
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createDocSession, type DocSession } from '@/session/DocSession'
@@ -54,8 +54,7 @@ function fixtureDoc(): PartDoc {
         // The reported stuck row: a face with a member map, dormant, no cast.
         { id: FACE, kind: 'projection', source: '?face', members: { ...MEMBERS }, dormant: true },
         // Three single-edge projections whose body sources are gone. Their
-        // held entities keep their last position, so these are the cleanup's
-        // long-standing eligible rows.
+        // held entities keep their last position, so the cleanup leaves them.
         { id: `proj_${LINES[0]}`, kind: 'projection', target: `$${LINES[0]}`, source: '?edge;gone', dormant: true },
         { id: `proj_${LINES[1]}`, kind: 'projection', target: `$${LINES[1]}`, source: '?edge;gone', dormant: true },
         { id: `proj_${LINES[2]}`, kind: 'projection', target: `$${LINES[2]}`, source: '?edge;gone', dormant: true },
@@ -122,7 +121,7 @@ describe.skipIf(!solveBytes)('the reported dangling face projection', () => {
     ])
   })
 
-  it('cleans the sketch in one undoable mutation and re-solves clean', () => {
+  it('removes the dead face in one undoable mutation and leaves the edges', () => {
     // The session reconciles into the object it was opened on, so keep an
     // untouched copy for the undo comparison.
     const expected = fixtureDoc()
@@ -142,14 +141,19 @@ describe.skipIf(!solveBytes)('the reported dangling face projection', () => {
     const session = sessionOnto(original)
     expect(session.execute({ type: 'remove_dangling_content', features: { [SK]: plan } }).ok).toBe(true)
     const cleaned = session.getDoc() as PartDoc
-    expect(constraintIds(sketchOf(cleaned))).toEqual(['c_vertical_LLjhoGpB'])
+    const edges = LINES.slice(0, 3).map(id => `proj_${id}`)
+    expect(constraintIds(sketchOf(cleaned))).toEqual([...edges, 'c_vertical_LLjhoGpB'])
 
-    // Re-solve: no projection warning, no dropped rows.
+    // Re-solve: only the edges are left to report, and nothing to clean up.
     const after = solveSketch(sketchOf(cleaned) as unknown as Dict, deadRepo, parts, {}, noBoundary)
-    expect(after.projection_errors).toBeUndefined()
-    expect(after.projection_dormant).toBeUndefined()
+    expect(after.projection_errors).toEqual(edges)
+    expect(after.projection_dormant).toEqual(edges)
+    expect(after.projection_unpositioned).toBeUndefined()
     expect(after.dropped_constraints).toBeUndefined()
-    expect(after.solver_warning ?? '').not.toContain('did not resolve')
+    expect(after.solver_warning ?? '').not.toContain('Clean up removes it')
+    expect(after.status).toBe(out.status)
+    expect(after.dof).toBe(out.dof)
+    expect(hasDanglingContentInDoc(cleaned, { [SK]: danglingCleanupPlan(after) })).toBe(false)
 
     // One undo entry lands, and undo restores the reported document exactly.
     expect(session.inspect().history.undo).toHaveLength(1)

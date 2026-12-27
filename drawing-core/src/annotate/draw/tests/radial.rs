@@ -229,6 +229,7 @@ pub(super) fn angle_dimension(sweep_degrees: f64, text_at: [f64; 2]) -> Vec<Prim
         [1.0, 0.0],
         [sweep.cos(), sweep.sin()],
         sweep,
+        [None, None],
     );
     pen.primitives
 }

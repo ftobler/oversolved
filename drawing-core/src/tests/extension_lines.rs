@@ -4,7 +4,7 @@
 
 use export_2d::Primitive;
 
-use crate::annotate::{self, DimensionContext, DimensionOut, DimensionStatus};
+use crate::annotate::{self, DimensionContext, DimensionOut, DimensionStatus, Measurement};
 use crate::doc::features::{
     Anchor, AnchorRole, DimKind, DimensionDef, Extreme, LastDimension, LengthUnit, NamedView,
 };
@@ -145,15 +145,23 @@ fn drawn(projection: &Projection, placement: &Placement, def: &DimensionDef) -> 
     out
 }
 
-/// The strokes of a dimension that cross its dimension line, which are its
-/// extension lines: `[start, end]` from the measured element outwards.
-fn extensions(out: &DimensionOut, along: [f64; 2]) -> Vec<Line> {
+/// The straight strokes of a dimension. An angle has no straight dimension
+/// line, so all of its are extension lines.
+fn strokes(out: &DimensionOut) -> Vec<Line> {
     out.primitives
         .iter()
         .filter_map(|primitive| match primitive {
             Primitive::Line { a, b, .. } => Some([*a, *b]),
             _ => None,
         })
+        .collect()
+}
+
+/// The strokes of a dimension that cross its dimension line, which are its
+/// extension lines: `[start, end]` from the measured element outwards.
+fn extensions(out: &DimensionOut, along: [f64; 2]) -> Vec<Line> {
+    strokes(out)
+        .into_iter()
         .filter(|[a, b]| {
             let run = [b[0] - a[0], b[1] - a[1]];
             (run[0] * along[1] - run[1] * along[0]).abs() > 1e-6
@@ -485,13 +493,29 @@ fn corners_and_oblique_circles_keep_the_gap_to_their_point() {
     }
 }
 
-/// The extension lines of a horizontal dimension drawn from its last state:
-/// once lost, once pending. Both draw the same.
-fn remembered(projection: &Projection, def: &DimensionDef) -> Vec<Line> {
+/// The `lines` of a dimension drawn from its last state: once lost, once
+/// pending. Both draw the same.
+fn remembered(
+    projection: &Projection,
+    def: &DimensionDef,
+    lines: impl Fn(&DimensionOut) -> Vec<Line>,
+) -> Vec<Line> {
     let placement = one_to_one(projection, NamedView::Front);
-    let last: LastDimension = drawn(projection, &placement, def)
+    let last = drawn(projection, &placement, def)
         .measured
         .expect("a last state");
+    recalled(projection, def, &last, lines)
+}
+
+/// The `lines` of a dimension drawn from the given last state, as in
+/// [`remembered`].
+fn recalled(
+    projection: &Projection,
+    def: &DimensionDef,
+    last: &LastDimension,
+    lines: impl Fn(&DimensionOut) -> Vec<Line>,
+) -> Vec<Line> {
+    let placement = one_to_one(projection, NamedView::Front);
     let mut gone = ResolutionStore::default();
     gone.merge(
         SOURCE,
@@ -521,10 +545,10 @@ fn remembered(projection: &Projection, def: &DimensionDef) -> Vec<Line> {
             unit: LengthUnit::Mm,
             dimension_label: "Dimension 1".to_string(),
             view_label: "View".to_string(),
-            last: Some(&last),
+            last: Some(last),
         });
         assert_eq!(out.status, status, "{:?}", out.message);
-        extensions(&out, [1.0, 0.0])
+        lines(&out)
     });
     assert_lines(&pending, &lost);
     lost
@@ -532,8 +556,13 @@ fn remembered(projection: &Projection, def: &DimensionDef) -> Vec<Line> {
 
 #[test]
 fn a_lost_or_pending_dimension_keeps_the_gap_to_its_points() {
+    let upright = |out: &DimensionOut| extensions(out, [1.0, 0.0]);
     assert_lines(
-        &remembered(&rim(40.0, 0.0, 360.0), &across_circle(X, [0.0, -60.0])),
+        &remembered(
+            &rim(40.0, 0.0, 360.0),
+            &across_circle(X, [0.0, -60.0]),
+            upright,
+        ),
         &[
             [[-40.0, -2.0], [-40.0, -62.0]],
             [[40.0, -2.0], [40.0, -62.0]],
@@ -545,7 +574,189 @@ fn a_lost_or_pending_dimension_keeps_the_gap_to_its_points() {
     let mut across = def(DimKind::Diameter, a, Some(b));
     across.text_at = [0.0, 5.0];
     assert_lines(
-        &remembered(&bore(), &across),
+        &remembered(&bore(), &across, upright),
         &[[[-4.25, 2.0], [-4.25, 7.0]], [[4.25, 2.0], [4.25, 7.0]]],
     );
+}
+
+/// The direction of edge `b` in [`corner`]; edge `a` runs along +x.
+const ALONG_B: [f64; 2] = [0.6, 0.8];
+
+/// Two edges whose lines meet at the origin, both starting 10 from it: `a`
+/// ends at 40 and `b` at `b_end`.
+fn corner(b_end: f64) -> Projection {
+    let on_b = |along: f64| [ALONG_B[0] * along, ALONG_B[1] * along, 0.0];
+    with_edge(
+        with_edge(empty(), "a", line_edge([10.0, 0.0, 0.0], [40.0, 0.0, 0.0])),
+        "b",
+        line_edge(on_b(10.0), on_b(b_end)),
+    )
+}
+
+/// The angle between two `edges` in both anchor orders, its text `radius` from
+/// the origin on the bisector of the unit directions `between`.
+fn angles(edges: [&str; 2], between: [[f64; 2]; 2], radius: f64) -> [DimensionDef; 2] {
+    let middle = [between[0][0] + between[1][0], between[0][1] + between[1][1]];
+    let reach = radius / middle[0].hypot(middle[1]);
+    [edges, [edges[1], edges[0]]].map(|[a, b]| {
+        let mut def = def(DimKind::Angle, whole(a), Some(whole(b)));
+        def.text_at = [middle[0] * reach, middle[1] * reach];
+        def
+    })
+}
+
+/// The leg along the unit `ray` between two distances from the origin.
+fn leg(ray: [f64; 2], [from, to]: [f64; 2]) -> Line {
+    [from, to].map(|along| [ray[0] * along, ray[1] * along])
+}
+
+#[test]
+fn an_angle_draws_a_leg_only_where_its_arc_misses_the_edge() {
+    let right = [1.0, 0.0];
+    let sector = [right, ALONG_B];
+    let both = |reach: [f64; 2]| vec![leg(right, reach), leg(ALONG_B, reach)];
+    for (case, b_end, between, radius, want) in [
+        ("on both edges", 40.0, sector, 25.0, vec![]),
+        ("past both edges", 40.0, sector, 60.0, both([42.0, 62.0])),
+        ("before both edges", 40.0, sector, 6.0, both([8.0, 4.0])),
+        (
+            "half of a short leg",
+            40.0,
+            sector,
+            41.0,
+            both([41.5, 43.0]),
+        ),
+        (
+            "past the shorter edge",
+            20.0,
+            sector,
+            30.0,
+            vec![leg(ALONG_B, [22.0, 32.0])],
+        ),
+        (
+            "across the vertex",
+            40.0,
+            [ALONG_B, [-1.0, 0.0]],
+            25.0,
+            vec![leg(right, [8.0, -27.0])],
+        ),
+    ] {
+        let projection = corner(b_end);
+        let placement = one_to_one(&projection, NamedView::Front);
+        for def in angles(["a", "b"], between, radius) {
+            let got = strokes(&drawn(&projection, &placement, &def));
+            println!("{case}, from {}: {got:?}", def.a.r#ref);
+            assert_lines(&got, &want);
+        }
+    }
+}
+
+#[test]
+fn the_view_scale_grows_the_edges_of_an_angle_and_not_its_gap() {
+    let projection = corner(40.0);
+    let mut placement = one_to_one(&projection, NamedView::Front);
+    placement.scale = 2.0;
+    for (radius, reach) in [(50.0, None), (100.0, Some([82.0, 102.0]))] {
+        let want: Vec<Line> = reach
+            .map(|reach| [[1.0, 0.0], ALONG_B].map(|ray| leg(ray, reach)))
+            .into_iter()
+            .flatten()
+            .collect();
+        for def in angles(["a", "b"], [[1.0, 0.0], ALONG_B], radius) {
+            assert_lines(&strokes(&drawn(&projection, &placement, &def)), &want);
+        }
+    }
+}
+
+#[test]
+fn an_angle_inside_the_part_draws_only_its_arc_and_arrows() {
+    let projection = wedge();
+    let placement = one_to_one(&projection, NamedView::Front);
+    for [a, b] in [["bottom", "slope"], ["slope", "bottom"]] {
+        let mut def = def(DimKind::Angle, whole(a), Some(whole(b)));
+        def.text_at = [15.0, 8.0];
+        let out = drawn(&projection, &placement, &def);
+        assert_lines(&strokes(&out), &[]);
+        let count = |wanted: fn(&Primitive) -> bool| {
+            out.primitives.iter().filter(|drawn| wanted(drawn)).count()
+        };
+        assert_eq!(count(|drawn| matches!(drawn, Primitive::Arc { .. })), 1);
+        assert_eq!(
+            count(|drawn| matches!(drawn, Primitive::LwPolyline { .. })),
+            2
+        );
+    }
+}
+
+#[test]
+fn a_lost_or_pending_angle_draws_the_legs_it_had() {
+    let projection = corner(20.0);
+    let placement = one_to_one(&projection, NamedView::Front);
+    for (radius, legs) in [(30.0, 1), (60.0, 2)] {
+        for def in angles(["a", "b"], [[1.0, 0.0], ALONG_B], radius) {
+            let live = strokes(&drawn(&projection, &placement, &def));
+            assert_eq!(live.len(), legs, "{live:?}");
+            assert_lines(&remembered(&projection, &def, strokes), &live);
+        }
+    }
+}
+
+#[test]
+fn an_angle_stored_without_its_edges_ends_still_draws() {
+    let measurement: Measurement = serde_json::from_value(serde_json::json!({
+        "angle": {
+            "vertex": [0.0, 0.0],
+            "r1": [1.0, 0.0],
+            "r2": ALONG_B,
+            "sweep": 0.8_f64.atan2(0.6),
+        }
+    }))
+    .expect("an angle without spans");
+    let last = LastDimension {
+        quantity: 0.8_f64.atan2(0.6).to_degrees(),
+        measurement,
+        designation: None,
+    };
+    let [def, _] = angles(["a", "b"], [[1.0, 0.0], ALONG_B], 25.0);
+    assert_lines(
+        &recalled(&corner(40.0), &def, &last, strokes),
+        &[leg([1.0, 0.0], [2.0, 27.0]), leg(ALONG_B, [2.0, 27.0])],
+    );
+}
+
+#[test]
+fn a_unit_change_scales_the_edges_of_an_angle() {
+    let angle = |factor: f64, spans: bool| {
+        let ends = |span: Line| spans.then(|| span.map(|end| end.map(|at| at * factor)));
+        Measurement::Angle {
+            vertex: [1.0 * factor, 2.0 * factor],
+            r1: [1.0, 0.0],
+            r2: [0.0, 1.0],
+            sweep: std::f64::consts::FRAC_PI_2,
+            r1_span: ends([[3.0, 2.0], [7.0, 2.0]]),
+            r2_span: ends([[1.0, 5.0], [1.0, 9.0]]),
+        }
+    };
+    for spans in [true, false] {
+        assert_eq!(angle(1.0, spans).scaled(4.0), angle(4.0, spans));
+    }
+}
+
+#[test]
+fn an_angle_in_the_isometric_measures_its_legs_on_the_projected_edges() {
+    let projection = wedge();
+    let placement = one_to_one(&projection, NamedView::Iso);
+    let point = |p: Vec3| annotate::anchor::project(placement.frame, p);
+    // The bottom edge, 30 long, and the left one, 21.96 long, share a corner.
+    // Both draw foreshortened to sqrt(2/3), about 24.5 and 17.9, so an arc at
+    // 21 meets the bottom edge and passes the end of the left one.
+    let corner = point([0.0, 0.0, 10.0]);
+    let foreshortened = (2.0_f64 / 3.0).sqrt();
+    let [right, up] = [X, Y].map(|dir| point(dir).map(|part| part / foreshortened));
+    let end = 21.96 * foreshortened;
+    let want = leg(up, [end + 2.0, 23.0]).map(|at| [corner[0] + at[0], corner[1] + at[1]]);
+    for mut def in angles(["bottom", "left"], [right, up], 21.0) {
+        def.text_at = [corner[0] + def.text_at[0], corner[1] + def.text_at[1]];
+        assert_lines(&strokes(&drawn(&projection, &placement, &def)), &[want]);
+    }
 }

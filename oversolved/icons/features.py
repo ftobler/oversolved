@@ -6,6 +6,7 @@ from icon_cairo import icon, px, stroke
 
 from .helpers import (
     _arrowhead,
+    _chevron,
     _copy_icon_back_rect,
     _delete_badge,
     _draw_dash_dot_line,
@@ -160,6 +161,20 @@ def context_rebuild(ctx):
     end_x = 0.5 + arc_radius * math.cos(end_angle)
     end_y = 0.5 + arc_radius * math.sin(end_angle)
     _arrowhead(ctx, end_x + 0.05, end_y + 0.15, math.degrees(end_angle) + 80, px(8))
+
+
+@icon("app/src/assets/icons/context-replace.svg")
+def context_replace(ctx):
+    """Icon for Replace part: the part cube with an arrow over it and one back
+    under it, because one document goes out and another comes in. Rebuild's
+    single circular arrow recomputes the same one."""
+    _part_cube(ctx, cx=0.5, cy=0.5, radius=0.21, outline=1.5, inner=1.0)
+    # The swap pair mirrors through the cube's centre, clear of its corners.
+    for tail, tip, y, angle in ((0.14, 0.86, 0.14, 0), (0.86, 0.14, 0.86, 180)):
+        ctx.move_to(tail, y)
+        ctx.line_to(tip, y)
+        stroke(ctx, 1.5)
+        _chevron(ctx, tip, y, angle, 0.14)
 
 
 @icon("app/src/assets/icons/context-cleanup.svg")
