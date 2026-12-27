@@ -111,7 +111,8 @@ import { builtinPlaneTransform, planeTransformNormal } from '@/utils/geometry/pa
 import { sketchFrame } from '@/utils/geometry/sketchFrame'
 import { builtinSelectionId } from '@/components/Geometry3D/utils'
 import { BUILTIN_FEATURE_DEFAULTS } from '@/hooks/usePartDoc'
-import { danglingCleanupPlan, hasDanglingContentInDoc } from '@/utils/yamlMutations/solveResult'
+import { DUPLICATES_KEPT, hasCleanupWork, planSketchCleanup } from '@/kernel/features/sketchCleanup'
+import { hasDanglingContentInDoc } from '@/utils/yamlMutations/solveResult'
 
 const BUILT_IN_IDS = new Set(BUILTIN_FEATURE_DEFAULTS.map(f => f.id))
 
@@ -542,41 +543,31 @@ export default function Part() {
     setContextMenu(null)
   }, [requestSolve])
 
-  // Whether one sketch's last solve flagged anything the cleanup would remove.
-  // The sketch board asks about the sketch it has open, so a flag on another
-  // sketch cannot light this item. The doc answer matters too: a live face
-  // projection is flagged while its face is unresolved, but Clean up keeps it,
-  // so the item stays disabled rather than promising a removal it will refuse.
+  // Whether the cleanup has work in the sketch that is open. The sketch board
+  // asks about its own sketch, so a flag on another one cannot light this item.
+  // Asked on every menu, so it never solves; the click does.
   const hasDanglingContent = useCallback((sketchId: string) => {
-    const data = solveResults[sketchId]
     const doc = docRef.current
-    if (!data || !doc) return false
-    const plan = danglingCleanupPlan(data)
-    if (plan.projections.length === 0 && plan.constraints.length === 0) return false
-    return hasDanglingContentInDoc(doc, { [sketchId]: plan })
+    return doc !== null && hasCleanupWork(doc, sketchId, solveResults)
   }, [docRef, solveResults])
 
   // The one write-back that is undoable by construction: it is a plain
   // handleMutation, so undo restores the removed constraints and the re-solve
   // does not re-delete them (the generic solve path is pure). Scoped to the open
   // sketch: its per-feature plan is the mutation shape the handler already
-  // takes. No-op when that sketch flagged nothing, so no dead undo entry lands.
+  // takes. Without anything to remove there is no mutation and no undo entry.
   const handleRemoveDanglingContent = useCallback((sketchId: string) => {
-    if (!docRef.current) return
-    const data = solveResults[sketchId]
-    if (!data) return
-    // The cleanup's `constraints` list is every constraint id to remove: the
-    // solve's redundant rows and the ones it had to ignore (a cross-sketch
-    // ref, an unreadable operand). Both are dead weight, both are undoable.
-    const plan = danglingCleanupPlan(data)
-    if (plan.projections.length === 0 && plan.constraints.length === 0) return
+    const doc = docRef.current
+    if (!doc || !solveResults[sketchId]) return
+    const { plan, keptDuplicates } = planSketchCleanup(doc, sketchId, solveResults)
     const perFeature = { [sketchId]: plan }
-    // The plan derives from the last solve; the doc may have changed since.
-    // Skip the mutation (and its undo entry) when nothing it targets exists.
-    if (!hasDanglingContentInDoc(docRef.current, perFeature)) return
-    handleMutation({ type: 'remove_dangling_content', features: perFeature })
+    if (hasDanglingContentInDoc(doc, perFeature)) {
+      handleMutation({ type: 'remove_dangling_content', features: perFeature })
+    } else if (keptDuplicates) {
+      toast.info(DUPLICATES_KEPT[keptDuplicates])
+    }
     setContextMenu(null)
-  }, [docRef, solveResults, handleMutation])
+  }, [docRef, solveResults, handleMutation, toast])
 
   const [isRebuilding, setIsRebuilding] = useState(false)
 

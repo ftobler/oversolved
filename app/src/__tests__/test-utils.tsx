@@ -258,6 +258,7 @@ export async function partDocumentPanelMockModule() {
 
 interface MenuItem {
   label: string
+  disabled?: boolean
   onClick: () => void
 }
 
@@ -271,7 +272,7 @@ export function tileMenuMockModule() {
     default: vi.fn(({ items }: { items: MenuItem[] }) => (
       <div data-testid="context-menu">
         {items.map((item: MenuItem, i: number) => (
-          <button key={i} data-testid={`menu-item-${i}`} onClick={() => item.onClick()}>
+          <button key={i} data-testid={`menu-item-${i}`} disabled={item.disabled} onClick={() => item.onClick()}>
             {item.label}
           </button>
         ))}

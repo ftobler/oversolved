@@ -240,6 +240,7 @@ export function useSolver(
       projection_dormant?: string[]
       projection_members?: Record<string, import('@/types/cad').ProjectionMemberReportData>
       dropped_constraints?: import('@/types/cad').DroppedSketchConstraint[]
+      duplicate_entities?: SketchData['duplicate_entities']
       dof?: number
       free_entities?: string[]
       degenerate_entities?: { id: string; reason: string }[]
@@ -350,6 +351,7 @@ export function useSolver(
           // cleanup command read them. Solve-time facts like projection_errors,
           // so they are never written into the doc.
           ...(feature.dropped_constraints?.length && { dropped_constraints: feature.dropped_constraints }),
+          ...(feature.duplicate_entities && { duplicate_entities: feature.duplicate_entities }),
           // The sketch's constraint law: the tree and the open editor read this
           // row through featureFailure, so dropping the warning here left the
           // app unmarked while the MCP reply showed yellow.

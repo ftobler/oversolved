@@ -485,7 +485,7 @@ pub(crate) fn describe(payload: &Map<String, Value>) -> String {
             }
         ),
         "remove_dangling_content" => {
-            "remove dangling projections / superfluous constraints".to_string()
+            "remove dangling projections / duplicates / superfluous constraints".to_string()
         }
         "set_rollback" => match payload.get("position") {
             None | Some(Value::Null) => "move rollback to end".to_string(),

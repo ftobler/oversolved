@@ -13,6 +13,7 @@ use crate::kinds::LengthUnit;
 use crate::mutations::names::{
     entity_display_name, feature_display_name, rewrite_expression_name, variable_rename_problem,
 };
+use crate::mutations::sketch::refs::{parse_sketch_ref, Spelling};
 use crate::mutations::{
     default_plane_definition, existing_features_mut, feature_id, feature_kind, feature_label,
     features_mut, features_of, non_empty, round_stored, stored_number, PartContext,
@@ -522,16 +523,9 @@ pub(crate) fn reorder_features(
 /// A projection source is `@<sketchId>/<entityId>[/<vertexKey>]`; a builtin or
 /// any other `@` ref is not a sketch-to-sketch dependency.
 fn parse_projection_sketch_source(source: &str) -> Option<(&str, &str)> {
-    if !source.starts_with('@') || source.starts_with("@builtin_") {
-        return None;
-    }
-    let mut parts = source[1..].split('/');
-    let sketch_id = parts.next()?;
-    let entity_id = parts.next()?;
-    if sketch_id.is_empty() || entity_id.is_empty() {
-        return None;
-    }
-    Some((sketch_id, entity_id))
+    let named = parse_sketch_ref(source)?;
+    (named.spelling == Spelling::Wire && !named.sketch.starts_with("builtin_"))
+        .then_some((named.sketch, named.entity))
 }
 
 /// Why moving `feature_id_value` into `to_index` would put a projection's

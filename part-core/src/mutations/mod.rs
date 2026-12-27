@@ -90,6 +90,21 @@ pub fn constraint_registry_json() -> String {
     sketch::registry::constraint_registry_json()
 }
 
+/// Which duplicate elements of one sketch the cleanup would merge, as a JSON
+/// list of booleans that lines up with the pairs. It changes nothing: the
+/// editor asks it before it offers the cleanup.
+pub fn mergeable_duplicates_json(
+    doc_json: &str,
+    sketch: &str,
+    pairs_json: &str,
+) -> Result<String, String> {
+    let read = |error: serde_json::Error| error.to_string();
+    let doc: Value = serde_json::from_str(doc_json).map_err(read)?;
+    let pairs: Vec<sketch::dedupe::DuplicateElement> =
+        serde_json::from_str(pairs_json).map_err(read)?;
+    serde_json::to_string(&sketch::dedupe::mergeable_duplicates(&doc, sketch, &pairs)).map_err(read)
+}
+
 /// A payload number that may arrive as a JSON null. NaN and Infinity cannot
 /// cross JSON, so `JSON.stringify` turns them into null; the TypeScript applier
 /// refused such a write, and this spelling lets the reducer see that same
@@ -458,8 +473,9 @@ impl PartContext {
 }
 
 /// One feature's cleanup plan: the projection constraint ids and the
-/// superfluous constraint ids the last solve flagged. Both lists are matched by
-/// id inside that sketch.
+/// superfluous constraint ids the last solve flagged, and the elements that lie
+/// on an equal one. Everything is matched by id inside that sketch. With
+/// duplicates, `constraints` is what is superfluous once all of them are merged.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -472,6 +488,8 @@ pub struct DanglingContent {
     /// must still remove the same rows.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub empty: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duplicates: Option<Vec<sketch::dedupe::DuplicateElement>>,
 }
 
 /// One replayable part change, tagged by `type`.
@@ -603,7 +621,8 @@ pub enum PartMutation {
     /// session's mirror owns the document write.
     SetRollback { position: NullableNumber },
     /// Remove the projections and superfluous constraints a solve flagged as
-    /// dangling, per the cleanup plan the caller derived from its last solve.
+    /// dangling and merge the elements it found lying on each other, per the
+    /// cleanup plan the caller derived from its last solve.
     RemoveDanglingContent {
         features: std::collections::BTreeMap<String, DanglingContent>,
     },

@@ -602,7 +602,7 @@
     },
     {
       "type": "remove_dangling_content",
-      "description": "Remove the projections and superfluous constraints a solve flagged as\ndangling, per the cleanup plan the caller derived from its last solve.",
+      "description": "Remove the projections and superfluous constraints a solve flagged as\ndangling and merge the elements it found lying on each other, per the\ncleanup plan the caller derived from its last solve.",
       "schema": {
         "type": "object",
         "properties": {
@@ -5686,7 +5686,7 @@
       ]
     },
     "DanglingContent": {
-      "description": "One feature's cleanup plan: the projection constraint ids and the\nsuperfluous constraint ids the last solve flagged. Both lists are matched by\nid inside that sketch.",
+      "description": "One feature's cleanup plan: the projection constraint ids and the\nsuperfluous constraint ids the last solve flagged, and the elements that lie\non an equal one. Everything is matched by id inside that sketch. With\nduplicates, `constraints` is what is superfluous once all of them are merged.",
       "type": "object",
       "properties": {
         "projections": {
@@ -5707,12 +5707,44 @@
           "items": {
             "type": "string"
           }
+        },
+        "duplicates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DuplicateElement"
+          }
         }
       },
       "additionalProperties": false,
       "required": [
         "projections",
         "constraints"
+      ]
+    },
+    "DuplicateElement": {
+      "description": "One element of a sketch that lies on an equal one.",
+      "type": "object",
+      "properties": {
+        "remove": {
+          "description": "The element that goes.",
+          "type": "string"
+        },
+        "keep": {
+          "description": "The equal element that takes over its constraints.",
+          "type": "string"
+        },
+        "turn": {
+          "description": "How far the removed element is turned against the kept one, in quarter\nturns: 0 for the same direction, 2 for the opposite one. 1 and 3 occur\nbetween ellipses of two equal radii only.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "remove",
+        "keep",
+        "turn"
       ]
     },
     "Given": {},

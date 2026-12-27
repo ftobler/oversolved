@@ -330,7 +330,7 @@ const EXPECTED: Record<Mutation['type'], string> = {
   set_view_option: 'set view edges',
   edit_session: 'edit sk1',
   preview_commit: 'change sketch',
-  remove_dangling_content: 'remove dangling projections / superfluous constraints',
+  remove_dangling_content: 'remove dangling projections / duplicates / superfluous constraints',
 }
 
 describe('describeMutation', () => {

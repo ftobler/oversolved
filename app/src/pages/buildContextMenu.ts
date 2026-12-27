@@ -31,9 +31,9 @@ import type { FreezeProjectionMode } from '@/utils/yamlMutations/freezeProjectio
 import type { VisibilityTargets } from '@/pages/visibilityTargets'
 import { countedLabel, type DeleteTargets, type SuppressionTargets } from '@/pages/selectionTargets'
 
-// The dangling-content cleanup's label is long on purpose: it names both things
-// the one command removes, and the row is the only place either is mentioned.
-const DANGLING_LABEL = 'Remove dangling projections / superfluous constraints'
+// The dangling-content cleanup's label is long on purpose: it names the three
+// things the one command removes, and the row is the only place they are mentioned.
+const DANGLING_LABEL = 'Remove dangling projections / duplicates / superfluous constraints'
 
 // Which board the page wants. Set explicitly by the caller instead of derived
 // from targetId, so a future viewport path that also sets a target cannot switch

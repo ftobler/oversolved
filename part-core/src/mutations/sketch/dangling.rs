@@ -13,6 +13,8 @@
 //! - a projection the plan lists as `empty`: the solver write-back found its
 //!   source gone and no geometry, so nothing stored is asked again. The row goes
 //!   alone while another projection holds its element.
+//! - an element lying on an equal one, whose constraints move there first
+//!   (`dedupe`).
 //!
 //! A broken projection that still has geometry stays, dimensions included: it
 //! is the user's to end (`freeze_projection`). The constraints naming a removed
@@ -25,6 +27,7 @@ use serde_json::{Map, Value};
 
 use crate::mutations::DanglingContent;
 
+use super::dedupe::merge_duplicates;
 use super::delete::{refs_deleted_entity, remove_rows, Doomed};
 use super::dependencies::removable_rows;
 use super::freeze::{held_entity_id, is_projection, is_projection_position};
@@ -71,8 +74,15 @@ fn held_by_another(rows: Option<&Vec<Value>>, target: &str, going: &[String]) ->
 /// The rows and elements of one sketch the plan may remove. The menu asks the
 /// same question through `hasDanglingContentInDoc` in
 /// `app/src/utils/yamlMutations/solveResult.ts`.
-fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doomed {
-    let flagged = |list: &[String], id: &str| list.iter().any(|held| held == id);
+fn doomed_by_plan(
+    feature: &Map<String, Value>,
+    projections: &[String],
+    constraints: &[String],
+    empty_list: &[String],
+) -> Doomed {
+    let projections: BTreeSet<&str> = projections.iter().map(String::as_str).collect();
+    let constraints: BTreeSet<&str> = constraints.iter().map(String::as_str).collect();
+    let empty_set: BTreeSet<&str> = empty_list.iter().map(String::as_str).collect();
     let is_true = |row: &Value, key: &str| row.get(key).and_then(Value::as_bool) == Some(true);
     let mut doomed = Doomed::default();
     let mut unused: BTreeSet<&str> = BTreeSet::new();
@@ -86,7 +96,7 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
             // A driven row is a measurement, a held one keeps a branch and a
             // name feeds expressions, in this sketch and in later features:
             // none is dead weight, even when a plan names it.
-            if flagged(&plan.constraints, id)
+            if constraints.contains(id)
                 && !is_true(constraint, "driven")
                 && !is_true(constraint, "hold")
                 && !has_name(constraint)
@@ -99,15 +109,15 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
         let repeated = target
             .as_ref()
             .is_some_and(|target| !seen_targets.insert(target.clone()));
-        let empty = flagged(&plan.empty, id);
-        if !empty && !flagged(&plan.projections, id) {
+        let empty = empty_set.contains(id);
+        if !empty && !projections.contains(id) {
             continue;
         }
         match target {
             // Nobody can undo an `empty` removal, so the element stays for any
             // other projection on it, which takes over: only the solve after
             // this one looks at its source.
-            Some(target) if repeated || empty && held_by_another(rows, &target, &plan.empty) => {
+            Some(target) if repeated || empty && held_by_another(rows, &target, empty_list) => {
                 doomed.constraints.insert(id)
             }
             Some(target) => {
@@ -149,8 +159,15 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
 /// nothing in it, changes nothing.
 pub(crate) fn remove_dangling_content(doc: &mut Value, plans: &BTreeMap<String, DanglingContent>) {
     for (feature_id, plan) in plans {
+        // The constraints were judged on the merged sketch. If a pair could not
+        // be merged, one of them may be all that holds an element.
+        let merged = plan
+            .duplicates
+            .as_ref()
+            .is_none_or(|pairs| merge_duplicates(doc, feature_id, pairs));
+        let constraints = if merged { &plan.constraints[..] } else { &[] };
         if let Some(feature) = super::find_sketch_mut(doc, feature_id) {
-            let mut doomed = doomed_by_plan(feature, plan);
+            let mut doomed = doomed_by_plan(feature, &plan.projections, constraints, &plan.empty);
             remove_rows(feature, &mut doomed);
         }
     }

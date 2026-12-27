@@ -372,6 +372,16 @@ impl PartEngine {
         part_core::mutations::constraint_registry_json()
     }
 
+    /// Which duplicate elements of one sketch the cleanup would merge, as a JSON
+    /// list of booleans that lines up with the pairs.
+    pub fn mergeable_duplicates(
+        doc_json: &str,
+        sketch: &str,
+        pairs_json: &str,
+    ) -> Result<String, String> {
+        part_core::mutations::mergeable_duplicates_json(doc_json, sketch, pairs_json)
+    }
+
     /// The closed pick-field key set, as a JSON array. The drive's value rule
     /// reads the TypeScript copy; a test pins the two to each other.
     pub fn pick_field_names() -> String {

@@ -67,7 +67,7 @@ function enabledLabels(items: ContextMenuItem[]) {
   return items.filter(i => !i.disabled).map(i => i.label)
 }
 
-const DANGLING = 'Remove dangling projections / superfluous constraints'
+const DANGLING = 'Remove dangling projections / duplicates / superfluous constraints'
 
 const VIEWPORT_BOARD = [
   'New Sketch',

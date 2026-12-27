@@ -701,6 +701,18 @@ impl PartEngine {
         crate::part::PartEngine::constraint_registry()
     }
 
+    /// Which duplicate elements of one sketch the cleanup would merge, as a JSON
+    /// list of booleans that lines up with the pairs.
+    #[wasm_bindgen(js_name = mergeable_duplicates)]
+    pub fn mergeable_duplicates(
+        doc_json: &str,
+        sketch: &str,
+        pairs_json: &str,
+    ) -> Result<String, JsValue> {
+        crate::part::PartEngine::mergeable_duplicates(doc_json, sketch, pairs_json)
+            .map_err(|error| JsValue::from_str(&error))
+    }
+
     /// The closed pick-field key set, as a JSON array.
     #[wasm_bindgen(js_name = pick_field_names)]
     pub fn pick_field_names() -> String {

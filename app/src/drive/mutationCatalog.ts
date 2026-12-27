@@ -2887,7 +2887,7 @@ export const MUTATION_CATALOG = {
   remove_dangling_content: {
     summary: 'Remove dangling projected content the solve flagged.',
     hidden: true,
-    fields: { features: obj('Per-feature entity and constraint ids to remove. No part-document schema definition: this is solve plumbing.') },
+    fields: { features: obj('Per-feature entity and constraint ids to remove, and the elements to merge. No part-document schema definition: this is solve plumbing.') },
   },
 } satisfies { [K in Mutation['type']]: MutationInfo }
 

@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 
 use crate::load::checks::js_json;
 use crate::load::tables::{entity_point_keys, resolve_vertex_ref};
-use crate::mutations::names::{constraint_display_name, entity_display_name, feature_display_name};
+use crate::mutations::names::{entity_display_name, feature_display_name};
 use crate::mutations::{round_stored, ConstraintValue};
 
 use super::registry::{constraint_def, constraint_operand_problem, entity_kind_groups};
@@ -158,7 +158,7 @@ impl<'a> SketchFacts<'a> {
     }
 
     /// The sketch as the naming helpers read it.
-    fn sketch_value(&self) -> Value {
+    pub(super) fn sketch_value(&self) -> Value {
         Value::Object(self.feature.clone())
     }
 
@@ -214,7 +214,9 @@ pub(crate) fn entity_rows(
         .filter_map(Value::as_object)
 }
 
-fn constraint_rows(feature: &Map<String, Value>) -> impl Iterator<Item = &Map<String, Value>> {
+pub(super) fn constraint_rows(
+    feature: &Map<String, Value>,
+) -> impl Iterator<Item = &Map<String, Value>> {
     feature
         .get("constraints")
         .and_then(Value::as_array)
@@ -680,7 +682,7 @@ fn distance_shape_problem(
 }
 
 /// `operandSubject`: one operand as a sentence subject, never the raw ref.
-fn operand_subject(target: &str, facts: &SketchFacts) -> String {
+pub(super) fn operand_subject(target: &str, facts: &SketchFacts) -> String {
     if target == "@builtin_origin" {
         return "the origin".to_string();
     }
@@ -799,224 +801,4 @@ pub(crate) fn constraint_shape_problem(
         }
     }
     constraint_entity_kind_problem(kind, &whole_entity_operands(facts, targets))
-}
-
-// ─── duplicates ───
-
-const SYMMETRIC_CONSTRAINT_KINDS: [&str; 11] = [
-    "coincident",
-    "concentric",
-    "equal_length",
-    "parallel",
-    "normal",
-    "tangent",
-    "colinear",
-    "horizontal",
-    "vertical",
-    "point_distance",
-    "radius_difference",
-];
-
-/// `storedRef`: a stored operand in the `$`/`@` wire spelling.
-fn stored_ref(value: &Value) -> Option<String> {
-    match value {
-        Value::String(text) => Some(text.clone()),
-        Value::Object(map) => {
-            let entity = map.get("entity")?.as_str()?;
-            let point = map.get("point").and_then(Value::as_str).unwrap_or("");
-            Some(format!("${entity}{point}"))
-        }
-        _ => None,
-    }
-}
-
-/// `storedOperands`: the refs a stored row holds, in the order written.
-fn stored_operands(c: &Map<String, Value>) -> Vec<String> {
-    let refs = |keys: &[&str]| -> Vec<String> {
-        keys.iter()
-            .filter_map(|key| c.get(*key))
-            .filter_map(stored_ref)
-            .collect()
-    };
-    if let Some(target) = c.get("target") {
-        return stored_ref(target).into_iter().collect();
-    }
-    if c.contains_key("a") || c.contains_key("b") {
-        return refs(&["a", "b"]);
-    }
-    if c.contains_key("line") {
-        return refs(&["line", "point"]);
-    }
-    if c.contains_key("point_a") || c.contains_key("point_b") {
-        return refs(&["point_a", "point_b", "point"]);
-    }
-    if let Some(Value::Array(list)) = c.get("refs") {
-        return list.iter().filter_map(stored_ref).collect();
-    }
-    Vec::new()
-}
-
-/// `storedTarget`: a pick in the stored wire form.
-fn stored_target(target: &str, feature_id: &str) -> String {
-    if target.starts_with('$') || target.starts_with('@') {
-        return target.to_string();
-    }
-    let parts: Vec<&str> = target.split(':').collect();
-    if parts[0] == "vertex" && parts.get(1) == Some(&feature_id) {
-        if let (Some(eid), Some(key)) = (parts.get(2), parts.get(3)) {
-            return format!("${eid}{key}");
-        }
-    }
-    if parts[0] == "entity" && parts.get(1) == Some(&feature_id) {
-        if let Some(eid) = parts.get(2) {
-            return format!("${eid}");
-        }
-    }
-    if target.starts_with("dock:") || target.starts_with("isect:") {
-        target.to_string()
-    } else {
-        format!("${target}")
-    }
-}
-
-/// `storedSign`: any negative is -1, an absent or non-number sign is absent.
-fn stored_sign(sign: Option<&Value>) -> Option<i8> {
-    let sign = sign?.as_f64()?;
-    Some(if sign < 0.0 { -1 } else { 1 })
-}
-
-/// JavaScript's default `sort` order: UTF-16 code units.
-fn js_sort(list: &mut [String]) {
-    list.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
-}
-
-/// `duplicateConstraintOf`: the stored row this pick would copy exactly.
-fn duplicate_constraint_of<'a>(
-    facts: &'a SketchFacts,
-    kind: &str,
-    targets: &[String],
-    value: Option<&ConstraintValue>,
-    sign: Option<f64>,
-    supplement: Option<bool>,
-) -> Option<&'a Map<String, Value>> {
-    if targets.is_empty() {
-        return None;
-    }
-    let wanted: Vec<String> = targets
-        .iter()
-        .map(|target| stored_target(target, &facts.feature_id))
-        .collect();
-    let unordered = SYMMETRIC_CONSTRAINT_KINDS.contains(&kind) || kind == "group";
-    let mut wanted_key = wanted.clone();
-    if unordered {
-        js_sort(&mut wanted_key);
-    }
-    let wanted_sign = sign
-        .filter(|sign| sign.is_finite())
-        .map(|sign| if sign < 0.0 { -1 } else { 1 });
-    for c in constraint_rows(facts.feature) {
-        if c.get("kind").and_then(Value::as_str) != Some(kind) {
-            continue;
-        }
-        let held_value = c.get("value");
-        if value.is_some() || held_value.is_some() {
-            let same = match (held_value, value) {
-                (Some(held), Some(wanted)) => match supplement {
-                    Some(flag) => angle_value_matches(
-                        held,
-                        c.get("supplement") == Some(&Value::Bool(true)),
-                        wanted,
-                        flag,
-                    ),
-                    None => stored_value_matches(held, wanted),
-                },
-                _ => false,
-            };
-            if !same {
-                continue;
-            }
-        }
-        if stored_sign(c.get("sign")) != wanted_sign {
-            continue;
-        }
-        let mut held = stored_operands(c);
-        if held.len() != wanted.len() {
-            continue;
-        }
-        if unordered {
-            js_sort(&mut held);
-        }
-        if held == wanted_key {
-            return Some(c);
-        }
-    }
-    None
-}
-
-/// Whether a stored value is the same authored dimension. A number compares on
-/// the document grid; an expression compares as the text the row stores, so an
-/// identical string is the exact copy and a different one is a new row.
-fn stored_value_matches(held: &Value, wanted: &ConstraintValue) -> bool {
-    match wanted {
-        ConstraintValue::Number(number) if number.is_finite() => {
-            held.as_f64() == Some(round_stored(*number))
-        }
-        ConstraintValue::Expr(text) => held.as_str() == Some(text.trim()),
-        ConstraintValue::Number(_) => false,
-    }
-}
-
-/// Whether two angle rows pin the same theta. The value is what each label
-/// shows and the flag names its wedge, so 45 flagged and 135 unflagged are the
-/// same constraint while 45 flagged and 45 unflagged conflict. An expression
-/// cannot be compared numerically: the same text in the same wedge only.
-fn angle_value_matches(
-    held: &Value,
-    held_supplement: bool,
-    wanted: &ConstraintValue,
-    wanted_supplement: bool,
-) -> bool {
-    let theta = |value: f64, flagged: bool| {
-        if flagged {
-            round_stored(180.0 - value)
-        } else {
-            value
-        }
-    };
-    match wanted {
-        ConstraintValue::Number(number) if number.is_finite() => {
-            held.as_f64().is_some_and(|held| {
-                theta(held, held_supplement) == theta(round_stored(*number), wanted_supplement)
-            })
-        }
-        ConstraintValue::Expr(_) => {
-            held_supplement == wanted_supplement && stored_value_matches(held, wanted)
-        }
-        ConstraintValue::Number(_) => false,
-    }
-}
-
-/// `duplicateConstraintProblem`. `supplement` is a new angle row's authored
-/// wedge, so its value compares as theta; None for every other kind.
-pub(crate) fn duplicate_constraint_problem(
-    facts: &SketchFacts,
-    kind: &str,
-    targets: &[String],
-    value: Option<&ConstraintValue>,
-    sign: Option<f64>,
-    supplement: Option<bool>,
-) -> Option<String> {
-    let duplicate = duplicate_constraint_of(facts, kind, targets, value, sign, supplement)?;
-    let id = duplicate.get("id").and_then(Value::as_str).unwrap_or("");
-    let name = constraint_display_name(&facts.sketch_value(), id)
-        .unwrap_or_else(|| "the same constraint".to_string());
-    let subjects: Vec<String> = targets
-        .iter()
-        .map(|target| operand_subject(target, facts))
-        .collect();
-    Some(format!(
-        "{} on {} is already {name}; a duplicate adds nothing",
-        kind.replace('_', " "),
-        subjects.join(", ")
-    ))
 }

@@ -1,4 +1,4 @@
-import type { PartConstraint, PartDoc, PlaneTransform, SketchFeature } from '@/types/cad'
+import type { DanglingContentPlan, PartConstraint, PartDoc, PlaneTransform, SketchFeature } from '@/types/cad'
 import { hasUsableCastRow, isProjectionPosition, neverHadPosition } from '@/kernel/features/projectionMembers'
 import { round } from './helpers'
 import { hasRemovableRow } from './cleanupDependencies'
@@ -408,13 +408,28 @@ function elementHasPosition(feature: SketchFeature, entityId: string): boolean {
     && isProjectionPosition(feature.initial?.[entityId], entity.kind, entity.handles)
 }
 
+/** Every element of the sketch, the rows and the members of its projected
+ *  faces. An excluded member is gone. */
+export function sketchElementIds(feature: SketchFeature): Set<string> {
+  return new Set([
+    ...(feature.entities ?? []).map(entity => entity.id),
+    ...(feature.constraints ?? []).flatMap(constraint => Object.entries(constraint.members ?? {})
+      .filter(([token]) => !constraint.excluded?.includes(token))
+      .map(([, member]) => member)),
+  ])
+}
+
 /** Whether the cleanup reducer would remove anything from one sketch. The rules
  *  are the ones of `doomed_by_plan` in part-core `mutations/sketch/dangling.rs`,
  *  which does the removing: a broken projection with geometry stays. */
 function sketchHasDanglingContent(
   feature: SketchFeature,
-  plan: { projections: string[]; constraints: string[] },
+  plan: DanglingContentPlan,
 ): boolean {
+  if (plan.duplicates?.length) {
+    const elements = sketchElementIds(feature)
+    if (plan.duplicates.some(pair => elements.has(pair.remove) && elements.has(pair.keep))) return true
+  }
   const flagged = new Set(plan.projections)
   const named = new Set(plan.constraints)
   const unused = new Set<string>()
@@ -444,7 +459,7 @@ function sketchHasDanglingContent(
 // since, and a plan that removes nothing must not push a dead undo entry.
 export function hasDanglingContentInDoc(
   doc: PartDoc,
-  perFeature: Record<string, { projections: string[]; constraints: string[] }>,
+  perFeature: Record<string, DanglingContentPlan>,
 ): boolean {
   return Object.entries(perFeature).some(([featureId, plan]) => {
     const feature = (doc.features ?? []).find(f => f.id === featureId)

@@ -504,6 +504,8 @@ export interface SketchData {
   // unreadable one). Kept here so the editor can draw a removable tile for each
   // and the cleanup command can clear those the solve used no part of.
   dropped_constraints?: DroppedSketchConstraint[]
+  // The elements lying on an equal one, in groups, for the cleanup command.
+  duplicate_entities?: import('@/kernel/features/duplicateEntities').DuplicateEntity[][]
   plane?: { origin: [number, number, number]; x_axis: [number, number, number]; y_axis: [number, number, number]; normal: [number, number, number] }
   body_id?: string
   body_ids?: string[]  // every body the feature made; body_id is only the first
@@ -952,6 +954,8 @@ export interface SketchData {
   // unreadable one). Kept here so the editor can draw a removable tile for each
   // and the cleanup command can clear those the solve used no part of.
   dropped_constraints?: DroppedSketchConstraint[]
+  // The elements lying on an equal one, in groups, for the cleanup command.
+  duplicate_entities?: import('@/kernel/features/duplicateEntities').DuplicateEntity[][]
   plane?: { origin: [number, number, number]; x_axis: [number, number, number]; y_axis: [number, number, number]; normal: [number, number, number] }
   body_id?: string
   body_ids?: string[]  // every body the feature made; body_id is only the first
@@ -1079,6 +1083,15 @@ export type PlaneDefInput = Omit<PlaneDef, 'face' | 'edge' | 'line' | 'point' | 
   origin?: PickInput | [number, number, number]
 }
 
+/** An element of a sketch that lies on an equal one: it goes and `keep` takes
+ *  over its constraints. `turn` is how far it is turned against the kept one, in
+ *  quarter turns (2 for the opposite direction). */
+export interface DuplicateElement {
+  remove: string
+  keep: string
+  turn: import('@/kernel/features/duplicateEntities').QuarterTurns
+}
+
 /** What one sketch loses to a cleanup. `empty` names the projections the solver
  *  write-back found to be gone and without geometry; the reducer removes those
  *  without asking the document again. */
@@ -1086,6 +1099,7 @@ export interface DanglingContentPlan {
   projections: string[]
   constraints: string[]
   empty?: string[]
+  duplicates?: DuplicateElement[]
 }
 
 export type Mutation =
@@ -1349,6 +1363,7 @@ export type Mutation =
   // restores, and this type only names the composite change the label shows.
   | { type: 'preview_commit'; description: string }
   // User-invoked cleanup: removes dangling projected entities and superfluous
-  // constraints flagged by the last solve. The payload is a per-feature plan
+  // constraints flagged by the last solve, and merges the elements lying on
+  // each other. The payload is a per-feature plan
   // derived from solveResults at command time, so the handler stays pure.
   | { type: 'remove_dangling_content'; features: Record<string, DanglingContentPlan> }
