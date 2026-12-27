@@ -5,6 +5,7 @@ import {
   mergeRemovals, planEmptyProjectionRemoval, pulledByRemoval, removedProjectionsNotice,
 } from '../emptyProjections'
 import { applyPortedMutation } from '@/session/partMutationBridge'
+import type { SolveResultsByFeature } from '@/kernel/features/variable'
 import type { PartDoc, SketchFeature } from '@/types/cad'
 
 function doc(extra: { dimension?: Record<string, unknown>; features?: unknown[] } = {}): PartDoc {
@@ -30,7 +31,7 @@ function doc(extra: { dimension?: Record<string, unknown>; features?: unknown[] 
 
 const sketchOf = (d: PartDoc) => d.features![0] as SketchFeature
 const report = { sk1: { projection_empty: ['p_gone'] } }
-const plan = (d: PartDoc, results: Record<string, unknown> = report) => planEmptyProjectionRemoval(d, results, 'remove')
+const plan = (d: PartDoc, results: SolveResultsByFeature = report) => planEmptyProjectionRemoval(d, results, 'remove')
 
 describe('planEmptyProjectionRemoval', () => {
   it('takes the element, its stored block and the constraints on it, and nothing else', () => {
@@ -53,7 +54,8 @@ describe('planEmptyProjectionRemoval', () => {
   it('finds none when the solve lists none, or a row the document does not hold', () => {
     expect(plan(doc(), {})).toBeNull()
     expect(plan(doc(), { sk1: { projection_empty: ['proj_l1'] } })).toBeNull()
-    expect(plan(doc(), { sk1: { projection_errors: ['p_gone'] } })).toBeNull()
+    const failedOnly = { sk1: { status: 'ok', projection_errors: ['p_gone'] } }
+    expect(plan(doc(), failedOnly)).toBeNull()
   })
 
   it('answers the same on hold as on remove, and nothing on leave', () => {

@@ -14,6 +14,7 @@ import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
 import { constraintHighlightIds } from '@/utils/geometry/constraintHighlightIds'
 import { extremeDimensionArcName, extremeDimensionNoun, extremeDimensionWarning, ignoredConstraintWarning } from '@/utils/constraintProblems'
 import type { BrokenProjection } from '@/utils/core/brokenProjections'
+import { projectionTargetRef } from '@/utils/yamlMutations/freezeProjection'
 import { useLongPress } from '@/hooks/useLongPress'
 import { domHandleProps } from '@/picking'
 import { useTileReveal } from '@/components/Geometry3D/useTileReveal'
@@ -224,7 +225,7 @@ function brokenProjectionTiles(
   return broken.flatMap(({ constraint, entityIds, message }) => {
     const anchor = entityIds.find(id => sketch[id] !== undefined)
     if (anchor === undefined) return []
-    const render = computeConstraintRender({ ...constraint, target: `$${anchor}` }, sketch)
+    const render = computeConstraintRender({ ...constraint, target: projectionTargetRef(anchor) }, sketch)
     if (!('at' in render) || !render.at) return []
     return [{
       at: render.at as [number, number],

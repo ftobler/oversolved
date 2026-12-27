@@ -127,8 +127,8 @@ describe.skipIf(!oc || !solveBytes)('a projection that had geometry stays', () =
 
   it('keeps a point that sits exactly on the origin', async () => {
     const { result } = base()
-    const body = h.part(result, BOX_PART_ID)
-    const edges = body.edges as EdgeData[]
+    const boxPart = h.part(result, BOX_PART_ID)
+    const edges = boxPart.edges as EdgeData[]
     // The box edge along world y through the origin: end on, seen from Top.
     const at = edges.findIndex(e => e.kind === 'line'
       && [e.start[0], e.start[2], e.end[0], e.end[2]].every(v => Math.abs(v) < 1e-6))
@@ -136,7 +136,7 @@ describe.skipIf(!oc || !solveBytes)('a projection that had geometry stays', () =
       plane: '@builtin_plane_top',
       entities: [{ id: 'pt', kind: 'point' }],
       constraints: [{
-        id: 'p1', kind: 'projection', target: '$pt', source: (body.edge_queries as string[])[at],
+        id: 'p1', kind: 'projection', target: '$pt', source: (boxPart.edge_queries as string[])[at],
       }],
     }))
     expect(sketchIn(dead).initial!.pt.map(v => v + 0)).toEqual([0, 0])

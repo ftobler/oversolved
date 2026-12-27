@@ -5,6 +5,7 @@
 // undo brings back. Every unclear case answers "not gone".
 
 import type { PartFeature, SketchFeature } from '@/types/cad'
+import type { SolveResultsByFeature } from '@/kernel/features/variable'
 import { parseQuery } from '@/kernel/query'
 import { isClassifierId, isConstructionUuidId } from '@/kernel/queryWire'
 import { NEEDS_PICK_STATUS, SKETCH_NEEDS_PLANE_STATUS } from '@/utils/core/sketchStatus'
@@ -44,8 +45,8 @@ function owningTokens(source: string): { tokens: string[]; every: boolean } {
   const bare = named.filter(token => !token.includes('/'))
   if (bare.length === 0) return { tokens: named, every: true }
   const creator = bare.find(token => !token.startsWith('@body_'))
-  const bodies = bare.filter(token => token.startsWith('@body_'))
-  return { tokens: [...(creator !== undefined ? [creator] : []), ...bodies], every: false }
+  const partTokens = bare.filter(token => token.startsWith('@body_'))
+  return { tokens: [...(creator !== undefined ? [creator] : []), ...partTokens], every: false }
 }
 
 /** Whether the document no longer holds what `source` of a projection in
@@ -76,7 +77,7 @@ export function projectionSourceGone(
 export function namedFeaturesBuilt(
   features: readonly PartFeature[],
   source: string | undefined,
-  results: Readonly<Record<string, unknown>>,
+  results: SolveResultsByFeature,
 ): boolean {
   if (!source || source.startsWith('$')) return true
   const known = new Set(features.map(feature => feature.id))
@@ -86,7 +87,7 @@ export function namedFeaturesBuilt(
     return tokens.filter(namesFeature).every(token => {
       const id = featureIdOfToken(token, known)
       if (id === null) return true
-      const status = (results[id] as { status?: unknown } | null | undefined)?.status
+      const status = results[id]?.status
       return typeof status === 'string'
         && !NOT_BUILT.has(status)
     })

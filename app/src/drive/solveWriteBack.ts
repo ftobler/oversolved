@@ -12,6 +12,7 @@
 // reconciles additively. The difference and its user-side cost are recorded on
 // the backlog's `part_style` decision.
 
+import type { SolveResultsByFeature } from '@/kernel/features/variable'
 import type { PartDoc, PartResult, PlaneTransform } from '@/types/cad'
 import { applyEditFrame, applyGeometryToFeature, shouldBakeSketchGeometry, type ProjectionMemberEdit } from '@/utils/yamlMutations/solveResult'
 import {
@@ -90,7 +91,7 @@ export function applySolveToDoc(
   emptyPolicy: EmptyProjectionPolicy = 'leave',
 ): SolveWriteBack {
   // Decided first: a sketch that loses rows does not store this solve.
-  const planned = planEmptyProjectionRemoval(doc, response.result ?? {}, emptyPolicy)
+  const planned = planEmptyProjectionRemoval(doc, (response.result ?? {}) as SolveResultsByFeature, emptyPolicy)
   const cloned: PartDoc = structuredClone(doc)
   const movedFeatureIds: string[] = []
   for (const [id, feature] of Object.entries(response.result ?? {})) {

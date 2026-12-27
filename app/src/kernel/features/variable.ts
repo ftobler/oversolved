@@ -297,11 +297,13 @@ export function solveVariable(
   return { status: 'ok', value, expression: exprStr }
 }
 
-/** What a solve result needs to publish a sketch's named dimensions. */
+/** What a solve result needs to publish a sketch's named dimensions, and to say
+ *  which of its projections never had geometry. */
 export interface SketchSolveResultLike {
   status?: unknown
   constraints?: unknown
   dropped_constraints?: unknown
+  projection_empty?: unknown
 }
 
 /** Solve results keyed by feature id, as the editor store publishes them. */

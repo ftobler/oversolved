@@ -9,7 +9,7 @@
 // an undo entry.
 
 import type { DanglingContentPlan, Mutation, PartDoc } from '@/types/cad'
-import { lostNamesStillRead } from '@/kernel/features/variable'
+import { lostNamesStillRead, type SketchSolveResultLike, type SolveResultsByFeature } from '@/kernel/features/variable'
 import { applyPortedMutation } from '@/session/partMutationBridge'
 import { capitalized, constraintDisplayName, featureDisplayName } from '@/utils/core/displayNames'
 import { namedFeaturesBuilt, projectionSourceGone } from '@/utils/query/projectionSourceGone'
@@ -49,11 +49,8 @@ export function pulledByRemoval(removal: EmptyProjectionRemoval | null, featureI
   return removal?.mutation.features[featureId] !== undefined
 }
 
-/** The solve facts this reads per feature, off either host's result map. */
-export type EmptyProjectionReport = Readonly<Record<string, unknown>>
-
-function reportedEmpty(row: unknown): readonly string[] {
-  const ids = (row as { projection_empty?: unknown } | null | undefined)?.projection_empty
+function reportedEmpty(row: SketchSolveResultLike | undefined): readonly string[] {
+  const ids = row?.projection_empty
   return Array.isArray(ids) ? ids as string[] : []
 }
 
@@ -69,7 +66,7 @@ const emptyPlan = (empty: string[]): DanglingContentPlan => ({ projections: [], 
  */
 export function planEmptyProjectionRemoval(
   doc: PartDoc,
-  results: EmptyProjectionReport,
+  results: SolveResultsByFeature,
   policy: EmptyProjectionPolicy,
 ): EmptyProjectionRemoval | null {
   if (policy === 'leave') return null
