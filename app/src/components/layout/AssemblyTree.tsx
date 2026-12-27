@@ -414,7 +414,7 @@ export function AssemblyTree({
 
           {orderedParts.map(({ inst, index }) => {
             const visible = inst.visible !== false
-            const label = partInstanceLabel(inst, labelFor)
+            const label = partInstanceLabel(instances, inst, labelFor)
             const selected = selectedParts.has(inst.handle)
             const related = relatedIds.has(inst.handle)
             const editing = editingInstanceHandle === inst.handle

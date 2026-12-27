@@ -5,6 +5,7 @@ import { mateFailure, partFailure, type AssemblyMark } from '@/utils/core/assemb
 import type { EditingSubject } from '@/utils/assemblyEditingSubject'
 import { DOCUMENT_KIND_ICONS, type DocumentKind } from '@/utils/documentKindIcons'
 import { MATE_KIND_LABELS } from '@/utils/mateKinds'
+import { MISSING_PART_LABEL } from '@/utils/instanceLabel'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
 import { StatusPanel } from '@/components/shared/StatusPanel'
@@ -138,7 +139,7 @@ export function AssemblyEditPanel({
       <EditCard
         icon={DOCUMENT_KIND_ICONS[docKind]}
         alt={docKind}
-        title={labelFor?.(instance.handle) || instance.doc_id}
+        title={labelFor?.(instance.handle) || MISSING_PART_LABEL}
         quickDocKind="part_instance"
         mark={partFailure(instance.handle, status ?? null)}
         onCommit={onCommitInstance}

@@ -97,12 +97,12 @@ describe('AssemblyEditPanel', () => {
     expect(iconMaskSrc(container.querySelector('.card-header .icon'))).toBe(DOCUMENT_KIND_ICONS.assembly)
   })
 
-  it('falls back to the document id when the part has no display name', () => {
+  it('falls back to Missing part when the part has no display name', () => {
     const { container } = renderPanel({
       editing: { kind: 'instance', handle: 'p1' },
       labelFor: undefined,
     })
-    expect(container.querySelector('.card-header-title')!.textContent).toBe('doc-p1')
+    expect(container.querySelector('.card-header-title')!.textContent).toBe('Missing part')
   })
 
   it('wires OK and Cancel to the instance pair, and only to it', () => {

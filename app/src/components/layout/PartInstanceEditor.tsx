@@ -22,6 +22,7 @@ import type { PartInstance, Transform3D } from '@/types/cad'
 import { rotationFromTransform, type EulerDeg } from '@/utils/assemblyMutations'
 import type { DocumentKind } from '@/utils/documentKindIcons'
 import { replaceDocumentLabel } from '@/utils/replaceDocumentItem'
+import { MISSING_PART_LABEL } from '@/utils/instanceLabel'
 import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 import { Switch } from '@/components/shared/Switch'
 
@@ -34,12 +35,12 @@ interface PartInstanceEditorProps {
   // the bake. Optional so a pure-seed caller (a test, a future inline use) still
   // works.
   pose?: Transform3D
-  // The bound document's workspace name, falling back to its id when missing.
+  // The bound document's workspace name. Absent reads as "Missing part".
   partName?: string
   // What the bound document is, for the Part button's tip. Absent reads as a part.
   docKind?: DocumentKind
-  // The doc_id names no live document. The card still shows it, marked, because
-  // that is what the document carries and the picker is its only repair.
+  // The doc_id names no live document. The card says so plainly; the picker is
+  // its only repair.
   partMissing?: boolean
   // Open the editor's shared picker in rebind mode. Absent means this caller
   // edits only the placement (a test, a future inline use).
@@ -143,6 +144,7 @@ export function PartInstanceEditor({
     })
   }
 
+  const partLabel = partMissing ? MISSING_PART_LABEL : (partName || MISSING_PART_LABEL)
   return (
     // Clicks inside the editor must not bubble to the row's select handler.
     <div className="instance-editor" onClick={e => e.stopPropagation()}>
@@ -151,16 +153,17 @@ export function PartInstanceEditor({
           <div className="feature-field-row">
             <span className="feature-field-label instance-label--wide">Part</span>
             {/* The chip is a door into the editor's one picker, not a second
-                list: a dangling id is still shown but only a pick writes. Its
-                accessible name carries the binding, not a static field label. */}
+                list: a missing document still reads plainly but only a pick
+                writes. Its accessible name carries the binding, not a static
+                field label. */}
             <button
               type="button"
               className={`feature-field-select instance-part-chip${partMissing ? ' missing' : ''}`}
-              aria-label={`Part document: ${partName ?? instance.doc_id}${partMissing ? ' (missing)' : ''}`}
+              aria-label={`Part document: ${partLabel}`}
               title={partMissing ? 'Pick a part to replace the missing document' : replaceDocumentLabel(docKind)}
               onClick={onOpenRepick}
             >
-              {`${partName ?? instance.doc_id}${partMissing ? ' (missing)' : ''}`}
+              {partLabel}
             </button>
           </div>
           {partMissing && (

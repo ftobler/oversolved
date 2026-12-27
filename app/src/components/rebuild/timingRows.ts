@@ -45,7 +45,7 @@ export function assemblyTimingRows(
   for (const inst of instances) {
     const ms = timings.parts[inst.handle]
     if (ms === undefined) continue
-    const label = partInstanceLabel(inst, labelFor)
+    const label = partInstanceLabel(instances, inst, labelFor)
     rows.push({
       id: inst.handle,
       label: cached.has(inst.handle) ? `${label} (cached)` : label,

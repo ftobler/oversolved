@@ -147,7 +147,7 @@ describe('PartInstanceEditor part field', () => {
     expect(onOpenRepick).toHaveBeenCalledOnce()
   })
 
-  it('falls back to the doc id when the workspace has no name for it', () => {
+  it('falls back to Missing part when the workspace has no name for it', () => {
     render(
       <PartInstanceEditor
         instance={instance()}
@@ -157,7 +157,9 @@ describe('PartInstanceEditor part field', () => {
         onSetRotation={vi.fn()}
       />
     )
-    expect(screen.getByLabelText(/Part document/)).toHaveTextContent('doc-A')
+    const field = screen.getByLabelText(/Part document/)
+    expect(field).toHaveTextContent('Missing part')
+    expect(field.textContent).not.toContain('doc-A')
   })
 
   it('marks a missing document on the same button and keeps its status line', () => {
@@ -172,7 +174,9 @@ describe('PartInstanceEditor part field', () => {
         onSetRotation={vi.fn()}
       />
     )
-    expect(screen.getByLabelText(/Part document/)).toHaveTextContent('gone (missing)')
+    const field = screen.getByLabelText(/Part document/)
+    expect(field).toHaveTextContent('Missing part')
+    expect(field.textContent).not.toContain('gone')
     expect(screen.getByRole('status').textContent).toBe('This part is missing. Pick a part to replace it.')
   })
 

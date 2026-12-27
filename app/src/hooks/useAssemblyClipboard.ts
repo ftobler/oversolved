@@ -127,8 +127,8 @@ export function useAssemblyClipboard(options: AssemblyClipboardOptions): void {
         opts.paste({ parts: plan.parts, mates: plan.mates })
       } catch {
         // The plan checked the same guards a moment ago, so this is a race
-        // (the workspace changed in another tab) or an engine refusal; both
-        // messages name raw ids, which UI text never shows.
+        // (the workspace changed in another tab) or an unexpected engine
+        // refusal; keep the toast generic since its raw text is not user-facing.
         reject('Cannot paste: the assembly refused the parts. Copy them again and retry.')
         return
       }

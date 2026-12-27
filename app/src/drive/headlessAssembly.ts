@@ -728,6 +728,8 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
       knownPartIds,
       knownAssemblyIds,
       references: referenceEdges(),
+      // Machine-facing replies keep doc ids where the editor shows display names.
+      nameOf: (docId: string) => docId,
       assemblyDocId: HOST_ASSEMBLY_ID,
       applySession: applyMutation,
       applyOneShot: applyMutation,

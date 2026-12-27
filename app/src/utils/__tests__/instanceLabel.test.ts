@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import type { PartInstance } from '@/types/cad'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
-import { instanceLabel } from '@/utils/instanceLabel'
+import { instanceLabel, partInstanceLabel } from '@/utils/instanceLabel'
 
 function instance(handle: string, docId: string): PartInstance {
   return {
@@ -56,11 +56,43 @@ describe('instanceLabel', () => {
     expect(instanceLabel(instances, names, 'h3')).toBe('X (2)')
   })
 
-  it('falls back to the doc id when the workspace has no name for it', () => {
-    expect(instanceLabel([instance('h1', 'doc-x')], {}, 'h1')).toBe('doc-x')
+  it('says Missing part when the workspace has no name for the document', () => {
+    expect(instanceLabel([instance('h1', 'doc-x')], {}, 'h1')).toBe('Missing part')
+  })
+
+  it('numbers missing documents so two ghost rows stay distinct', () => {
+    const instances = [instance('h1', 'gone-a'), instance('h2', 'gone-b')]
+    expect(instanceLabel(instances, {}, 'h1')).toBe('Missing part')
+    expect(instanceLabel(instances, {}, 'h2')).toBe('Missing part (2)')
+  })
+
+  it('keeps a named document by its name and numbers only the missing rows', () => {
+    const instances = [
+      instance('h1', 'gone-a'),
+      instance('h2', 'live'),
+      instance('h3', 'gone-b'),
+    ]
+    const names = { live: 'Bracket' }
+    expect(instanceLabel(instances, names, 'h1')).toBe('Missing part')
+    expect(instanceLabel(instances, names, 'h2')).toBe('Bracket')
+    expect(instanceLabel(instances, names, 'h3')).toBe('Missing part (2)')
   })
 
   it('returns undefined for a handle the document no longer holds', () => {
     expect(instanceLabel([], {}, 'missing')).toBeUndefined()
+  })
+})
+
+describe('partInstanceLabel', () => {
+  it('uses labelFor when it knows the row', () => {
+    const instances = [instance('h1', 'doc-x')]
+    expect(partInstanceLabel(instances, instances[0], () => 'Bracket')).toBe('Bracket')
+  })
+
+  it('falls back to Missing part without an id and numbers the unnamed rows', () => {
+    const instances = [instance('h1', 'doc-x'), instance('h2', 'doc-y')]
+    expect(partInstanceLabel(instances, instances[0], () => undefined)).toBe('Missing part')
+    expect(partInstanceLabel(instances, instances[1], () => undefined)).toBe('Missing part (2)')
+    expect(partInstanceLabel(instances, instances[0])).toBe('Missing part')
   })
 })

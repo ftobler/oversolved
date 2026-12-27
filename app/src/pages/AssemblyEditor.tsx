@@ -38,7 +38,7 @@ import {
 import { runAssemblyOperation, type AddPartInput, type AssemblyOperationId, type AssemblyOperationInputs } from '@/utils/assemblyOperations'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { interpretEntry } from '@/workspace/kinds'
-import { cyclePath } from '@/workspace/refs'
+import { circularAssemblyRefusal, cyclePath } from '@/workspace/refs'
 import type { EntryMeta, ReferenceEdges } from '@/workspace/types'
 import { addStepAssembly, addStepPart, STEP_NO_SOLIDS } from '@/workspace/stepPart'
 import { splitStepViaWorker } from '@/kernel/worker/solverClient'
@@ -321,9 +321,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   const cycleReasonFor = useCallback((docId: string): string | undefined => {
     const path = cyclePath(effectiveReferences, uuid, docId)
     if (path === null) return undefined
-    const names = path.map(id => (id === uuid ? 'this assembly' : (docNames[id] ?? id)))
-    const candidate = docNames[docId] ?? docId
-    return `Adding ${candidate} would make a circular assembly: ${names.join(' > ')}`
+    return circularAssemblyRefusal(uuid, docId, path, id => docNames[id])
   }, [effectiveReferences, uuid, docNames])
 
   // The live entries the picker tiles are also the ids a rebind may name. One
@@ -1074,7 +1072,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     <PartInstanceEditor
       instance={inst}
       pose={(poseBasis?.handle === inst.handle ? poseBasis.pose : undefined) ?? inst.transform}
-      partName={docNames[inst.doc_id] ?? inst.doc_id}
+      partName={docNames[inst.doc_id]}
       docKind={knownKind(inst.doc_id)}
       partMissing={rebindTargets.landed && !rebindTargets.ids.has(inst.doc_id)}
       // The card only opens the shared picker. The picked doc is committed by

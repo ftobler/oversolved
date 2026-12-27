@@ -82,7 +82,7 @@ describe('AssemblyTree right-click menus', () => {
     const fromDots = dotsLabels(container, 'Part options')
     expect(fromDots).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Fix', 'Delete'])
 
-    const row = rowByName(container, 'doc-h1')
+    const row = rowByName(container, 'Missing part')
     expect(fireEvent.contextMenu(row)).toBe(false)  // preventDefault, no browser menu
     expect(openLabels()).toEqual(fromDots)
   })
@@ -112,7 +112,7 @@ describe('AssemblyTree right-click menus', () => {
   it('right-click selects the clicked part, so the menu acts on the highlighted row', () => {
     const onSelectPart = vi.fn()
     const { container } = renderTree({ onSelectPart })
-    fireEvent.contextMenu(rowByName(container, 'doc-h1'))
+    fireEvent.contextMenu(rowByName(container, 'Missing part'))
     expect(onSelectPart).toHaveBeenCalledWith('h1')
   })
 
@@ -126,7 +126,7 @@ describe('AssemblyTree right-click menus', () => {
   it('runs the same handler as the tridot when Fix is chosen from the right-click menu', () => {
     const onToggleFixed = vi.fn()
     const { container } = renderTree({ onToggleFixed })
-    fireEvent.contextMenu(rowByName(container, 'doc-h1'))
+    fireEvent.contextMenu(rowByName(container, 'Missing part'))
     const fix = [...document.querySelectorAll('.tile-menu-tile')]
       .find(node => node.getAttribute('aria-label') === 'Fix') as HTMLButtonElement
     expect(fix).toBeTruthy()

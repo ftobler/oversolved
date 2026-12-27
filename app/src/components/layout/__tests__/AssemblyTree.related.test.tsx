@@ -29,6 +29,7 @@ function renderTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = 
       instances={instances}
       builtins={[]}
       mates={mates}
+      labelFor={props.labelFor ?? (handle => ({ p1: 'One', p2: 'Two', p3: 'Three' })[handle])}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
       onDeleteInstance={noop}
@@ -64,15 +65,15 @@ describe('AssemblyTree cross-highlight', () => {
 
   it('selecting a mate marks its two parts as related, not itself', () => {
     const { container } = renderTree({ subject: { kind: 'mate', id: 'm1' } })
-    expect(rowByName(container, 'doc-p1').className).toContain('related')
-    expect(rowByName(container, 'doc-p2').className).toContain('related')
-    expect(rowByName(container, 'doc-p3').className).not.toContain('related')
+    expect(rowByName(container, 'One').className).toContain('related')
+    expect(rowByName(container, 'Two').className).toContain('related')
+    expect(rowByName(container, 'Three').className).not.toContain('related')
     expect(rowByName(container, 'Fixed 1').className).not.toContain('related')
   })
 
   it('a self-mate highlights its one part row once', () => {
     const { container } = renderTree({ subject: { kind: 'mate', id: 'm3' } })
-    const p1Row = rowByName(container, 'doc-p1')
+    const p1Row = rowByName(container, 'One')
     expect(p1Row.className).toContain('related')
     // querySelectorAll would only ever find the row once either way (handles
     // are unique per row); the assertion that matters is that the class is not
@@ -89,7 +90,7 @@ describe('AssemblyTree cross-highlight', () => {
 
   it('the selected row itself keeps .selected and never gains .related from its own selection', () => {
     const { container } = renderTree({ subject: { kind: 'part', handle: 'p1', from: 'tree' } })
-    const p1Row = rowByName(container, 'doc-p1')
+    const p1Row = rowByName(container, 'One')
     expect(p1Row.className).toContain('selected')
     expect(p1Row.className).not.toContain('related')
   })

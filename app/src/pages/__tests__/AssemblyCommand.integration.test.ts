@@ -67,7 +67,7 @@ describe('assembly command integration: add_part end to end', () => {
     expect(result).toEqual({
       ok: false,
       code: 'refused',
-      message: 'Part is not a live entry in this workspace: ghost',
+      message: 'Part is not a live entry in this workspace',
     })
     expect(doc.features ?? []).toHaveLength(0)
   })

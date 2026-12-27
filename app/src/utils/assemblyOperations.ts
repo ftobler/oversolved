@@ -15,7 +15,7 @@
 
 import type { AssemblyDoc, MateFeature, MateKind, MateRef, MateRefField, Transform3D } from '@/types/cad'
 import { ASSEMBLY_UNDO_LABELS, type AssemblyUndoLabel } from '@/utils/core/assemblyUndoLabels'
-import { cyclePath } from '@/workspace/refs'
+import { circularAssemblyRefusal, cyclePath } from '@/workspace/refs'
 import type { ReferenceEdges } from '@/workspace/types'
 import {
   matePatchWire,
@@ -421,11 +421,9 @@ function cycleError(
   if (path.length === 1 && rebind) {
     // The long-standing rebind wording: pointing an instance at its own assembly
     // is the zero-length case of the same rule.
-    return new Error(`A part instance cannot point at the assembly it belongs to: ${docId}`)
+    return new Error('A part instance cannot point at the assembly it belongs to')
   }
-  const names = path.map(id => (id === host ? 'this assembly' : (ctx.nameOf?.(id) ?? id)))
-  const candidate = ctx.nameOf?.(docId) ?? (docId === host ? 'this assembly' : docId)
-  return new Error(`Adding ${candidate} would make a circular assembly: ${names.join(' > ')}`)
+  return new Error(circularAssemblyRefusal(host, docId, path, ctx.nameOf))
 }
 
 export interface AssemblyOperationPreflight {
@@ -467,7 +465,7 @@ export function preflightAssemblyOperation<K extends AssemblyOperationId>(
       const cycle = cycleError(ctx, docId, false)
       if (cycle) throw cycle
       if (ctx.knownPartIds && !ctx.knownPartIds.has(docId) && !ctx.knownAssemblyIds?.has(docId)) {
-        throw new Error(`Part is not a live entry in this workspace: ${docId}`)
+        throw new Error('Part is not a live entry in this workspace')
       }
     }
   }
@@ -481,7 +479,7 @@ export function preflightAssemblyOperation<K extends AssemblyOperationId>(
     const cycle = cycleError(ctx, docId, true)
     if (cycle) throw cycle
     if (ctx.knownPartIds && !ctx.knownPartIds.has(docId) && !ctx.knownAssemblyIds?.has(docId)) {
-      throw new Error(`Part is not a live entry in this workspace: ${docId}`)
+      throw new Error('Part is not a live entry in this workspace')
     }
   }
   const label = typeof def.label === 'function' ? def.label(ctx.doc, input) : def.label
