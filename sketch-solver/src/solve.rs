@@ -15,6 +15,7 @@ use crate::{
 };
 use finish::{finish_contract, keep_finished_else_restore, reread, Finish};
 use nalgebra::DMatrix;
+use rims::Rims;
 use solver_core::lm::{
     solve_lm_blocks, solve_lm_blocks_held, solve_lm_priced, solve_lm_sparse,
     solve_lm_sparse_anchored, solve_lm_sparse_held, solve_lm_sparse_proximal, LmBlocksResult,
@@ -25,6 +26,7 @@ use std::collections::HashSet;
 use system::{invalid_geometry, split, stated_curvature, Part, Space, System};
 
 mod finish;
+mod rims;
 mod status;
 mod system;
 
@@ -84,17 +86,20 @@ fn solve_drag(input: &Input) -> Output {
         problem.extended_seed(&pull),
     );
     let system = space.system(&part);
-    // A rim distance moves things before it resizes them here too, so a pull on
-    // a centre or a point keeps the radius. Pulling the rim itself writes the
-    // new radius into the frame's seed, and that is the one held.
-    let held = space.with_rims_held(&part).and_then(|(held, hold)| {
-        let held = hold.system(&held);
-        let frame = drag_frame(&held, &pull, true);
-        system.load(&system.state_in(&hold));
-        let sound = invalid_geometry(&problem, &part.entities, &space.candidate()).is_empty();
-        (frame.status == Status::Underconstrained && sound).then_some(frame)
+    let rims = Rims::of_drag(&problem, input, space.start());
+    // The damping that gets round a curve without creeping: what pulls on a rim
+    // needs it with the radius free too.
+    let measures_rim = rims.is_some();
+    let held = rims.and_then(|rims| {
+        rims.solve_held(&space, &part, |hold, held| {
+            let frame = drag_frame(&hold.system(held), &pull, true);
+            system.load(&system.state_in(hold));
+            let sound = invalid_geometry(&problem, &part.entities, &space.candidate()).is_empty();
+            (frame.status == Status::Underconstrained && sound).then_some(frame)
+        })
     });
-    let DragFrame { status, clean } = held.unwrap_or_else(|| drag_frame(&system, &pull, false));
+    let DragFrame { status, clean } =
+        held.unwrap_or_else(|| drag_frame(&system, &pull, measures_rim));
     let mut params_solved = space.candidate();
 
     // The drag path answers with a frame; degenerate solved geometry (an
@@ -144,8 +149,8 @@ struct DragFrame {
 }
 
 /// `hold_curvature` picks the damping that gets round a curve without creeping
-/// (see `solve_lm_sparse_held`); a sketch without a rim distance keeps the plain
-/// one, whose landings it was drawn with.
+/// (see `solve_lm_sparse_held`); a drag beside no rim distance keeps the plain one,
+/// whose landings it was drawn with.
 fn drag_frame(system: &System, pull: &dyn Fn(usize) -> f64, hold_curvature: bool) -> DragFrame {
     let seed = system.seed();
     let f = |q: &[f64]| system.residuals(q);
@@ -294,47 +299,43 @@ fn reads_solved(system: &System, result: &LmBlocksResult) -> bool {
     result.jacobian_finite && satisfied(result.residual_norm, system.space.problem.scale())
 }
 
-/// A distance to a rim moves things before it resizes them: solve a part with
-/// the radii it measures to held at their start. A free radius is one of the
-/// ways to answer a gap, so the descent would share a change between moving the
-/// curve and resizing it, down to a radius of zero.
-///
-/// The radii are held by leaving them out of the unknowns, not by weighting
-/// them: the rows stay the real ones, and the answer counts only when the real
-/// part reads satisfied with it. Where something else asks for another radius
-/// it does not, and the caller solves with the radii free from the same start.
-/// The error is the number of iterations that spent.
+/// Solve a part with the radii its rim distances measure to held (see `rims`).
+/// The error is the number of iterations that spent: the caller solves with the
+/// radii free from the same start.
 fn solve_with_rims_held(space: &Space, part: &Part) -> Result<Solved, u32> {
-    let Some((held, hold)) = space.with_rims_held(part) else {
-        return Err(0);
-    };
-    let system = hold.system(&held);
-    // The damping that does not creep where a distance turns across an axis: the
-    // held stage has no older landing to keep, and running out of iterations
-    // here would resize the curve after all.
-    let mut result = if system.bodies.is_empty() {
-        let f = |q: &[f64]| system.residuals(q);
-        let jac = |q: &[f64]| system.jacobians(q);
-        solve_lm_blocks_held(&system.seed(), &f, &jac, &system.blocks)
-    } else {
-        descend(&system, 0.0)
-    };
-    settle(&system, &mut result);
-
     let real = space.system(part);
-    result.x = real.state_in(&hold);
-    reread(&real, &mut result);
-    if !reads_solved(&real, &result) || !real.invalid_geometry(&result.x).is_empty() {
-        return Err(result.iters);
-    }
-    // A radius a dimension already meets to the verdict width still has to meet
-    // it to the contract.
-    let finish = settle(&real, &mut result);
-    Ok(Solved {
-        residual_norm: result.residual_norm,
-        iters: result.iters,
-        finish,
-    })
+    let mut spent = 0;
+    let rims = Rims::of(space.problem, part, space.start());
+    let solved = rims.solve_held(space, part, |hold, held| {
+        let system = hold.system(held);
+        // The damping that does not creep where a distance turns across an axis:
+        // a held try has no older landing to keep, and running out of iterations
+        // here would resize the curve after all.
+        let mut result = if system.bodies.is_empty() {
+            let f = |q: &[f64]| system.residuals(q);
+            let jac = |q: &[f64]| system.jacobians(q);
+            solve_lm_blocks_held(&system.seed(), &f, &jac, &system.blocks)
+        } else {
+            descend(&system, 0.0)
+        };
+        settle(&system, &mut result);
+
+        result.x = real.state_in(hold);
+        reread(&real, &mut result);
+        spent += result.iters;
+        if !reads_solved(&real, &result) || !real.invalid_geometry(&result.x).is_empty() {
+            return None;
+        }
+        // A radius a dimension already meets to the verdict width still has to
+        // meet it to the contract.
+        let finish = settle(&real, &mut result);
+        Some(Solved {
+            residual_norm: result.residual_norm,
+            iters: spent,
+            finish,
+        })
+    });
+    solved.ok_or(spent)
 }
 
 /// Solve every part that has a row, leaving the answers in the space. Shapes
@@ -747,6 +748,9 @@ mod precision;
 #[cfg(test)]
 #[path = "solve/rim_distance.rs"]
 mod rim_distance;
+#[cfg(test)]
+#[path = "solve/rim_drag.rs"]
+mod rim_drag;
 #[cfg(test)]
 #[path = "solve/rim_moves_first.rs"]
 mod rim_moves_first;

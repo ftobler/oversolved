@@ -346,6 +346,61 @@ fn a_new_radius_moves_the_neighbours_and_leaves_their_size() {
     }
 }
 
+/// Fixed P, then C1, C2 and C3 in a row, linked by gaps to their rims. C1 has a
+/// held centre, so a new gap from P is its radius to answer, and only its.
+#[test]
+fn only_the_circle_that_must_resize_does() {
+    use ConstraintKind::{EqualLength, PointDistance};
+    let link = |a, b, value| Constraint {
+        sign: Some(1.0),
+        ..cons_v(PointDistance, ab(e_ref(a, WHOLE), e_ref(b, WHOLE)), value)
+    };
+    let circles = vec![ent(Kind::Circle, 5), ent(Kind::Circle, 8)];
+    let (entities, params) = point_and_circle(circles, &[20.0, 0.0, 2.0, 20.0, 12.0, 4.0]);
+    let chain = vec![
+        hold(0, WHOLE),
+        hold(1, PointSelector::Center),
+        rim(5.0),
+        link(1, 2, 5.0),
+        link(2, 3, 6.0),
+    ];
+    let mut plate = chain.clone();
+    // Two holes measured from one held plate edge, here the point P.
+    plate[4] = link(0, 3, 19.0);
+    let mut equal = chain.clone();
+    // C3 has to follow C1 in size, C2 between them does not.
+    equal.push(cons(EqualLength, ab(e_ref(1, WHOLE), e_ref(3, WHOLE))));
+    let mut equal_params = params.clone();
+    equal_params[10] = 3.0;
+    for (name, params, rows, third) in [
+        ("chain", params.clone(), chain, 4.0),
+        ("plate", params, plate, 4.0),
+        ("equal", equal_params, equal, 5.0),
+    ] {
+        for drag_mode in [false, true] {
+            let mut inp = input(entities.clone(), params.clone(), rows.clone());
+            inp.options.drag_mode = drag_mode;
+            if drag_mode {
+                // Any member of the component pulled, here C3 where it stands.
+                inp.options.drag_anchors = vec![DragAnchor {
+                    param_offset: 8,
+                    param_count: 3,
+                }];
+            }
+            let out = solve_sketch(&inp);
+            let x = &out.params_solved;
+            assert_eq!(
+                out.overall_status,
+                Status::Underconstrained.to_u8(),
+                "{name}"
+            );
+            assert!((x[4] - 5.0).abs() < 1e-3, "{name} C1 {x:?}");
+            assert_eq!(x[7], 2.0, "{name} C2 {x:?}");
+            assert!((x[10] - third).abs() < 1e-3, "{name} C3 {x:?}");
+        }
+    }
+}
+
 #[test]
 fn a_determined_radius_never_ends_at_or_under_zero() {
     for on_rim in [true, false] {

@@ -15,7 +15,6 @@
 //! vector: loading a part writes its own params and nothing it writes is read
 //! by another.
 
-use super::{norm, satisfied};
 use crate::residuals::{dense_jacobian, Membership, Problem, RowClass, RowSet};
 use crate::{Kind, Ref};
 use nalgebra::DMatrix;
@@ -55,42 +54,6 @@ impl Part {
             constraints: (0..problem.constraints().len()).collect(),
             rows: problem.every_row(),
         }
-    }
-
-    /// The part with the radii its rim distances measure to left out of the
-    /// unknowns, so they keep the value they start with. `None` when there is no
-    /// radius to hold.
-    ///
-    /// A radius stays unknown when a row that only such radii reach is wrong at
-    /// the start: a new radius dimension, or an equality of two of them. It has
-    /// to change whatever moves, and the other radii need not follow it.
-    pub fn with_rims_held(&self, problem: &Problem, start: &[f64]) -> Option<Part> {
-        let constraints = self.rows.constraints.iter();
-        // A radius a Group carries is no unknown, so there is nothing to hold.
-        let mut radii: Vec<usize> = constraints
-            .flat_map(|&ci| problem.rim_radii(ci))
-            .filter(|i| self.unknowns.contains(i))
-            .collect();
-        if radii.is_empty() {
-            return None;
-        }
-        let mut probe = start.to_vec();
-        let mut asked: Vec<usize> = Vec::new();
-        for &ci in &self.rows.constraints {
-            let one = problem.only(ci);
-            if satisfied(norm(&problem.residuals_of(&one, start)), problem.scale()) {
-                continue;
-            }
-            let rows = problem.jacobian_rows_of(&one, start, &mut probe);
-            let reached: Vec<usize> = rows.iter().flatten().map(|&(i, _)| i).collect();
-            if reached.iter().all(|i| radii.contains(i)) {
-                asked.extend(reached);
-            }
-        }
-        radii.retain(|i| !asked.contains(i));
-        let mut held = self.clone();
-        held.unknowns.retain(|i| !radii.contains(i));
-        (!radii.is_empty()).then_some(held)
     }
 }
 
@@ -245,13 +208,15 @@ impl<'p, 'a> Space<'p, 'a> {
         }
     }
 
-    /// `part` with its rim radii held (see `Part::with_rims_held`), in a space of
-    /// its own, so a try that fails leaves nothing behind here.
-    pub fn with_rims_held(&self, part: &Part) -> Option<(Part, Space<'p, 'a>)> {
-        let held = part.with_rims_held(self.problem, &self.seed)?;
-        let parts = std::slice::from_ref(&held);
-        let space = Space::new(self.problem, parts, self.seed.clone());
-        Some((held, space))
+    /// A space of its own for a part that holds some of this one's unknowns, so a
+    /// try that fails leaves nothing behind here.
+    pub fn of_part(&self, held: &Part) -> Space<'p, 'a> {
+        Space::new(self.problem, std::slice::from_ref(held), self.seed.clone())
+    }
+
+    /// What the parts start from.
+    pub fn start(&self) -> &[f64] {
+        &self.seed
     }
 
     /// One part as a system of its own.

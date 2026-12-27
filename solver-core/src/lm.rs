@@ -30,6 +30,11 @@ const MAX_RETRIES: usize = 30;
 /// Lambda ceiling; past this the damped system is numerically frozen and no
 /// further retry can help, so the driver treats the point as a local minimum.
 const LAMBDA_MAX: f64 = 1e12;
+/// The least curvature a held column is damped by in the sparse driver, relative
+/// to the stiffest one. A distance drawn along an axis starts with no curvature
+/// across it, so there is nothing to hold yet and the first step would run off
+/// sideways.
+const HELD_CURVATURE_FLOOR: f64 = 1e-3;
 
 pub struct LmResult {
     pub x: Vec<f64>,
@@ -582,7 +587,13 @@ fn sparse_lm(
 
     // Initial damping from the scale of JᵀJ's diagonal.
     let mut curvature = sparse::jtj_diag(&jac, n);
-    let mut lambda = 1e-3 * curvature.iter().copied().fold(0.0_f64, f64::max).max(1e-12);
+    let stiffest = curvature.iter().copied().fold(0.0_f64, f64::max);
+    let mut lambda = 1e-3 * stiffest.max(1e-12);
+    if hold_curvature {
+        for held in &mut curvature {
+            *held = held.max(HELD_CURVATURE_FLOOR * stiffest);
+        }
+    }
 
     // Reused across retries: `g` is fixed for the whole retry loop, so the
     // negated right-hand side is refilled in place instead of allocated per

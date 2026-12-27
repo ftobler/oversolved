@@ -895,6 +895,11 @@ impl<'a> Problem<'a> {
         (end <= self.x0.len()).then_some(entity.param_offset..end)
     }
 
+    /// The geometry of the last hard solve, which a drag's seed starts from.
+    pub fn reference(&self) -> &[f64] {
+        &self.reference
+    }
+
     /// The constraints that survived filtering, in residual-row order.
     pub fn constraints(&self) -> &[&'a Constraint] {
         &self.constraints

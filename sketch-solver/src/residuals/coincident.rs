@@ -1,6 +1,6 @@
-use super::geom::{ellipse_point_residual, spline_point_residual};
+use super::geom::{ellipse_point_residual, is_curve, spline_point_residual};
 use super::Problem;
-use crate::constraints::{Constraint, Ref, RefRole};
+use crate::constraints::{Constraint, ConstraintKind, PointSelector, Ref, RefRole};
 use crate::Kind;
 
 impl Problem<'_> {
@@ -42,6 +42,30 @@ impl Problem<'_> {
             }
             _ => {}
         }
+    }
+
+    /// The operands of a coincident that joins two points, or a point and a whole
+    /// circle or arc. A point entity reads the same with or without its selector.
+    pub fn joint(&self, ci: usize) -> Option<[Ref; 2]> {
+        let c = self.constraints[ci];
+        if c.kind() != Some(ConstraintKind::Coincident) {
+            return None;
+        }
+        let operand = |role| {
+            let r = c.ref_for(role)?;
+            let Ref::Entity { index, .. } = r else {
+                return None;
+            };
+            match self.kind_of(index) {
+                Kind::Point => Some(Ref::Entity {
+                    index,
+                    point: PointSelector::Absent,
+                }),
+                kind if self.ref_is_point(&r) || is_curve(kind) => Some(r),
+                _ => None,
+            }
+        };
+        Some([operand(RefRole::A)?, operand(RefRole::B)?])
     }
 
     pub(super) fn r_coincident(&self, c: &Constraint, x: &[f64], r: &mut Vec<f64>) {
