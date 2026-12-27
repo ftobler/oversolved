@@ -56,6 +56,7 @@ import { sketchFrame, type RememberedSketchFrame } from '@/utils/geometry/sketch
 
 // Colors
 import { entityStatusColor, sketchStatusColor } from '@/utils/core/entityStatusColor'
+import { brokenProjections, type BrokenProjectionReport } from '@/utils/core/brokenProjections'
 import { nextHeldPreview, sketchToDisplay, type HeldPreviewState } from '@/utils/geometry/heldPreview'
 
 // ID-buffer registration
@@ -81,7 +82,7 @@ export interface Geometry3DProps {
    *  (a failed pick) ranks its stored edit frame first, while no result at all
    *  ranks the session's remembered frame first. Passing a fabricated object
    *  here would silently pick the wrong order. */
-  result?: { plane_transform?: PlaneTransform; originLocal?: [number, number] }
+  result?: { plane_transform?: PlaneTransform; originLocal?: [number, number] } & BrokenProjectionReport
   /** The last frame this sketch resolved to, with the plane it was solved for.
    *  Used only while this solve carries no transform and the plane still
    *  matches: a re-pick never draws the sketch on the old plane. */
@@ -391,8 +392,13 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
       && (!activeFeatureId || isEditing) && !stale,
   })
 
+  const broken = useMemo(
+    () => (isEditing ? brokenProjections(featureDef, result) : []),
+    [isEditing, featureDef, result],
+  )
+  const sourceMissing = new Set(broken.flatMap(projection => projection.entityIds))
   const getEntityColor = (entityId: string): string =>
-    entityStatusColor(entityStatus?.[entityId], solveStatus, isEditing)
+    entityStatusColor(entityStatus?.[entityId], solveStatus, isEditing, sourceMissing.has(entityId))
 
   const baseColor = sketchStatusColor(solveStatus, isEditing)
 
@@ -421,8 +427,8 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
   return (
     <group ref={groupRef} rotation={rot} position={pos ?? [0, 0, 0]}>
       {topology && !stale && <TopologySurfaces topology={topology} isEditing={isEditing} activeFeatureId={activeFeatureId} />}
-      <EntityLines sketch={displaySketch} featureId={featureId} color={entityStatus ? getEntityColor : baseColor} lineWidth={2} isEditing={isEditing} constraints={featureDef?.constraints} />
-      {(constraints || droppedConstraints?.length) && isEditing && <ConstraintOverlays constraints={constraints ?? {}} sketch={displaySketch} extent={extent} featureId={featureId} planeTransform={resolvedPlaneTransform} droppedConstraints={droppedConstraints} authoredConstraints={featureDef?.constraints} onSelectionContextMenu={onSelectionContextMenu} geometryStale={stale} />}
+      <EntityLines sketch={displaySketch} featureId={featureId} color={entityStatus || broken.length > 0 ? getEntityColor : baseColor} lineWidth={2} isEditing={isEditing} constraints={featureDef?.constraints} />
+      {(constraints || droppedConstraints?.length || broken.length > 0) && isEditing && <ConstraintOverlays constraints={constraints ?? {}} sketch={displaySketch} extent={extent} featureId={featureId} planeTransform={resolvedPlaneTransform} droppedConstraints={droppedConstraints} brokenProjections={broken} authoredConstraints={featureDef?.constraints} onSelectionContextMenu={onSelectionContextMenu} geometryStale={stale} />}
       {isEditing && !stale && <InferredContactMarkers candidates={inferredCandidates} />}
       {isEditing && <DragPlane featureId={featureId} sketch={displaySketch} sketchGroupRef={groupRef} otherSketches={otherSketches} constraints={featureDef?.constraints} heldIds={dragHeldIds} topology={stale ? undefined : topology} />}
       {isEditing && <DragSnapIndicator />}

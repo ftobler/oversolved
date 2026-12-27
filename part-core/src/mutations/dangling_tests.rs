@@ -20,6 +20,7 @@ fn plan(
         DanglingContent {
             projections: projections.iter().map(|id| (*id).to_string()).collect(),
             constraints: constraints.iter().map(|id| (*id).to_string()).collect(),
+            ..Default::default()
         },
     );
     plans
@@ -184,6 +185,40 @@ fn a_projection_without_geometry_goes_with_its_element_and_constraints() {
         ]);
         assert_eq!(doc, expected);
     }
+}
+
+#[test]
+fn a_projection_named_empty_goes_whatever_the_document_stores() {
+    // A replay settles after every step, so it can hold a position or a cast
+    // the recording never had when its write-back removed the row.
+    let mut rows = vec![projection("proj_l1", "$l1")];
+    rows.extend(rows_on_l1());
+    rows.push(json!({
+        "id": "proj_face",
+        "kind": "projection",
+        "source": "?face",
+        "members": { "u|e_aaaa": "proj_face.aaaaaaaa" },
+        "cast": { "u|e_aaaa": { "kind": "line", "params": [0, 0, 1, 1] } },
+    }));
+    rows.push(json!({ "id": "c_member", "kind": "horizontal", "target": "$proj_face.aaaaaaaa" }));
+    // Named by a member the replay's own solve no longer maps.
+    rows.push(json!({ "id": "d_moved", "kind": "length", "target": "$proj_face.bbbbbbbb", "value": 2, "name": "w" }));
+    let mut doc = sketch_doc(json!(rows));
+    let plans = BTreeMap::from([(
+        "sk1".to_string(),
+        DanglingContent {
+            empty: vec![
+                "proj_l1".to_string(),
+                "proj_face".to_string(),
+                "d_moved".to_string(),
+            ],
+            ..Default::default()
+        },
+    )]);
+    remove_dangling_content(&mut doc, &plans);
+    assert_eq!(constraint_ids(&doc), ["c_spare"]);
+    assert_eq!(doc["features"][0]["entities"], json!([]));
+    assert_eq!(doc["features"][0]["initial"], json!({}));
 }
 
 #[test]

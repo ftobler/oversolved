@@ -42,6 +42,9 @@ import type { CommandName } from '@/utils/core/commandNames'
 import { PART_COMMAND_SPECS, type PartCommandContext } from '@/session/partCommandSpecs'
 import { createHeadlessCommandState } from '@/drive/headlessCommandState'
 import { partSolvePayload, applySolveToDoc, type PartSolveEditorState } from '@/drive/solveWriteBack'
+import {
+  mergeRemovals, removedProjectionsNotice, type EmptyProjectionRemoval,
+} from '@/utils/yamlMutations/emptyProjections'
 import { resolveHeadlessDerivedSources } from '@/drive/headlessDerive'
 import { journalSink, type CommandJournal } from '@/drive/journal'
 import { runScript, type ScriptRunOutcome, type ScriptStep, type ScriptStepOutcome } from '@/drive/scriptRunner'
@@ -213,6 +216,9 @@ export interface HeadlessPart {
   // whose write-back kept moving through the pass cap. Null when the last solve
   // settled (the normal case) or no solve ran.
   settleNote(): FeatureNote | null
+  // One note per solve of the last run that removed projections without
+  // geometry, naming them; empty in the normal case.
+  removalNotes(): readonly FeatureNote[]
   // The incremental validation verdict of the last solve when `validate` was
   // requested; null otherwise or before the first solve.
   validation(): RebuildValidation | null
@@ -387,6 +393,9 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
   const partsBox: { current: string[] | null } = { current: null }
   const responseBox: { current: Awaited<ReturnType<typeof solveLocally>> } = { current: null }
   const settleNoteBox: { current: FeatureNote | null } = { current: null }
+  // Kept per run, not per solve: a run solves several times, and a removal at
+  // an early flush is still news when the reply is written.
+  const removalNotesBox: { current: FeatureNote[] } = { current: [] }
   const validationBox: { current: RebuildValidation | null } = { current: null }
   const solvedBox = { current: false }
   // The edit-session facts the browser editor would keep in editorState. An
@@ -448,7 +457,11 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     let current = doc
     let response: NonNullable<Awaited<ReturnType<typeof solveLocally>>> | null = null
     let stillMoving: string[] = []
-    const passes = singlePassSolve ? 1 : SETTLE_PASSES
+    const emptyPolicy = editor.pickBoundary === null
+      ? sessionRef.current?.emptyProjectionPolicy() ?? 'leave'
+      : 'leave'
+    let removal: EmptyProjectionRemoval | null = null
+    let passes = singlePassSolve ? 1 : SETTLE_PASSES
     for (let pass = 0; pass < passes; pass++) {
       const payload = partSolvePayload(current, docId, editor)
       const derivedSources = await resolveHeadlessDerivedSources(payload, docId, opts.sources, opts.files)
@@ -471,9 +484,16 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
       // The same write-back the browser adapter applies: bake solved geometry
       // and reconcile part_style. The journal ignores it: its hashes were taken
       // synchronously around the apply, before this write-back landed.
-      const written = applySolveToDoc(current, solved, editor.editingFeatureId ?? null)
+      const written = applySolveToDoc(
+        current, solved, editor.editingFeatureId ?? null,
+        emptyPolicy === 'leave' ? 'leave' : sessionRef.current?.emptyProjectionPolicy(),
+      )
       current = written.doc
       stillMoving = written.movedFeatureIds
+      removal = mergeRemovals(removal, written.removal)
+      // The browser follows a removal with one more solve, so the single-pass
+      // mode that mirrors it does too.
+      if (singlePassSolve && written.removal !== null && pass + 1 < SETTLE_PASSES) passes = pass + 2
       if (!written.geometryMoved) break
     }
     if (response === null) throw new Error('Local solver unavailable (OCC.js failed to load)')
@@ -484,8 +504,14 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     // A false answer is a stale write-back: the live document moved after the
     // solve was requested, so the derived document is dropped whole. Only a
     // host with no session (a unit double) installs it directly.
-    const applied = sessionRef.current?.applyDerived(current, baseVersion, true)
+    const applied = sessionRef.current?.applyDerived(current, baseVersion, true, removal?.mutation ?? null)
     if (applied === undefined) docBox.current = current
+    if (applied === true && removal !== null) {
+      removalNotesBox.current.push({
+        ids: Object.keys(removal.mutation.features),
+        text: removedProjectionsNotice(removal.removed),
+      })
+    }
     outcomesBox.current = readSolveOutcomes(response.result)
     responseBox.current = response
     // The live body set of this solve, recorded before any later feature or
@@ -648,6 +674,7 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     // This call's own answer, not the session's history: a previous call that
     // solved must not make a refused-only script look solved.
     solvedBox.current = false
+    removalNotesBox.current = []
     // Any run carrying edit-session steps mirrors the browser's single-pass
     // solve from its first request, not only after an open succeeds.
     singlePassSolve = steps.some(step => typeof step === 'object' && step !== null && 'edit' in step)
@@ -886,6 +913,7 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
       Object.entries(outcomesBox.current).map(([id, outcome]) => [id, outcome.status]),
     ),
     settleNote: () => settleNoteBox.current,
+    removalNotes: () => removalNotesBox.current,
     validation: () => validationBox.current,
     featureMeasures: () => responseBox.current === null
       ? Promise.resolve(null)

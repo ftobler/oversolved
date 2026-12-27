@@ -9,7 +9,10 @@
 //!   constraint that stays (`dependencies`);
 //! - a second projection on an already projected element, the row alone;
 //! - a projection that never got geometry, with its element;
-//! - a face projection whose source is gone and that cast nothing.
+//! - a face projection whose source is gone and that cast nothing;
+//! - a projection the plan lists as `empty`: the solver write-back proved it
+//!   never had geometry, so nothing stored is asked again. The same list names
+//!   the constraints that went with it.
 //!
 //! A broken projection that still has geometry stays, dimensions included: it
 //! is the user's to end (`freeze_projection`). The constraints naming a removed
@@ -68,6 +71,10 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
             continue;
         };
         if !is_projection(constraint) {
+            if flagged(&plan.empty, id) {
+                doomed.constraints.insert(id);
+                continue;
+            }
             // A driven row is a measurement, a held one keeps a branch and a
             // name feeds expressions, in this sketch and in later features:
             // none is dead weight, even when a plan names it.
@@ -84,13 +91,14 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
         let repeated = target
             .as_ref()
             .is_some_and(|target| !seen_targets.insert(target.clone()));
-        if !flagged(&plan.projections, id) {
+        let empty = flagged(&plan.empty, id);
+        if !empty && !flagged(&plan.projections, id) {
             continue;
         }
         match target {
             Some(_) if repeated => doomed.constraints.insert(id),
             Some(target) => {
-                if !element_has_position(feature, &target) {
+                if empty || !element_has_position(feature, &target) {
                     doomed.constraints.insert(id);
                     doomed.entities.insert(&target);
                 }
@@ -99,7 +107,7 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
                 let cast = constraint
                     .as_object()
                     .is_some_and(face_projection_has_usable_cast);
-                if is_true(constraint, "dormant") && !cast {
+                if empty || is_true(constraint, "dormant") && !cast {
                     doomed.constraints.insert(id);
                     for member in member_ids(constraint) {
                         doomed.entities.insert(member);

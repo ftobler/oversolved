@@ -44,6 +44,14 @@ describe('entityStatusColor', () => {
     expect(entityStatusColor(undefined, 'something_new', true)).toBe(COLOR_INACTIVE)
   })
 
+  it('a missing source beats every status, inside the editor only', () => {
+    for (const status of ['fully_constrained', 'underconstrained', 'overconstrained', undefined] as const) {
+      expect(entityStatusColor(status, 'fully_constrained', true, true)).toBe(COLOR_ERROR)
+      expect(entityStatusColor(status, undefined, true, true)).toBe(COLOR_ERROR)
+      expect(entityStatusColor(status, 'fully_constrained', false, true)).toBe(COLOR_INACTIVE)
+    }
+  })
+
   it('ignores every status outside the editor', () => {
     expect(entityStatusColor('fully_constrained', 'fully_constrained', false)).toBe(COLOR_INACTIVE)
   })

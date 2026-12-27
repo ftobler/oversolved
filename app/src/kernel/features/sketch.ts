@@ -62,7 +62,7 @@ import { isKernelTrap, swallowUnlessTrap } from '../errors'
 import { memoizedLoad } from '../occ/memoizedLoad'
 import { resolveDragMode, resolveGroupDragMode, PROBE_STEP_REL, type CircleDragMode } from './circleDragMode'
 import { resolve3dGeometry, projectTo2d, projectCenter, type PlaneFrame } from './projectionLowering'
-import { reconcileFaceProjection, classifyProjectionSource, isProjectionPosition, defaultProjectionBlock, isDefaultProjectionBlock, pinnedProjectionIds, projectionCastRows, hasUsableCastRow, type ProjectionMemberEntity, type ProjectionMemberReport } from './projectionMembers'
+import { reconcileFaceProjection, classifyProjectionSource, isProjectionPosition, defaultProjectionBlock, isDefaultProjectionBlock, pinnedProjectionIds, projectionCastRows, hasUsableCastRow, neverHadCast, neverHadPosition, type ProjectionMemberEntity, type ProjectionMemberReport } from './projectionMembers'
 import { constraintVerdicts, type ConstraintVerdict } from './constraintVerdicts'
 import { resolveSketchConstraintValues } from '../featureExpressions'
 import type { FaceBoundaryLookup } from './faceBoundary'
@@ -119,6 +119,10 @@ export interface SketchResult {
   /** The subset of `projection_errors` whose held entity has no position: the
    *  rows the solve also leaves out of the geometry and the profile. */
   projection_unpositioned?: string[]
+  /** The subset of `projection_unpositioned` the document shows never had
+   *  geometry: the rows a full solve's write-back removes. The others once
+   *  resolved and only cannot be drawn, so they stay. */
+  projection_empty?: string[]
   /** The projection constraints whose source did not resolve this solve. The
    *  write-back installs them as `dormant`, so their geometry lowers free. */
   projection_dormant?: string[]
@@ -496,6 +500,8 @@ function lowerProjectionConstraints(
   /** The projection constraints whose held entity never had a position: the
    *  subset of `projectionErrors` that is also left out of the profile. */
   projectionUnpositioned: string[]
+  // The subset of `projectionUnpositioned` that never had geometry at all.
+  projectionEmpty: string[]
 } {
   const entities = (feature.entities as Array<Dict>) ?? []
   const featureId = (feature.id as string) ?? ''
@@ -522,6 +528,7 @@ function lowerProjectionConstraints(
   const unpositionedIds: string[] = []
   const projectionDormant: string[] = []
   const projectionUnpositioned: string[] = []
+  const projectionEmpty: string[] = []
   // Entities derived from a face boundary are passed to `partDocToSketches` as
   // solve facts (with the resolved kinds), never written into the feature or
   // its `initial`.
@@ -529,7 +536,7 @@ function lowerProjectionConstraints(
   if (projections.length === 0) {
     return {
       loweredFeature: feature, resolvedKinds, projectionMembers, projectionErrors, projectionWarnings,
-      pinnedIds, unpositionedIds, projectionDormant, projectionUnpositioned,
+      pinnedIds, unpositionedIds, projectionDormant, projectionUnpositioned, projectionEmpty,
     }
   }
 
@@ -589,6 +596,7 @@ function lowerProjectionConstraints(
           cast: pc.cast,
         })
         if (!hasCast) projectionUnpositioned.push(cid)
+        if (neverHadCast(pc)) projectionEmpty.push(cid)
         projectionWarnings.push(
           hasCast
             ? `${projectionName} did not resolve; its cast boundary stays in the sketch as `
@@ -721,6 +729,7 @@ function lowerProjectionConstraints(
       if (!hadPosition) {
         unpositionedIds.push(targetId)
         projectionUnpositioned.push(cid)
+        if (neverHadPosition(stored, declaredKind, ent?.handles)) projectionEmpty.push(cid)
       }
     }
   }
@@ -735,6 +744,7 @@ function lowerProjectionConstraints(
     unpositionedIds,
     projectionDormant,
     projectionUnpositioned,
+    projectionEmpty,
   }
 }
 
@@ -1120,7 +1130,7 @@ export function solveSketch(
       frameRule: feature.frame_rule === 'legacy' ? 'legacy' : 'world-up',
     },
   )
-  const { loweredFeature, resolvedKinds, projectionMembers, projectionErrors, projectionWarnings, pinnedIds, unpositionedIds, projectionDormant, projectionUnpositioned } =
+  const { loweredFeature, resolvedKinds, projectionMembers, projectionErrors, projectionWarnings, pinnedIds, unpositionedIds, projectionDormant, projectionUnpositioned, projectionEmpty } =
     lowerProjectionConstraints(valueFeature, plane, globalRepo, faceBoundary, featuresById)
   // A projection that never had a position is kept out of the solved geometry
   // below, and therefore out of the profile topology: baking its default
@@ -1368,6 +1378,7 @@ export function solveSketch(
     ...(projectionErrors.length ? { projection_errors: projectionErrors } : {}),
     ...(projectionDormant.length ? { projection_dormant: projectionDormant } : {}),
     ...(projectionUnpositioned.length ? { projection_unpositioned: projectionUnpositioned } : {}),
+    ...(projectionEmpty.length ? { projection_empty: projectionEmpty } : {}),
     ...(degenerateList.length ? { degenerate_entities: degenerateList } : {}),
     ...(droppedList.length ? { dropped_constraints: droppedList } : {}),
     ...(extremeReports.length ? { extreme_constraints: extremeReports.map(r => r.constraintId) } : {}),

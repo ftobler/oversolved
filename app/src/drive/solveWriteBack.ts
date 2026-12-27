@@ -3,7 +3,9 @@
 // reconciles `part_style` from the body set, close to what the browser adapter
 // does in useSolver.applySolveResult. This is the one doc write outside the
 // mutation path; it is derived from the authored spec, not user intent, so it
-// records no undo entry and the journal ignores it (it is not a command).
+// records no undo entry and the journal ignores it (it is not a command). The
+// one part the journal does record is the removal of empty projections, the
+// only authored content a write-back changes.
 //
 // It is not identical to the browser adapter: this write-back prunes
 // `part_style` entries for bodies the solve consumed, while the browser
@@ -12,6 +14,9 @@
 
 import type { PartDoc, PartResult, PlaneTransform } from '@/types/cad'
 import { applyEditFrame, applyGeometryToFeature, shouldBakeSketchGeometry, type ProjectionMemberEdit } from '@/utils/yamlMutations/solveResult'
+import {
+  pulledByEmptyProjection, removeEmptyProjections, type EmptyProjectionPolicy, type EmptyProjectionRemoval,
+} from '@/utils/yamlMutations/emptyProjections'
 import { reconcilePartStyle } from '@/utils/core/partStyle'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 
@@ -33,6 +38,8 @@ export interface SolveWriteBack {
   doc: PartDoc
   geometryMoved: boolean
   movedFeatureIds: string[]
+  // The projections that never had geometry and went with this write-back.
+  removal: EmptyProjectionRemoval | null
 }
 
 /** The editor facts a headless solve carries while an edit session is open:
@@ -77,6 +84,9 @@ export function applySolveToDoc(
   doc: PartDoc,
   response: SolveResponseLike,
   editingFeatureId: string | null = null,
+  // Only a full solve of the current document may remove rows; the caller
+  // knows, so the default is the safe answer.
+  emptyPolicy: EmptyProjectionPolicy = 'leave',
 ): SolveWriteBack {
   const cloned: PartDoc = structuredClone(doc)
   const movedFeatureIds: string[] = []
@@ -88,6 +98,7 @@ export function applySolveToDoc(
       resolved_kinds?: Record<string, string>
       projection_members?: Record<string, ProjectionMemberEdit>
       projection_dormant?: string[]
+      projection_empty?: string[]
       plane_transform?: PlaneTransform
     } | null
     // An open edit refreshes its sketch frame; outside one, a document authored
@@ -106,7 +117,7 @@ export function applySolveToDoc(
         resolvedKinds: row.resolved_kinds,
         projectionMembers: row.projection_members,
         dormant: row.projection_dormant ?? [],
-      }, shouldBakeSketchGeometry(row))) {
+      }, shouldBakeSketchGeometry(row) && !pulledByEmptyProjection(row, emptyPolicy))) {
         movedFeatureIds.push(id)
       }
     }
@@ -124,9 +135,16 @@ export function applySolveToDoc(
     }
     reconcilePartStyle(cloned, response.bodies as Record<string, PartResult>)
   }
+  const removal = emptyPolicy === 'remove' ? removeEmptyProjections(cloned, response.result ?? {}) : null
+  // A sketch that lost rows is solved again like one that moved, so the reply
+  // never names a row the document no longer has.
+  for (const id of Object.keys(removal?.mutation.features ?? {})) {
+    if (!movedFeatureIds.includes(id)) movedFeatureIds.push(id)
+  }
   return {
     doc: cloned,
     geometryMoved: movedFeatureIds.length > 0,
     movedFeatureIds,
+    removal,
   }
 }

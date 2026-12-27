@@ -295,6 +295,7 @@ export default function Part() {
   // A refused mutation is the user's next instruction, not a crash: the same
   // toast the editor uses for a refused pick.
   const notifyRefusal = useCallback((message: string) => toast.reject(message), [toast])
+  const notifyProjectionsRemoved = useCallback((notice: string) => toast.info(notice), [toast])
   // End sheet metal and Toggle flat view are offered only while a tracked
   // sheet exists to act on: on a part without one End could never solve and
   // Toggle has no target. The command carries the same predicate for
@@ -411,6 +412,7 @@ export default function Part() {
     // A refused mutation (a projection source that cannot resolve, a reorder
     // that would invert the order) is the user's next instruction, not a crash.
     onRefusal: notifyRefusal,
+    onProjectionsRemoved: notifyProjectionsRemoved,
     precheckMutation: deriveMutationRefusal,
   })
 

@@ -13,6 +13,7 @@ import { constraintTileLabel, CONSTRAINT_BY_KIND } from '@/registry/constraintRe
 import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
 import { constraintHighlightIds } from '@/utils/geometry/constraintHighlightIds'
 import { extremeDimensionArcName, extremeDimensionNoun, extremeDimensionWarning, ignoredConstraintWarning } from '@/utils/constraintProblems'
+import type { BrokenProjection } from '@/utils/core/brokenProjections'
 import { useLongPress } from '@/hooks/useLongPress'
 import { domHandleProps } from '@/picking'
 import { useTileReveal } from '@/components/Geometry3D/useTileReveal'
@@ -148,6 +149,9 @@ interface ConstraintOverlaysProps {
    *  operand that still resolves locally (or the sketch origin), so the user can
    *  find and delete the dead row instead of hunting the warning text. */
   droppedConstraints?: readonly DroppedSketchConstraint[]
+  /** The projections whose source is gone. Each gets a red tile that says so
+   *  and carries the freeze actions in its right-click menu. */
+  brokenProjections?: readonly BrokenProjection[]
   /** The authored constraint bodies, the only place a dropped constraint's
    *  operands still live; the solved map has no render for it. */
   authoredConstraints?: readonly PartConstraint[]
@@ -207,7 +211,27 @@ interface SymbolTile {
   atExtreme?: boolean
 }
 
-export function ConstraintOverlays({ constraints, sketch, extent, featureId, planeTransform, droppedConstraints, authoredConstraints, onSelectionContextMenu, geometryStale = false }: ConstraintOverlaysProps) {
+/** One red tile per projection that lost its source, on the first of its
+ *  elements that is drawn. A face outline has no element of its own, so its
+ *  tile sits on one member and lights them all. */
+function brokenProjectionTiles(
+  broken: readonly BrokenProjection[],
+  sketch: Sketch,
+): { id: string; at: [number, number]; url: string; title: string; highlightIds: string[] }[] {
+  const url = getIconUrl(CONSTRAINT_BY_KIND.get('projection')?.renderKind ?? '')
+  if (!url) return []
+  return broken.flatMap(({ constraint, entityIds, message }) => {
+    const anchor = entityIds.find(id => sketch[id] !== undefined)
+    if (anchor === undefined) return []
+    const render = computeConstraintRender({ ...constraint, target: `$${anchor}` }, sketch)
+    if (!('at' in render) || !render.at) return []
+    return [{
+      id: constraint.id, at: render.at as [number, number], url, title: message, highlightIds: entityIds,
+    }]
+  })
+}
+
+export function ConstraintOverlays({ constraints, sketch, extent, featureId, planeTransform, droppedConstraints, brokenProjections, authoredConstraints, onSelectionContextMenu, geometryStale = false }: ConstraintOverlaysProps) {
   const showConstraintTiles = useSketchUiStore(s => s.showConstraintTiles)
   const dimOffset = extent * 0.1
   // The authored rows name a constraint in the user's words ("x distance 2"),
@@ -398,6 +422,27 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
               featureId={featureId}
               highlightIds={tile.highlightIds}
               culprit
+            />
+          </div>
+        </OverlayHtml>
+      )
+    }
+    // An error marker like the dropped rows, so the symbol toggle does not hide
+    // it: it is the only place the canvas says why the geometry is red.
+    for (const tile of brokenProjectionTiles(brokenProjections ?? [], sketch)) {
+      droppedElements.push(
+        <OverlayHtml key={`broken-${tile.id}`} position={[tile.at[0], tile.at[1], LABEL_Z_OFFSET]} style={{ pointerEvents: 'none' }}>
+          <div style={{ marginLeft: 20, marginTop: -8, display: 'flex' }}>
+            <ConstraintTile
+              url={tile.url}
+              title={tile.title}
+              id={tile.id}
+              featureId={featureId}
+              highlightIds={tile.highlightIds}
+              culprit
+              onContextMenu={onSelectionContextMenu
+                ? pos => onSelectionContextMenu(`constraint:${featureId}:${tile.id}`, pos)
+                : undefined}
             />
           </div>
         </OverlayHtml>

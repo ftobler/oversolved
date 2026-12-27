@@ -6,6 +6,10 @@ import { usePartEditorStore } from '@/stores/partEditorStore'
 import type { SheetResult } from '@/kernel/sheet/sheetState'
 import { unflattenGeometry } from '@/utils/geometry/geometryMapping'
 import { applyEditFrame, applyGeometryToFeature, shouldBakeSketchGeometry } from '@/utils/yamlMutations/solveResult'
+import {
+  pulledByEmptyProjection, removeEmptyProjections,
+  type EmptyProjectionPolicy, type EmptyProjectionRemoval, type RemovedProjection,
+} from '@/utils/yamlMutations/emptyProjections'
 import type { RememberedSketchFrame } from '@/utils/geometry/sketchFrame'
 import { SKETCH_NEEDS_PLANE_STATUS } from '@/utils/core/sketchStatus'
 
@@ -126,9 +130,15 @@ export { pickPartColor, reconcilePartStyle } from '@/utils/core/partStyle'
 export interface SolveWriteBackPort {
   // The one non-recording doc write. Present in the editor and the headless
   // CLI; absent in the solver suites that drive `setDoc` directly.
-  applyDerived?: (doc: PartDoc, baseVersion: number) => boolean
+  applyDerived?: (doc: PartDoc, baseVersion: number, removal: EmptyProjectionRemoval['mutation'] | null) => boolean
   // The live engine version captured when a solve is requested.
   docVersion?: () => number
+  // What the session lets a write-back do with the projections that never had
+  // geometry. A host without it leaves them alone.
+  emptyProjectionPolicy?: () => EmptyProjectionPolicy
+  // Called once after such a removal landed, when the solve that found it is
+  // finished: the host tells the user and solves the shorter document.
+  onProjectionsRemoved?: (removed: readonly RemovedProjection[]) => void
 }
 
 export function useSolver(
@@ -187,8 +197,10 @@ export function useSolver(
   // released by the adapter.
   const settleRequestIdRef = useRef(0)
   const cancelledRef = useRef(false)
+  // What the write-back being applied removed, for the end of its reSolve.
+  const removedRef = useRef<readonly RemovedProjection[]>([])
 
-  const applySolveResult = useCallback((d: PartDoc, data: BuildResponse, solveTimeMs?: number, baseVersion = 0, requestEditingId: string | null = null): PartDoc => {
+  const applySolveResult = useCallback((d: PartDoc, data: BuildResponse, solveTimeMs?: number, baseVersion = 0, requestEditingId: string | null = null, fullSolve = false): PartDoc => {
     const result = data.result as Record<string, {
       geometry?: Record<string, number[]>
       entity_moved?: string[]
@@ -223,6 +235,7 @@ export function useSolver(
       solve_ms?: number
       projection_errors?: string[]
       projection_unpositioned?: string[]
+      projection_empty?: string[]
       projection_dormant?: string[]
       projection_members?: Record<string, import('@/types/cad').ProjectionMemberReportData>
       dropped_constraints?: import('@/types/cad').DroppedSketchConstraint[]
@@ -231,6 +244,7 @@ export function useSolver(
       degenerate_entities?: { id: string; reason: string }[]
     }>
 
+    const emptyPolicy = fullSolve ? writeBack?.emptyProjectionPolicy?.() ?? 'leave' : 'leave'
     const cloned: PartDoc = structuredClone(d)
     const results: Record<string, SketchData> = {}
     for (const [id, feature] of Object.entries(result)) {
@@ -270,7 +284,7 @@ export function useSolver(
           resolvedKinds: feature.resolved_kinds,
           projectionMembers: feature.projection_members,
           dormant: feature.projection_dormant ?? [],
-        }, shouldBakeSketchGeometry(feature))
+        }, shouldBakeSketchGeometry(feature) && !pulledByEmptyProjection(feature, emptyPolicy))
         // A projection can resolve to a different kind than was declared at pick
         // time (a tilted circle -> ellipse, a partial ellipse -> spline). The
         // write-back adopts that kind on the document row; this render list
@@ -326,6 +340,7 @@ export function useSolver(
           ...(feature.plane_transform && { plane_transform: feature.plane_transform }),
           ...(feature.projection_errors?.length && { projection_errors: feature.projection_errors }),
           ...(feature.projection_unpositioned?.length && { projection_unpositioned: feature.projection_unpositioned }),
+          ...(feature.projection_empty?.length && { projection_empty: feature.projection_empty }),
           ...(feature.projection_dormant?.length && { projection_dormant: feature.projection_dormant }),
           ...(feature.projection_members && { projection_members: feature.projection_members }),
           // The constraints the solve had to ignore: the editor tiles and the
@@ -480,6 +495,7 @@ export function useSolver(
       }
     }
     setFeatureTimings(timings)
+    const removal = emptyPolicy === 'remove' ? removeEmptyProjections(cloned, result) : null
     // A solve only re-derives geometry from the authored spec, so when nothing
     // in the doc actually changed the write-back must not mint a fresh doc
     // object: every user edit installs a new doc and the save identity guard
@@ -498,7 +514,8 @@ export function useSolver(
       // session, which bumps its version and records no entry. The solver
       // suites pass no port and keep the direct setDoc shape they pin.
       if (writeBack?.applyDerived) {
-        writeBack.applyDerived(cloned, baseVersion)
+        const landed = writeBack.applyDerived(cloned, baseVersion, removal?.mutation ?? null)
+        if (landed && removal !== null) removedRef.current = removal.removed
       } else {
         setDoc(cloned)
         docRef.current = cloned
@@ -511,10 +528,10 @@ export function useSolver(
     return cloned
   }, [docRef, setDoc, onSolveApplied, writeBack])
 
-  const applyBuildResponse = useCallback((d: PartDoc, data: BuildResponse, solveTimeMs?: number, expectedRequestId?: number, baseVersion = 0, requestEditingId: string | null = null): PartDoc | null => {
+  const applyBuildResponse = useCallback((d: PartDoc, data: BuildResponse, solveTimeMs?: number, expectedRequestId?: number, baseVersion = 0, requestEditingId: string | null = null, fullSolve = false): PartDoc | null => {
     // Stale-guard: if a newer reSolve has been issued, discard this response.
     if (expectedRequestId !== undefined && expectedRequestId !== requestIdRef.current) return null
-    const cloned = applySolveResult(d, data, solveTimeMs, baseVersion, requestEditingId)
+    const cloned = applySolveResult(d, data, solveTimeMs, baseVersion, requestEditingId, fullSolve)
     // Single set, the world transitions atomically.
     // Every solve requested with an in-range pick_boundary carries pick_bodies,
     // {} when the checkpoint is unavailable or the boundary is 0 (the empty doc
@@ -649,6 +666,11 @@ export function useSolver(
       const adjustedRollback = solveFeatures.length
       const isPreview = storeRollback !== null || unmirroredRollback !== null || pickBoundary !== null
 
+      // A preview, a rolled-back stack or a drag's solve does not describe the
+      // whole document at rest, so none of them may remove a row from it.
+      const fullSolve = pickBoundary === null && dragAnchor === undefined
+        && (writeBack?.emptyProjectionPolicy?.() ?? 'leave') !== 'leave'
+
       assertEditingInvariant(editingFeatureId, allFeatures, effectiveRollback, pickBoundary)
 
       const solvePayload: Record<string, unknown> = {
@@ -772,10 +794,16 @@ export function useSolver(
       // pick_boundary was requested, pick_bodies (the "before" state). The TS
       // kernel tessellates the pick checkpoint's bodies, so pick_bodies carry
       // real mesh/edge geometry to pick against while editing.
-      applyBuildResponse(d, local as BuildResponse, solveTimeMs, currentRequestId, baseVersion, editingFeatureId)
+      removedRef.current = []
+      applyBuildResponse(d, local as BuildResponse, solveTimeMs, currentRequestId, baseVersion, editingFeatureId, fullSolve)
       markSolveApplyMeasure(applyStart)
       markFirstSolve(opts)
       if (!cancelledRef.current) setSolving(false)
+      // Last, because the host requests the follow-up solve from here and that
+      // solve owns the spinner from then on.
+      const removed = removedRef.current
+      removedRef.current = []
+      if (removed.length > 0) writeBack?.onProjectionsRemoved?.(removed)
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e)
       // Every failure restores the pruned entries (guarded against a stale

@@ -212,6 +212,11 @@ describe.skipIf(!oc || !solveBytes)('face projection replay', () => {
       members, constraintId: cid,
     })
     expect(added.ok).toBe(true)
+    // An excluded edge says a user saw the outline once, so the row does not
+    // remove itself as one that never had geometry.
+    expect(p.session.execute({
+      type: 'delete', targets: [`entity:skP:${Object.values(members)[0]}`],
+    }).ok).toBe(true)
     const removed = await p.run([{
       mutation: { type: 'delete', targets: [`constraint:skP:${cid}`] },
     }])
