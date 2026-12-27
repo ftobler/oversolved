@@ -107,12 +107,21 @@ function cleanUp(source: PartDoc) {
   for (const [id, params] of Object.entries(after.geometry ?? {})) {
     params.forEach((v, i) => expect(Math.abs(v - before.geometry![id][i]), `${id}[${i}]`).toBeLessThan(2e-5))
   }
-  expect(after.dropped_constraints ?? []).toEqual(before.dropped_constraints ?? [])
+  const remaining = new Set((sketchOf(doc).constraints ?? []).map(c => c.id))
+  // Rows a merge or the cleanup itself removed are gone from both sides; every
+  // row that stays is dropped or not dropped as it was before.
+  expect(after.dropped_constraints ?? []).toEqual(
+    (before.dropped_constraints ?? []).filter(row => remaining.has(row.id)),
+  )
   for (const { id, driven } of sketchOf(doc).constraints ?? []) {
     if (driven !== true) continue
     const shown = (solved: SketchResult) => shownValues(solved.constraints ?? {}).get(id)
+    // A row the solver drops (a distance to a whole ellipse or spline) shows
+    // no number before either.
+    const beforeShown = shown(before)
+    if (beforeShown === undefined) continue
     expect(shown(after), `${id} shows a number`).toBeTypeOf('number')
-    expect(shown(after), `${id} shows the same number`).toBeCloseTo(shown(before)!, 3)
+    expect(shown(after), `${id} shows the same number`).toBeCloseTo(beforeShown, 3)
   }
   const again = planSketchCleanup(doc, 'sk1', resultsOf(doc, after))
   expect(hasDanglingContentInDoc(doc, { sk1: again.plan }), 'nothing left').toBe(false)
@@ -333,22 +342,26 @@ describe.skipIf(!solveBytes)('sketch cleanup merges duplicates (real solver)', (
   })
 
   it('a driven dimension on a reversed copy keeps its number', () => {
+    // The reversed ellipse's minor2 lies where its copy's minor1 does; d6 sets
+    // the distance that point already has, so the solve moves neither ellipse.
+    const minor2 = [30 + 4 * Math.cos(110 * Math.PI / 180), 4 * Math.sin(110 * Math.PI / 180)]
     const { doc, plan } = cleanUp(sketchDoc({
       l_: ['line', [0, 0, 10, 0]], lr_: ['line', [10, 0, 0, 0]],
       e_: ['ellipse', [30, 0, 8, 4, 20]], er_: ['ellipse', [30, 0, 8, 4, 200]],
       m_: ['line', [0, 0, 5, 5]], p_: ['point', [3, 7]],
     }, [
       { id: 'd1', kind: 'point_distance', a: '$lr_', b: '$p_xy', value: 1, driven: true },
-      { id: 'd2', kind: 'point_distance', a: '$er_', b: '$p_xy', value: 1, driven: true },
+      { id: 'd2', kind: 'point_distance', a: '$er_minor2', b: '$p_xy', value: 1, driven: true },
       { id: 'd3', kind: 'point_distance', a: '$er_major1', b: '$p_xy', value: 1, driven: true },
       { id: 'd4', kind: 'angle', a: '$lr_', b: '$m_', value: 1, driven: true },
       { id: 'd5', kind: 'line_distance', a: '$lr_', b: '$p_xy', value: 1, driven: true },
-      { id: 'd6', kind: 'point_distance', a: '$er_', b: '$p_xy', value: Math.hypot(27, 7) },
+      { id: 'd6', kind: 'point_distance', a: '$er_minor2', b: '$p_xy', value: Math.hypot(minor2[0] - 3, minor2[1] - 7) },
     ]))
     expect(plan.duplicates).toHaveLength(2)
     expect(row(doc, 'd1')).toMatchObject({ a: '$l_end' })
-    expect(row(doc, 'd2')).toMatchObject({ a: '$e_' })
-    expect(row(doc, 'd6')).toMatchObject({ a: '$e_' })
+    expect(row(doc, 'd2')).toMatchObject({ a: '$e_minor1' })
+    expect(row(doc, 'd3')).toMatchObject({ a: '$e_major2' })
+    expect(row(doc, 'd6')).toMatchObject({ a: '$e_minor1' })
   })
 
   it('features that picked either copy keep a reference that exists', () => {
