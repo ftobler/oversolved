@@ -11,7 +11,8 @@
 //! - a projection that never got geometry, with its element;
 //! - a face projection whose source is gone and that cast nothing;
 //! - a projection the plan lists as `empty`: the solver write-back found its
-//!   source gone and no geometry, so nothing stored is asked again.
+//!   source gone and no geometry, so nothing stored is asked again. The row goes
+//!   alone while another projection holds its element.
 //!
 //! A broken projection that still has geometry stays, dimensions included: it
 //! is the user's to end (`freeze_projection`). The constraints naming a removed
@@ -55,6 +56,18 @@ fn has_name(constraint: &Value) -> bool {
     name.is_some_and(|name| !name.trim().is_empty())
 }
 
+/// Whether a projection that is not itself `going` holds this element.
+fn held_by_another(rows: Option<&Vec<Value>>, target: &str, going: &[String]) -> bool {
+    rows.into_iter().flatten().any(|row| {
+        is_projection(row)
+            && held_entity_id(row).as_deref() == Some(target)
+            && row
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some_and(|id| !going.iter().any(|gone| gone == id))
+    })
+}
+
 /// The rows and elements of one sketch the plan may remove. The menu asks the
 /// same question through `hasDanglingContentInDoc` in
 /// `app/src/utils/yamlMutations/solveResult.ts`.
@@ -91,7 +104,12 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
             continue;
         }
         match target {
-            Some(_) if repeated => doomed.constraints.insert(id),
+            // Nobody can undo an `empty` removal, so the element stays for any
+            // other projection on it, which takes over: only the solve after
+            // this one looks at its source.
+            Some(target) if repeated || empty && held_by_another(rows, &target, &plan.empty) => {
+                doomed.constraints.insert(id)
+            }
             Some(target) => {
                 if empty || !element_has_position(feature, &target) {
                     doomed.constraints.insert(id);

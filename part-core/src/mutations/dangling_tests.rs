@@ -216,6 +216,46 @@ fn a_projection_named_empty_goes_whatever_the_document_stores() {
 }
 
 #[test]
+fn an_empty_projection_leaves_an_element_another_projection_holds() {
+    let mut rows = vec![
+        projection("proj_gone", "$l1"),
+        projection("proj_live", "$l1"),
+    ];
+    rows.extend(rows_on_l1());
+    let before = sketch_doc(json!(rows));
+    let empty = |ids: &[&str]| {
+        BTreeMap::from([(
+            "sk1".to_string(),
+            DanglingContent {
+                empty: ids.iter().map(|id| id.to_string()).collect(),
+                ..Default::default()
+            },
+        )])
+    };
+
+    // The row alone goes: the other projection drives the element from now on.
+    let mut doc = before.clone();
+    remove_dangling_content(&mut doc, &empty(&["proj_gone"]));
+    let mut kept = constraint_ids(&before);
+    kept.retain(|id| id != "proj_gone");
+    assert_eq!(constraint_ids(&doc), kept);
+    assert_eq!(
+        doc["features"][0]["entities"],
+        before["features"][0]["entities"]
+    );
+    assert_eq!(
+        doc["features"][0]["initial"],
+        before["features"][0]["initial"]
+    );
+
+    // Both named: nothing holds the element any more.
+    let mut doc = before;
+    remove_dangling_content(&mut doc, &empty(&["proj_gone", "proj_live"]));
+    assert_eq!(constraint_ids(&doc), ["c_spare"]);
+    assert_eq!(doc["features"][0]["entities"], json!([]));
+}
+
+#[test]
 fn an_unflagged_projection_without_geometry_stays() {
     // One just added has no position before its first solve.
     let mut doc = sketch_doc(json!([projection("proj_new", "$l9")]));

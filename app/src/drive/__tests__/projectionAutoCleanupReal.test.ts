@@ -367,6 +367,25 @@ describe.skipIf(!oc || !solveBytes)('a projection that never had geometry goes',
     expect(session.session.undo()).toBe(false)
   }, 180_000)
 
+  it('alone, when another projection holds the same element, which then takes over', async () => {
+    const { geometry } = base()
+    const doc = docWith({
+      entities: [{ id: 'edge', kind: 'line' }],
+      constraints: [
+        { id: 'p1', kind: 'projection', target: '$edge', source: '@sk_gone/l9' },
+        { id: 'p2', kind: 'projection', target: '$edge', source: geometry.topFrontEdge },
+      ],
+    })
+    const session = part(doc)
+    await session.run([])
+    const after = sketchIn(session.getDoc())
+    expect(after.constraints!.map(c => c.id)).toEqual(['p2'])
+    expect(after.entities!.map(e => e.id)).toEqual(['edge'])
+    expect(after.initial!.edge).toHaveLength(4)
+    expect(solve(session.getDoc()).projection_errors).toBeUndefined()
+    expect(session.removalNotes()).toHaveLength(1)
+  }, 180_000)
+
   it('not on the solve of a drag, but on the one after it', async () => {
     const doc = emptyDoc()
     doc.features = doc.features!.filter(f => f.id !== BOX_EXTRUDE_ID)
