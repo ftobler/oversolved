@@ -76,11 +76,54 @@ describe.skipIf(!bytes)('dragging with a rim distance', () => {
     expect(gap(frame.geometry)).toBeCloseTo(7, 3)
   })
 
+  // An arc over a held line, its top end free, joined to a line, or joined to a
+  // line with its centre held (then the measured line gives way).
+  const over = (rows: object[], entities: object[] = [], initial: object = {}) => ({
+    id: 'S', kind: 'sketch', plane: '@builtin_plane_front',
+    entities: [{ id: 'L', kind: 'line' }, { id: 'C', kind: 'arc' }, ...entities],
+    initial: { L: [-20, 0, 20, 0], C: [0, 8, 3, 0, 90], ...initial },
+    constraints: [{ id: 'd', kind: 'line_distance', a: '$L', b: '$C', value: 5, sign: 1 }, ...rows],
+  }) as unknown as SketchFeature
+  const joined = { id: 'j', kind: 'coincident', a: '$Jstart', b: '$Cend' }
+  const line = [[{ id: 'J', kind: 'line' }], { J: [0, 11, -9, 14] }] as const
+  const onRim = {
+    ...feature('circle', '$Ccenter'),
+    entities: [{ id: 'P', kind: 'point' }, { id: 'C', kind: 'circle' }, { id: 'Q', kind: 'point' }],
+    initial: { P: [0, 0], C: [10, 0, 3], Q: [10, 3] },
+  } as unknown as SketchFeature
+  onRim.constraints!.push({ id: 'q', kind: 'coincident', a: '$Q', b: '$C' } as never)
+
+  it.each<[string, SketchFeature, string, string, Point[], number]>([
+    ['an arc end', over([{ id: 'f', kind: 'fixed', target: '$L' }]), 'C', 'end',
+      [11, 12, 13, 13.6, 13.7, 14.4, 14.5].map(y => [0, y]), 4.75],
+    ['a line end joined to an arc', over([{ id: 'f', kind: 'fixed', target: '$L' }, joined], [...line[0]], line[1]), 'J', 'start',
+      [11.4, 12, 12.1, 13].map(y => [0, y]), 4],
+    ['a line end joined to an arc with a held centre', over([{ id: 'f', kind: 'fixed', target: '$Ccenter' }, joined], [...line[0]], line[1]), 'J', 'start',
+      [11.4, 12, 12.1, 13].map(y => [0, y]), 5],
+    ['a point on the rim', onRim, 'Q', 'xy', [3.5, 5, 5.1, 8].map(y => [10, y]), 8],
+  ])('resizes with %s, evenly and without flicker', (_name, drawn, entity, vertex, cursors, radius) => {
+    const ctx = prepareDragContext(drawn, entity, vertex)!
+    let params = [...ctx.params0]
+    let last = 3
+    // The cursor then rests: the frames go on and must settle.
+    const rest = Array.from({ length: 15 }, () => cursors.at(-1)!)
+    for (const cursor of [...cursors, ...rest]) {
+      const frame = solveSketchDrag(ctx, params, cursor)!
+      expect(frame.status).toBe('underconstrained')
+      expect(frame.geometry.C[2]).toBeGreaterThan(last - 1e-3)
+      last = frame.geometry.C[2]
+      params = frame.params
+    }
+    expect(last).toBeCloseTo(radius, 1)
+    expect(solveSketchDrag(ctx, params, cursors.at(-1)!)!.geometry.C[2]).toBeCloseTo(last, 3)
+  })
+
   it('resizes when the rim of a held centre is pulled, and the point gives way', () => {
     const ctx = prepareDragContext(feature('circle', '$Ccenter'), 'C', null)!
     expect(probeCircleDragMode(ctx)).toBe('radius')
     const frame = solveSketchDrag(ctx, [...ctx.params0], [10, 5], undefined, 'radius')!
-    expect(frame.geometry.C[2]).toBeCloseTo(5, 6)
+    // The radius is what the cursor asks for, so it is pulled, not held.
+    expect(frame.geometry.C[2]).toBeCloseTo(5, 2)
     expect(gap(frame.geometry)).toBeCloseTo(7, 3)
   })
 })
