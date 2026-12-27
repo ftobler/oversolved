@@ -16,7 +16,7 @@ import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { initGlobalRepo } from '../../query'
 import { emptyDriveDoc } from '@/drive/headlessOps'
 import { applyAddSketch } from '@/utils/yamlMutations/featureAdmin'
-import { applyAddRect, applyAddCenterRect, applyAddNgon } from '@/utils/yamlMutations/sketch'
+import { applyAddConstraint, applyAddRect, applyAddCenterRect, applyAddNgon, applyAddOffset } from '@/utils/yamlMutations/sketch'
 import { featureById } from '@/testing/featureAccess'
 import type { PartDoc } from '@/types/cad'
 
@@ -64,6 +64,31 @@ describe.skipIf(!solveBytes)('compound draw tools author no redundant constraint
   it('a corner rectangle flags nothing', () => {
     const doc = sketchDoc((d) => applyAddRect(d, 'sk1', [0, 0], [10, 6], '@builtin_origin'))
     expect(flagged(solveSk1(doc))).toEqual([])
+  })
+
+  // The offset tool authors one `parallel` per line; the user then dimensions
+  // the gap. That distance holds the direction as well, which must not make
+  // either row superfluous.
+  it('an offset rectangle flags nothing, dimensioned or not', () => {
+    const doc = sketchDoc((d) => {
+      applyAddRect(d, 'sk1', [0, 0], [10, 6], '@builtin_origin')
+      const sources = featureById(d, 'sk1', 'sketch').entities!.map((e) => e.id)
+      applyAddOffset(d, 'sk1', sources, 2)
+    })
+    const bare = solveSk1(doc)
+    expect(flagged(bare)).toEqual([])
+
+    const parallels = featureById(doc, 'sk1', 'sketch').constraints!.filter((c) => c.kind === 'parallel')
+    expect(parallels).toHaveLength(4)
+    for (const { a, b } of parallels) {
+      const operands = [a, b].map((ref) => `entity:sk1:${String(ref).slice(1)}`)
+      expect(applyAddConstraint(doc, 'sk1', 'line_distance', operands, 2, undefined, -1)).not.toBe(false)
+    }
+    const dimensioned = solveSk1(doc)
+    expect(featureById(doc, 'sk1', 'sketch').constraints!.filter((c) => c.kind === 'line_distance')).toHaveLength(4)
+    expect(flagged(dimensioned)).toEqual([])
+    expect(dimensioned.dof).toBe(bare.dof! - 4)
+    expect(dimensioned.status).toBe(bare.status)
   })
 
   it('an n-gon flags nothing', () => {

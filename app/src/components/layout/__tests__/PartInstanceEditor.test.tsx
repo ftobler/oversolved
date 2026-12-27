@@ -173,7 +173,7 @@ describe('PartInstanceEditor part field', () => {
       />
     )
     expect(screen.getByLabelText(/Part document/)).toHaveTextContent('gone (missing)')
-    expect(screen.getByRole('status').textContent).toMatch(/missing/i)
+    expect(screen.getByRole('status').textContent).toBe('This part is missing. Pick a part to replace it.')
   })
 
   it('offers no Part field when no repick handler is supplied', () => {

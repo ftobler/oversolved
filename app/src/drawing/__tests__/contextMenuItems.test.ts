@@ -18,6 +18,7 @@ const DOC = docOf([
   { kind: 'projected_view', id: 'v3', projected_view: { parent: '@v2' } },
   { kind: 'section_view', id: 'v4', section_view: { parent: '@v3' } },
   { kind: 'detail_view', id: 'v5', detail_view: { parent: '@v1' } },
+  { kind: 'local_cut', id: 'c1', local_cut: { view: '@v3' } },
   { kind: 'note', id: 'n1' },
   { kind: 'text', id: 't1' },
   { kind: 'dimension', id: 'd1' },
@@ -28,6 +29,7 @@ function handlers(): DrawingMenuHandlers & { [K in keyof DrawingMenuHandlers]: R
   return {
     onEdit: vi.fn(),
     onOpenSourceNewTab: vi.fn(),
+    onReplaceSource: vi.fn(),
     onDuplicate: vi.fn(),
     onRename: vi.fn(),
     onToggleVisible: vi.fn(),
@@ -39,17 +41,29 @@ const labels = (id: string, doc: DrawingDoc = DOC) =>
   drawingContextMenuItems(doc, id, handlers()).map(item => item.label)
 
 describe('drawingContextMenuItems', () => {
-  it('gives a base view the full menu in the assembly order', () => {
-    expect(labels('v1')).toEqual(['Edit', 'Open in new tab', 'Duplicate', 'Rename', 'Hide', 'Delete'])
+  it('gives a base view the full menu', () => {
+    expect(labels('v1')).toEqual(['Edit', 'Open in new tab', 'Replace part', 'Duplicate', 'Rename', 'Hide', 'Delete'])
   })
 
   it('offers Show for a hidden view', () => {
-    expect(labels('v2')).toEqual(['Edit', 'Open in new tab', 'Duplicate', 'Rename', 'Show', 'Delete'])
+    expect(labels('v2')).toEqual(['Edit', 'Open in new tab', 'Replace assembly', 'Duplicate', 'Rename', 'Show', 'Delete'])
   })
 
-  it('opens but does not duplicate a projected, section or detail view', () => {
-    for (const id of ['v3', 'v4', 'v5']) {
-      expect(labels(id)).toEqual(['Edit', 'Open in new tab', 'Rename', 'Hide', 'Delete'])
+  it('opens and replaces but does not duplicate a derived view or a local cut', () => {
+    for (const [id, replace] of [
+      ['v3', 'Replace assembly'], ['v4', 'Replace assembly'], ['v5', 'Replace part'], ['c1', 'Replace assembly'],
+    ] as const) {
+      expect(labels(id)).toEqual(['Edit', 'Open in new tab', replace, 'Rename', 'Hide', 'Delete'])
+    }
+  })
+
+  it('replaces the document of the root base view, whichever view was clicked', () => {
+    const h = handlers()
+    for (const [id, base, source] of [
+      ['v1', 'v1', 'part-1'], ['v3', 'v2', 'asm-1'], ['v4', 'v2', 'asm-1'], ['v5', 'v1', 'part-1'], ['c1', 'v2', 'asm-1'],
+    ] as const) {
+      drawingContextMenuItems(DOC, id, h).find(item => item.label.startsWith('Replace'))!.onClick()
+      expect(h.onReplaceSource).toHaveBeenLastCalledWith(base, source)
     }
   })
 
@@ -72,14 +86,14 @@ describe('drawingContextMenuItems', () => {
     expect(labels('gone')).toEqual([])
   })
 
-  it('drops Open in new tab for a view whose base is gone or cyclic', () => {
+  it('drops Open and Replace for a view whose base is gone or cyclic', () => {
     const dangling = docOf([{ kind: 'projected_view', id: 'p1', projected_view: { parent: '@gone' } }])
-    expect(labels('p1', dangling)).not.toContain('Open in new tab')
+    expect(labels('p1', dangling)).toEqual(['Edit', 'Rename', 'Hide', 'Delete'])
     const cycle = docOf([
       { kind: 'projected_view', id: 'p1', projected_view: { parent: '@p2' } },
       { kind: 'projected_view', id: 'p2', projected_view: { parent: '@p1' } },
     ])
-    expect(labels('p1', cycle)).not.toContain('Open in new tab')
+    expect(labels('p1', cycle)).toEqual(['Edit', 'Rename', 'Hide', 'Delete'])
   })
 
   it('opens the root base view\'s source with its kind\'s icon', () => {
@@ -99,6 +113,7 @@ describe('drawingContextMenuItems', () => {
     for (const item of items) item.onClick()
     expect(h.onEdit).toHaveBeenCalledWith('v1')
     expect(h.onOpenSourceNewTab).toHaveBeenCalledWith('part-1')
+    expect(h.onReplaceSource).toHaveBeenCalledWith('v1', 'part-1')
     expect(h.onDuplicate).toHaveBeenCalledWith('v1')
     expect(h.onRename).toHaveBeenCalledWith('v1', 'Front')
     expect(h.onToggleVisible).toHaveBeenCalledWith('v1', false)

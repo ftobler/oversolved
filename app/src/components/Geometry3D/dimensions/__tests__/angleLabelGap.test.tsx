@@ -374,4 +374,33 @@ describe('angle label gap', () => {
     expect(seams.lines).toHaveLength(2)
     expectClearsBox(undefined, dim, seams.lines)
   })
+
+  // The one stroke left of an arc whose label sits at `deg`, outside the
+  // 0..90 wedge: from line A's leg to the near edge of the text.
+  const outsideArc = (deg: number) => {
+    const rad = (deg * Math.PI) / 180
+    const dim: Dim = { ...RIGHT_ANGLE, pos: [200 * Math.cos(rad), 200 * Math.sin(rad)] }
+    const { container } = render(<AngleDimension cid="c1" dim={dim} />)
+    stubTextSize(textDiv(container))
+    seams.frame?.()
+    const visible = seams.lines.filter(probe => probe.visible)
+    expect(visible).toHaveLength(1)
+    expectClearsBox(undefined, dim, visible)
+    const drawn = polyline(visible[0])
+    return { from: angleOf(drawn[0]), to: angleOf(drawn[drawn.length - 1]) }
+  }
+
+  it('cuts only the extension for a label clear of the wedge', () => {
+    const { from, to } = outsideArc(130)
+    expect(from).toBeCloseTo(0, 4)
+    expect(to).toBeGreaterThan(90)
+    expect(to).toBeLessThan(130)
+  })
+
+  it('cuts into the wedge where a label just outside overlaps it', () => {
+    const { from, to } = outsideArc(95)
+    expect(from).toBeCloseTo(0, 4)
+    expect(to).toBeGreaterThan(45)
+    expect(to).toBeLessThan(90)
+  })
 })

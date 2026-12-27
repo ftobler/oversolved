@@ -255,6 +255,23 @@ describe('DimensionPreview circle diameter style', () => {
   })
 })
 
+describe('DimensionPreview operand order', () => {
+  it('measures a point-first line distance with the line first, as the click stores it', () => {
+    const line = 'entity:S1:L1', corner = 'vertex:S1:L2:start'
+    useEditorState.setState({
+      dimensionPicks: [
+        { isVertex: true, target: corner },
+        { isVertex: false, target: line, entityKind: 'line' },
+      ],
+    })
+    spies.resolveDimension.mockReturnValue({ constraintKind: 'line_distance' })
+    spies.dimensionTargets.mockReturnValue([corner, line])
+    renderPreview()
+
+    expect(spies.computeNaturalDimensionValue.mock.calls.at(-1)![1]).toEqual([line, corner])
+  })
+})
+
 describe('DimensionPreview origin threading', () => {
   it('reads the active sketch origin from the store for the ghost dimension', () => {
     // Geometry3D publishes the solve result's originLocal here while editing.

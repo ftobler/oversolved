@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  boxRegionAt, circleDiameterAxisAt, pointDistanceKindAt, placedDimensionStyle,
+  boxRegionAt, circleDiameterAxisAt, pointDistanceKindAt, placedDimensionStyle, placedDimensionTargets,
 } from '@/utils/geometry/dimensionPlacementRegion'
 import type { Sketch } from '@/types/cad'
 
@@ -113,5 +113,28 @@ describe('placedDimensionStyle', () => {
     expect(placedDimensionStyle('diameter', circle, sketch, 'S1', null)).toEqual({ kind: 'diameter' })
     expect(placedDimensionStyle('length', ['entity:S1:L1'], sketch, 'S1', [7, 20])).toEqual({ kind: 'length' })
     expect(placedDimensionStyle('radius', circle, sketch, 'S1', [20, 9])).toEqual({ kind: 'radius' })
+  })
+})
+
+describe('placedDimensionTargets', () => {
+  const line = { isVertex: false, target: 'entity:S1:L1', entityKind: 'line' }
+  const other = { isVertex: false, target: 'entity:S1:L2', entityKind: 'line' }
+  const corner = { isVertex: true, target: 'vertex:S1:L2:start' }
+
+  it('puts the line of a line_distance first in either pick order', () => {
+    const stored = [line.target, corner.target]
+    expect(placedDimensionTargets('line_distance', [corner, line])).toEqual(stored)
+    expect(placedDimensionTargets('line_distance', [line, corner])).toEqual(stored)
+  })
+
+  it('keeps the pick order of two lines, for an angle and for a distance', () => {
+    for (const kind of ['angle', 'line_distance']) {
+      expect(placedDimensionTargets(kind, [line, other])).toEqual([line.target, other.target])
+      expect(placedDimensionTargets(kind, [other, line])).toEqual([other.target, line.target])
+    }
+  })
+
+  it('reads an entity picked twice as one target', () => {
+    expect(placedDimensionTargets('length', [line, line])).toEqual([line.target])
   })
 })

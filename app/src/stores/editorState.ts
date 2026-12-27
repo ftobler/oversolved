@@ -14,10 +14,10 @@
 import { createStore } from 'zustand/vanilla'
 import type { LinearAxis, Mutation, PartDoc, PartStyleEntry, SelectionDomain } from '@/types/cad'
 import type { DimensionPick } from '@/registry'
-import { resolveDimension, dimensionTargets, CONSTRAINT_BY_KIND, constraintOperandProblem } from '@/registry'
+import { resolveDimension, CONSTRAINT_BY_KIND, constraintOperandProblem } from '@/registry'
 import { tangentKindProblem } from '@/utils/constraintApplicability'
 import { computeNaturalDimensionValue, computeAnchorRelativePos, computeDimensionSign, computeAnglePlacementIsSupplement } from '@/utils/geometry/dimensionNaturalValue'
-import { placedDimensionStyle } from '@/utils/geometry/dimensionPlacementRegion'
+import { placedDimensionStyle, placedDimensionTargets } from '@/utils/geometry/dimensionPlacementRegion'
 import { deriveSelectionDomain, devOnly, testMode, failLoud, isPlaneSelectionId } from './stateInvariants'
 import { withoutEdgeEnds } from '@/kernel/query'
 import { isDrawingTool } from '@/registry/toolRegistry'
@@ -1314,20 +1314,10 @@ export const editorState = createStore<EditorState>((set, get) => ({
     if (get().pendingPlacementAdopted) get().commitPlacementGesture()
     const featureId = activeFeatureId
     let constraintKind = resolved.constraintKind
-    // Canonicalise before the natural value, the sign and the placement all
-    // read the render: a point-first line_distance otherwise resolved no value
-    // at all. Two-line picks keep their order.
-    const pickKinds = new Map(dimensionPicks.map(p => [p.target, p.entityKind ?? undefined]))
-    // The dim self-deduplicates if a same entity was clicked twice.
-    const targets = canonicalLineDistanceTargets(
-      constraintKind,
-      dimensionTargets(dimensionPicks),
-      t => {
-        if (t.startsWith('vertex:') || t === '@builtin_origin') return 'point'
-        const ek = pickKinds.get(t)
-        return ek === 'line' ? 'line' : isPointLikeEntityKind(ek) ? 'point' : undefined
-      },
-    )
+    // Canonical before the natural value, the sign and the placement all read
+    // the render, and the same targets the preview drew. Two-line picks keep
+    // their order; an entity clicked twice is one target.
+    const targets = placedDimensionTargets(constraintKind, dimensionPicks)
 
     // Snapshot the placement anchor BEFORE clearing -- the cursorWorld field
     // is cleared on tool exit but we want the dispatched pos to point at where

@@ -10,11 +10,10 @@
 // menu is open reads Unfix instead of a stale label.
 
 import type { MateFeature, PartInstance } from '@/types/cad'
-import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
-import { partFailure } from '@/utils/core/assemblyStatus'
 import { DOCUMENT_KIND_ICONS, type DocumentKind } from '@/utils/documentKindIcons'
 import { MATE_KIND_LABELS } from '@/utils/mateKinds'
+import { replaceDocumentItem } from '@/utils/replaceDocumentItem'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import contextDeleteIcon from '@/assets/icons/context-delete.svg'
 import contextDuplicateIcon from '@/assets/icons/context-duplicate.svg'
@@ -28,8 +27,6 @@ import constraintFixedIcon from '@/assets/icons/constraint-fixed.svg'
 /** What a part row's menu reads off the row, beyond the instance itself. */
 export interface PartMenuContext {
   visible: boolean
-  // The last solve could not load the part's bundle: the row offers a repair.
-  failed: boolean
   // Whether the solved bundle carries a flat pattern, and whether this view
   // currently shows it. A body with none never offers the toggle.
   flatAvailable?: boolean
@@ -40,8 +37,9 @@ export interface PartMenuContext {
   visibility?: AssemblyVisibilityTargets
   // Handles whose instance is hidden, for the Show all item's greying.
   hiddenHandles?: readonly string[]
-  // The placed document's kind, for the icon of the item that opens it. Absent
-  // while the workspace list has not landed, which reads as a part.
+  // The placed document's kind, for the icon of the item that opens it and the
+  // wording of the one that replaces it. Absent while the workspace list has
+  // not landed, which reads as a part.
   docKind?: DocumentKind
 }
 
@@ -83,8 +81,8 @@ function hiddenInstanceHandles(instances: readonly PartInstance[]): string[] {
 }
 
 export interface PartMenuCallbacks {
-  // The failed row's repair opens the shared picker directly. An owner without
-  // one falls back to the instance editor, which offers the same rebind field.
+  // Replace opens the shared picker directly. An owner without one falls back to
+  // the instance editor, whose Part field opens the same picker.
   onRebindInstance?: (handle: string) => void
   onEditInstance: (handle: string) => void
   onOpenPartNewTab: (handle: string) => void
@@ -113,8 +111,8 @@ export interface MateMenuCallbacks {
 
 /**
  * A part instance's menu as two rows: the view row (Open, Hide/Show, Show all
- * parts, and Show flat/folded for a sheet part) over the change row (Duplicate,
- * Fix/Unfix, Delete, with Rebind first for a failed part). `fixed` is the
+ * parts, and Show flat/folded for a sheet part) over the change row (Replace
+ * part or assembly, Duplicate, Fix/Unfix, Delete). `fixed` is the
  * instance's authored pin, not a mate, and the toggle word follows it. The
  * visibility item writes every resolved target in one step; the Show all slot
  * rides the same callback and is greyed rather than dropped when nothing is
@@ -159,19 +157,12 @@ export function partMenuRows(
       : []),
   ]
   const change: ContextMenuItem[] = [
-    // A failed part is the one row with a repair action of its own: it opens the
-    // shared picker directly, without asking the user to open an editor whose
-    // other fields cannot fix the reference.
-    ...(ctx.failed
-      ? [{
-          label: 'Rebind part',
-          icon: featurePartIcon,
-          onClick: () => {
-            if (callbacks.onRebindInstance) callbacks.onRebindInstance(inst.handle)
-            else callbacks.onEditInstance(inst.handle)
-          },
-        }]
-      : []),
+    // On every part, healthy or failed: swapping in a copy of the part is the
+    // normal use, and for a part that failed to load it is the repair.
+    replaceDocumentItem(ctx.docKind, () => {
+      if (callbacks.onRebindInstance) callbacks.onRebindInstance(inst.handle)
+      else callbacks.onEditInstance(inst.handle)
+    }),
     {
       label: 'Duplicate',
       icon: contextDuplicateIcon,
@@ -220,7 +211,6 @@ export type AssemblyMenuSubject =
 export interface AssemblyMenuData {
   instances: readonly PartInstance[]
   mates: readonly MateFeature[]
-  status?: AssemblySolveStatus | null
   // Handles whose bundle carries a flat, and the per-view flat toggle set.
   flatAvailable?: ReadonlySet<string>
   flatInstances?: ReadonlySet<string>
@@ -277,7 +267,6 @@ export function assemblyMenuItems(
   if (!inst) return null
   return partMenuRows(inst, {
     visible: inst.visible !== false,
-    failed: partFailure(inst.handle, data.status ?? null).failed,
     flatAvailable: data.flatAvailable?.has(inst.handle) === true,
     flat: data.flatInstances?.has(inst.handle) === true,
     visibility: resolveAssemblyVisibilityTargets(data.instances, data.selectedHandles ?? [], subject.handle),

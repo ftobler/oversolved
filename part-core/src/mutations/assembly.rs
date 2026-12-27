@@ -458,7 +458,7 @@ impl AssemblyMutation {
             Self::SetPartFixed { .. } => "Fix/unfix part",
             Self::SetPartPosition { .. } => "Set position",
             Self::SetPartRotation { .. } => "Set rotation",
-            Self::SetPartDoc { .. } => "Set part document",
+            Self::SetPartDoc { .. } => "Replace part",
             Self::SetPartTransform { .. } => "Move part",
             Self::AddMate { .. } => "Add mate",
             Self::SetMateRef { .. } => "Pick mate reference",

@@ -225,6 +225,34 @@ fn a_radius_is_grabbed_at_its_arrow_and_a_linear_diameter_on_both_sides() {
 }
 
 #[test]
+fn a_diameter_with_its_arrows_turned_outside_is_still_grabbed_on_the_rim() {
+    let projection = wedge();
+    let placement = named(&projection, NamedView::Front);
+    let centre = on_sheet(&placement, [15.0, 7.0, 10.0]);
+    let reach = 3.0 * placement.scale;
+    let mut across = def(DimKind::Diameter, whole("hole"), None);
+    across.text_at = [
+        centre[0] + 40.0 - placement.origin_on_sheet[0],
+        centre[1] - placement.origin_on_sheet[1],
+    ];
+    let out = measure(&projection, &placement, &across);
+    // A turned arrow has a tail of line beyond the rim, on the far side too.
+    let leftmost = out
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            export_2d::Primitive::Line { a, b, .. } => Some(a[0].min(b[0])),
+            _ => None,
+        })
+        .fold(f64::INFINITY, f64::min);
+    assert!(leftmost < centre[0] - reach - 1.0, "{leftmost}");
+    assert_points(
+        &out.grab.expect("a drawn dimension can be grabbed"),
+        &[(GrabSlot::A, [centre[0] + reach, centre[1]])],
+    );
+}
+
+#[test]
 fn the_box_holds_the_number_and_turns_with_it() {
     let projection = wedge();
     let placement = named(&projection, NamedView::Front);

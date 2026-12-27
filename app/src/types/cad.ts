@@ -499,7 +499,7 @@ export interface SketchData {
   projection_members?: Record<string, ProjectionMemberReportData>
   // Authored constraints the solve could not use (a stale or foreign operand, an
   // unreadable one). Kept here so the editor can draw a removable tile for each
-  // and the cleanup command can clear them; they never reach the solver.
+  // and the cleanup command can clear those the solve used no part of.
   dropped_constraints?: DroppedSketchConstraint[]
   plane?: { origin: [number, number, number]; x_axis: [number, number, number]; y_axis: [number, number, number]; normal: [number, number, number] }
   body_id?: string
@@ -708,8 +708,8 @@ export interface DimAngleRender extends DimOperands {
   entity?: string
   // Label offset in sketch space relative to the shared vertex.
   pos?: Point
-  // The label's authored wedge pair: set when it sits in a supplement wedge and
-  // shows 180 - theta. Geometry never re-derives it.
+  // The authored wedge pair: set when the dimension was placed in a supplement
+  // wedge and shows 180 - theta. Neither geometry nor `pos` re-derives it.
   supplement?: true
 }
 
@@ -898,6 +898,11 @@ export interface DroppedSketchConstraint {
   id: string
   kind: string
   reason: string
+  /** The solve used some of the constraint's solver rows and ignored the
+   *  others. It still holds geometry, so the cleanup does not offer it. A guard:
+   *  no real solve is known to produce it, because the lowering drops a whole
+   *  group for one member it cannot resolve. */
+  partial?: true
 }
 
 export interface ProjectionMemberEntityData {
@@ -939,7 +944,7 @@ export interface SketchData {
   projection_members?: Record<string, ProjectionMemberReportData>
   // Authored constraints the solve could not use (a stale or foreign operand, an
   // unreadable one). Kept here so the editor can draw a removable tile for each
-  // and the cleanup command can clear them; they never reach the solver.
+  // and the cleanup command can clear those the solve used no part of.
   dropped_constraints?: DroppedSketchConstraint[]
   plane?: { origin: [number, number, number]; x_axis: [number, number, number]; y_axis: [number, number, number]; normal: [number, number, number] }
   body_id?: string

@@ -524,7 +524,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     fireEvent.click(cardAction('OK'))
     await tick()
     expect(useAssemblyStore.getState().undoStack).toHaveLength(1)
-    expect(useAssemblyStore.getState().undoStack[0].label).toBe('Set part document')
+    expect(useAssemblyStore.getState().undoStack[0].label).toBe('Replace part')
 
     act(() => { executeCommand('undo') })
     await tick()
@@ -595,7 +595,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     fireEvent.click(cardAction('OK'))
     await tick()
     expect(useAssemblyStore.getState().undoStack).toHaveLength(2)
-    expect(useAssemblyStore.getState().undoStack[1].label).toBe('Set part document')
+    expect(useAssemblyStore.getState().undoStack[1].label).toBe('Replace part')
     act(() => { executeCommand('undo') })
     await tick()
     expect(useAssemblyStore.getState().instances[0].doc_id).toBe('part-1')
@@ -634,7 +634,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
 
     const row = screen.getByText('ghost').closest('.feature-item') as HTMLElement
     fireEvent.click(row.querySelector('[aria-label="Part options"]')!)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Rebind part' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Replace part' }))
     await waitFor(() => expect(pickerItem('Bracket')).toBeTruthy())
     expect(screen.getByRole('heading', { name: 'Replace part' })).toBeTruthy()
     expect(useAssemblyStore.getState().editingSubject.kind).toBe('none')
@@ -654,7 +654,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
 
     const row = screen.getByText('ghost').closest('.feature-item') as HTMLElement
     fireEvent.click(row.querySelector('[aria-label="Part options"]')!)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Rebind part' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Replace part' }))
     await waitFor(() => expect(pickerItem('Bolt')).toBeTruthy())
     fireEvent.click(pickerItem('Bolt')!)
     fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
@@ -663,10 +663,71 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(useAssemblyStore.getState().editingSubject.kind).toBe('none')
     expect(useAssemblyStore.getState().instances[0].doc_id).toBe('part-2')
     expect(useAssemblyStore.getState().undoStack).toHaveLength(1)
-    expect(useAssemblyStore.getState().undoStack[0].label).toBe('Set part document')
+    expect(useAssemblyStore.getState().undoStack[0].label).toBe('Replace part')
     act(() => { executeCommand('undo') })
     await tick()
     expect(useAssemblyStore.getState().instances[0].doc_id).toBe('ghost')
+  })
+
+  // The normal use: a healthy part swapped for a copy of itself.
+  it('replaces a healthy part from its row menu in one undo step', async () => {
+    await renderLoaded()
+    await insertPart('Bracket')
+    const openMenu = () => {
+      const row = document.querySelector('[aria-label="Part options"]')!
+      fireEvent.click(row)
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Replace part' }))
+    }
+
+    openMenu()
+    await waitFor(() => expect(pickerItem('Bracket')!.closest('button')).toHaveClass('selected'))
+    // Confirming the document it already holds writes nothing.
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+    await tick()
+    expect(screen.queryByRole('heading', { name: 'Replace part' })).toBeNull()
+    expect(useAssemblyStore.getState().undoStack).toHaveLength(1)
+
+    openMenu()
+    await waitFor(() => expect(pickerItem('Bolt')).toBeTruthy())
+    fireEvent.click(pickerItem('Bolt')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+    await tick()
+    expect(useAssemblyStore.getState().instances[0].doc_id).toBe('part-2')
+    expect(useAssemblyStore.getState().editingSubject.kind).toBe('none')
+    expect(useAssemblyStore.getState().undoStack).toHaveLength(2)
+    expect(useAssemblyStore.getState().undoStack[1].label).toBe('Replace part')
+
+    act(() => { executeCommand('undo') })
+    await tick()
+    expect(useAssemblyStore.getState().instances[0].doc_id).toBe('part-1')
+  })
+
+  it('commits an open card first, so the replacement is its own undo step', async () => {
+    await renderLoaded()
+    await insertPart('Bracket')
+    fireEvent.click(screen.getByLabelText('Edit part instance'))
+    fireEvent.change(screen.getByLabelText('Position X, millimetres'), { target: { value: '7' } })
+    await tick()
+
+    // The edited row trades its tridot for OK and Cancel, so the menu comes from
+    // the viewport's right release.
+    const handle = useAssemblyStore.getState().instances[0].handle
+    act(() => { useAssemblyStore.getState().openContextMenu([40, 60], { kind: 'part', handle }) })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Replace part' }))
+    await waitFor(() => expect(pickerItem('Bolt')).toBeTruthy())
+    expect(useAssemblyStore.getState().editingSubject.kind).toBe('none')
+    fireEvent.click(pickerItem('Bolt')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+    await tick()
+    expect(useAssemblyStore.getState().instances[0].doc_id).toBe('part-2')
+    expect(useAssemblyStore.getState().undoStack.map(entry => entry.label).slice(1))
+      .toEqual(['Set position', 'Replace part'])
+
+    // One undo takes the replacement alone and keeps the move.
+    act(() => { executeCommand('undo') })
+    await tick()
+    expect(useAssemblyStore.getState().instances[0].doc_id).toBe('part-1')
+    expect(useAssemblyStore.getState().instances[0].transform.tx).toBe(7)
   })
 
   // The editor opens its picker from the list the open refresh lands, not from
@@ -873,7 +934,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     const menu = document.querySelector('.tile-menu') as HTMLElement
     expect(menu).toBeTruthy()
     expect([...menu.querySelectorAll('.tile-menu-tile')].map(node => node.getAttribute('aria-label')))
-      .toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Duplicate', 'Fix', 'Delete'])
+      .toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Fix', 'Delete'])
 
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Fix' }))
     await tick()

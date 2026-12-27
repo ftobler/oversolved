@@ -9,7 +9,7 @@ import { angleDimensionSign } from '@/utils/geometry/dimensionNaturalValue'
 import { sampleArc } from '@/utils/geometry/sketchHelpers'
 import { dimensionRenderLayer } from '@/components/Geometry3D/constants'
 import { buildPlaneMatrix } from '@/picking/idRegistrationUtils'
-import { Arrowhead, ExtensionLine } from './primitives'
+import { Arrowhead, ArrowTail, ExtensionLine } from './primitives'
 import { useDimInteraction, useActiveLabelDrag, useDimLabelPointerDown, useDimLabelRegistration } from './useDimInteraction'
 import { DimensionLabel } from './DimensionLabel'
 import { hideLine, LABEL_GAP_PADDING_PX, showLinePoints, useMeasuredLabelText } from './labelGap'
@@ -77,14 +77,15 @@ export function AngleDimension({ cid, dim, interaction, planeTransform, freeWedg
   const effectivePos: [number, number] | undefined = draggedPos
     ? [draggedPos[0] - base.vx, draggedPos[1] - base.vy]
     : dim.pos
-  // At rest the label keeps its authored wedge pair, however the lines move.
-  // A drag follows the pointer into any wedge, previewing the number the drop
-  // will store (`set_constraint_pos` flips the pair from the drop point).
+  // The row keeps its authored wedge pair, however the lines move and wherever
+  // the label is dragged: placement decides which angle this is, a drag only
+  // moves the label.
   const {
     vx, vy, arcR, a0deg, a1deg, arcSpan, labelAngleDeg, labelX, labelY, isSupplement,
+    isInside, farLeg, drawnA0deg, drawnSpan,
   } = computeAngleDimension(
     dim.p1, dim.p2, dim.p3, dim.p4, effectivePos,
-    draggedPos || freeWedge ? undefined : dim.supplement === true,
+    freeWedge ? undefined : dim.supplement === true,
   )
 
   // The render value is theta, the angle the lines pin. A label in a
@@ -115,8 +116,8 @@ export function AngleDimension({ cid, dim, interaction, planeTransform, freeWedg
   // mark the angle, but sampleArc would read a zero span as a full circle.
   const hasArc = arcSpan !== 0
   const arcPts = useMemo(
-    () => sampleArc(vx, vy, arcR, a0deg, a1deg),
-    [vx, vy, arcR, a0deg, a1deg],
+    () => sampleArc(vx, vy, arcR, drawnA0deg, drawnA0deg + drawnSpan),
+    [vx, vy, arcR, drawnA0deg, drawnSpan],
   )
   const arcFlat = useMemo(() => arcPts.flat(), [arcPts])
 
@@ -132,7 +133,7 @@ export function AngleDimension({ cid, dim, interaction, planeTransform, freeWedg
   // the whole arc and must be cut again even when the numbers look unchanged.
   const written = useRef({
     width: -1, height: -1, vx: NaN, vy: NaN, arcR: NaN,
-    a0deg: NaN, a1deg: NaN, labelAngleDeg: NaN,
+    drawnA0deg: NaN, drawnSpan: NaN, labelAngleDeg: NaN,
     planeMatrix: null as Matrix4 | null,
     arcPts: null as [number, number, number][] | null,
   })
@@ -147,11 +148,11 @@ export function AngleDimension({ cid, dim, interaction, planeTransform, freeWedg
     if (
       !moved && box.width === w.width && box.height === w.height
       && vx === w.vx && vy === w.vy && arcR === w.arcR
-      && a0deg === w.a0deg && a1deg === w.a1deg && labelAngleDeg === w.labelAngleDeg
+      && drawnA0deg === w.drawnA0deg && drawnSpan === w.drawnSpan && labelAngleDeg === w.labelAngleDeg
       && planeMatrix === w.planeMatrix && arcPts === w.arcPts
     ) return
     written.current = {
-      width: box.width, height: box.height, vx, vy, arcR, a0deg, a1deg, labelAngleDeg,
+      width: box.width, height: box.height, vx, vy, arcR, drawnA0deg, drawnSpan, labelAngleDeg,
       planeMatrix, arcPts,
     }
 
@@ -178,7 +179,7 @@ export function AngleDimension({ cid, dim, interaction, planeTransform, freeWedg
         && Math.abs(arcScreen.y - labelScreen.y) <= halfHeight
     }
 
-    const ranges = arcLabelGap(a0deg, arcSpan, labelAngleDeg, insideLabel)
+    const ranges = arcLabelGap(drawnA0deg, drawnSpan, labelAngleDeg, insideLabel)
     const writeRange = (line: Line2 | null, range: ArcRange | undefined) => {
       if (!range) {
         hideLine(line)
@@ -192,7 +193,7 @@ export function AngleDimension({ cid, dim, interaction, planeTransform, freeWedg
     writeRange(arcBRef.current, ranges[1])
   })
 
-  // Arc from a0 to a1 at arcR.
+  // The arrow tips: the arc's crossing with each leg, at arcR.
   const arcStartPt: [number, number, number] = [vx + arcR * Math.cos(angle1), vy + arcR * Math.sin(angle1), 0]
   const arcEndPt: [number, number, number] = [vx + arcR * Math.cos(angle2), vy + arcR * Math.sin(angle2), 0]
 
@@ -213,6 +214,9 @@ export function AngleDimension({ cid, dim, interaction, planeTransform, freeWedg
   //   arcEnd:   backward arc direction (into span from the end)
   const tanStartInX = -Math.sin(a0r) * arcSign, tanStartInY = Math.cos(a0r) * arcSign
   const tanEndInX   =  Math.sin(a1r) * arcSign, tanEndInY   = -Math.cos(a1r) * arcSign
+  // Which side of its leg each arrow comes from: the wedge for a label inside,
+  // beyond the leg for one outside.
+  const fromSide = isInside ? 1 : -1
 
   const onPointerDown = useDimLabelPointerDown(cid, interaction, resetDragMoved, vx, vy, labelX, labelY)
   useDimLabelRegistration({ cid, interaction, isDragged, labelX, labelY, planeTransform, onClick, onOver, onOut, onDoubleClick, onPointerDown })
@@ -232,11 +236,14 @@ export function AngleDimension({ cid, dim, interaction, planeTransform, freeWedg
         </>
       )}
 
-      {/* Arrows tangent to the arc at its endpoints, pointing OUTWARD (away from
-          the span). The label always lands inside its own wedge, so there is no
-          off-wedge case to draw a leader for. |<---arc-X-arc--->| */}
-      <Arrowhead tip={[arcStartPt[0], arcStartPt[1]]} from={[arcStartPt[0] + tanStartInX, arcStartPt[1] + tanStartInY]} color={color} />
-      <Arrowhead tip={[arcEndPt[0],   arcEndPt[1]  ]} from={[arcEndPt[0]   + tanEndInX,   arcEndPt[1]   + tanEndInY  ]} color={color} />
+      {/* Arrows tangent to the arc, tips on the legs. Label inside the wedge:
+          they point outward. |<---arc-X-arc--->|
+          Label outside: they point inward, and the arc's own extension to the
+          label is the near one's tail. ->|----arc----|<---X */}
+      <Arrowhead tip={[arcStartPt[0], arcStartPt[1]]} from={[arcStartPt[0] + fromSide * tanStartInX, arcStartPt[1] + fromSide * tanStartInY]} color={color} />
+      <Arrowhead tip={[arcEndPt[0],   arcEndPt[1]  ]} from={[arcEndPt[0]   + fromSide * tanEndInX,   arcEndPt[1]   + fromSide * tanEndInY  ]} color={color} />
+      {farLeg === 'a' && <ArrowTail origin={[arcStartPt[0], arcStartPt[1]]} dir={[-tanStartInX, -tanStartInY]} color={color} />}
+      {farLeg === 'b' && <ArrowTail origin={[arcEndPt[0], arcEndPt[1]]} dir={[-tanEndInX, -tanEndInY]} color={color} />}
 
       {/* Interaction hit area and label text */}
       <DimensionLabel

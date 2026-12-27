@@ -47,6 +47,7 @@ export interface DrawingTreeProps {
   onSelectRange: (ids: readonly string[], replaceRange: readonly string[]) => void
   onEdit: (id: string) => void
   onOpenSourceNewTab: (docId: string) => void
+  onReplaceSource: (baseViewId: string, currentDocId: string) => void
   onDuplicate: (id: string) => void
   onRename: (id: string, currentName: string) => void
   onToggleVisible: (id: string, visible: boolean) => void
@@ -91,6 +92,7 @@ export function DrawingTree({
   onSelectRange,
   onEdit,
   onOpenSourceNewTab,
+  onReplaceSource,
   onDuplicate,
   onRename,
   onToggleVisible,
@@ -189,6 +191,7 @@ export function DrawingTree({
   const menuItems = (id: string) => drawingContextMenuItems(doc, id, {
     onEdit: target => { setMenu(null); onEdit(target) },
     onOpenSourceNewTab: docId => { setMenu(null); onOpenSourceNewTab(docId) },
+    onReplaceSource: (baseViewId, docId) => { setMenu(null); onReplaceSource(baseViewId, docId) },
     onDuplicate: target => { setMenu(null); onDuplicate(target) },
     onRename: (target, name) => { setMenu(null); onRename(target, name) },
     onToggleVisible: (target, visible) => { setMenu(null); onToggleVisible(target, visible) },

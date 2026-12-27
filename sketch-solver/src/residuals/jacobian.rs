@@ -418,9 +418,9 @@ impl Problem<'_> {
                 Some(Membership::Absorbed(_)) => {}
                 Some(Membership::Held(body)) => self.jac_held(c, body, x, rows),
             },
+            ConstraintKind::LineDistance => self.jac_line_distance(c, x, xp, rows),
             // Direction-normalizing / atan2 residuals: finite-difference fallback.
-            ConstraintKind::LineDistance
-            | ConstraintKind::Normal
+            ConstraintKind::Normal
             | ConstraintKind::Angle
             | ConstraintKind::Tangent
             | ConstraintKind::Midpoint => rows.extend(self.fd_constraint_rows(c, x, xp)),
@@ -510,6 +510,30 @@ impl Problem<'_> {
         if self.kind_of(ai) != Kind::Line || self.kind_of(bi) != Kind::Line {
             return;
         }
+        rows.push(self.parallel_jac_row(x, ai, bi));
+    }
+
+    /// Finite differences, but the parallel row of a line pair is the analytic
+    /// one: the redundancy walk has to see the very row a `parallel` on the
+    /// same lines states, and a difference step grows with the coordinates.
+    fn jac_line_distance(
+        &self,
+        c: &Constraint,
+        x: &[f64],
+        xp: &mut [f64],
+        rows: &mut Vec<SparseRow>,
+    ) {
+        let mut own = self.fd_constraint_rows(c, x, xp);
+        if let (Some(a), Some(b)) = (c.ref_for(RefRole::A), c.ref_for(RefRole::B)) {
+            if let (Some((ai, bi)), Some(first)) = (self.whole_line_pair(&a, &b), own.first_mut()) {
+                *first = self.parallel_jac_row(x, ai, bi);
+            }
+        }
+        rows.extend(own);
+    }
+
+    /// Derivative of `parallel_row`.
+    fn parallel_jac_row(&self, x: &[f64], ai: u32, bi: u32) -> SparseRow {
         let ea = self.params(x, ai);
         let eb = self.params(x, bi);
         let da = [ea[2] - ea[0], ea[3] - ea[1]];
@@ -545,7 +569,7 @@ impl Problem<'_> {
         row.add(ob + 1, -d_db[1]);
         row.add(ob + 2, d_db[0]);
         row.add(ob + 3, d_db[1]);
-        rows.push(row.finish());
+        row.finish()
     }
 
     fn jac_concentric(&self, c: &Constraint, rows: &mut Vec<SparseRow>) {

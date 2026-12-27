@@ -110,8 +110,8 @@ export interface AssemblyTreeProps {
   flatInstances?: ReadonlySet<string>
   onToggleBuiltinVisible: (id: string, visible: boolean) => void
   onEditInstance: (handle: string) => void
-  // The failed row's repair goes straight to the picker instead of opening the
-  // card first; a dangling part has no other useful edit.
+  // The menu's Replace goes straight to the picker instead of opening the card
+  // first.
   onRebindInstance?: (handle: string) => void
   onCommitInstance: () => void
   onCancelInstance: () => void
@@ -321,7 +321,7 @@ export function AssemblyTree({
   // a menu on a row outside it writes that row alone.
   const menuRows = menu
     ? assemblyMenuItems(menu.subject, {
-        instances, mates, status, flatAvailable, flatInstances,
+        instances, mates, flatAvailable, flatInstances,
         selectedHandles: [...selectedParts],
         docKindOf,
       }, menuCallbacks)

@@ -803,7 +803,8 @@ const CONSTRAINT_KIND_NOTE =
   `The constraint kind, one of: ${[...CONSTRAINT_BY_KIND.keys()].join(', ')}. A line's dimension is ` +
   '`length`; two points take `point_distance`, and a zero `point_distance` is refused: coincident ' +
   'points are a `coincident` constraint, not a dimension. `line_distance` takes a line and a point in either order ' +
-  '(the document stores the line first, the order the solver reads). `colinear` takes two lines (parallel and on ' +
+  '(the document stores the line first, the order the solver reads), or two lines, which it also keeps parallel, ' +
+  'so they need no extra `parallel`. `colinear` takes two lines (parallel and on ' +
   'one line) or a point and a line (the point on the line\'s infinite extension). `group` takes one or more ' +
   'whole authored entities of the sketch or single pickable points of them (not the origin or a projected ' +
   'entity) and glues them into their current shape, leaving the set free to move and rotate; it carries no ' +
@@ -847,12 +848,12 @@ export const TANGENT_PAIR_NOTE =
 const ANGLE_VALUE_NOTE =
   'An `angle` value is the corner the label shows, the angle between the two lines as drawn, and the ' +
   'document stores it as given. The solve pins the angle between their direction vectors, theta: the ' +
-  'value itself in a theta wedge, and 180 - value when the row carries `supplement: true` (its label ' +
-  'sits in a supplement wedge). Placement sets the flag from the label `pos`; `add_constraint` without ' +
+  'value itself in a theta wedge, and 180 - value when the row carries `supplement: true` (it was ' +
+  'placed in a supplement wedge). Placement sets the flag from the label `pos`; `add_constraint` without ' +
   '`pos` takes the corner nearest the authored geometry and writes a label `pos` there. ' +
   '`set_constraint_value` keeps the flag, so it types into the same wedge however the geometry moved; ' +
-  '`set_constraint_pos` into the other wedge pair flips the flag and restates the value (180 - value, ' +
-  'or `180 - (text)` for an expression), so the geometry does not move.'
+  '`set_constraint_pos` only moves the label, whatever wedge it lands in. To dimension the other ' +
+  'corner, delete the row and add it with a `pos` in that wedge.'
 
 // The sign of a directional dimension is the one field whose meaning depends on
 // the kind, and the three behaviours differ: the axis kinds and `angle` keep the
@@ -888,7 +889,7 @@ const ANGLE_SET_VALUE_NOTE =
   'An `angle` value is the corner the label shows, and the document stores it as given. The row\'s ' +
   '`supplement` flag, never its `pos` or the current geometry, says which wedge that is, and this ' +
   'write keeps it: the solve pins the direction-vector angle theta as the value, or 180 - value ' +
-  'when the row carries `supplement: true`. Moving the label with `set_constraint_pos` is what ' +
+  'when the row carries `supplement: true`. `set_constraint_pos` only moves the label; it never ' +
   'switches the wedge.'
 
 // The reply-size rule shared by the sketch copy sugar: `scriptRunner.ts` names

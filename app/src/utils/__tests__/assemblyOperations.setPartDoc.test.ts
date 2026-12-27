@@ -79,7 +79,7 @@ describe('set_part_doc operation', () => {
       { handle: 'left', docId: 'new-part' },
       { doc: docWith(), transforms: {} },
     )!
-    expect(plan.label).toBe('Set part document')
+    expect(plan.label).toBe('Replace part')
     expect(plan.undo).toBe('fold')
     expect(plan.solve).toBe('solve')
     expect(plan.changed).toBe(true)
@@ -135,8 +135,8 @@ describe('set_part_doc operation', () => {
     // editor's Cancel a rewind instead of a second history entry.
     expect(history.undoLength()).toBe(0)
 
-    expect(history.commitEdit('Set part document').pushed).toBe(true)
-    expect(history.undoLabels()).toEqual(['Set part document'])
+    expect(history.commitEdit('Replace part').pushed).toBe(true)
+    expect(history.undoLabels()).toEqual(['Replace part'])
     expect(history.undo()).toBe(true)
     expect(findInstance(history.doc()!, 'left')!.doc_id).toBe('old-part')
   })

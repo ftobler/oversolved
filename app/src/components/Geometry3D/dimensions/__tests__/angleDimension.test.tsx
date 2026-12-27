@@ -15,6 +15,7 @@ import type { DragState } from '@/stores/sketchEditorStore'
 const spies = vi.hoisted(() => ({
   Line: vi.fn(),
   Arrowhead: vi.fn(),
+  ArrowTail: vi.fn(),
   ExtensionLine: vi.fn(),
   Label: vi.fn(),
   // The dispatched handlers are where a click now arrives: the label text is
@@ -31,6 +32,7 @@ vi.mock('@react-three/drei', () => ({
 }))
 vi.mock('../primitives', () => ({
   Arrowhead: (props: Record<string, unknown>) => { spies.Arrowhead(props); return null },
+  ArrowTail: (props: Record<string, unknown>) => { spies.ArrowTail(props); return null },
   ExtensionLine: (props: Record<string, unknown>) => { spies.ExtensionLine(props); return null },
 }))
 vi.mock('../DimensionLabel', () => ({
@@ -73,7 +75,7 @@ function lastDispatch() {
 }
 
 beforeEach(() => {
-  for (const s of [spies.Line, spies.Arrowhead, spies.ExtensionLine, spies.Label]) s.mockClear()
+  for (const s of [spies.Line, spies.Arrowhead, spies.ArrowTail, spies.ExtensionLine, spies.Label]) s.mockClear()
   spies.dispatch.length = 0
   useEditorState.setState({
     drag: null,
@@ -181,9 +183,9 @@ describe('AngleDimension supplement label', () => {
 
     const label = lastLabel()
     expect(label.label).toBe('60°')
-    // Drawn on the nearer theta wedge's bisector (210), at the stored radius.
-    expect(label.x).toBeCloseTo(5 * Math.cos(210 * Math.PI / 180), 6)
-    expect(label.y).toBeCloseTo(5 * Math.sin(210 * Math.PI / 180), 6)
+    // It rests at the stored position instead of jumping to a bisector.
+    expect(label.x).toBeCloseTo(5 * Math.cos(150 * Math.PI / 180), 6)
+    expect(label.y).toBeCloseTo(5 * Math.sin(150 * Math.PI / 180), 6)
   })
 
   it('lets the placement preview follow the cursor into a supplement wedge', () => {
@@ -204,21 +206,80 @@ describe('AngleDimension supplement label', () => {
     expect(label.y).toBeCloseTo(5 * Math.sin(150 * Math.PI / 180), 6)
   })
 
-  it('follows a label drag into any wedge, previewing the number the drop stores', () => {
-    render(<AngleDimension cid="c1" dim={SIXTY} interaction={INTERACTION} />)
-
+  const onRay = (deg: number, r = 8): [number, number] =>
+    [r * Math.cos(deg * Math.PI / 180), r * Math.sin(deg * Math.PI / 180)]
+  const expectPoint = (actual: number[], expected: number[]) => {
+    expect(actual[0]).toBeCloseTo(expected[0], 6)
+    expect(actual[1]).toBeCloseTo(expected[1], 6)
+  }
+  // Drags the label to `deg` around the crossing; the spies then hold only
+  // what was drawn there.
+  const dragTo = (deg: number) => {
+    for (const spy of [spies.Line, spies.Arrowhead, spies.ArrowTail]) spy.mockClear()
     act(() => {
       const drag: DragState = {
         type: 'dim_label', constraintId: 'c1', featureId: 'S1',
-        anchorWorld: [0, 0], startWorld: [0, 0], currentWorld: [0, 8],
+        anchorWorld: [0, 0], startWorld: [0, 0], currentWorld: onRay(deg),
       }
       useSketchEditorStore.getState().setDrag(drag)
     })
+  }
+  // The last two arrowheads, line A's then line B's, with the way each points.
+  const arrows = () => spies.Arrowhead.mock.calls.slice(-2).map(([props]) => ({
+    tip: props.tip as number[],
+    dir: [props.tip[0] - props.from[0], props.tip[1] - props.from[1]],
+  }))
 
-    const label = lastLabel()
-    expect(label.label).toBe('120°')
-    expect(label.x).toBeCloseTo(0, 6)
-    expect(label.y).toBeCloseTo(8, 6)
+  it('shows the entered number at every step of a drag around the crossing, under the cursor', () => {
+    render(<AngleDimension cid="c1" dim={SIXTY} interaction={INTERACTION} />)
+
+    for (let deg = 5; deg < 360; deg += 10) {
+      dragTo(deg)
+      const label = lastLabel()
+      expect(label.label).toBe('60°')
+      expectPoint([label.x, label.y], onRay(deg))
+    }
+  })
+
+  it('keeps a flagged number through a drag into a theta wedge', () => {
+    render(<AngleDimension cid="c1" dim={{ ...SIXTY, supplement: true }} interaction={INTERACTION} />)
+
+    dragTo(30)
+    expect(lastLabel().label).toBe('120°')
+  })
+
+  it('turns the arrows outside with the label and back inside with it', () => {
+    render(<AngleDimension cid="c1" dim={SIXTY} interaction={INTERACTION} />)
+
+    // Past line B: the tips stay on the legs and point into the wedge, the arc
+    // runs on from line A to the label, and the far leg (line A) has the tail.
+    // The counter-clockwise tangent at angle t points along t + 90.
+    dragTo(80)
+    let [a, b] = arrows()
+    expectPoint(a.tip, onRay(0))
+    expectPoint(a.dir, onRay(90, 1))
+    expectPoint(b.tip, onRay(60))
+    expectPoint(b.dir, onRay(60 - 90, 1))
+    expect(spies.ArrowTail.mock.calls).toHaveLength(spies.Arrowhead.mock.calls.length / 2)
+    let tail = spies.ArrowTail.mock.calls.at(-1)![0]
+    expectPoint(tail.origin, onRay(0))
+    expectPoint(tail.dir, onRay(-90, 1))
+    const arc = spies.Line.mock.calls.at(-1)![0].points as number[][]
+    expectPoint(arc[0], onRay(0))
+    expectPoint(arc[arc.length - 1], onRay(80))
+
+    // Past line A the other way, line B is the far leg.
+    dragTo(-20)
+    expect(spies.ArrowTail.mock.calls).toHaveLength(spies.Arrowhead.mock.calls.length / 2)
+    tail = spies.ArrowTail.mock.calls.at(-1)![0]
+    expectPoint(tail.origin, onRay(60))
+    expectPoint(tail.dir, onRay(60 + 90, 1))
+
+    dragTo(30)
+    ;[a, b] = arrows()
+    expectPoint(a.dir, onRay(-90, 1))
+    expectPoint(b.dir, onRay(60 + 90, 1))
+    expect(spies.ArrowTail).not.toHaveBeenCalled()
   })
 
   it('sends the edited number the label shows, leaving the theta to the applier', () => {

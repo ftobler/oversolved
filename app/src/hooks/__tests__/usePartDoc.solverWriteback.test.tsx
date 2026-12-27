@@ -259,14 +259,14 @@ describe('solver write-back undo round-trip', () => {
     expect(entitiesOf(docRef.current).map(e => e.id)).toEqual(['line1', 'proj1'])
     expect(result.current.solveResults.sk1?.projection_errors).toEqual(['proj_proj1'])
 
-    // Cleanup removes the projected entity and its referencing constraint.
+    // The projection never got geometry, so the cleanup removes it, its
+    // entity and the constraint that names it.
     act(() => {
       result.current.handleMutation({ type: 'remove_dangling_content', features: { sk1: { projections: ['proj_proj1'], constraints: [] } } })
     })
     await flush()
-    // Entity stays; the projection constraint is removed.
-    expect(constraintsOf(docRef.current).some(c => c.id === 'proj_proj1')).toBe(false)
-    expect(entitiesOf(docRef.current).map(e => e.id)).toEqual(['line1', 'proj1'])
+    expect(constraintsOf(docRef.current)).toEqual([])
+    expect(entitiesOf(docRef.current).map(e => e.id)).toEqual(['line1'])
     expect(result.current.undoStack).toHaveLength(2)
 
     act(() => { result.current.handleUndo() })

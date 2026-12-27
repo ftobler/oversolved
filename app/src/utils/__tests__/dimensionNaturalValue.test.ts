@@ -52,6 +52,18 @@ describe('computeNaturalDimensionValue', () => {
     )).toBe(4)
   })
 
+  it('line_distance: a corner picked before or after the side measures to the side', () => {
+    // The corner is an end of a diagonal, which must not become the measured
+    // line: that read 0.35, the side's start against the extended diagonal.
+    const sk = {
+      RIGHT: { start: [9, 9], end: [9, -9] },
+      DIAG: { start: [6, 5.5], end: [0.5, 0] },
+    } as Sketch
+    const corner = 'vertex:S1:DIAG:start', side = 'entity:S1:RIGHT'
+    expect(computeNaturalDimensionValue('line_distance', [corner, side], sk, FID)).toBe(3)
+    expect(computeNaturalDimensionValue('line_distance', [side, corner], sk, FID)).toBe(3)
+  })
+
   it('point_distance: distance between two points', () => {
     const sk = makeSketch()
     // P1 (2,0), P2 (5,4) -> hypot(3,4) = 5

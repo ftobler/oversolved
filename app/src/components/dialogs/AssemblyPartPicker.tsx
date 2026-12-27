@@ -2,6 +2,8 @@
 // rebind mode, over parts and assemblies with the assembly cycle guard.
 
 import DocumentPicker from '@/components/dialogs/DocumentPicker'
+import type { DocumentKind } from '@/utils/documentKindIcons'
+import { replaceDocumentLabel } from '@/utils/replaceDocumentItem'
 
 export type AssemblyPartPickerMode =
   | { kind: 'insert' }
@@ -12,6 +14,9 @@ const INSERT_MODE: AssemblyPartPickerMode = { kind: 'insert' }
 interface AssemblyPartPickerProps {
   isOpen: boolean
   mode?: AssemblyPartPickerMode
+  // What the replaced document is, so the title repeats the menu entry's words.
+  // Absent reads as a part; insert mode ignores it.
+  replacedKind?: DocumentKind
   selfUuid: string
   session: import('@/workspace/session').WorkspaceSession | null
   entries: readonly import('@/workspace/types').EntryMeta[] | null
@@ -27,6 +32,7 @@ interface AssemblyPartPickerProps {
 export default function AssemblyPartPicker({
   isOpen,
   mode = INSERT_MODE,
+  replacedKind,
   selfUuid,
   session,
   entries,
@@ -42,7 +48,7 @@ export default function AssemblyPartPicker({
   return (
     <DocumentPicker
       isOpen={isOpen}
-      title={rebind ? 'Replace part' : 'Insert part'}
+      title={rebind ? replaceDocumentLabel(replacedKind) : 'Insert part'}
       icon="library_add"
       confirmLabel={rebind ? 'Replace' : 'Insert'}
       initialSelectedId={rebind?.currentDocId}
