@@ -6,7 +6,7 @@ components.
 
 Each study has a dev-only gallery under `just dev`, named after its folder:
 `/brand` and `/ui-style-lit`. A gallery reads the folder directly (edit,
-reload) and draws the app's current look beside the study.
+reload) and shows the study alone.
 
 - `brand/`: the brand study (logo, mark, splash). Partly applied: see its README.
 - `ui-style-lit/`: "Oversolved Lit", a UI style study (tokens, component specs,
