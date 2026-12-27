@@ -91,7 +91,7 @@ describe('set_part_doc operation', () => {
       'set_part_doc',
       { handle: 'left', docId: 'ghost' },
       { doc: docWith(), transforms: {}, knownPartIds: new Set(['new-part']) },
-    )).toThrow(/not a live entry in this workspace: ghost/)
+    )).toThrow(/^Part is not a live entry in this workspace$/)
   })
 
   it('refuses an empty doc_id with a named cause', () => {
@@ -110,7 +110,7 @@ describe('set_part_doc operation', () => {
         doc: docWith(), transforms: {},
         knownPartIds: new Set(['assembly-1']), assemblyDocId: 'assembly-1',
       },
-    )).toThrow(/cannot point at the assembly it belongs to: assembly-1/)
+    )).toThrow(/^A part instance cannot point at the assembly it belongs to$/)
   })
 
   it('rewinds with the open session and undoes after that session commits', () => {

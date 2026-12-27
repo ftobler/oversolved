@@ -96,8 +96,8 @@ describe('assemblyTimingRows', () => {
     )
     expect(rows).toEqual([
       { id: 'hA', label: 'Bracket', ms: 4 },
-      // Never the handle: without a workspace name the row shows the doc id.
-      { id: 'hB', label: 'doc-hB', ms: 1 },
+      // Never the handle or doc id: without a workspace name the row says it is missing.
+      { id: 'hB', label: 'Missing part', ms: 1 },
       { id: 'mates', label: 'Mates', ms: 2 },
     ])
   })
@@ -109,7 +109,7 @@ describe('assemblyTimingRows', () => {
       labelFor,
     )
     expect(rows[0].label).toBe('Bracket (cached)')
-    expect(rows[1].label).toBe('doc-hB')
+    expect(rows[1].label).toBe('Missing part')
   })
 
   it('adds a Sub-assemblies row only when that phase was measured and non-zero', () => {

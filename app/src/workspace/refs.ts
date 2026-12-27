@@ -117,6 +117,28 @@ export function wouldCreateCycle(references: ReferenceEdges, host: string, candi
   return cyclePath(references, host, candidate) !== null
 }
 
+export const UNNAMED_ASSEMBLY_LABEL = 'an unnamed assembly'
+
+/**
+ * The circular-assembly refusal sentence for a cycle path. Names come from
+ * `nameOf`; a member with no known name reads "an unnamed assembly" rather
+ * than printing its document id.
+ */
+export function circularAssemblyRefusal(
+  hostId: string,
+  candidateId: string,
+  path: readonly string[],
+  nameOf?: (docId: string) => string | undefined,
+): string {
+  const knownName = (id: string): string | undefined => {
+    const name = nameOf?.(id)
+    return name !== undefined && name !== '' ? name : undefined
+  }
+  const names = path.map(id => (id === hostId ? 'this assembly' : (knownName(id) ?? UNNAMED_ASSEMBLY_LABEL)))
+  const candidate = knownName(candidateId) ?? (candidateId === hostId ? 'this assembly' : UNNAMED_ASSEMBLY_LABEL)
+  return `Adding ${candidate} would make a circular assembly: ${names.join(' > ')}`
+}
+
 /** Why placing `candidateId` inside or onto `hostId` is refused, or undefined
  *  when it is legal. `references` is the workspace's live reference graph and
  *  the optional lookups give display names and document kinds; ids never
@@ -192,9 +214,7 @@ export function sourceRefusal(
   }
   if (path === null) return undefined
   if (kind === 'assembly') {
-    const names = path.map(id => (id === hostId ? 'this assembly' : name(id, id)))
-    const candidate = name(candidateId, candidateId)
-    return `Adding ${candidate} would make a circular assembly: ${names.join(' > ')}`
+    return circularAssemblyRefusal(hostId, candidateId, path, graph.nameOf)
   }
   if (path.length <= 1) {
     const candidate = name(candidateId, 'this document')

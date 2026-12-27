@@ -413,14 +413,14 @@ describe('AssemblyEditor (Stage 6b)', () => {
       label: 'Add part',
       params: objectParams({ docId: Field.string(), docRev: Field.number() }),
       enabled: () => true,
-      run: () => errorResult('refused', 'Part is not a live entry in this workspace: part-1'),
+      run: () => errorResult('refused', 'Part is not a live entry in this workspace'),
       undoable: true,
     })
     act(() => { setEditorCommandRegistry('assembly', refusing) })
 
     fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
     await tick()
-    expect(screen.getByText(/Part is not a live entry in this workspace: part-1/)).toBeTruthy()
+    expect(screen.getByText(/Part is not a live entry in this workspace/)).toBeTruthy()
     expect(useAssemblyStore.getState().instances).toHaveLength(0)
   })
 
@@ -492,7 +492,8 @@ describe('AssemblyEditor (Stage 6b)', () => {
     await waitFor(() => expect(pickerItem('Bracket')).toBeTruthy())
 
     expect(screen.getByRole('heading', { name: 'Replace part' })).toBeTruthy()
-    expect(screen.getByLabelText(/Part document/)).toHaveTextContent('ghost (missing)')
+    expect(screen.getByLabelText(/Part document/)).toHaveTextContent('Missing part')
+    expect(document.querySelector('.card-header-title')!.textContent).toBe('Missing part')
     // The assembly itself is in the workspace list but is not rebindable.
     expect(pickerItem('My Assembly')).toBeUndefined()
   })
@@ -632,7 +633,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
       })
     })
 
-    const row = screen.getByText('ghost').closest('.feature-item') as HTMLElement
+    const row = screen.getByText('Missing part').closest('.feature-item') as HTMLElement
     fireEvent.click(row.querySelector('[aria-label="Part options"]')!)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Replace part' }))
     await waitFor(() => expect(pickerItem('Bracket')).toBeTruthy())
@@ -652,7 +653,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
       })
     })
 
-    const row = screen.getByText('ghost').closest('.feature-item') as HTMLElement
+    const row = screen.getByText('Missing part').closest('.feature-item') as HTMLElement
     fireEvent.click(row.querySelector('[aria-label="Part options"]')!)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Replace part' }))
     await waitFor(() => expect(pickerItem('Bolt')).toBeTruthy())
@@ -751,7 +752,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
 
     fireEvent.click(screen.getByLabelText('Edit part instance'))
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Replace part' })).toBeTruthy())
-    expect(screen.getByLabelText(/Part document/)).toHaveTextContent(/\(missing\)/)
+    expect(screen.getByLabelText(/Part document/)).toHaveTextContent('Missing part')
     expect(screen.queryByText('Bracket')).toBeNull()
   })
 
@@ -783,7 +784,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     await tick()
 
     await act(async () => { session.resolveHeld([BOLT]) })
-    await waitFor(() => expect(screen.getByLabelText(/Part document/)).toHaveTextContent(/\(missing\)/))
+    await waitFor(() => expect(screen.getByLabelText(/Part document/)).toHaveTextContent('Missing part'))
     expect(screen.queryByRole('heading', { name: 'Replace part' })).toBeNull()
   })
 
@@ -815,6 +816,29 @@ describe('AssemblyEditor (Stage 6b)', () => {
     await tick()
     expect(useAssemblyStore.getState().instances[0].doc_id).toBe('free')
     expect(screen.queryByText(/Part is not a live entry/)).toBeNull()
+  })
+
+  // A stored reference path can run through a document the workspace list no
+  // longer names: the cycle reason still names the path without printing its id.
+  it('names an unknown cycle member without its id', async () => {
+    h.loadContent = DANGLING_ASSEMBLY
+    h.list = [
+      { uuid: 'part-1', name: 'Bracket', kind: 'part', meta: { rev: 5 } },
+      { uuid: 'sub', name: 'Gripper', kind: 'assembly', meta: { rev: 1 } },
+      { uuid: 'free', name: 'Stand', kind: 'assembly', meta: { rev: 1 } },
+    ]
+    installSessionFromList(h, { sub: ['gone'], gone: ['asm-1'] })
+    await renderLoaded()
+    fireEvent.click(screen.getByLabelText('Edit part instance'))
+    await waitFor(() => expect(pickerItem('Gripper')).toBeTruthy())
+
+    const gripper = pickerItem('Gripper')!.closest('button')!
+    expect(gripper).toBeDisabled()
+    const title = gripper.getAttribute('title') ?? ''
+    expect(title).toBe(
+      'Adding Gripper would make a circular assembly: Gripper > an unnamed assembly > this assembly',
+    )
+    expect(title).not.toContain('gone')
   })
 
   it('lists the origin always shown and the three planes hidden by default, toggles one visible', async () => {

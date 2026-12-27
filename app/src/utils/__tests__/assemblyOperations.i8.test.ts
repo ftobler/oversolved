@@ -29,7 +29,7 @@ describe('I8: add_part is refused at the mutation', () => {
       'add_part',
       { docId: 'ghost', docRev: 1 },
       { doc, transforms: {}, knownPartIds: new Set(['part-1']) },
-    )).toThrow(/not a live entry/)
+    )).toThrow(/^Part is not a live entry in this workspace$/)
   })
 
   it('appends when docId is a live part entry', () => {
@@ -70,7 +70,8 @@ describe('I8: add_part is refused at the mutation', () => {
       requestSolve: vi.fn(),
       requestSolveOrDefer: vi.fn(),
     }
-    expect(() => runAssemblyOperation('add_part', { docId: 'ghost', docRev: 1 }, host)).toThrow(/not a live entry/)
+    expect(() => runAssemblyOperation('add_part', { docId: 'ghost', docRev: 1 }, host))
+      .toThrow(/^Part is not a live entry in this workspace$/)
     expect(host.applyOneShot).not.toHaveBeenCalled()
     expect(host.requestSolve).not.toHaveBeenCalled()
   })

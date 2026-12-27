@@ -434,7 +434,8 @@ describe('runAssemblyOperation effect dispatch', () => {
       const host = fakeHost({ kind: 'assembly', features: [] })
       host.knownPartIds = new Set(['d-a', 'd-b'])
 
-      expect(() => runAssemblyOperation('add_parts', PARTS, host)).toThrow(/d-c/)
+      expect(() => runAssemblyOperation('add_parts', PARTS, host))
+        .toThrow(/^Part is not a live entry in this workspace$/)
       expect(host.applyOneShot).not.toHaveBeenCalled()
       expect(host.applySession).not.toHaveBeenCalled()
       expect(host.requestSolve).not.toHaveBeenCalled()
@@ -480,7 +481,8 @@ describe('runAssemblyOperation effect dispatch', () => {
       const host = fakeHost({ kind: 'assembly', features: [] })
       host.knownPartIds = new Set(['d-a'])
 
-      expect(() => runAssemblyOperation('paste_parts', INPUT, host)).toThrow(/d-b/)
+      expect(() => runAssemblyOperation('paste_parts', INPUT, host))
+        .toThrow(/^Part is not a live entry in this workspace$/)
       expect(host.applyOneShot).not.toHaveBeenCalled()
     })
   })
@@ -536,7 +538,28 @@ describe('runAssemblyOperation effect dispatch', () => {
       host.assemblyDocId = 'd-p1'
 
       expect(() => runAssemblyOperation('set_part_doc', { handle: 'p1', docId: 'd-p1' }, host))
-        .toThrow(/cannot point at the assembly it belongs to: d-p1/)
+        .toThrow(/^A part instance cannot point at the assembly it belongs to$/)
+    })
+
+    it('names unknown cycle members without their ids', () => {
+      const host = fakeHost({ kind: 'assembly', features: [] })
+      host.knownPartIds = new Set()
+      host.knownAssemblyIds = new Set(['sub'])
+      host.references = { deep: ['sub'], sub: ['host'] }
+      host.assemblyDocId = 'host'
+      host.nameOf = () => undefined
+
+      let message = ''
+      try {
+        runAssemblyOperation('add_part', { docId: 'deep', docRev: 0 }, host)
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error)
+      }
+      expect(message).toBe(
+        'Adding an unnamed assembly would make a circular assembly: an unnamed assembly > an unnamed assembly > this assembly',
+      )
+      expect(message).not.toContain('deep')
+      expect(message).not.toContain('sub')
     })
 
     it('a rebind that closes an indirect cycle is refused', () => {

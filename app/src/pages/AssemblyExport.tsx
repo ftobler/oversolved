@@ -10,6 +10,7 @@ import { getFileRegistry } from '@/persistence/fileRegistry'
 import { resolveFilesSessionFirst } from '@/persistence/fileRegistry/resolve'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { downloadBlob } from '@/utils/core/downloadBlob'
+import { MISSING_PART_LABEL } from '@/utils/instanceLabel'
 import { swapExtension } from '@/utils/core/exportFileName'
 import {
   buildExportPartsFromLeaves,
@@ -60,7 +61,7 @@ const AssemblyExport = forwardRef<AssemblyExportHandle, AssemblyExportProps>(
     const instances = doc ? exportableInstances(doc) : []
     const exportParts: ExportPart[] = instances.map(inst => ({
       id: inst.handle,
-      name: docNames[inst.doc_id] || inst.doc_id,
+      name: docNames[inst.doc_id] || MISSING_PART_LABEL,
     }))
     const selectedPartIds = useMemo(
       () => subject?.kind === 'part' ? [subject.handle] : [],

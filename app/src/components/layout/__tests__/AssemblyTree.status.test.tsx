@@ -47,7 +47,7 @@ function renderTree(
       mates={extra.mates ?? mates}
       status={statusProp}
       onRebuild={extra.onRebuild}
-      labelFor={extra.labelFor}
+      labelFor={extra.labelFor ?? (handle => ({ hGood: 'Good', hBad: 'Bad', hEmpty: 'Empty' })[handle])}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
       onDeleteInstance={noop}
@@ -91,15 +91,15 @@ describe('AssemblyTree solve-status marks', () => {
       parts: { hBad: { failed: true, error: 'part doc not found: hBad' } },
     }))
 
-    const badRow = rowByName(container, 'doc-hBad')
-    expect(healthOf(container, 'doc-hBad')).toBe('Error')
+    const badRow = rowByName(container, 'Bad')
+    expect(healthOf(container, 'Bad')).toBe('Error')
     // The label keeps its colour: the badge is the only status cue.
-    expect(nameByName(container, 'doc-hBad').className).toBe('feature-name')
-    expect(nameByName(container, 'doc-hBad').getAttribute('title')).toBe('part doc not found: hBad')
+    expect(nameByName(container, 'Bad').className).toBe('feature-name')
+    expect(nameByName(container, 'Bad').getAttribute('title')).toBe('part doc not found: hBad')
     expect(badRow.getAttribute('title')).toBeNull()
 
-    expect(healthOf(container, 'doc-hGood')).toBeNull()
-    expect(nameByName(container, 'doc-hGood').getAttribute('title')).toBeNull()
+    expect(healthOf(container, 'Good')).toBeNull()
+    expect(nameByName(container, 'Good').getAttribute('title')).toBeNull()
   })
 
   it('names an unsupported mate kind instead of the re-pick text', () => {
@@ -164,13 +164,13 @@ describe('AssemblyTree solve-status marks', () => {
       status({ parts: { hBad: { failed: true, error: 'part doc not found: hBad' } } }),
       onRebindInstance,
     )
-    fireEvent.click(rowByName(failed.container, 'doc-hBad').querySelector('[aria-label="Part options"]')!)
+    fireEvent.click(rowByName(failed.container, 'Bad').querySelector('[aria-label="Part options"]')!)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Replace part' }))
     expect(onRebindInstance).toHaveBeenCalledWith('hBad')
     failed.unmount()
 
     const healthy = renderTree(status(), onRebindInstance)
-    fireEvent.click(rowByName(healthy.container, 'doc-hGood').querySelector('[aria-label="Part options"]')!)
+    fireEvent.click(rowByName(healthy.container, 'Good').querySelector('[aria-label="Part options"]')!)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Replace part' }))
     expect(onRebindInstance).toHaveBeenLastCalledWith('hGood')
   })
@@ -189,13 +189,13 @@ describe('AssemblyTree solve-status marks', () => {
     const { container } = renderTree(status({
       freeDof: { hGood: 2, hBad: 0 },
     }))
-    const badge = rowByName(container, 'doc-hGood').querySelector('.row-icon > .row-badge')
+    const badge = rowByName(container, 'Good').querySelector('.row-icon > .row-badge')
     expect(badge?.className).toBe('row-badge row-badge--free')
-    expect(healthOf(container, 'doc-hGood')).toBe('Free')
-    expect(nameByName(container, 'doc-hGood').getAttribute('title')).toBe('Free to move: 2 degrees of freedom.')
+    expect(healthOf(container, 'Good')).toBe('Free')
+    expect(nameByName(container, 'Good').getAttribute('title')).toBe('Free to move: 2 degrees of freedom.')
     // A fully held part and an unmeasured one carry no dot.
-    expect(healthOf(container, 'doc-hBad')).toBeNull()
-    expect(healthOf(container, 'doc-hEmpty')).toBeNull()
+    expect(healthOf(container, 'Bad')).toBeNull()
+    expect(healthOf(container, 'Empty')).toBeNull()
   })
 
   it('keeps the error dot on a failed part the solve also measured as free', () => {
@@ -203,7 +203,7 @@ describe('AssemblyTree solve-status marks', () => {
       freeDof: { hBad: 6 },
       parts: { hBad: { failed: true, error: 'part doc not found: hBad' } },
     }))
-    expect(healthOf(container, 'doc-hBad')).toBe('Error')
+    expect(healthOf(container, 'Bad')).toBe('Error')
   })
 
   it('badges an instance with no solid body and keeps its Replace part repair', () => {
@@ -211,9 +211,9 @@ describe('AssemblyTree solve-status marks', () => {
       parts: { hEmpty: { failed: false, empty: true, error: 'The part has no solid body.' } },
     }))
 
-    const row = rowByName(container, 'doc-hEmpty')
-    const name = nameByName(container, 'doc-hEmpty')
-    expect(healthOf(container, 'doc-hEmpty')).toBe('Error')
+    const row = rowByName(container, 'Empty')
+    const name = nameByName(container, 'Empty')
+    expect(healthOf(container, 'Empty')).toBe('Error')
     // The cause rides the name span, as the part editor does; the row stays bare.
     expect(name.getAttribute('title')).toBe('The part has no solid body.')
     expect(row.getAttribute('title')).toBeNull()

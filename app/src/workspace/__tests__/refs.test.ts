@@ -144,6 +144,16 @@ describe('sourceRefusal', () => {
     expect(sourceRefusal('assembly', 'B', 'A', graph({ B: ['A'] }))).toBeUndefined()
   })
 
+  it('names unknown assembly cycle members without their ids', () => {
+    const bare: SourceGraph = { references: { C: ['B'], B: ['A'] } }
+    const message = sourceRefusal('assembly', 'A', 'C', bare)
+    expect(message).toBe(
+      'Adding an unnamed assembly would make a circular assembly: an unnamed assembly > an unnamed assembly > this assembly',
+    )
+    expect(message).not.toContain('C')
+    expect(message).not.toContain('B')
+  })
+
   it('refuses a part deriving itself', () => {
     expect(sourceRefusal('derive', 'A', 'A', graph({}))).toBe('Housing cannot derive itself')
   })

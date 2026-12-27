@@ -58,6 +58,18 @@ describe('AssemblyTree sub-assemblies', () => {
       .toEqual(['Bracket', 'Bracket (2)'])
   })
 
+  it('names missing documents Missing part and numbers them so rows stay distinct', () => {
+    const shown = [
+      instance('a', 'gone-a'),
+      instance('b', 'part-b'),
+      instance('c', 'gone-b'),
+      instance('d', 'gone-a'),
+    ]
+    const { container } = renderTree({ instances: shown })
+    expect([...container.querySelectorAll('.feature-name')].map(node => node.textContent))
+      .toEqual(['Missing part', 'Bracket', 'Missing part (2)', 'Missing part (3)'])
+  })
+
   it("draws a sub-assembly and a part with their kind's icon", () => {
     const { container } = renderTree()
     const rowIcon = (name: string) =>
