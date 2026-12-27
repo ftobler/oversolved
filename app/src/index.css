@@ -50,6 +50,18 @@ body {
   font: 400 16px/1.5 var(--font-sans);
 }
 
+/* No browser stepper in a number box: it is a white block beside the unit. The
+   wheel and the arrow keys step the value. */
+input[type='number'] {
+  appearance: textfield;
+}
+
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
 /* Firefox (and any engine without the WebKit pseudo-elements). Chromium 121+
    also understands these, but there it would switch off the ::-webkit rules
    below and lose the exact width, so they are scoped away from it. */

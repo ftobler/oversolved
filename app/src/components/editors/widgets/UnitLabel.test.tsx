@@ -8,6 +8,7 @@ import { ExpressionInput } from './ExpressionInput'
 // The dialog and the assembly show the same field primitives, so their rules
 // live in the shared glass sheet rather than the part page's stylesheet.
 const GLASS_CSS = readFileSync(join(__dirname, '../../layout/Glass.css'), 'utf8')
+const INDEX_CSS = readFileSync(join(__dirname, '../../../index.css'), 'utf8')
 
 describe('UnitLabel', () => {
   it('renders the adornment in the quantity vocabulary', () => {
@@ -94,5 +95,12 @@ describe('the unit adornment is not a target', () => {
   it('gives the input a right padding from the shared slot, never a pixel guess', () => {
     expect(GLASS_CSS).toMatch(/\.field-unit-box \{[^}]*--field-unit-slot:/)
     expect(GLASS_CSS).toMatch(/\.field-unit-box--with-unit > input \{[^}]*padding-right:\s*var\(--field-unit-slot\)/)
+  })
+})
+
+describe('number boxes', () => {
+  it('hide the browser stepper app-wide', () => {
+    expect(INDEX_CSS).toMatch(/input\[type='number'\] \{\s*appearance: textfield;/)
+    expect(INDEX_CSS).toMatch(/input\[type='number'\]::-webkit-inner-spin-button,[^{]*\{\s*appearance: none;/)
   })
 })
