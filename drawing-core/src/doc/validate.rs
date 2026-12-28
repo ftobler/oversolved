@@ -374,6 +374,21 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         ),
                     )),
                 }
+                match (dimension.kind, dimension.rays) {
+                    (_, None) => {}
+                    (DimKind::Angle, Some(rays)) => {
+                        if crate::mutations::unit_rays(rays).is_none() {
+                            diagnostics.push(Diagnostic::new(
+                                "bad-rays",
+                                format!("{label} has a ray that is not a finite nonzero vector"),
+                            ));
+                        }
+                    }
+                    (_, Some(_)) => diagnostics.push(Diagnostic::new(
+                        "extra-rays",
+                        format!("{label} is not an angle and takes no rays"),
+                    )),
+                }
                 if !point_is_finite(dimension.text_at) {
                     diagnostics.push(Diagnostic::new(
                         "not-finite",

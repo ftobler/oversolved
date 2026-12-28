@@ -19,7 +19,7 @@ use drawing_core::context::DrawingContext;
 use drawing_core::doc::features::{Anchor, AnchorRole, DrawingFeature};
 use drawing_core::doc::DrawingDoc;
 use drawing_core::last_good::LastGood;
-use drawing_core::mutations::DrawingMutation;
+use drawing_core::mutations::{DimensionField, DrawingMutation};
 use drawing_core::render::{Deriver, PickTarget, ProjectionStore, SnapCache, SvgMode};
 use drawing_core::resolutions::{ResolutionRow, ResolutionStatus, ResolutionStore};
 
@@ -806,6 +806,14 @@ impl DrawingEngine {
             .expect("the grab shapes serialise")
     }
 
+    /// The model directions of the two rays an angle dimension measures now,
+    /// ready to be stored as its `rays`. `null` for any other feature and for
+    /// an angle that is not `ok`.
+    pub fn angle_rays(&mut self, id: &str) -> String {
+        self.update_deriver();
+        serde_json::to_string(&self.deriver.model().angle_rays(id)).expect("the rays serialise")
+    }
+
     /// The anchors a predicate matches in one view, ready for `add_dimension`.
     /// An array is the match (possibly empty); null means the view is not
     /// placed or has no current projection; an `{"error"}` object means the
@@ -934,13 +942,17 @@ pub fn seed_from_bytes(bytes: &[u8]) -> u32 {
 /// Text moves, added dimensions and dimension field text/precision/tolerance
 /// writes leave every view placement and measured anchor in place, so the snap
 /// layout and measured geometry stay valid across a gesture. Every other
-/// mutation clears the cache.
+/// mutation clears the cache, a dimension's `rays` too: they are part of what
+/// was measured.
 fn keeps_snap_cache(mutation: &DrawingMutation) -> bool {
     matches!(
         mutation,
         DrawingMutation::MoveDimensionText { .. }
             | DrawingMutation::AddDimension { .. }
-            | DrawingMutation::SetDimensionField { .. }
+            | DrawingMutation::SetDimensionField {
+                field: DimensionField::Text | DimensionField::Precision | DimensionField::Tolerance,
+                ..
+            }
     )
 }
 
@@ -2426,6 +2438,103 @@ mod dimension_tests {
         let after: Value = serde_json::from_str(&engine.dimensions()).expect("rows JSON");
         assert_eq!(after[0]["status"], "ok");
         assert!(after[0]["value"].as_f64().is_some(), "{after}");
+    }
+
+    #[test]
+    fn an_angle_answers_its_rays_and_holds_them_once_stored() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "box-hole-front");
+        let picks = edge_picks(&mut engine);
+        let mut whole = |name: &str, at: [f64; 2]| {
+            let pick = picks
+                .iter()
+                .find(|pick| pick.contains(&format!("/{name}@")))
+                .expect("the edge is drawn");
+            let answer: Value =
+                serde_json::from_str(&engine.anchor_at(pick, at[0], at[1])).expect("JSON");
+            json!({"ref": answer["anchor"]["ref"], "role": "whole"})
+        };
+        let bottom = whole("bottom", [200.0, 135.0]);
+        let left = whole("left", [180.0, 150.0]);
+        let run = |engine: &mut DrawingEngine, mutation: Value| {
+            let result: Value =
+                serde_json::from_str(&engine.preview(&mutation.to_string())).expect("result JSON");
+            assert_eq!(result["ok"], true, "{result}");
+        };
+        let txn = engine.begin("preview").expect("a preview");
+        run(
+            &mut engine,
+            json!({
+                "type": "add_dimension", "id": "d1", "view": "@v1", "kind": "angle",
+                "a": bottom.clone(), "b": left, "text_at": [-10, 10]
+            }),
+        );
+        run(
+            &mut engine,
+            json!({
+                "type": "add_dimension", "id": "d2", "view": "@v1", "kind": "aligned",
+                "a": bottom, "text_at": [20, -20]
+            }),
+        );
+        let rays = |engine: &mut DrawingEngine, id: &str| -> Value {
+            serde_json::from_str(&engine.angle_rays(id)).expect("rays JSON")
+        };
+        assert_eq!(
+            rays(&mut engine, "d1"),
+            json!([[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+        );
+        assert_eq!(rays(&mut engine, "d2"), Value::Null);
+        assert_eq!(rays(&mut engine, "gone"), Value::Null);
+
+        // Whether the text centres at a direction about the corner.
+        let centres = |engine: &mut DrawingEngine, degrees: f64| {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let snapped: Value = serde_json::from_str(&engine.snap_dimension_text(
+                "d1",
+                180.0 + 15.3 * cos,
+                135.0 + 15.3 * sin,
+                1.0,
+            ))
+            .expect("snap JSON");
+            !snapped["centre_guide"].is_null()
+        };
+        for degrees in [43.0, 133.0, 223.0, 313.0] {
+            assert!(centres(&mut engine, degrees), "free at {degrees}");
+        }
+        // Holding the wedge must reach the measured geometry the gesture's
+        // snaps already cached.
+        let held = rays(&mut engine, "d1");
+        run(
+            &mut engine,
+            json!({"type": "set_dimension_field", "target": "@d1", "field": "rays", "value": held}),
+        );
+        for (degrees, centred) in [(43.0, false), (133.0, true), (223.0, false), (313.0, true)] {
+            assert_eq!(centres(&mut engine, degrees), centred, "held at {degrees}");
+        }
+        run(
+            &mut engine,
+            json!({"type": "move_dimension_text", "target": "@d1", "to": [10, 10]}),
+        );
+        let moved = rays(&mut engine, "d1");
+        let opposite = json!([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0]]);
+        let same = |rays: &Value, expected: &Value| {
+            (0..2).all(|side| {
+                (0..3).all(|axis| rays[side][axis].as_f64() == expected[side][axis].as_f64())
+            })
+        };
+        assert!(same(&moved, &held) || same(&moved, &opposite), "{moved}");
+        engine.commit(&txn, None);
+
+        // An angle that is not measured has none to answer.
+        engine.execute(
+            &json!({
+                "type": "reattach_anchor", "target": "@d1", "which": "a",
+                "anchor": {"ref": "gone", "role": "whole"}
+            })
+            .to_string(),
+        );
+        assert_eq!(rays(&mut engine, "d1"), Value::Null);
     }
 
     /// Every rendered edge pick id, in render order.

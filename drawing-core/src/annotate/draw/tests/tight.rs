@@ -6,6 +6,7 @@
 
 use super::radial::{angle_dimension, arcs, assert_clear, lines, on_ray, plain, polar, radial};
 use super::*;
+use crate::annotate::label::DESCENDER;
 
 /// Two arrowheads, or one, plus the clearance between them.
 const TWO_ARROWS: f64 = 7.0;
@@ -430,4 +431,119 @@ fn the_tails_of_a_nearly_full_sweep_stay_apart() {
     assert_eq!(drawn.len(), 1, "{case}: one arc");
     let (_, _, low, high) = drawn[0];
     assert!(high - low < std::f64::consts::TAU - 0.05, "{case}");
+}
+
+/// The directions, in radians about `near`, of the corners of the one text
+/// drawn, seen from the origin: the least and the greatest.
+fn label_directions(primitives: &[Primitive], near: f64) -> (f64, f64) {
+    let corners = primitives.iter().find_map(|primitive| match primitive {
+        Primitive::Text {
+            at,
+            height,
+            text: body,
+            angle,
+            ..
+        } => {
+            let width = text::width(body, *height);
+            let (sin, cos) = angle.sin_cos();
+            Some(
+                [
+                    [0.0, -height * DESCENDER],
+                    [width, -height * DESCENDER],
+                    [width, *height],
+                    [0.0, *height],
+                ]
+                .map(|[x, y]| [at[0] + x * cos - y * sin, at[1] + x * sin + y * cos]),
+            )
+        }
+        _ => None,
+    });
+    corners
+        .expect("a label")
+        .iter()
+        .map(|[x, y]| near + wrap_half_turn(y.atan2(*x) - near))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), at| {
+            (low.min(at), high.max(at))
+        })
+}
+
+/// An angle's arc, arrows and text. A label standing on a leg is crossed by
+/// it: the text point is the user's choice.
+fn without_legs(primitives: &[Primitive]) -> Vec<Primitive> {
+    primitives
+        .iter()
+        .filter(|primitive| !matches!(primitive, Primitive::Line { .. }))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn an_angle_arc_runs_on_under_a_label_outside_its_legs() {
+    let radius = 30.0;
+    for sweep in [15.0_f64, 90.0, 165.0] {
+        // Just over a leg, then as far as the middle of the wedge beside it,
+        // where the opposite wedge takes over.
+        let beside = (180.0 - sweep) * 0.5;
+        for past in [0.0, beside * 0.5, beside] {
+            for (degrees, side) in [(sweep + past, 1), (-past, 0)] {
+                let primitives = angle_dimension(sweep, polar(degrees, radius));
+                let case = format!("{sweep} degrees with the text at {degrees}");
+                assert_clear(&without_legs(&primitives), &case);
+                assert!(angle_turned(&primitives, sweep, &case), "{case}");
+                for ((tip, _), leg) in arrow_axes(&primitives).iter().zip([0.0, sweep]) {
+                    close_point(*tip, polar(leg, radius));
+                }
+                let drawn = arcs(&primitives);
+                assert_eq!(drawn.len(), 1, "{case}: one arc");
+                let (_, _, start, end) = drawn[0];
+                let (low, high) = label_directions(&primitives, degrees.to_radians());
+                let tails = [-start, end - sweep.to_radians()];
+                let under = [-low, high - sweep.to_radians()][side] + LABEL_GAP_MM / radius;
+                assert!(
+                    (tails[side] - under.max(TAIL / radius)).abs() <= 1e-9,
+                    "{case}: the arc ends just past the label, {tails:?}"
+                );
+                assert!(
+                    (tails[1 - side] - TAIL / radius).abs() <= 1e-9,
+                    "{case}: an ordinary tail on the other side, {tails:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_angle_arc_never_closes_under_its_label() {
+    // Close to the vertex a label covers much of the turn, and a lost
+    // dimension keeps its sector with the text anywhere around it.
+    for sweep in [15.0, 90.0, 165.0, 340.0] {
+        for radius in [5.0, 8.0, 30.0] {
+            for step in 0..72 {
+                let degrees = f64::from(step) * 5.0;
+                let primitives = angle_dimension(sweep, polar(degrees, radius));
+                let (_, _, start, end) = arcs(&primitives)[0];
+                assert!(
+                    start <= 1e-9 && end >= sweep.to_radians() - 1e-9,
+                    "{sweep} degrees, text at {degrees} on {radius}: the sweep stays drawn"
+                );
+                assert!(
+                    end - start < std::f64::consts::TAU - 0.05,
+                    "{sweep} degrees, text at {degrees} on {radius}: {start} to {end}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_angle_text_on_the_vertex_stands_on_the_least_arc_in_the_wedge() {
+    for (sweep, turned) in [(15.0, true), (165.0, false)] {
+        let primitives = angle_dimension(sweep, [0.0, 0.0]);
+        let case = format!("{sweep} degrees with the text on the vertex");
+        assert_clear(&without_legs(&primitives), &case);
+        assert_eq!(angle_turned(&primitives, sweep, &case), turned, "{case}");
+        let (_, radius, start, end) = arcs(&primitives)[0];
+        assert_eq!(radius, 5.0, "{case}");
+        assert!(end - start < std::f64::consts::PI, "{case}");
+    }
 }

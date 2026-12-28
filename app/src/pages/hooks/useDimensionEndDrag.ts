@@ -15,6 +15,7 @@ import type {
 } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 import { dimensionPickOf, sameAnchor, sideTakes } from '@/drawing/dimensionPlacement'
+import { holdAngle } from '@/drawing/holdAngle'
 import { dimensionView, featureById } from '@/drawing/viewModel'
 
 /** What the dimension shows: enough to tell a new place from the old one. */
@@ -95,7 +96,13 @@ export function useDimensionEndDrag(options: DimensionEndDragOptions): Dimension
     if (!session || !started?.ok || started.id === undefined) return
     drag.txn = started.id
     const applied = repick(drag, anchor).every(mutation => session.preview(mutation).ok)
-    if (!applied || !isUsable(drag, shown(session, drag.id))) springBack(drag)
+    if (!applied || !isUsable(drag, shown(session, drag.id))) {
+      springBack(drag)
+      return
+    }
+    // The new edge may lean far from the old one: from here on its own
+    // direction names the wedge.
+    holdAngle(session, drag.id)
   }, [session, springBack])
 
   const onDragMove = useCallback((pick: string | null, at: [number, number]) => {

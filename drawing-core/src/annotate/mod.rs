@@ -34,7 +34,7 @@ use export_2d::Primitive;
 
 use crate::doc::features::{DimensionDef, LastDimension, LengthUnit};
 use crate::layout::Placement;
-use crate::projection::Projection;
+use crate::projection::{Projection, Vec3};
 use crate::resolutions::ResolutionStore;
 
 pub use anchor::{AnchorGeometry, AnchorState, Line2};
@@ -117,6 +117,8 @@ pub struct DimensionOut {
     /// The state to draw from once this dimension can no longer be measured;
     /// present only when it was measured now.
     pub measured: Option<LastDimension>,
+    /// The rays that hold an angle's wedge as it is measured now.
+    pub rays: Option<[Vec3; 2]>,
 }
 
 /// Print a failed annotation in red, so a reader sees it is not current.
@@ -157,6 +159,7 @@ pub fn dimension(context: &DimensionContext<'_>) -> DimensionOut {
             points: grab::dimension_points(context.def, swapped, &drawn.sides),
         }),
         measured: value::remember(context, &value),
+        rays: value.rays,
         lost: value.lost,
         status: value.status,
         message: value.message.clone(),

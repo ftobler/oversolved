@@ -371,6 +371,13 @@ export type DimensionDef = { view: Ref, kind: DimKind,
  */
 along?: [number, number, number], 
 /**
+ * An `angle`'s measured wedge: the unit model direction of the ray on `a`
+ * and of the ray on `b`, in the frame `along` uses. With it the text can
+ * move anywhere and the value stays; absent, the text picks the wedge.
+ * Every other kind has none.
+ */
+rays?: [[number, number, number], [number, number, number]], 
+/**
  * Absent follows the view: a principal view measures in its plane, an
  * axonometric view in 3D. Stored only when the user overrides it.
  */
@@ -514,14 +521,14 @@ export type TextField = "text" | "at";
 
 export type TextFieldValue = string | [number, number];
 
-export type DimensionField = "text" | "precision" | "tolerance" | "kind" | "space" | "along";
+export type DimensionField = "text" | "precision" | "tolerance" | "kind" | "space" | "along" | "rays";
 
 /**
  * Which end of the dimension a re-pick repairs.
  */
 export type AnchorSlot = "a" | "b";
 
-export type DimensionFieldValue = DimKind | string | number | [number, number, number] | Tolerance | Clear;
+export type DimensionFieldValue = DimKind | string | number | [number, number, number] | [[number, number, number], [number, number, number]] | Tolerance | Clear;
 
 /**
  * A named direction a mutation may give for a linear dimension's `along`.

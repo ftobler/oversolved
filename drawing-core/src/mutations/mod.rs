@@ -23,7 +23,7 @@ use doc_core::refusal::Refusal;
 use crate::doc::features::{LeaderStyle, NoteAttach, NoteDef};
 use crate::doc::DrawingDoc;
 
-pub(crate) use dimensions::unit_along;
+pub(crate) use dimensions::{unit_along, unit_rays};
 pub use dimensions::{AlongInput, AlongName, AnchorSlot, DimensionField, DimensionFieldValue};
 pub use family::{
     Clear, DetailField, DetailFieldValue, DrawingField, NamedSource, NoteField, NoteFieldValue,
@@ -261,8 +261,9 @@ pub enum DrawingMutation {
     /// Move a base view's label, its name and scale, so that the text is centred
     /// on a sheet point. The label then keeps its place relative to the view.
     MoveViewLabel { target: String, to: [f64; 2] },
-    /// Set one dimension field: its text, precision, tolerance, kind, space or
-    /// linear direction.
+    /// Set one dimension field: its text, precision, tolerance, kind, space,
+    /// linear direction or an angle's rays. A new angle has no rays, so its
+    /// value follows its text from wedge to wedge until they are set.
     SetDimensionField {
         target: String,
         field: DimensionField,
@@ -370,6 +371,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 DimensionField::Kind => "set dimension kind".to_string(),
                 DimensionField::Space => "set dimension space".to_string(),
                 DimensionField::Along => "set dimension direction".to_string(),
+                DimensionField::Rays => "set dimension wedge".to_string(),
             },
             Self::ReattachAnchor { .. } => "re-pick anchor".to_string(),
             Self::RenameFeature { .. } => "rename feature".to_string(),

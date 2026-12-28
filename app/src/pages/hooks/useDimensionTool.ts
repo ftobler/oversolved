@@ -7,7 +7,8 @@
 // `inferDrawingDimension`, and the whole gesture banks one undo entry. A
 // placement opens the new dimension's card and leaves the tool armed; the next
 // dimension's first pick commits that card, so a run of dimensions never needs
-// its OK button. A drag later moves only the text. The hook owns the preview
+// its OK button. A drag later moves only the text and never changes the value,
+// an angle's included: placing it stores its wedge. The hook owns the preview
 // transaction; the page owns selection, the edit card and the canvas wiring.
 
 import { useCallback, useMemo, useRef, useState } from 'react'
@@ -32,6 +33,7 @@ import {
   type DrawingDimensionPick,
   type PlacementKind,
 } from '@/drawing/dimensionPlacement'
+import { holdAngle } from '@/drawing/holdAngle'
 import { isRepeatPress, type PlacedPress } from '@/drawing/repeatPress'
 import { dimensionView, featureById } from '@/drawing/viewModel'
 import { hasViewOnSheet } from '@/session/drawingCommandSpecs'
@@ -365,6 +367,9 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       return
     }
     writeText(info, at, options)
+    // The click settles which of the four wedges is meant; while it hung, the
+    // cursor could still reach all of them.
+    holdAngle(session, info.id)
     updateGuide(null)
     const committed = session.commitPreview(info.txn, 'add dimension')
     setTxn(null)
@@ -471,6 +476,9 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       reject(started.ok ? 'The dimension could not be moved.' : started.message)
       return
     }
+    // An angle from an older drawing or a script still follows its text. It is
+    // held before the first move, in the drag's own undo step.
+    if (feature.dimension.rays === undefined) holdAngle(session, id)
     // Keep the grab offset: the pointer can land anywhere on the glyph, and
     // the text must not jump under it.
     const textAt = feature.dimension.text_at

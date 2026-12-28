@@ -12,6 +12,7 @@ import type {
   AnchorRole,
   CutBoundary,
   CutDepth,
+  DimensionDef,
   DimKind,
   DrawingDoc,
   DrawingMutation,
@@ -601,6 +602,9 @@ export interface DrawingHandle {
   // What a drag can take hold of on a dimension, a note, a text or, by the
   // view's id, a view name. Null for any other feature and one that is not drawn.
   grabShapes(id: string): DrawingGrabShapes | null
+  // The rays an angle dimension measures now, as its `rays` field stores them.
+  // Null for any other feature and for an angle that is not measured.
+  angleRays(id: string): NonNullable<DimensionDef['rays']> | null
   subscribe(listener: () => void): () => void
   dispose(): void
 }
@@ -886,6 +890,7 @@ function wrap(
       JSON.parse(engine.select_anchors(view, JSON.stringify(predicate))) as DrawingAnchorSelection,
     viewOrigin: view => JSON.parse(engine.view_origin(view)) as [number, number] | null,
     grabShapes: id => JSON.parse(engine.grab_shapes(id)) as DrawingGrabShapes | null,
+    angleRays: id => JSON.parse(engine.angle_rays(id)) as NonNullable<DimensionDef['rays']> | null,
     subscribe: listener => {
       listeners.add(listener)
       return () => listeners.delete(listener)

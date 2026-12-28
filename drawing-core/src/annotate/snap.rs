@@ -14,7 +14,8 @@ use crate::doc::features::DimensionDef;
 use crate::layout::Placement;
 
 use super::draw::{outermost_anchor, skew_offset, two_points_axes};
-use super::value::{angle_sector, Measurement};
+use super::label::wrap_half_turn;
+use super::value::{angle_sector, held_sector, Measurement};
 use super::{DimensionContext, DimensionStatus};
 
 /// The spacing of the paper grid in sheet millimetres.
@@ -102,6 +103,9 @@ pub struct SnapGeometry {
     /// An angle's two line directions in sheet space; the sector holding the
     /// text, and with it the bisector, is picked from them per request.
     pub rays: Vec<[f64; 2]>,
+    /// The angle keeps its wedge: `rays` are the wedge's own, and its text
+    /// centres only there and in the wedge opposite.
+    pub held: bool,
     /// The current signed offset of the dimension line (linear), the leader's
     /// reach beyond the circle (circle) or the arc radius (angle).
     pub offset: f64,
@@ -229,6 +233,7 @@ pub(crate) fn geometry_from_measurement(
             Some(SnapGeometry {
                 vertex: Some(v),
                 rays: vec![*r1, *r2],
+                held: def.rays.is_some(),
                 offset: distance(text, v),
                 ..bare_geometry(id, SnapGeometryKind::Angle, text)
             })
@@ -251,6 +256,7 @@ fn bare_geometry(id: &str, kind: SnapGeometryKind, text: [f64; 2]) -> SnapGeomet
         radius: None,
         vertex: None,
         rays: Vec::new(),
+        held: false,
         offset: 0.0,
         text,
     }
@@ -369,7 +375,8 @@ fn snap_offset(
 /// it lies within `tol` of it, else `None`. A linear text slides along its
 /// dimension line to the anchors' midpoint; an angle text turns about the
 /// vertex, keeping its radius, onto the bisector of the sector it is in (the
-/// tolerance is an arc length at the text radius). A circle's leader
+/// tolerance is an arc length at the text radius). Beside a held wedge its
+/// value belongs to no sector there, so nothing centres it. A circle's leader
 /// direction is the user's choice and never centres.
 fn centre_station(own: &SnapGeometry, at: [f64; 2], tol: f64) -> Option<[f64; 2]> {
     match own.kind {
@@ -393,11 +400,16 @@ fn centre_station(own: &SnapGeometry, at: [f64; 2], tol: f64) -> Option<[f64; 2]
             if radius <= 1e-12 {
                 return None;
             }
-            let sector = angle_sector(first, second, toward)?;
+            let sector = if own.held {
+                held_sector(first, second, toward)
+            } else {
+                angle_sector(first, second, toward)?
+            };
             let bisector = sector.from[1].atan2(sector.from[0]) + sector.sweep * 0.5;
-            let turn = (toward[1].atan2(toward[0]) - bisector + std::f64::consts::PI)
-                .rem_euclid(std::f64::consts::TAU)
-                - std::f64::consts::PI;
+            let turn = wrap_half_turn(toward[1].atan2(toward[0]) - bisector);
+            if own.held && turn.abs() > sector.sweep * 0.5 {
+                return None;
+            }
             (turn.abs() * radius <= tol).then(|| {
                 [
                     vertex[0] + radius * bisector.cos(),
@@ -708,6 +720,7 @@ mod tests {
             view: Ref::new("v1"),
             kind,
             along: (kind == DimKind::Linear).then_some([1.0, 0.0, 0.0]),
+            rays: None,
             space: None,
             a: Anchor {
                 r#ref: "q".to_string(),
@@ -1332,6 +1345,47 @@ mod tests {
         let at = polar([0.0, 0.0], 15.3, degrees);
         let own = angle("d1", [0.0, 0.0], vec![ray(first), ray(second)], at);
         snap_text(&own, &[], SnapRequest { at, tol_mm: 1.0 })
+    }
+
+    #[test]
+    fn a_held_angle_centres_only_in_its_wedge_and_the_one_opposite() {
+        // The wedge from 0 to 30 degrees, held; radius 15.3, tolerance 1 mm.
+        let ray = |d: f64| polar([0.0, 0.0], 1.0, d);
+        let snap = |degrees: f64| {
+            let at = polar([0.0, 0.0], 15.3, degrees);
+            let own = SnapGeometry {
+                held: true,
+                ..angle("d1", [0.0, 0.0], vec![ray(0.0), ray(30.0)], at)
+            };
+            (at, snap_text(&own, &[], SnapRequest { at, tol_mm: 1.0 }))
+        };
+        for (degrees, bisector) in [(16.0, 15.0), (196.0, 195.0)] {
+            let (_, snapped) = snap(degrees);
+            close_point(snapped.at, polar([0.0, 0.0], 15.3, bisector));
+            assert!(snapped.centre_guide.is_some());
+        }
+        // The two obtuse sectors bisect at 105 and 285 degrees.
+        for degrees in [104.0, 105.0, 284.0, 31.0, -1.0] {
+            let (at, free) = snap(degrees);
+            assert_eq!(free, SnapResult::free(at), "at {degrees}");
+        }
+        // The stored rays are what holds it.
+        let mut stored = def(DimKind::Angle, [12.0, 4.0]);
+        let measured = Measurement::Angle {
+            vertex: [0.0, 0.0],
+            r1: ray(0.0),
+            r2: ray(30.0),
+            sweep: 30.0_f64.to_radians(),
+            r1_span: None,
+            r2_span: None,
+        };
+        let origin = placement([0.0, 0.0], 1.0, [0.0, 0.0]);
+        for rays in [None, Some([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])] {
+            stored.rays = rays;
+            let geometry = geometry_from_measurement("d1", &stored, &measured, &origin)
+                .expect("an angle geometry");
+            assert_eq!(geometry.held, rays.is_some());
+        }
     }
 
     #[test]

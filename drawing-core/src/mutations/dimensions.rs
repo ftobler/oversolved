@@ -26,6 +26,10 @@ pub enum DimensionField {
     Space,
     /// A linear dimension's model direction, as a vector or a name.
     Along,
+    /// The model directions of an angle's two rays, the one on `a` first. They
+    /// hold its value wherever the text goes; `null` lets the text pick the
+    /// wedge again, as an angle without them does.
+    Rays,
 }
 
 /// A named direction a mutation may give for a linear dimension's `along`.
@@ -74,6 +78,7 @@ pub enum DimensionFieldValue {
     Text(String),
     Precision(u8),
     Vector([f64; 3]),
+    Rays([[f64; 3]; 2]),
     Tolerance(Tolerance),
     Clear(Clear),
 }
@@ -113,6 +118,12 @@ pub(crate) fn unit_along(vector: [f64; 3]) -> Option<[f64; 3]> {
         return None;
     }
     Some([vector[0] / length, vector[1] / length, vector[2] / length])
+}
+
+/// An angle's two rays scaled to unit length, or `None` when either is no
+/// direction.
+pub(crate) fn unit_rays([on_a, on_b]: [[f64; 3]; 2]) -> Option<[[f64; 3]; 2]> {
+    Some([unit_along(on_a)?, unit_along(on_b)?])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -165,6 +176,7 @@ pub(crate) fn add_dimension(
             view: crate::doc::refs::Ref::new(&view),
             kind,
             along,
+            rays: None,
             space: None,
             a,
             b,
@@ -318,6 +330,13 @@ pub(crate) fn set_dimension_field(
                 dimension.along = None;
             }
         }
+        (DimensionField::Rays, DimensionFieldValue::Rays(rays)) => {
+            let rays = unit_rays(*rays).ok_or_else(|| {
+                Refusal::refused("an angle's ray must be a finite nonzero vector")
+            })?;
+            set_rays(doc, &id, Some(rays))?;
+        }
+        (DimensionField::Rays, DimensionFieldValue::Clear(_)) => set_rays(doc, &id, None)?,
         _ => return Err(Refusal::refused("that value is not valid for that field")),
     }
     let view = dimension_view(doc, &id);
@@ -348,6 +367,17 @@ fn set_along(doc: &mut DrawingDoc, id: &str, input: AlongInput) -> Result<(), Re
         dimension.along = Some(along);
     }
     Ok(())
+}
+
+/// Hold an angle in one wedge, or let its text pick the wedge again.
+fn set_rays(doc: &mut DrawingDoc, id: &str, rays: Option<[[f64; 3]; 2]>) -> Result<(), Refusal> {
+    match doc.feature_mut(id) {
+        Some(DrawingFeature::Dimension { dimension, .. }) if dimension.kind == DimKind::Angle => {
+            dimension.rays = rays;
+            Ok(())
+        }
+        _ => Err(Refusal::refused("only an angle dimension takes `rays`")),
+    }
 }
 
 pub(crate) fn reattach_anchor(

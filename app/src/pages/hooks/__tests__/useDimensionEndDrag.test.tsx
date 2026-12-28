@@ -352,6 +352,42 @@ describe('useDimensionEndDrag', () => {
     }
   })
 
+  it('holds the wedge of the new line once an angle\'s side is on it', () => {
+    // Flat in the isometric view the plate's edges lie at 30, 90 and 150
+    // degrees, so a new side leans well away from the old one.
+    const on = setup('box-hole-iso', 'iso')
+    const { session } = on
+    const slope = ({ a, b }: Edge) => (Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI) + 180) % 180
+    const at = (degrees: number) => edgesOf(session).find(edge => slope(edge) === degrees)!
+    const [low, upright, high] = [at(30), at(90), at(150)]
+    dimension(on, {
+      kind: 'angle', a: anchorOn(session, low, 'whole'), b: anchorOn(session, upright, 'whole'),
+    })
+    session.execute({ type: 'set_dimension_field', target: '@d1', field: 'space', value: '2d' })
+    session.execute({
+      type: 'set_dimension_field', target: '@d1', field: 'rays', value: session.handle.angleRays('d1'),
+    })
+    const before = def(session)
+    const undo = session.history().undo.length
+    const side = drag(on, session.handle.grabShapes('d1')!.points.find(point => point.slot === 'b')!)
+    side.over(high.pick, middle(high))
+    side.over(null)
+    expect(def(session)).toEqual(before)
+    side.over(high.pick, middle(high))
+    side.end()
+
+    const { rays } = def(session)
+    expect(rays![1]).not.toEqual(before.rays![1])
+    // Through JSON, which has no negative zero.
+    expect(JSON.stringify(rays)).toBe(JSON.stringify(session.handle.angleRays('d1')))
+    expect(session.history().undo).toHaveLength(undo + 1)
+    const value = row(session).value
+    for (const to of [[40, 0], [0, 40], [-40, 0], [0, -40]]) {
+      session.execute({ type: 'move_dimension_text', target: '@d1', to })
+      expect(row(session).value).toBe(value)
+    }
+  })
+
   it('takes a radius dropped near a small circle\'s centre as the circle', () => {
     const on = setup('revolve-cone-top', 'top')
     const { session } = on

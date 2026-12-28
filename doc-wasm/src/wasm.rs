@@ -373,6 +373,11 @@ impl DrawingEngine {
         self.inner.grab_shapes(id)
     }
 
+    #[wasm_bindgen(js_name = angle_rays)]
+    pub fn angle_rays(&mut self, id: &str) -> String {
+        self.inner.angle_rays(id)
+    }
+
     #[wasm_bindgen(js_name = view_origin)]
     pub fn view_origin(&mut self, view: &str) -> String {
         self.inner.view_origin(view)
