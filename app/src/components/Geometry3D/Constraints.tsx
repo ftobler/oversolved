@@ -4,6 +4,8 @@ import { Icon } from '@/components/shared/Icon'
 import type { Sketch, Constraints, Entity, PlaneTransform, PartConstraint, DroppedSketchConstraint } from '@/types/cad'
 import { getEntityKind } from '@/types/cad'
 import { useSketchEditorStore, useSketchUiStore } from '@/stores/sketchEditorStore'
+import { useViewOptionsStore } from '@/stores/viewOptionsStore'
+import { CONSTRAINT_TILE_ATTRIBUTE, createTilePointRoute } from '@/components/Viewport/idDispatch/tilePointRoute'
 import { getEntityBounds, ICON_SIZE, ICON_COLS, getIconUrl } from '@/utils/geometry/sketchHelpers'
 import { renderDimension } from '@/components/Geometry3D/dimensions/renderDimension'
 import { COLOR_ERROR_DEEP, COLOR_CONSTRAINT_AT_EXTREME, LABEL_Z_OFFSET, highlightState } from '@/components/Geometry3D/constants'
@@ -21,8 +23,13 @@ import { useTileReveal } from '@/components/Geometry3D/useTileReveal'
 import { jointHasSource, jointSourceIds, selectedConstraintKeys, selectionSources, type TileRevealJoint } from '@/components/Geometry3D/tileReveal'
 
 function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, culprit, atExtreme, onContextMenu, onTileEnter, onTileLeave }: { url: string; title: string; id: string; featureId: string; highlightIds: string[]; superfluous?: boolean; culprit?: boolean; atExtreme?: boolean; onContextMenu?: (pos: [number, number]) => void; onTileEnter?: () => void; onTileLeave?: () => void }) {
+  // `hovered` is the tile's own highlight. The pointer can be over the tile
+  // without it: a sketch point under the tile takes the pointer first.
   const [hovered, setHovered] = useState(false)
-  const wasHoveredRef = useRef(false)
+  const litRef = useRef(false)
+  const pointerOverRef = useRef(false)
+  const [route] = useState(createTilePointRoute)
+  const collisionDebug = useViewOptionsStore(s => s.collisionDebug)
   const cId = `constraint:${featureId}:${id}`
   const selected = useSketchEditorStore(s => s.normalSelection.has(cId))
   const setHoveredConstraintEntities = useSketchEditorStore(s => s.setHoveredConstraintEntities)
@@ -32,6 +39,18 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
     const s = useSketchEditorStore.getState()
     s.clearNormalSelection()
     s.addToNormalSelection(cId)
+  }
+  const light = (on: boolean) => {
+    if (litRef.current === on) return
+    litRef.current = on
+    setHovered(on)
+    setHoveredConstraintEntities(new Set(on ? highlightIds : []))
+  }
+  // True when a sketch point under the tile took the event.
+  const pointTook = (e: React.MouseEvent) => {
+    if (route.route(e.nativeEvent, e.currentTarget) === 'tile') return false
+    e.stopPropagation()
+    return true
   }
   // A touch or pen hold on the tile is its right-click: the tile is a DOM
   // overlay, so the pane's hold never sees this press.
@@ -46,10 +65,8 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
   useEffect(() => { onTileLeaveRef.current = onTileLeave })
   useEffect(() => {
     return () => {
-      if (wasHoveredRef.current) {
-        setHoveredConstraintEntities(new Set())
-        onTileLeaveRef.current?.()
-      }
+      if (litRef.current) setHoveredConstraintEntities(new Set())
+      if (pointerOverRef.current) onTileLeaveRef.current?.()
     }
   }, [setHoveredConstraintEntities])
 
@@ -88,15 +105,30 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
       role="button"
       aria-label={title}
       {...domHandleProps(cId)}
+      {...{ [CONSTRAINT_TILE_ATTRIBUTE]: '' }}
       title={title}
-      onMouseEnter={() => { wasHoveredRef.current = true; setHovered(true); setHoveredConstraintEntities(new Set(highlightIds)); onTileEnter?.() }}
-      onMouseLeave={() => { wasHoveredRef.current = false; setHovered(false); setHoveredConstraintEntities(new Set()); onTileLeave?.() }}
+      // The reveal clock counts the pointer over the box, whoever owns it: a
+      // point under the tile must not make the tiles go away.
+      onMouseEnter={(e) => { pointerOverRef.current = true; light(route.enter(e.nativeEvent, e.currentTarget) === 'tile'); onTileEnter?.() }}
+      onMouseLeave={() => { pointerOverRef.current = false; light(false); onTileLeave?.() }}
+      onPointerMove={(e) => {
+        const taken = pointTook(e)
+        if (pointerOverRef.current) light(!taken)
+      }}
+      // pointerleave, not mouseleave: the browser sends mouseleave only after
+      // the canvas got its first move, and would wipe the hover that move set.
+      onPointerLeave={() => route.leave()}
+      onPointerUp={pointTook}
+      onPointerCancel={pointTook}
+      onDoubleClick={pointTook}
       onClick={(e) => {
+        if (pointTook(e)) return
         e.stopPropagation()
         if (tileHold.suppressClick()) return  // the hold opened the menu
         selectSelf()
       }}
       onContextMenu={(e) => {
+        if (pointTook(e)) return
         // The tile is a DOM overlay, so the canvas right-click listener never
         // sees this event. Select the tile first, exactly as a click does, and
         // hand the page the picked constraint so the menu can act without a hover.
@@ -106,6 +138,7 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
         onContextMenu?.([e.clientX, e.clientY])
       }}
       onPointerDown={(e) => {
+        if (pointTook(e)) return
         e.stopPropagation()
         tileHold.onPointerDown(e, position => {
           selectSelf()
@@ -121,7 +154,7 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
         alignItems: 'center',
         justifyContent: 'center',
         flexShrink: 0,
-        cursor: 'pointer',
+        cursor: hovered ? 'pointer' : undefined,
         // The Html anchor is pointer-events: none so its transparent box cannot
         // shadow the vertex it is anchored on; only the visible tiles opt back in.
         pointerEvents: 'auto',
@@ -129,6 +162,8 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
         WebkitUserSelect: 'none',
         WebkitTouchCallout: 'none',
         ...(outline && { outline: `1px solid ${outline}` }),
+        // The collision view shows the box that takes clicks.
+        ...(collisionDebug && { boxShadow: 'inset 0 0 0 1px #ffffff' }),
       }}
     >
       <Icon

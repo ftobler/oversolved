@@ -18,6 +18,9 @@ const mat = vi.hoisted(() => ({
   update: vi.fn(),
 }))
 
+// The point marks need a frame loop; idDebugPointSync.test.ts covers them.
+vi.mock('../IdDebugPointMarks', () => ({ default: () => null }))
+
 vi.mock('../IdDebugOverlayMaterial', () => ({
   buildOverlayMaterial: () => {
     mat.make()

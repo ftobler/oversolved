@@ -259,6 +259,12 @@ export abstract class IdLayerBase<M extends THREE.Object3D = THREE.Object3D> imp
     this.notifyContentChanged()
   }
 
+  /** The live geometry of every registered part, for the collision debug view.
+   *  The layer keeps ownership: it disposes them on unregister. */
+  partGeometries(): THREE.BufferGeometry[] {
+    return [...this.parts.values()].map(rec => rec.geometry)
+  }
+
   // Test helper: number of registered bodies.
   partCount(): number { return this.parts.size }
 

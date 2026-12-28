@@ -3,7 +3,24 @@ import type * as THREE from 'three'
 import { getLivePipeline, type ResolvedHit } from '@/picking'
 import { effectiveAllowedLayers } from '@/registry/toolPickConfig'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
+import { CONSTRAINT_TILE_ATTRIBUTE, tileHandedOn } from '@/components/Viewport/idDispatch/tilePointRoute'
 import { PART_EDITOR_CONSUMED_LAYERS } from '@/components/Viewport/idDispatch/useIdBufferPointerDispatch'
+
+/** The constraint tile under the pointer, and whether it takes the click. */
+interface TileOnTop {
+  name: string
+  takesClick: boolean
+}
+
+interface PointerSpot {
+  x: number
+  y: number
+  tile: TileOnTop | null
+}
+
+function tileOnTop(tile: Element | null, takesClick: boolean): TileOnTop | null {
+  return tile ? { name: tile.getAttribute('aria-label') ?? '', takesClick } : null
+}
 
 interface PipelineStatus {
   dirty: boolean
@@ -32,11 +49,17 @@ interface PipelineStatus {
  * readout is silent over a label even though a click there would reach it. It
  * is a debug view of the buffer, not of the dispatch's full decision.
  *
+ * A constraint tile is such a DOM box too, but it can hide a point the user is
+ * aiming at, so the readout follows the pointer over it and says who takes the
+ * click there. It reads that from the event's own path: an event the tile kept
+ * bubbles from the tile, one it handed on arrives at the canvas.
+ *
  * Mounted beside the Canvas (not inside it) while the collision debug view is
  * on. Dev affordance only: it neither reads nor writes any interaction state.
  */
 export default function IdPickReadout({ glRef }: { glRef: RefObject<THREE.WebGLRenderer | null> }) {
   const [hits, setHits] = useState<ResolvedHit[]>([])
+  const [tile, setTile] = useState<TileOnTop | null>(null)
   const [note, setNote] = useState('move the cursor over the viewport')
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
   // The pipeline state that explains a missing highlight: a dirty buffer nulls
@@ -47,13 +70,14 @@ export default function IdPickReadout({ glRef }: { glRef: RefObject<THREE.WebGLR
   // readback, and a high-rate pointer would otherwise stall the frame on every
   // move just to keep a debug panel current.
   const frame = useRef(0)
-  const queued = useRef<{ x: number; y: number } | null>(null)
+  const queued = useRef<PointerSpot | null>(null)
 
   useEffect(() => {
     let canvas: HTMLCanvasElement | null = null
     let attachFrame = 0
 
-    const run = (clientX: number, clientY: number) => {
+    const run = ({ x: clientX, y: clientY, tile: onTop }: PointerSpot) => {
+      setTile(onTop)
       const gl = glRef.current
       const pipeline = getLivePipeline()
       if (!gl || !pipeline || !canvas) { setNote('no live pipeline'); setHits([]); setStatus(null); return }
@@ -81,15 +105,22 @@ export default function IdPickReadout({ glRef }: { glRef: RefObject<THREE.WebGLR
       setNote(all.length === 0 ? 'nothing in the pick disc' : `tool=${tool ?? 'idle'}`)
     }
 
-    const onMove = (e: PointerEvent) => {
-      if (frame.current !== 0) { queued.current = { x: e.clientX, y: e.clientY }; return }
-      run(e.clientX, e.clientY)
+    const follow = (spot: PointerSpot) => {
+      if (frame.current !== 0) { queued.current = spot; return }
+      run(spot)
       frame.current = requestAnimationFrame(() => {
         frame.current = 0
         const q = queued.current
         queued.current = null
-        if (q) run(q.x, q.y)
+        if (q) run(q)
       })
+    }
+    const onMove = (e: PointerEvent) => {
+      follow({ x: e.clientX, y: e.clientY, tile: tileOnTop(tileHandedOn(e), false) })
+    }
+    const onTileMove = (e: PointerEvent) => {
+      const target = e.target instanceof Element ? e.target.closest(`[${CONSTRAINT_TILE_ATTRIBUTE}]`) : null
+      if (target) follow({ x: e.clientX, y: e.clientY, tile: tileOnTop(target, true) })
     }
 
     // The overlay can be switched on before the renderer and its ID pipeline
@@ -102,10 +133,12 @@ export default function IdPickReadout({ glRef }: { glRef: RefObject<THREE.WebGLR
       canvas.addEventListener('pointermove', onMove)
     }
     tryAttach()
+    window.addEventListener('pointermove', onTileMove)
 
     return () => {
       if (attachFrame) cancelAnimationFrame(attachFrame)
       canvas?.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointermove', onTileMove)
       if (frame.current) cancelAnimationFrame(frame.current)
       frame.current = 0
       queued.current = null
@@ -119,6 +152,11 @@ export default function IdPickReadout({ glRef }: { glRef: RefObject<THREE.WebGLR
         {cursor && <span style={DIM}> @ {cursor.x.toFixed(1)}, {cursor.y.toFixed(1)} device px</span>}
       </div>
       <div style={DIM}>{note}</div>
+      {tile && (
+        <div style={tile.takesClick ? WINNER : ROW}>
+          {tile.takesClick ? `tile on top: ${tile.name}` : `sketch point wins over tile: ${tile.name}`}
+        </div>
+      )}
       {status && (
         <div style={DIM}>
           {`dirty: ${status.dirty} | last: ${status.reason ?? 'none'} `
@@ -127,8 +165,8 @@ export default function IdPickReadout({ glRef }: { glRef: RefObject<THREE.WebGLR
         </div>
       )}
       {hits.map((h, i) => (
-        <div key={`${h.id}:${h.entityKey}`} style={i === 0 ? WINNER : ROW}>
-          {i === 0 ? '> ' : '  '}#{h.id} {h.layer} d={h.distancePx.toFixed(2)}
+        <div key={`${h.id}:${h.entityKey}`} style={i === 0 && !tile?.takesClick ? WINNER : ROW}>
+          {i === 0 && !tile?.takesClick ? '> ' : '  '}#{h.id} {h.layer} d={h.distancePx.toFixed(2)}
           <div style={KEY}>{h.entityKey}</div>
         </div>
       ))}
@@ -137,11 +175,13 @@ export default function IdPickReadout({ glRef }: { glRef: RefObject<THREE.WebGLR
 }
 
 const PANEL: React.CSSProperties = {
-  position: 'absolute', top: 8, left: 8, zIndex: 20,
-  maxWidth: 420, maxHeight: '60%', overflowY: 'auto',
+  // Centred: the navigator covers the left edge and the open feature's panel the
+  // right one. The fixed width keeps it from jumping with its content.
+  position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 20,
+  width: 420, maxWidth: '100%', boxSizing: 'border-box', maxHeight: '60%', overflowY: 'auto',
   padding: '6px 8px', borderRadius: 4, pointerEvents: 'none',
   background: 'rgba(0,0,0,0.72)', color: '#e0e0e0',
-  font: '12px/1.45 ui-monospace, monospace', whiteSpace: 'pre',
+  font: '12px/1.45 ui-monospace, monospace', whiteSpace: 'pre-wrap',
 }
 const HEAD: React.CSSProperties = { fontWeight: 700, marginBottom: 2 }
 const DIM: React.CSSProperties = { color: '#9e9e9e' }
