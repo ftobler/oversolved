@@ -239,7 +239,9 @@ export const BUNDLE_SCHEMA = 12
 // 5: a cap carries its feature and side, and a feature's only cap has no region
 // in its name. A bundle built before publishes face and edge names this code
 // never mints.
-export const BUNDLE_BUILD_ID = 5
+// 6: a profile keeps every area that different fit splines bound over the same
+// end points. A bundle built before can miss one of those areas.
+export const BUNDLE_BUILD_ID = 6
 
 // Deterministic fingerprint of the code that produced a bundle. Stamped on the
 // cached record and compared at the cache's single call site (bundleCacheGet):

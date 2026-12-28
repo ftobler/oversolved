@@ -1107,6 +1107,70 @@ describe('loopGeometryKey', () => {
   it('calls a copy of a loop the same loop', () => {
     expect(loopGeometryKey(square().map((e) => ({ ...e })))).toBe(loopGeometryKey(square()))
   })
+
+  // Two different curves of each kind over the same two end points, and one of
+  // them walked the other way. The chord closes each into a loop.
+  const fit = (mid: number[]): LoopEdge => {
+    const curve = interpolateFitSpline([[0, 0], [mid[0], mid[1]], [10, 0]])
+    return { kind: 'fit_spline', start: [0, 0], end: [10, 0], poles: curve.poles(), knots: [...curve.knots] }
+  }
+  const reversedFit = (e: LoopEdge): LoopEdge => {
+    const knots = e.knots as number[]
+    return {
+      ...e, start: e.end, end: e.start,
+      poles: [...(e.poles as number[][])].reverse(),
+      knots: [...knots].reverse().map((u) => knots[knots.length - 1] - u),
+    }
+  }
+  const half = (ccw: boolean): LoopEdge => ({
+    kind: 'arc', center: [5, 0], radius: 5, start: [0, 0], end: [10, 0],
+    angle_start_deg: 180, angle_end_deg: 0, ccw,
+  })
+  const halfEllipse = (b: number, ccw: boolean): LoopEdge => ({
+    kind: 'ellipse_arc', center: [5, 0], a: 5, b, theta: 0, start: [0, 0], end: [10, 0],
+    angle_start_deg: 180, angle_end_deg: 0, ccw,
+  })
+  const cubic = (h: number): LoopEdge =>
+    ({ kind: 'spline', start: [0, 0], c1: [2, h], c2: [8, h + 1], end: [10, 0] })
+  const reversedArc = (e: LoopEdge): LoopEdge => ({
+    ...e, start: e.end, end: e.start,
+    angle_start_deg: e.angle_end_deg, angle_end_deg: e.angle_start_deg, ccw: !e.ccw,
+  })
+  const closed = (e: LoopEdge): LoopEdge[] => [e, { kind: 'line', start: [10, 0], end: [0, 0] }]
+  const closedBack = (e: LoopEdge): LoopEdge[] => [{ kind: 'line', start: [0, 0], end: [10, 0] }, e]
+
+  it.each<[string, LoopEdge, LoopEdge, LoopEdge]>([
+    ['fit splines', fit([5, 3]), fit([5, 4]), reversedFit(fit([5, 3]))],
+    ['arcs on opposite sides', half(true), half(false), reversedArc(half(true))],
+    ['ellipse arcs on opposite sides', halfEllipse(3, true), halfEllipse(3, false), reversedArc(halfEllipse(3, true))],
+    ['ellipse arcs of different height', halfEllipse(3, true), halfEllipse(4, true), reversedArc(halfEllipse(3, true))],
+    ['splines', cubic(3), cubic(4), { kind: 'spline', start: [10, 0], c1: [8, 4], c2: [2, 3], end: [0, 0] }],
+  ])('tells apart two %s over one chord, and knows one walked backwards', (_name, one, other, back) => {
+    expect(loopGeometryKey(closed(other))).not.toBe(loopGeometryKey(closed(one)))
+    expect(loopGeometryKey(closedBack(back))).toBe(loopGeometryKey(closed(one)))
+  })
+
+  // The middle of this arc lies on the x axis, where one direction computes a
+  // height of 0 and the other a tiny negative one.
+  it('knows an arc walked backwards when its middle has a zero coordinate', () => {
+    const right: LoopEdge = {
+      kind: 'arc', center: [0, 0], radius: 5, start: [0, -5], end: [0, 5],
+      angle_start_deg: 270, angle_end_deg: 90, ccw: true,
+    }
+    expect(loopGeometryKey([reversedArc(right)])).toBe(loopGeometryKey([right]))
+  })
+
+  it('finds one circle whatever its seam and direction', () => {
+    const turn = (start: number, ccw: boolean): LoopEdge[] => {
+      const a = start * Math.PI / 180
+      const seam = [5 * Math.cos(a), 5 * Math.sin(a)]
+      return [{
+        kind: 'arc', center: [0, 0], radius: 5, start: seam, end: seam,
+        angle_start_deg: start, angle_end_deg: ccw ? start + 360 : start - 360, ccw,
+      }]
+    }
+    expect(loopGeometryKey(turn(90, false))).toBe(loopGeometryKey(turn(0, true)))
+  })
 })
 
 describe('syncFitSplineEnds', () => {
