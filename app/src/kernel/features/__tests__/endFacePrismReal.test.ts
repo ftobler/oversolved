@@ -224,18 +224,37 @@ describe.skipIf(!oc || !solveBytes)('end-face prism fallback (real OCC + Rust so
     scope.dispose()
   }, 240_000)
 
-  it('builds a two-distance chamfer past the end face', () => {
-    // Each leg follows the normal builder's reference face, so the asymmetric
-    // kinds no longer have to be refused here. Every corner loses 2 x 1.5 / 2.
+  it('puts each leg of a two-distance chamfer past the end face where the maker does', () => {
+    // One corner only: around all four, every lip side would lose one leg of each
+    // length and a swap would not show. The lip is 34 x 24 x 3, so the areas left
+    // of its long and short side tell which leg each one lost.
     const { spec, lipEdges, result } = enclosureBase(h)
     const scope = new DisposeScope()
     const baseVolume = volumeOf(oc!, scope, h.table.get<OccShape>(partAt(result, 'ex2').shape!))
-    spec.features.push({ id: 'ch1', kind: 'chamfer', chamfer: { edges: lipEdges, distance: 2, distance2: 1.5, kind: 'two_distance' } })
-    const built = h.run(spec)
-    expect(h.res(built, 'ch1').status).toBe('ok')
-    const shape = h.table.get<OccShape>(partAt(built, 'ch1').shape!)
-    expect(isValidShape(oc!, scope, shape)).toBe(true)
-    expect(volumeOf(oc!, scope, shape)).toBeCloseTo(baseVolume - 4 * (0.5 * 2 * 1.5 * 3), 6)
+    const chamfered = (distance: number, distance2: number, reverse: boolean) => {
+      const built = h.run({ features: [...spec.features, {
+        id: 'ch1', kind: 'chamfer', chamfer: { edges: [lipEdges[0]], distance, distance2, reverse, kind: 'two_distance' },
+      }] })
+      expect(h.res(built, 'ch1').status).toBe('ok')
+      const shape = h.table.get<OccShape>(partAt(built, 'ch1').shape!)
+      expect(isValidShape(oc!, scope, shape)).toBe(true)
+      const areas = exploreFaces(oc!, scope, shape).map((f) => faceArea(oc!, scope, f))
+      const left = (length: number, leg: number): boolean => areas.some((x) => Math.abs(x - (length - leg) * 3) < 1e-6)
+      const firstOnLong = left(34, distance) && left(24, distance2)
+      const firstOnShort = left(24, distance) && left(34, distance2)
+      expect(firstOnLong).not.toBe(firstOnShort)
+      return { firstOnLong, note: h.res(built, 'ch1').solver_note, removed: baseVolume - volumeOf(oc!, scope, shape) }
+    }
+    const sides = [false, true].map((reverse) => {
+      const maker = chamfered(1, 0.5, reverse)
+      const cut = chamfered(2, 1.5, reverse)
+      expect(maker.note).toBeUndefined()
+      expect(cut.note).toBeDefined()
+      expect(cut.firstOnLong).toBe(maker.firstOnLong)
+      expect(cut.removed).toBeCloseTo(0.5 * 2 * 1.5 * 3, 6)
+      return cut.firstOnLong
+    })
+    expect(sides[0]).not.toBe(sides[1])
     scope.dispose()
   }, 240_000)
 

@@ -325,14 +325,28 @@ describe.skipIf(!oc || !solveBytes)('a blend that uses up the face beside its ed
       .toContain('could not be built with distance 0.5')
   }, 240_000)
 
-  it('turns the end of a pin into a point and a dome', () => {
-    // The flat end is a disc: its width is the radius, and it is used up whole.
-    const spec = revolved([rect(0, 0, 3, 10)])
-    const edge = pick(spec, circleAt(10, 3))
-    const point = built(withFeature(spec, blend('m1', 'chamfer', [edge], { distance: 3 })), 'm1')
-    expect(point.volume).toBeCloseTo(Math.PI * 9 * 7 + Math.PI * 9, 5)
-    expect(point.faces).toHaveLength(3)
+  it('refuses a ring undercut from behind, where the corner is not solid', () => {
+    // The ring is an even 0.5 strip and the shank is long enough, but the body
+    // turns back behind the ring at a flatter angle than the chamfer.
+    const spec = revolved([[[3, 0], [0, 0], [0, -28], [2.8, -29.85], [2.5, -30], [3, -30]]])
+    built(spec, 'b1')
+    const rim = pick(spec, circleAt(-30, 3))
+    expect(refusal(withFeature(spec, blend('ch1', 'chamfer', [rim], { distance: 0.5 })), 'ch1'))
+      .toContain('could not be built with distance 0.5')
+  }, 240_000)
+
+  it('turns a pin as long as its radius into a cone and a dome', () => {
+    // The flat end is a disc, so its width is the radius. The cylinder is used up
+    // with it, which the normal builder cannot do.
+    const spec = revolved([rect(0, 0, 3, 3)])
+    const edge = pick(spec, circleAt(3, 3))
+    const cone = built(withFeature(spec, blend('m1', 'chamfer', [edge], { distance: 3 })), 'm1')
+    expect(cone.res.solver_note).toContain('edges[0] cut to shape')
+    expect(cone.volume).toBeCloseTo(Math.PI * 9, 5)
+    expect(cone.faces).toHaveLength(2)
     const dome = built(withFeature(spec, blend('m1', 'fillet', [edge], { radius: 3 })), 'm1')
-    expect(dome.volume).toBeCloseTo(Math.PI * 9 * 7 + (2 / 3) * Math.PI * 27, 5)
+    expect(dome.res.solver_note).toContain('edges[0] cut to shape')
+    expect(dome.volume).toBeCloseTo((2 / 3) * Math.PI * 27, 5)
+    expect(dome.faces).toHaveLength(2)
   }, 240_000)
 })
