@@ -464,12 +464,18 @@ describe('AssemblyEditor undo/redo', () => {
     renderEditor()
     await tick()
     await tick()
-    await insertFreePart('Bracket')
+    await insertPart('Bracket')
+    await insertPart('Bracket')  // the first part is fixed, this one is free
     markSaved()
     const docBefore = useAssemblyStore.getState().doc
     const stackBefore = undoStack().length
 
-    fireEvent.click(screen.getByLabelText('Edit part instance'))
+    // The seed must differ from the solved pose, or a stray bake would not show.
+    const { handle, transform } = useAssemblyStore.getState().instances[1]
+    expect(transform).toMatchObject({ tx: 0, ty: 0 })
+    expect(useAssemblyStore.getState().transforms[handle]).toMatchObject({ tx: 4, ty: 5 })
+
+    fireEvent.click(screen.getAllByLabelText('Edit part instance')[1])
     // The row's own pair ends the edit too: the card is not the only way out.
     fireEvent.click(rowAction('Cancel'))
     await tick()
