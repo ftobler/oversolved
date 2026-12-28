@@ -13,6 +13,7 @@ import type { BuiltinSectionPlaneId } from '@/viewport/sectionTypes'
 import { sectionCardVisible, useSectionStore } from '@/stores/sectionStore'
 import { evalExpr } from '@/kernel/evalExpr'
 import { ExpressionInput } from '@/components/editors/widgets/ExpressionInput'
+import { ReverseButton } from '@/components/editors/widgets/ReverseButton'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
 import { StatusMessage } from '@/components/shared/StatusMessage'
@@ -23,7 +24,6 @@ import '@/components/Viewport/SectionPanel.css'
 import sectionIcon from '@/assets/icons/feature-section.svg'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
-import reverseIcon from '@/assets/icons/direction-reverse.svg'
 import resetAngleIcon from '@/assets/icons/angle-reset.svg'
 
 export interface SectionPanelProps {
@@ -217,18 +217,7 @@ export function SectionPanel({ pick, lengthUnit = 'mm' }: SectionPanelProps) {
                 ariaLabel="Section offset"
                 // A shortcut to the Reverse switch below: it swaps the kept
                 // half and leaves the plane and the offset's sign alone.
-                action={(
-                  <button
-                    type="button"
-                    className="field-action-btn"
-                    aria-label="Reverse direction"
-                    aria-pressed={flipped}
-                    title="Reverse direction"
-                    onClick={toggleFlipped}
-                  >
-                    <Icon src={reverseIcon} />
-                  </button>
-                )}
+                action={<ReverseButton reversed={flipped} onClick={toggleFlipped} />}
               />
             </div>
 

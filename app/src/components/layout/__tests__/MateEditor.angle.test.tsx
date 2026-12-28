@@ -5,6 +5,7 @@
 // abs_roll_residual). The normalisation itself lives in mateKinds.ts and is
 // unit-tested there; this covers the editor's wiring to it.
 
+import { useState } from 'react'
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MateEditor } from '@/components/layout/MateEditor'
@@ -31,6 +32,26 @@ function renderEditor(m: MateFeatureDef, onUpdate = vi.fn()) {
     />
   )
   return { onUpdate, ...utils }
+}
+
+// Leaving the box folds the angle the document holds, so entry has to be stored.
+function renderStored(initial: MateFeatureDef) {
+  const onUpdate = vi.fn()
+  function Parent() {
+    const [stored, setStored] = useState(initial)
+    return (
+      <MateEditor
+        featureId="m1"
+        mate={stored}
+        activeField={null}
+        onArmField={vi.fn()}
+        onClearRef={vi.fn()}
+        onUpdate={patch => { onUpdate(patch); setStored(prev => ({ ...prev, ...patch }) as MateFeatureDef) }}
+      />
+    )
+  }
+  render(<Parent />)
+  return { onUpdate }
 }
 
 const angleBox = () => screen.getByLabelText('Angle, degrees') as HTMLInputElement
@@ -78,7 +99,7 @@ describe('MateEditor angle buttons', () => {
 
 describe('MateEditor angle box', () => {
   it('accepts an overflowing value and cleans it up when entry ends', () => {
-    const { onUpdate } = renderEditor(mate({ angle: 0 }))
+    const { onUpdate } = renderStored(mate({ angle: 0 }))
     fireEvent.change(angleBox(), { target: { value: '400' } })
     fireEvent.blur(angleBox())
     expect(onUpdate).toHaveBeenLastCalledWith({ angle: 40 })
@@ -86,7 +107,7 @@ describe('MateEditor angle box', () => {
   })
 
   it('folds a typed negative up into the range', () => {
-    const { onUpdate } = renderEditor(mate({ angle: 0 }))
+    const { onUpdate } = renderStored(mate({ angle: 0 }))
     fireEvent.change(angleBox(), { target: { value: '-90' } })
     fireEvent.blur(angleBox())
     expect(onUpdate).toHaveBeenLastCalledWith({ angle: 270 })
@@ -109,7 +130,7 @@ describe('MateEditor angle box', () => {
   })
 
   it('unsets the angle when the box is emptied, rather than authoring zero', () => {
-    const { onUpdate } = renderEditor(mate({ angle: 90 }))
+    const { onUpdate } = renderStored(mate({ angle: 90 }))
     fireEvent.change(angleBox(), { target: { value: '' } })
     expect(onUpdate).toHaveBeenLastCalledWith({ angle: undefined })
     fireEvent.blur(angleBox())

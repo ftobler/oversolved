@@ -79,8 +79,9 @@ describe('MateEditor offset vector', () => {
   })
 
   it('carries the components already typed when another axis is edited', () => {
-    const { onUpdate } = renderEditor(mate())
+    const { onUpdate, rerender } = renderEditor(mate())
     fireEvent.change(box('X'), { target: { value: '1' } })
+    rerender(editor(mate({ offset: { x: 1 } }), onUpdate))
     fireEvent.change(box('Z'), { target: { value: '3' } })
     expect(onUpdate).toHaveBeenLastCalledWith({ offset: { x: 1, z: 3 } })
   })
@@ -108,11 +109,11 @@ describe('MateEditor offset vector', () => {
   })
 })
 
-describe('MateEditor offset dirty text', () => {
+describe('MateEditor offset text', () => {
   it('keeps what is typed when the mate re-renders without the offset changing', () => {
     // The parent re-renders for reasons of its own (a chip armed, a solve
-    // result arriving). Without the dirty-text discipline the box would snap
-    // back to the committed value mid-entry.
+    // result arriving). The box owns its text while it is typed in, so it does
+    // not snap back to the committed value mid-entry.
     const m = mate()
     const { rerender } = renderEditor(m)
     fireEvent.change(box('X'), { target: { value: '5' } })
@@ -128,8 +129,8 @@ describe('MateEditor offset dirty text', () => {
   })
 
   it('resyncs when a different mate is selected', () => {
-    // Two mates can hold identical offsets, so the identity has to be part of
-    // what the boxes key their resync on, not just the numbers.
+    // Two mates can hold identical offsets, so the boxes are keyed by the mate,
+    // not just by the numbers.
     const { rerender } = renderEditor(mate({ offset: { x: 2 } }))
     fireEvent.change(box('X'), { target: { value: '5' } })
     rerender(editor(mate({ offset: { x: 2 } }), vi.fn(), 'm2'))

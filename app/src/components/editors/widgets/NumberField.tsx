@@ -1,7 +1,6 @@
 import type { Mutation } from '@/types/cad'
-import reverseIcon from '@/assets/icons/direction-reverse.svg'
-import { Icon } from '@/components/shared/Icon'
 import { ExpressionInput } from './ExpressionInput'
+import { ReverseButton } from './ReverseButton'
 import type { NumberFieldWidgetProps } from './fieldTypes'
 import { validateNumberFieldValue } from './numberFieldValidate'
 
@@ -22,18 +21,12 @@ export function NumberFieldWidget({
   const direction = field.directionField ? data?.[field.directionField] ?? 'normal' : undefined
   const reversed = direction === 'reverse'
   const reverseAction = (reversed || direction === 'normal') && (
-    <button
-      type="button"
-      className="field-action-btn"
-      aria-label="Reverse direction"
-      aria-pressed={reversed}
-      title="Reverse direction"
+    <ReverseButton
+      reversed={reversed}
       onClick={() => onMutation({
         type: mutationType, featureId: fid, field: field.directionField, value: reversed ? 'normal' : 'reverse',
       } as Mutation)}
-    >
-      <Icon src={reverseIcon} />
-    </button>
+    />
   )
   return (
     <div className="feature-field-row">
