@@ -83,7 +83,7 @@ describe.skipIf(!oc || !solveBytes)('end-face prism fallback (real OCC + Rust so
     expect(maker.names).not.toBeNull()
 
     const fallback = makeFilletPrismFallback(0.8, 'fi2')
-    expect(fallback.qualifies(oc!, scope, shape, edge)).toBe(false)
+    expect(fallback.qualifies(oc!, scope, shape, edge, [edge])).toBe(false)
     // The gate refuses at r0.8 because nothing is consumed there; the builder
     // itself is what the identity test compares, so it is called directly.
     const cut = fallback.build(oc!, scope, shape, edge, oldNames)
@@ -140,8 +140,8 @@ describe.skipIf(!oc || !solveBytes)('end-face prism fallback (real OCC + Rust so
     expect(res.exception).toBeUndefined()
     expect(res.failed_edges).toBeUndefined()
     expect(res.solver_note).toBe(
-      'fillet: edges[0], edges[1], edges[2], edges[3] blended by a prism cut ' +
-      'because the rolling-ball blend could not consume its end face',
+      'fillet: edges[0], edges[1], edges[2], edges[3] cut to shape ' +
+      'because the blend uses up a whole face next to it',
     )
 
     const part = partAt(built, 'fi2')
@@ -162,7 +162,7 @@ describe.skipIf(!oc || !solveBytes)('end-face prism fallback (real OCC + Rust so
     scope.dispose()
   }, 240_000)
 
-  it('builds a mixed pick: the lip corners by prism, an ordinary edge by the maker', () => {
+  it('builds a mixed pick: the lip corners by the cut, an ordinary edge by the maker', () => {
     // One fillet feature with the four refused lip edges and one plate edge the
     // maker accepts. The maker blends its edge, the fallback cuts the corners,
     // and the note names exactly the four fallback positions.
@@ -175,7 +175,7 @@ describe.skipIf(!oc || !solveBytes)('end-face prism fallback (real OCC + Rust so
     const plateEdges = resolveEdgesWithIndex(oc!, scope, h.table, part, indexFor(part), plateQueries)
     const fallback = makeFilletPrismFallback(2, 'fi2')
     // An edge the maker will take at r2 and the fallback will not touch.
-    const ordinary = plateEdges.find((edge) => !fallback.qualifies(oc!, scope, shape, edge))
+    const ordinary = plateEdges.find((edge) => !fallback.qualifies(oc!, scope, shape, edge, [edge]))
     expect(ordinary).toBeDefined()
     const ordinaryQuery = plateQueries.find((q) => {
       const resolved = resolveEdgesWithIndex(oc!, scope, h.table, part, indexFor(part), [q])
@@ -192,7 +192,7 @@ describe.skipIf(!oc || !solveBytes)('end-face prism fallback (real OCC + Rust so
     expect(res.failed_edges).toBeUndefined()
     expect(res.unresolved_edges).toBeUndefined()
     const note = String(res.solver_note ?? '')
-    expect(note).toContain('edges[0], edges[2], edges[3], edges[4] blended by a prism cut')
+    expect(note).toContain('edges[0], edges[2], edges[3], edges[4] cut to shape')
     expect(note).not.toContain('edges[1]')
     const out = partAt(built, 'fi2')
     const outShape = h.table.get<OccShape>(out.shape!)
@@ -214,13 +214,47 @@ describe.skipIf(!oc || !solveBytes)('end-face prism fallback (real OCC + Rust so
     const res = h.res(built, 'ch1')
     expect(res.status).toBe('ok')
     expect(res.solver_note).toBe(
-      'chamfer: edges[0], edges[1], edges[2], edges[3] blended by a prism cut ' +
-      'because the rolling-ball blend could not consume its end face',
+      'chamfer: edges[0], edges[1], edges[2], edges[3] cut to shape ' +
+      'because the blend uses up a whole face next to it',
     )
     const part = partAt(built, 'ch1')
     const shape = h.table.get<OccShape>(part.shape!)
     expect(isValidShape(oc!, scope, shape)).toBe(true)
     expect(volumeOf(oc!, scope, shape)).toBeCloseTo(baseVolume - 4 * (0.5 * 4 * 3), 6)
+    scope.dispose()
+  }, 240_000)
+
+  it('puts each leg of a two-distance chamfer past the end face where the maker does', () => {
+    // One corner only: around all four, every lip side would lose one leg of each
+    // length and a swap would not show. The lip is 34 x 24 x 3, so the areas left
+    // of its long and short side tell which leg each one lost.
+    const { spec, lipEdges, result } = enclosureBase(h)
+    const scope = new DisposeScope()
+    const baseVolume = volumeOf(oc!, scope, h.table.get<OccShape>(partAt(result, 'ex2').shape!))
+    const chamfered = (distance: number, distance2: number, reverse: boolean) => {
+      const built = h.run({ features: [...spec.features, {
+        id: 'ch1', kind: 'chamfer', chamfer: { edges: [lipEdges[0]], distance, distance2, reverse, kind: 'two_distance' },
+      }] })
+      expect(h.res(built, 'ch1').status).toBe('ok')
+      const shape = h.table.get<OccShape>(partAt(built, 'ch1').shape!)
+      expect(isValidShape(oc!, scope, shape)).toBe(true)
+      const areas = exploreFaces(oc!, scope, shape).map((f) => faceArea(oc!, scope, f))
+      const left = (length: number, leg: number): boolean => areas.some((x) => Math.abs(x - (length - leg) * 3) < 1e-6)
+      const firstOnLong = left(34, distance) && left(24, distance2)
+      const firstOnShort = left(24, distance) && left(34, distance2)
+      expect(firstOnLong).not.toBe(firstOnShort)
+      return { firstOnLong, note: h.res(built, 'ch1').solver_note, removed: baseVolume - volumeOf(oc!, scope, shape) }
+    }
+    const sides = [false, true].map((reverse) => {
+      const maker = chamfered(1, 0.5, reverse)
+      const cut = chamfered(2, 1.5, reverse)
+      expect(maker.note).toBeUndefined()
+      expect(cut.note).toBeDefined()
+      expect(cut.firstOnLong).toBe(maker.firstOnLong)
+      expect(cut.removed).toBeCloseTo(0.5 * 2 * 1.5 * 3, 6)
+      return cut.firstOnLong
+    })
+    expect(sides[0]).not.toBe(sides[1])
     scope.dispose()
   }, 240_000)
 

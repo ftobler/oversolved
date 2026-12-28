@@ -150,8 +150,8 @@ describe.skipIf(!ready)('fillet/chamfer tangent-chain note (real OCC + Rust solv
   }, 120_000)
 
   it('a refused pick is named, while the applied pick still reports its chain', async () => {
-    // A stadium plate with a 2 x 2 x 0.5 boss on top. At R0.5 a boss top edge
-    // refuses (its side face is 0.5 tall) while the plate's top straight edge
+    // A stadium plate with a 2 x 2 x 0.4 boss on top. At R0.5 a boss top edge
+    // refuses (its side face is only 0.4 tall) while the plate's top straight edge
     // applies and runs the 4-edge outer loop. The refusal is the problem row;
     // the chain note must describe the pick that applied (4 edges, 3 not
     // picked) and never count the refused edge as blended.
@@ -165,7 +165,7 @@ describe.skipIf(!ready)('fillet/chamfer tangent-chain note (real OCC + Rust solv
       m({ type: 'add_plane', featureId: 'pl1', definition: { mode: 'offset', plane: '@builtin_plane_front', offset: 5 } }),
       m({ type: 'add_sketch', featureId: 'sk2', plane: '@pl1' }),
       m({ type: 'add_rect', featureId: 'sk2', p0: [9, 4], p1: [11, 6] }),
-      m({ type: 'add_extrude', featureId: 'ex2', sketchQuery: '$sk2', distance: 0.5, operation: 'add' }),
+      m({ type: 'add_extrude', featureId: 'ex2', sketchQuery: '$sk2', distance: 0.4, operation: 'add' }),
     ])
     const line = await pick(doc, {
       kind: 'edge',
@@ -177,7 +177,7 @@ describe.skipIf(!ready)('fillet/chamfer tangent-chain note (real OCC + Rust solv
         ],
       },
     })
-    const boss = await pick(doc, { kind: 'edge', where: { and: [{ within: { axis: 'z', min: 5.4 } }, { parallel: [1, 0, 0] }] } })
+    const boss = await pick(doc, { kind: 'edge', where: { and: [{ within: { axis: 'z', min: 5.3 } }, { parallel: [1, 0, 0] }] } })
     expect(line).toHaveLength(1)
     expect(boss).toHaveLength(2)
 

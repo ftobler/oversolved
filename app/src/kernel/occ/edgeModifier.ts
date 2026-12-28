@@ -49,11 +49,12 @@ export type NewNames = ShapeNames
  * which edges are safe and how they are named (features/endFaceBlend.ts), this
  * adapter runs the cuts and folds their results into one outcome. It exists
  * because OCC's ChFi3d cannot consume a face it was not asked to blend, while a
- * straight edge between two planes is a prism that can simply be cut.
+ * blend with a constant cross-section can simply be cut.
  */
 export interface EdgeFallback {
-  // Whether this edge is safe, measured on the pre-modifier shape.
-  qualifies(oc: OccModule, scope: DisposeScope, shape: OccShape, edge: OccShape): boolean
+  // Whether this edge is safe, measured on the pre-modifier shape. `picks` is
+  // every edge the feature blends: one cut per edge cannot join two of them.
+  qualifies(oc: OccModule, scope: DisposeScope, shape: OccShape, edge: OccShape, picks: readonly OccShape[]): boolean
   // The cut for one edge on `shape`, carrying `names` (keyed to `shape`) onto
   // the result. The returned shape is untracked: the caller owns it.
   build(
@@ -75,7 +76,7 @@ export interface EdgeModifierResult {
    *  or `addEdge` threw). Indices, not geom hashes: only the caller knows which
    *  query produced each edge, and a hash cannot be matched back to one. */
   skippedEdgeIndices: number[]
-  /** Indices into the `edges` argument a fallback built after the maker refused
+  /** Indices into the `edges` argument the fallback cut after the maker refused
    *  them. Informational: the leaf names them in its note. */
   prismEdgeIndices: number[]
 }
@@ -651,7 +652,7 @@ function applyEdgeModifier(
       if (edge === undefined) continue
       let qualifies = false
       try {
-        qualifies = fallback.qualifies(oc, scope, shape, edge)
+        qualifies = fallback.qualifies(oc, scope, shape, edge, edges)
       } catch (e) {
         swallowUnlessTrap(e)
       }
@@ -689,7 +690,7 @@ function applyEdgeModifier(
     const rebuilt = rebuildWithout(isolateBroken())
     if (rebuilt === null) {
       // The maker accepts none of the picks. A refused edge the leaf's fallback
-      // qualifies still builds, as a prism cut on the pre-modifier body; the
+      // qualifies still builds, as a cut on the pre-modifier body; the
       // rest stay refused with the reason the maker gave. A maker that could not
       // even be constructed is an environment failure, not a geometric refusal,
       // so it is not handed to the fallback.
@@ -831,7 +832,7 @@ function applyEdgeModifier(
     outShape = cleaned.shape
   }
 
-  // A refused edge the maker isolated can still build as a prism cut on the
+  // A refused edge the maker isolated can still build as a cut on the
   // result. One at a time, because each cut reshapes the body the next one sees.
   const refused = skippedIdx.filter((i) => appliedIdx.includes(i))
   const retried = runFallback(outShape, outNames, outDiff, true, refused)
@@ -988,7 +989,7 @@ function chamferSpec(oc: OccModule, params: ChamferParams, fallback?: EdgeFallba
 }
 
 /** Apply a fillet to `edges` and track lineage (mirrors `apply_fillet_with_lineage`).
- *  `fallback` is the leaf's prism cut for edges the maker refuses (see EdgeFallback). */
+ *  `fallback` is the leaf's cut for edges the maker refuses (see EdgeFallback). */
 export function applyFilletWithLineage(
   oc: OccModule,
   scope: DisposeScope,
