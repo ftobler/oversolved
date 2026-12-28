@@ -925,6 +925,19 @@ describe('classifyLoops with a duplicated hole', () => {
   })
 })
 
+describe('classifyLoops with one circle traced twice', () => {
+  it('fills the circle instead of making it its own hole', () => {
+    // The seams differ, so one polygon samples slightly smaller than the other.
+    const whole = [arcEdge(0, 0, 2, 0, 360)]
+    const pieces = [arcEdge(0, 0, 2, 270, 180, true), arcEdge(0, 0, 2, 180, 270, true)]
+    for (const loops of [[whole, pieces], [pieces, whole]]) {
+      const groups = classifyLoops(loops)
+      expect(groups).toHaveLength(1)
+      expect(groups[0][1]).toEqual([])
+    }
+  })
+})
+
 describe('profileClusters', () => {
   const line = (id: string, x0: number, y0: number, x1: number, y1: number): LoopEdge => ({
     kind: 'line', id, start: [x0, y0], end: [x1, y1],

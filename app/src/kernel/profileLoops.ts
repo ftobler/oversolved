@@ -8,7 +8,7 @@
 // `geom-core/tests/fixtures/profile_loops.json` froze the TS behaviour when the
 // hand-off happened.
 
-import { JOINT_SNAP_TOL, TOL_LOOP_CLOSURE, TOL_SELECT_DIRECTION } from "./solverConstants"
+import { JOINT_SNAP_TOL, TOL_LOOP_CLOSURE, TOL_SELECT_DIRECTION, TOL_TOPOLOGY_MERGE } from "./solverConstants"
 import { arcSamplePoints, ellipseArcSamplePoints, loopContainment } from "@/wasm-kernel/profileLoops"
 import type { LoopEdge } from "@/wasm-kernel/profileLoops"
 
@@ -137,6 +137,61 @@ export function loopGeometryKey(loop: LoopEdge[]): string {
     .join(';')
 }
 
+/** One loop as drawn, reduced to what `sameLoop` compares. */
+export type LoopOutline = { kind: string; path: number[][]; sizes: number[] }[]
+
+/**
+ * The outline of a closed loop, without its direction and its start point.
+ *
+ * `loopGeometryKey` is exact on purpose and keeps both, so it only recognises a
+ * copy of a loop. Two references to one boundary can trace it opposite ways, and
+ * each snaps its joints to the vertices of its own areas, so their endpoints can
+ * sit up to TOL_TOPOLOGY_MERGE apart. `sameLoop` compares two outlines at that
+ * width; this half is separate so a caller with many loops builds each one once.
+ */
+export function loopOutline(loop: LoopEdge[]): LoopOutline {
+  return fuseCollinearRuns(loop).map((e) => {
+    const kind = String(e['kind'] ?? 'line')
+    const points = (...keys: string[]): number[][] => keys.map((k) => e[k]).filter(isPoint2)
+    const sizes = (...keys: string[]): number[] => keys.map((k) => Number(e[k] ?? 0))
+    if (kind === 'arc') {
+      const sweep = arcSweepDeg(
+        Number(e['angle_start_deg'] ?? 0), Number(e['angle_end_deg'] ?? 0), (e['ccw'] as boolean) ?? true,
+      )
+      // A whole circle has no start of its own: the seam is not part of its shape.
+      if (Math.abs(sweep) >= 360 - ARC_ANGLE_TOL_DEG) {
+        return { kind: 'circle', path: points('center'), sizes: sizes('radius') }
+      }
+      return { kind, path: [...points('start'), ...arcSamplePoints(e, 1), ...points('end')], sizes: [] }
+    }
+    if (kind === 'ellipse') return { kind, path: points('center'), sizes: sizes('a', 'b', 'theta') }
+    if (kind === 'ellipse_arc') {
+      const path = [...points('start'), ...ellipseArcSamplePoints(e, 1), ...points('end')]
+      return { kind, path, sizes: sizes('a', 'b', 'theta') }
+    }
+    if (kind === 'fit_spline') return { kind, path: (e['poles'] as number[][] | undefined) ?? [], sizes: [] }
+    return { kind, path: points('start', 'c1', 'c2', 'end'), sizes: [] }
+  })
+}
+
+/** Whether two outlines are the same closed curve, whichever way each was traced. */
+export function sameLoop(a: LoopOutline, b: LoopOutline): boolean {
+  if (a.length !== b.length) return false
+  const near = (p: number[], q: number[]): boolean =>
+    Math.hypot(p[0] - q[0], p[1] - q[1]) <= TOL_TOPOLOGY_MERGE
+  const free = [...b]
+  return a.every((e) => {
+    const at = free.findIndex((f) =>
+      e.kind === f.kind && e.path.length === f.path.length
+      && e.sizes.every((s, i) => Math.abs(s - f.sizes[i]) <= TOL_TOPOLOGY_MERGE)
+      && (e.path.every((p, i) => near(p, f.path[i]))
+        || e.path.every((p, i) => near(p, f.path[f.path.length - 1 - i]))))
+    if (at < 0) return false
+    free.splice(at, 1)
+    return true
+  })
+}
+
 /**
  * Group loops into (outer, holes) pairs for face construction by even/odd
  * containment depth: a loop enclosed by an even number of others is a filled
@@ -153,14 +208,22 @@ export function loopGeometryKey(loop: LoopEdge[]): string {
  * old sampler and became its hole (the extrude built the lens, not the
  * union). The coarse pass stays available through `loopContainment`'s own
  * default for the profile dump, which reports where the two disagree.
+ *
+ * A hole that is its own container's outline is dropped. Two sketches can draw
+ * one circle, once whole and once in arcs, and the sampled polygon of one then
+ * lies a hair inside the other: one filled disc, not a disc without a middle.
  */
 export function classifyLoops(loops: LoopEdge[][]): [LoopEdge[], LoopEdge[][]][] {
   if (loops.length === 0) return []
   if (loops.length === 1) return [[loops[0], []]]
 
   const { depth, container } = loopContainment(loops, CENTROID_ARC_SAMPLES)
-  return fillGroups(loops, depth, container).map(({ outer, holes }) =>
-    [loops[outer], dissolveAdjacentLoops(holes.map((i) => loops[i]))])
+  return fillGroups(loops, depth, container).map(({ outer, holes }) => {
+    if (holes.length === 0) return [loops[outer], []]
+    const outline = loopOutline(loops[outer])
+    const inside = holes.map((i) => loops[i]).filter((hole) => !sameLoop(loopOutline(hole), outline))
+    return [loops[outer], dissolveAdjacentLoops(inside)]
+  })
 }
 
 /**
@@ -199,6 +262,9 @@ export function fillGroups(
   return groups
 }
 
+/** Set on the edges of a loop that a profile reference of its own fills. */
+export const PICKED_FILL = 'picked_fill'
+
 /**
  * The loops that are a closed curve's interior with filled areas all around
  * it: a hole whose boundary touches its container, so the area builder cut it
@@ -220,11 +286,14 @@ export function fillGroups(
  * same depth. A disc with any side on the open plane (three mutually tangent
  * circles, a circle sitting in a notch) keeps its area, and a loop bounded by
  * two curves (a crossing, a venn lens) is a union region, not a hole.
+ *
+ * A disc the user picked as an area of its own is material, whatever surrounds
+ * it: `joinProfileReferences` marks it and it is never read as a hole here.
  */
 function enclosedCurveLoops(loops: LoopEdge[][], depth: number[]): Set<number> {
   const candidates = new Set<number>()
   loops.forEach((loop, i) => {
-    if (depth[i] % 2 === 1 || loop.length < 2) return
+    if (depth[i] % 2 === 1 || loop.length < 2 || loop[0][PICKED_FILL] === true) return
     const owner = loop[0]['id']
     if (typeof owner !== 'string' || !loop.every((e) => e['id'] === owner)) return
     if (loop.some((e) => edgeMatch(e) === null)) return

@@ -15,7 +15,7 @@ import { collectExtrudeLoops } from './faceProfile'
 import { samePlane, sketchToWorld2d, worldToSketch2d, axisOfPlaneRecord, lookupPlaneRecord, type PlaneLike } from './shared/planes'
 import { dot, sub as sub3 } from '@/utils/vec3'
 import { surfaceEntityIds } from './shared/partRef'
-import { openJointHint, profileAreaReport } from './shared/profileLoops'
+import { joinProfileReferences, openJointHint, profileAreaReport, type ProfileReferenceLoops } from './shared/profileLoops'
 import { applyPartOperation, type PartOperation } from './partOps'
 import { maxPrecision, sketchPrecision, type KernelPrecision } from '../precision'
 import { revolveFace, revolveProfileWithLineage, sketchLoopsToFace } from '../occ/prismLineage'
@@ -430,7 +430,7 @@ export function solveRevolve(
     )
   }
 
-  const allLoops: Dict[][] = []
+  const loopsByRef: ProfileReferenceLoops[] = []
   const cqFaces: OccShape[] = []
   let firstPt: PlaneLike | null = null
   let firstSketchId = ''
@@ -460,7 +460,7 @@ export function solveRevolve(
       cqFaces.push(resolved.face)
       if (firstFaceRef === '') firstFaceRef = sketchRef
     } else {
-      allLoops.push(...resolved.loops)
+      loopsByRef.push({ sketchId: resolved.sketchId, loops: resolved.loops })
       if (firstPt === null) {
         firstPt = resolved.plane
         firstSketchId = resolved.sketchId
@@ -503,6 +503,7 @@ export function solveRevolve(
     }
   }
 
+  const allLoops = joinProfileReferences(loopsByRef)
   if (profileErrors.length && cqFaces.length === 0 && allLoops.length === 0) {
     throw new Error(profileErrors.join('; '))
   }

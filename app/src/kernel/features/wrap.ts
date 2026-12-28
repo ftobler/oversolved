@@ -21,7 +21,7 @@ import { pickPhrase } from '@/utils/query/pickName'
 import { collectExtrudeLoops, resolveFaceSlashFace } from './faceProfile'
 import { samePlane, type PlaneLike } from './shared/planes'
 import { surfaceEntityIds } from './shared/partRef'
-import { openJointHint, profileAreaReport } from './shared/profileLoops'
+import { joinProfileReferences, openJointHint, profileAreaReport, type ProfileReferenceLoops } from './shared/profileLoops'
 import { applyPartOperation, type PartOperation } from './partOps'
 import { maxPrecision, sketchPrecision, type KernelPrecision } from '../precision'
 import { sweepLoopsWithLineage } from '../occ/prismLineage'
@@ -302,7 +302,7 @@ export function solveWrap(
   if (!OPERATIONS.includes(operation)) throw new Error(`wrap: unknown operation ${JSON.stringify(operation)}`)
   if (sketchRefs.length === 0) throw new NeedsPickError('wrap: requires a profile; pick a sketch or a sketch area')
 
-  const allLoops: Dict[][] = []
+  const loopsByRef: ProfileReferenceLoops[] = []
   let plane: PlaneLike | null = null
   let sketchId = ''
   let precision: KernelPrecision | null = null
@@ -324,7 +324,7 @@ export function solveWrap(
     if (resolved.face !== null) {
       throw new Error('wrap: a picked part face or edge cannot be wrapped; wrap a sketch profile')
     }
-    allLoops.push(...resolved.loops)
+    loopsByRef.push({ sketchId: resolved.sketchId, loops: resolved.loops })
     if (plane === null) {
       plane = resolved.plane
       sketchId = resolved.sketchId
@@ -350,6 +350,7 @@ export function solveWrap(
     }
     for (const surface of (topo.surfaces as Dict[]) ?? []) profileQueries.push(...surfaceEntityIds(surface))
   }
+  const allLoops = joinProfileReferences(loopsByRef)
   if (profileErrors.length && allLoops.length === 0) throw new Error(profileErrors.join('; '))
 
   const partId = 'body_' + featureId
