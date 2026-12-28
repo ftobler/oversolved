@@ -8,7 +8,7 @@
 // curves rather than pulled off the tessellation, so a hole's rim stays a circle
 // at any zoom while its face is still a facetted mesh.
 
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import type { PartRenderItem } from '@/components/Viewport/partUtils'
@@ -98,14 +98,13 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
   const zebra = useViewOptionsStore(s => s.zebra)
   const zebraStripes = useViewOptionsStore(s => s.zebra_stripes)
   const analysisMode = !showFaces ? 'none' : curvature ? 'curvature' : zebra ? 'zebra' : 'none'
-  const materialRef = useRef<THREE.MeshStandardMaterial>(null)
   const sectionActive = useSectionActive()
   // The part's own body colour (its part document, or its STEP file), picked
   // by the same rule the part editor uses: the selection colour wins over it.
   const surface = partSurfaceLook({ selected, color: item.color, finish: item.finish })
   const faceColor = surface.color
   const invalidate = useThree(s => s.invalidate)
-  usePartAnalysisMaterial(materialRef, {
+  const { attachMaterial } = usePartAnalysisMaterial({
     mode: analysisMode,
     mixVertexColor: false,
     baseColor: faceColor,
@@ -140,7 +139,7 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
           }}
         >
           <meshStandardMaterial
-            ref={materialRef}
+            ref={attachMaterial}
             {...assemblyPartMaterialProps(surface)}
             name={analysisMaterialName(analysisMode)}
             // The raycaster obeys the material side too. With a section on, the
@@ -169,6 +168,7 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
           color={faceColor}
           enabled
           band={capBand}
+          invalidate={invalidate}
         />
       )}
     </>

@@ -1010,7 +1010,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
 
         {/* Red where two bodies claim the same cut face. Follows Shading, like
             the caps it paints over. */}
-        {shading && <SectionOverlapCap />}
+        {shading && <SectionOverlapCap invalidate={requestRender} />}
 
         {/* Draggable editing arrow for the feature open in the editor panel. */}
         <FeatureHandles />
