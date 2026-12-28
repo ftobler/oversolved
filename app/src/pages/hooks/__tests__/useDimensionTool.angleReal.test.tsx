@@ -135,8 +135,11 @@ const text = (session: DrawingSession) => session.handle.dimensions()[0]?.text
 /** The middles of the four wedges and what each reads while it is free. */
 const WEDGES = [[172.5, '15°'], [352.5, '15°'], [82.5, '165°'], [262.5, '165°']] as const
 
-/** Drags the text over `points` and lets go there, or without having moved. */
-function drag({ session }: Setup, points: P[], seen: (at: P) => void = () => {}) {
+/** Drags the text over `points` and lets go there. A press that did not move, or
+ *  an Escape, ends the drag as not kept. */
+function drag(
+  { session }: Setup, points: P[], seen: (at: P) => void = () => {}, kept = points.length > 0,
+) {
   const { result, reject, unmount } = mount(session)
   const { id, text_at } = angle(session)
   const origin = session.handle.viewOrigin('v1')!
@@ -145,7 +148,7 @@ function drag({ session }: Setup, points: P[], seen: (at: P) => void = () => {})
     act(() => result.current.onDragMove(at, { alt: false, mmPerPx: 0.1 }))
     seen(at)
   }
-  act(() => result.current.onDragEnd(points.length > 0))
+  act(() => result.current.onDragEnd(kept))
   expect(reject).not.toHaveBeenCalled()
   unmount()
 }
@@ -213,6 +216,23 @@ describeReal('an angle dimension on the wedge (real OCC + doc-wasm)', () => {
     expect(session.history().undo).toHaveLength(undo + 1)
     session.handle.undo()
     expect(angle(session)).toEqual(before)
+  }, 60_000)
+
+  it('leaves text and rays as they were when Escape ends a drag', async () => {
+    const wedge = await setup()
+    const { session, about } = wedge
+    scripted(wedge)
+    const before = angle(session)
+    const hash = session.handle.hash()
+    const undo = session.history().undo.length
+    // The canvas answers Escape by ending the drag as one that never moved.
+    drag(wedge, [about(200), about(260)], () => expect(angle(session).rays).toHaveLength(2), false)
+    expect(angle(session)).toEqual(before)
+    expect(before.rays).toBeUndefined()
+    expect(session.handle.hash()).toBe(hash)
+    expect(session.history().undo).toHaveLength(undo)
+    expect(session.inPreview()).toBe(false)
+    expect(text(session)).toBe('15°')
   }, 60_000)
 
   it('writes the rays once per drag, and nothing for a press that does not move', async () => {
