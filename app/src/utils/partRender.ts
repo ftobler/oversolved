@@ -7,7 +7,7 @@
 //
 // The feature log still owns rollback (`isInActiveRange`), never visibility: a
 // body is shown or hidden by `part_style` alone (the Parts card eye).
-import type { Feature, PartFinish, PartResult, EdgeData } from '@/types/cad'
+import type { Feature, PartLook, PartResult, EdgeData } from '@/types/cad'
 
 export interface PartRenderItem {
   key: string
@@ -29,12 +29,9 @@ export interface PartRenderItem {
   // that draw over the swapped flat mesh. Absent on a folded body, which also
   // means the swap did not happen (the mesh is the folded one).
   flat?: import('@/kernel/sheet/flatMesh').FlatMeshPayload
-  // Assembly only: the body's colour from its part document; absent draws the
+  // Assembly only: how the body looks, from its part document; absent draws the
   // assembly default.
-  color?: string
-  // Assembly only: the body's surface finish from its part document; absent is
-  // smooth.
-  finish?: PartFinish | null
+  look?: PartLook
   visible: boolean
   // Ghost layer only: the edit being previewed consumes this body. Orthogonal to
   // `visible`, which is the user's own show/hide -- a doomed body the user hid
@@ -107,8 +104,7 @@ export function getPartsToRender(
       vertexQueries: body.vertex_queries,
       hiddenEdges: body.hidden_edges,
       hiddenVertices: body.hidden_vertices,
-      ...(body.display_color !== undefined && { color: body.display_color }),
-      ...(body.display_finish !== undefined && { finish: body.display_finish }),
+      ...(body.display_look !== undefined && { look: body.display_look }),
       // `part_style` is the body axis: no feature flag hides a body.
       visible: partVisible,
     })

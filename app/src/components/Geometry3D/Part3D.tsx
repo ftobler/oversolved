@@ -57,7 +57,7 @@ import { editReferencePartIds } from '@/components/editors/editReferences'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { topoFallbackQuery } from '@/utils/query/selectionId'
 import { buildEdgeMaterial } from '@/components/Geometry3D/edgeLineMaterial'
-import { partMaterialProps } from '@/components/Geometry3D/partMaterial'
+import { isTranslucent, partMaterialProps } from '@/components/Geometry3D/partMaterial'
 import { registerPartCallbacks } from '@/picking/partDispatchCallbacks'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { useMarkColor } from '@/components/Viewport/markColor'
@@ -537,7 +537,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
   // Shading row, and an effect keyed on transparency alone would leave every
   // remounted mesh out of the AO pre-pass. The identity follows the surface, so
   // a body that turns to glass while mounted is re-applied too.
-  const occluder = surface.transparency === 0 && surface.transmission === 0
+  const occluder = !isTranslucent(surface)
   const attachFaceMesh = useCallback((mesh: THREE.Mesh | null) => {
     if (!mesh) return
     applyAoOccluder(mesh.layers, occluder)
@@ -564,7 +564,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
       section: sectionActive,
       capturing: sectionCapturing,
     }),
-    transparent: surface.transparency > 0 || surface.transmission > 0,
+    transparent: !occluder,
   }, invalidate)
 
   // The section clips the body's faces and edges, not the reference geometry

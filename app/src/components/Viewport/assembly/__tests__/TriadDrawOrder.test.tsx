@@ -6,6 +6,9 @@
 // analysis mode) mints a newer material and paints over the triad, and when its
 // id lands between the triad's materials only part of the triad survives.
 //
+// A see-through part draws in a later pass than every opaque object, whatever
+// their render orders, so the triad has to be in the last pass itself.
+//
 // This test takes the render orders the triad actually draws with, builds the
 // same objects, and sorts them with three's own WebGLRenderList. It fails for
 // the "body material is newer" creation order before the fix.
@@ -37,6 +40,8 @@ vi.mock('@/components/Viewport/labelFont', () => ({
 }))
 
 import TriadGizmo from '@/components/Viewport/assembly/TriadGizmo'
+import { partSurfaceLook } from '@/components/Geometry3D/constants'
+import { assemblyPartMaterialProps } from '@/components/Geometry3D/partMaterial'
 
 interface PieceOrder {
   renderOrder: number
@@ -59,11 +64,13 @@ function collectOrders(): PieceOrder[] {
   }))
   for (const mesh of container.querySelectorAll('mesh')) {
     const material = mesh.querySelector('meshbasicmaterial')
-    // React drops a bare boolean attribute on an unknown element, so the plane
-    // quads are told apart by the opacity only they carry.
+    // React drops a bare boolean attribute on an unknown element, so read the
+    // props it keeps on the element instead.
+    const propsKey = Object.keys(material!).find(key => key.startsWith('__reactProps$'))!
+    const props = (material as unknown as Record<string, { transparent?: boolean }>)[propsKey]
     orders.push({
       renderOrder: Number(mesh.getAttribute('renderorder') ?? 0),
-      transparent: material?.hasAttribute('opacity') ?? false,
+      transparent: props.transparent === true,
       line: false,
     })
   }
@@ -99,15 +106,23 @@ function buildPiece(order: PieceOrder): Piece {
   return { object, material, geometry, transparent: order.transparent }
 }
 
+/** A body as the assembly draws it: solid, see-through or glass. */
+type BodyKind = 'opaque' | 'transparent' | 'glass'
+
+function buildBodyMaterial(kind: BodyKind): THREE.Material {
+  const look = { opaque: {}, transparent: { transparency: 0.5 }, glass: { transmission: 1 } }[kind]
+  return new THREE.MeshPhysicalMaterial(assemblyPartMaterialProps(partSurfaceLook(look)))
+}
+
 /**
- * Sort one body plus the triad's drawn pieces, with the body's material created
- * either before or after the triad's. The latter is what a body remount leaves
- * behind when the triad was already on screen.
+ * The frame's draw order of one body plus the triad's pieces, with the body's
+ * material created either before or after the triad's. The latter is what a body
+ * remount leaves behind when the triad was already on screen.
  */
-function sortedOpaque(orders: PieceOrder[], partMaterialLast: boolean) {
-  const olderPartMaterial = partMaterialLast ? null : new THREE.MeshStandardMaterial()
+function drawOrder(orders: PieceOrder[], kind: BodyKind, partMaterialLast: boolean) {
+  const olderPartMaterial = partMaterialLast ? null : buildBodyMaterial(kind)
   const pieces = orders.map(buildPiece)
-  const partMaterial = olderPartMaterial ?? new THREE.MeshStandardMaterial()
+  const partMaterial = olderPartMaterial ?? buildBodyMaterial(kind)
   const firstTriadId = Math.min(...pieces.map(p => materialId(p.material)))
   // Precondition: the tie-break follows the creation order this scenario means
   // to model, so the assertion below is about the sort, not about the clock.
@@ -116,12 +131,16 @@ function sortedOpaque(orders: PieceOrder[], partMaterialLast: boolean) {
   const part = new THREE.Mesh(new THREE.BoxGeometry(), partMaterial)
   part.renderOrder = 0
   const list = renderList()
-  list.push(part, part.geometry, partMaterial, 0, 10, null)
+  // The body is nearer than the triad inside it, which is the losing side of
+  // the back-to-front sort.
+  list.push(part, part.geometry, partMaterial, 0, 5, null)
   for (const piece of pieces) {
-    list.push(piece.object, piece.geometry, piece.material, 0, 5, null)
+    list.push(piece.object, piece.geometry, piece.material, 0, 10, null)
   }
   list.sort(undefined as never, undefined as never)
-  return { order: list.opaque.map(item => item.object), part, pieces }
+  // three draws the three passes in this order whatever a renderOrder says.
+  const order = [...list.opaque, ...list.transmissive, ...list.transparent].map(item => item.object)
+  return { order, part, pieces }
 }
 
 describe('triad draw order against the part', () => {
@@ -129,27 +148,15 @@ describe('triad draw order against the part', () => {
 
   beforeAll(() => { orders = collectOrders() })
 
-  it('draws every opaque triad piece after a part whose material is older', () => {
-    const { order, part, pieces } = sortedOpaque(orders, false)
-    for (const piece of pieces.filter(p => !p.transparent)) {
+  it.each([
+    ['opaque', false], ['opaque', true],
+    ['transparent', false], ['transparent', true],
+    ['glass', false], ['glass', true],
+  ] as [BodyKind, boolean][])('draws every triad piece after a %s part (part material newer: %s)', (kind, newer) => {
+    const { order, part, pieces } = drawOrder(orders, kind, newer)
+    expect(pieces.length).toBeGreaterThan(0)
+    for (const piece of pieces) {
       expect(order.indexOf(piece.object)).toBeGreaterThan(order.indexOf(part))
     }
-  })
-
-  it('draws every opaque triad piece after a part remounted with a newer material', () => {
-    const { order, part, pieces } = sortedOpaque(orders, true)
-    // Before the fix the triad sits at the default order too, so the newer body
-    // material sorts after it and paints the triad out.
-    for (const piece of pieces.filter(p => !p.transparent)) {
-      expect(order.indexOf(piece.object)).toBeGreaterThan(order.indexOf(part))
-    }
-  })
-
-  it('keeps the plane quads in the transparent pass, which draws after the part', () => {
-    const { order, pieces } = sortedOpaque(orders, true)
-    const transparent = pieces.filter(p => p.transparent)
-    expect(transparent.length).toBeGreaterThan(0)
-    // They are not in the opaque sort at all, so they cannot lose to the body.
-    for (const piece of transparent) expect(order).not.toContain(piece.object)
   })
 })

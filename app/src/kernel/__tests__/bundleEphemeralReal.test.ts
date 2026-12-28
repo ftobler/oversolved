@@ -253,12 +253,11 @@ describe.skipIf(!oc || !solveBytes)('ephemeral bundle builds (real OCC + Rust so
       expect(Object.keys(ephemeral.anchors).length, `${name} anchors`).toBeGreaterThan(4)
     }
 
-    // The fixtures really exercise the colour, finish and sheet fields.
+    // The fixtures really exercise the look and sheet fields.
     const inchRes = await handleBundleRequest(bundleReq('inch-check', 'h2', { ...inchDoc, id: 'inch-check' }), runEphemeralBuild)
     expect(inchRes.ok).toBe(true)
     if (inchRes.ok) {
-      expect(inchRes.payload.bodies[0].color).toBe('#336699')
-      expect(inchRes.payload.bodies[0].finish).toEqual({ kind: 'fdm', up: 'z' })
+      expect(inchRes.payload.bodies[0].look).toEqual({ color: '#336699', finish: { kind: 'fdm', up: 'z' } })
     }
     const sheetRes = await handleBundleRequest(bundleReq('sheet-check', 'h3', { ...sheetDoc, id: 'sheet-check' }), runEphemeralBuild)
     expect(sheetRes.ok).toBe(true)
@@ -272,7 +271,7 @@ describe.skipIf(!oc || !solveBytes)('ephemeral bundle builds (real OCC + Rust so
     )
     expect(importRes.ok).toBe(true)
     if (importRes.ok) {
-      expect(importRes.payload.bodies[0].color).toBe('#808080')
+      expect(importRes.payload.bodies[0].look).toEqual({ color: '#808080' })
     }
   }, 240_000)
 

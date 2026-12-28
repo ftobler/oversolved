@@ -24,7 +24,7 @@ import {
   RENDER_ORDER_DEFAULT,
   partSurfaceLook,
 } from '@/components/Geometry3D/constants'
-import { assemblyPartMaterialProps } from '@/components/Geometry3D/partMaterial'
+import { assemblyPartMaterialProps, isTranslucent } from '@/components/Geometry3D/partMaterial'
 import type { EdgeCurve } from '@/kernel/partBundle'
 import { buildCurveSegments } from '@/utils/edgeSampling'
 import type { Vec3 } from '@/utils/transform3d'
@@ -98,11 +98,13 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
   const zebra = useViewOptionsStore(s => s.zebra)
   const zebraStripes = useViewOptionsStore(s => s.zebra_stripes)
   const analysisMode = !showFaces ? 'none' : curvature ? 'curvature' : zebra ? 'zebra' : 'none'
-  const materialRef = useRef<THREE.MeshStandardMaterial>(null)
+  const materialRef = useRef<THREE.MeshPhysicalMaterial>(null)
   const sectionActive = useSectionActive()
-  // The part's own body colour (its part document, or its STEP file), picked
-  // by the same rule the part editor uses: the selection colour wins over it.
-  const surface = partSurfaceLook({ selected, color: item.color, finish: item.finish })
+  // The part's own look (its part document, or its STEP file's colour), read by
+  // the same rule the part editor uses: a selection takes over the colour and
+  // leaves the rest of the material.
+  const surface = partSurfaceLook({ selected, ...item.look })
+  const translucent = isTranslucent(surface)
   const faceColor = surface.color
   const invalidate = useThree(s => s.invalidate)
   usePartAnalysisMaterial(materialRef, {
@@ -115,7 +117,16 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
     threaded: threadAttributes !== null,
     finish: surface.finish,
     mmPerUnit: 1,
+    transparent: translucent,
   }, invalidate)
+
+  // three compiles "this material is opaque" into the program and does not look
+  // again when only `transparent` changes. The part editor gets its recompile
+  // from drawing both sides of a translucent body; one side needs it asked for,
+  // or a part that turns see-through while mounted would stay solid.
+  useEffect(() => {
+    if (materialRef.current) materialRef.current.needsUpdate = true
+  }, [translucent])
 
   return (
     <>
@@ -139,7 +150,7 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
             onGrab([e.point.x, e.point.y, e.point.z], e)
           }}
         >
-          <meshStandardMaterial
+          <meshPhysicalMaterial
             ref={materialRef}
             {...assemblyPartMaterialProps(surface)}
             name={analysisMaterialName(analysisMode)}
@@ -147,7 +158,8 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
             // visible kept surface can be the body's back face, so a plain
             // FrontSide material would make the part ungrabbable through the
             // cut. DoubleSide keeps the grab working; the opaque look is the
-            // same for a closed solid.
+            // same for a closed solid. A translucent part then shows its far
+            // walls too, as in the part editor.
             side={sectionActive ? THREE.DoubleSide : THREE.FrontSide}
             clippingPlanes={sectionActive ? getSectionClipPlaneList() : null}
           />

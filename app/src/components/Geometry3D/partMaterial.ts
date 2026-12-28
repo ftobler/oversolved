@@ -10,20 +10,25 @@ import type { PartSurfaceLook } from '@/components/Geometry3D/constants'
 // term. It lives here because the two surface recipes are its only consumers.
 export const ENV_MAP_INTENSITY = 0.0
 
-/** The part editor's surface material. `clippingPlanes` is null here because
- *  only the section decides it; a caller that has the section applies it. */
-export function partMaterialProps(surface: PartSurfaceLook): THREE.MeshPhysicalMaterialParameters {
-  // One look for every translucent part: a transparency value and a
-  // transmission value both take the sorted, premultiplied pass.
-  const blended = surface.transparency > 0 || surface.transmission > 0
+/** Whether a part lets what is behind it show. One look for every translucent
+ *  part: a transparency value and a transmission value both take the sorted,
+ *  blended pass. */
+export function isTranslucent(surface: Pick<PartSurfaceLook, 'transparency' | 'transmission'>): boolean {
+  return surface.transparency > 0 || surface.transmission > 0
+}
+
+/** What a look does to the material in both viewports. `clippingPlanes` is null
+ *  here because only the section decides it; a caller that has the section
+ *  applies it. */
+function surfaceMaterialProps(surface: PartSurfaceLook): THREE.MeshPhysicalMaterialParameters {
+  const blended = isTranslucent(surface)
   return {
-    color: 'white',
     roughness: surface.roughness,
     metalness: surface.metalness,
     transmission: surface.transmission,
     envMapIntensity: ENV_MAP_INTENSITY,
-    side: THREE.DoubleSide,
-    vertexColors: true,
+    // Push the surface back so an edge lying exactly on it draws crisp instead
+    // of z-fighting.
     polygonOffset: true,
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
@@ -37,21 +42,23 @@ export function partMaterialProps(surface: PartSurfaceLook): THREE.MeshPhysicalM
   }
 }
 
-/** The assembly part's surface material. The assembly has no vertex-colour
- *  highlight, so it keeps the plain opaque recipe and only the part's colour
- *  travels. */
-export function assemblyPartMaterialProps(surface: PartSurfaceLook): THREE.MeshStandardMaterialParameters {
+/** The part editor's surface material. Its colour rides on the vertices, where
+ *  the hover and selection highlight is painted. */
+export function partMaterialProps(surface: PartSurfaceLook): THREE.MeshPhysicalMaterialParameters {
   return {
+    ...surfaceMaterialProps(surface),
+    color: 'white',
+    vertexColors: true,
+    side: THREE.DoubleSide,
+  }
+}
+
+/** The assembly part's surface material. The assembly has no vertex-colour
+ *  highlight, so the part's colour is the material's own. */
+export function assemblyPartMaterialProps(surface: PartSurfaceLook): THREE.MeshPhysicalMaterialParameters {
+  return {
+    ...surfaceMaterialProps(surface),
     color: surface.color,
-    roughness: surface.roughness,
-    metalness: surface.metalness,
-    envMapIntensity: ENV_MAP_INTENSITY,
     side: THREE.FrontSide,
-    // Push the surface back so an edge lying exactly on it draws crisp
-    // instead of z-fighting, as the part editor's surface does.
-    polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
-    clippingPlanes: null,
   }
 }

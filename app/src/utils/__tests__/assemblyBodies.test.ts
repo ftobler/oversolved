@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { EdgeCurve, EntityAnchorIndex } from '@/kernel/partBundle'
-import type { MateAnchorDescriptor } from '@/types/cad'
+import type { MateAnchorDescriptor, PartLook } from '@/types/cad'
 import {
   toPartResults, toEdgeCurves, toEntityFacts, toThreadFaces, assemblyPartId,
   buildEntityMateRefs, buildEntityRevealRefs,
@@ -38,22 +38,17 @@ describe('toBodyResults', () => {
     expect(part.mesh!.faces).toEqual(mesh(5).indices)
   })
 
-  it('carries each body\'s part colour to the render item, and none when the bundle has none', () => {
-    const out = toPartResults({ h1: [{ ...mesh(0), color: '#808080' }, mesh(3)] })
-    expect(out[assemblyPartId('h1', 0)].display_color).toBe('#808080')
-    expect(out[assemblyPartId('h1', 1)]).not.toHaveProperty('display_color')
+  it('carries each body\'s look to the render item unchanged, and none when the bundle has none', () => {
+    const look: PartLook = {
+      color: '#808080', transparency: 0.5, metalness: 1, roughness: 0.2, transmission: 0.6,
+      finish: { kind: 'fdm', up: 'z' },
+    }
+    const out = toPartResults({ h1: [{ ...mesh(0), look }, mesh(3)] })
+    expect(out[assemblyPartId('h1', 0)].display_look).toEqual(look)
+    expect(out[assemblyPartId('h1', 1)]).not.toHaveProperty('display_look')
     const items = getPartsToRender(out, undefined, undefined, undefined)
-    expect(items.find(i => i.partId === assemblyPartId('h1', 0))?.color).toBe('#808080')
-    expect(items.find(i => i.partId === assemblyPartId('h1', 1))?.color).toBeUndefined()
-  })
-
-  it('carries each body\'s finish to the render item, and none when the bundle has none', () => {
-    const out = toPartResults({ h1: [{ ...mesh(0), finish: { kind: 'fdm' as const, up: 'z' as const } }, mesh(3)] })
-    expect(out[assemblyPartId('h1', 0)].display_finish).toEqual({ kind: 'fdm', up: 'z' })
-    expect(out[assemblyPartId('h1', 1)]).not.toHaveProperty('display_finish')
-    const items = getPartsToRender(out, undefined, undefined, undefined)
-    expect(items.find(i => i.partId === assemblyPartId('h1', 0))?.finish).toEqual({ kind: 'fdm', up: 'z' })
-    expect(items.find(i => i.partId === assemblyPartId('h1', 1))?.finish).toBeUndefined()
+    expect(items.find(i => i.partId === assemblyPartId('h1', 0))?.look).toEqual(look)
+    expect(items.find(i => i.partId === assemblyPartId('h1', 1))).not.toHaveProperty('look')
   })
 
   it('numbers multiple bodies of one part instance distinctly', () => {
