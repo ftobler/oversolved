@@ -23,7 +23,7 @@ import { setRelayHandlers, clearRelayHandlers, solveAssemblyViaWorker, cancelAss
 import { buildBundleViaWorker } from '@/kernel/worker/solverClient'
 import { fileIdsMissingFromWorker } from '@/kernel/worker/workerFiles'
 import { getFileRegistry } from '@/persistence/fileRegistry'
-import { workspaceStoreRevision } from '@/workspace/storeEvents'
+import { ownWorkspaceStoreRevision, workspaceStoreRevision } from '@/workspace/storeEvents'
 import { partSpecs, mateSpecs } from '@/utils/assemblySolveInput'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { extractErrorMessage } from '@/kernel/errors'
@@ -50,6 +50,11 @@ const BENIGN_ASSEMBLY_FAILURES = new Set([
   'solver worker crashed',
   'solver worker crashed (backoff)',
 ])
+
+// A worker that died or was given up on, as the whole solve's failure or as one
+// part's. A user cancel is not one of these: it must not come back by itself.
+const lostWorker = (reason: string | undefined): boolean =>
+  reason !== undefined && /worker crashed|timed out/.test(reason)
 
 // A live drag tick carries the per-mate and per-part marks only. Withholding the
 // overall verdict (and its error) keeps a per-frame overconstrained from
@@ -119,6 +124,16 @@ export async function currentHashes(doc: AssemblyDoc): Promise<Record<string, st
   return (await currentWorkspaceIndex(doc)).hashes
 }
 
+// The content of every document the assembly reaches, as one comparable mark per
+// id, or null when the workspace could not be read. The entry's own content hash
+// rides beside the bundle key, because a document with an unresolvable reference
+// has no key and an edit to it would otherwise compare equal.
+function contentMarks(doc: AssemblyDoc, index: WorkspaceSolveIndex): ReadonlyMap<string, string> | null {
+  if (index.docIds.length === 0 && partInstances(doc).length > 0) return null
+  const own = new Map(index.entries.map(entry => [entry.id, entry.contentHash]))
+  return new Map(index.docIds.map(id => [id, `${index.hashes[id] ?? ''}|${own.get(id) ?? ''}`]))
+}
+
 export function useAssemblySolve(
   uuid: string,
   doc: AssemblyDoc | null,
@@ -162,8 +177,14 @@ export function useAssemblySolve(
   // The hash map from the last solve, with the key it was computed for. A live
   // drag tick reuses it only while the key still matches: no part is edited
   // mid-drag (applyUndoRedo clears the drag), and re-listing entries per tick is
-  // the exact cost this cache avoids.
+  // the exact cost this cache avoids. Keyed on this tab's own writes: a change
+  // from another tab found mid-drag must not rebuild parts under the pointer,
+  // and the full solve it asks for runs when the drag ends.
   const lastHashes = useRef<{ key: string; index: WorkspaceSolveIndex } | null>(null)
+  // The content the last full solve read, which referencesChanged compares with.
+  // Null until one has read any; null marks are content nobody knows, because the
+  // read failed or a worker was lost over it, and the next store move solves.
+  const solvedContent = useRef<{ marks: ReadonlyMap<string, string> | null } | null>(null)
   // One LRU for this editor's rigid sub-assemblies. A remount gets a fresh one
   // so a long-lived tab does not accumulate every assembly it ever opened.
   const compositeMemoRef = useRef(createCompositeMemo())
@@ -316,6 +337,7 @@ export function useAssemblySolve(
       // so a doc swap or a mid-burst edit invalidates rather than feeding stale
       // keys into the bundle cache.
       const key = hashCacheKey(uuid, workspaceStoreRevision())
+      const liveKey = hashCacheKey(uuid, ownWorkspaceStoreRevision())
       // A rebuild sends an empty hash map: every part misses the bundle cache and
       // cold-rebuilds from its current document. Only the run the rebuild's own
       // request produced may consume the flag. A run the rebuild superseded is
@@ -333,18 +355,28 @@ export function useAssemblySolve(
         // yet, so it fetches one once; without it a sub-assembly would be
         // classified as a part and fail red on the user's first action.
         burstHashes.current = null
-        index = lastHashes.current
-          ? { hashes: {}, docIds: lastHashes.current.index.docIds, entries: lastHashes.current.index.entries }
-          : { ...(await currentWorkspaceIndex(current)), hashes: {} }
+        if (lastHashes.current) {
+          index = { hashes: {}, docIds: lastHashes.current.index.docIds, entries: lastHashes.current.index.entries }
+          // This run reads no hashes, so the solve before it still says what
+          // content is on screen.
+          solvedContent.current ??= { marks: null }
+        } else {
+          const read = await currentWorkspaceIndex(current)
+          solvedContent.current = { marks: contentMarks(current, read) }
+          index = { ...read, hashes: {} }
+        }
         lastHashes.current = null
-      } else if (live && lastHashes.current?.key === key) {
+      } else if (live && lastHashes.current?.key === liveKey) {
         index = lastHashes.current.index
       } else {
         if (!burstHashes.current || burstHashes.current.key !== key) {
           burstHashes.current = { key, index: await currentWorkspaceIndex(current) }
         }
         index = burstHashes.current.index
-        lastHashes.current = { key, index }
+        lastHashes.current = { key: liveKey, index }
+        // Recorded as soon as it is read, not when the solve lands: a change
+        // found while this solve runs is compared with what it is working from.
+        if (!live) solvedContent.current = { marks: contentMarks(current, index) }
       }
       const hashes = index.hashes
       // Resolve every rigid sub-assembly before the parent. The child solve is
@@ -457,6 +489,11 @@ export function useAssemblySolve(
 
       fullPending.current = false
       fullOwed.current = false
+      // Only a store move retries, and a solve moves no store, so a part that
+      // crashes the worker every time cannot loop.
+      if (Object.values(res.payload.status?.parts ?? {}).some(part => lostWorker(part.error))) {
+        solvedContent.current = { marks: null }
+      }
       const localAnchors = buildAnchorTable(res.payload.localAnchors)
       useAssemblyStore.getState().setSolveResult({
         transforms: res.payload.transforms,
@@ -503,6 +540,7 @@ export function useAssemblySolve(
       if (!live) {
         fullPending.current = false
         fullOwed.current = false
+        if (lostWorker(reason)) solvedContent.current = { marks: null }
       }
       if (!live && !BENIGN_ASSEMBLY_FAILURES.has(reason)) {
         useAssemblyStore.setState({
@@ -560,6 +598,26 @@ export function useAssemblySolve(
     requestSolve()
   }, [requestSolve])
 
+  // Whether a referenced document holds other content than the last full solve
+  // read, at any depth. Null when the workspace could not be read. Only
+  // documents both reads reached are compared: a part the user inserted or
+  // removed since has asked for its own solve.
+  const referencesChanged = useCallback(async (): Promise<boolean | null> => {
+    const current = docRef.current
+    if (!current || !solvedContent.current) return false
+    const marks = contentMarks(current, await currentWorkspaceIndex(current))
+    if (!marks) return null
+    // Read after the wait: a solve that started meanwhile may have seen the change.
+    const solved = solvedContent.current
+    if (!solved) return false
+    if (!solved.marks) return true
+    for (const [id, mark] of marks) {
+      const before = solved.marks.get(id)
+      if (before !== undefined && before !== mark) return true
+    }
+    return false
+  }, [])
+
   useEffect(() => {
     // A uuid change drives a different assembly now (the editor remounts keyed
     // by uuid, but a rerender can race the remount): bump the version so any
@@ -573,6 +631,7 @@ export function useAssemblySolve(
       fullPending.current = solveToken !== 0
       fullOwed.current = false
       burstHashes.current = null
+      solvedContent.current = null
       // A rebuild asked for before the switch belonged to the old assembly's
       // bundles; the new one must not inherit the cold path.
       coldNext.current = false
@@ -635,5 +694,5 @@ export function useAssemblySolve(
     }
   }, [])
 
-  return { requestSolve, rebuild }
+  return { requestSolve, rebuild, referencesChanged }
 }

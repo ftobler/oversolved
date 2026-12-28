@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAssemblyDoc } from '@/hooks/useAssemblyDoc'
 import { errorMessage } from '@/utils/core/errorMessage'
 import { useAssemblySolve } from '@/hooks/useAssemblySolve'
+import { useAssemblyWorkspaceFollow } from '@/hooks/useAssemblyWorkspaceFollow'
 import { capturePreview } from '@/persistence/previewStore/capture'
 import { useAssemblyUndoRedo } from '@/hooks/useAssemblyUndoRedo'
 import { useAssemblyClipboard } from '@/hooks/useAssemblyClipboard'
@@ -144,7 +145,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       void capturePreview(viewportRef.current?.captureScreenshotForSaving, workspaceId, uuid)
     })
   }, [uuid, workspaceId])
-  const { requestSolve, rebuild } = useAssemblySolve(uuid, doc, { onFirstSolve: handleFirstSolve })
+  const { requestSolve, rebuild, referencesChanged } = useAssemblySolve(uuid, doc, { onFirstSolve: handleFirstSolve })
   const {
     commitSession,
     cancelSession,
@@ -258,7 +259,8 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   }, [])
 
   // The list is a view, not the document: refresh it on mount, when the picker
-  // opens, when the instance editor opens, and after a STEP import, so a part
+  // opens, when the instance editor opens, after a STEP import, and whenever the
+  // workspace revision moves (useAssemblyWorkspaceFollow), so a part
   // or assembly added or deleted in another tab is pickable (or gone) without
   // reopening the assembly. The picker reads the same list, so its tiles and
   // the add_part guard learn about that part together.
@@ -310,6 +312,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     refreshPartList(() => cancelled)
     return () => { cancelled = true }
   }, [refreshPartList])
+  useAssemblyWorkspaceFollow(refreshPartList, referencesChanged)
 
   // The stored graph does not yet know about the open document's own unsaved
   // instances, and the open document is exactly the host a new placement is

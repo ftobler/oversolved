@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useUnsavedChangesStore, confirmDiscardUnsavedChanges, hashSavedText, reconcileDirtyAfterRewind } from '@/stores/unsavedChangesStore'
 import { IdbWorkspaceStore, getWorkspaceStore, type OpenWorkspace } from '@/workspace/store'
 import { createTree, emptyManifest } from '@/workspace'
+import { bumpWorkspaceStoreRevision } from '@/workspace/storeEvents'
 import { resetWorkspaceIdb } from '@/workspace/__tests__/idbHarness'
 
 describe('confirmDiscardUnsavedChanges', () => {
@@ -200,6 +201,24 @@ describe('workspace-scoped dirty', () => {
 
     useUnsavedChangesStore.getState().setWorkspace(null)
   })
+
+  // The workspace row says "saved" for what the other tab stored, and "ahead" for
+  // what it is still storing. Neither is about the document open here.
+  it.each([[true, false], [false, true]])(
+    'a write from another tab leaves the flag at %s while the working copy is ahead: %s', async (flag, ahead) => {
+      const store = new IdbWorkspaceStore()
+      const { workspace } = await store.create('Doc', { docKind: 'part' })
+      if (ahead) await store.writeEntry(workspace, { id: workspace, kind: 'document', name: 'Doc', docKind: 'part', text: 'kind: part\n# edit\n' })
+      useUnsavedChangesStore.setState({ workspace, dirty: flag })
+      const open = vi.spyOn(getWorkspaceStore(), 'open')
+
+      bumpWorkspaceStoreRevision('foreign')
+      expect(open).not.toHaveBeenCalled()
+      open.mockRestore()
+
+      expect(useUnsavedChangesStore.getState().dirty).toBe(flag)
+      useUnsavedChangesStore.getState().setWorkspace(null)
+    })
 
   // A save fires two refreshes and the one that started first can resolve last.
   // The token guard is what stops the stale one from writing its `ahead` back
