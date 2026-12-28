@@ -18,6 +18,7 @@ import { dispatchSketchClick } from './dispatchSketchClick'
 import { takeDrawToolClickConsumed } from './drawToolClickGuard'
 import { takeBandClickConsumed } from './bandClickGuard'
 import { notePressHit } from './pressHit'
+import { publishTilePointPort } from './tilePointRoute'
 import { createHandleGestureOwner } from './handleGestureOwner'
 import type { PointerClaims } from '@/viewport/pointerClaim'
 import { missClearsNormalSelection } from '@/components/Viewport/emptyClickClear'
@@ -823,8 +824,20 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       if (typeof e.pointerId === 'number') pointerClaims?.release(e.pointerId)
     }
 
+    let unpublishTilePort = () => {}
     const attach = (c: HTMLCanvasElement) => {
       attached = c
+      // The constraint tiles ask the click's own resolve who owns a pixel they
+      // cover, so a tile and the canvas cannot disagree about it.
+      unpublishTilePort = publishTilePointPort({
+        canvas: c,
+        pointAt: e => {
+          const pipeline = getLivePipeline()
+          if (!pipeline || pipeline.isDirty()) return null
+          return resolveSync(e, c)?.layer === SKETCH_VERTEX_LAYER_NAME
+        },
+        clearHover,
+      })
       c.addEventListener('pointermove', onPointerMove)
       c.addEventListener('pointerdown', onPointerDown)
       c.addEventListener('pointerup', onPointerUpRelease)
@@ -853,6 +866,7 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
 
     return () => {
       if (raf) cancelAnimationFrame(raf)
+      unpublishTilePort()
       unsubStoreHover()
       unsubSectionPicking()
       // Also bumps hoverEpoch, so a readback launched just before unmount

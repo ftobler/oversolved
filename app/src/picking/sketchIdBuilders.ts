@@ -3,6 +3,7 @@ import type { Sketch, LineSegment, Circle, Arc, PointEntity, Ellipse, Spline, Fi
 import { getEntityKind } from '@/types/cad'
 import { sampleArcCCW, sampleEllipse, sampleBezier, ellipseAxisPoints, ELLIPSE_AXIS_KEYS } from '@/utils/geometry/sketchHelpers'
 import { fitSplinePolyline } from '@/utils/geometry/fitSpline'
+import { coincidentVertexStandIns, suppressedCoincidentVertexIds } from '@/utils/geometry/dragLogic'
 
 // Pure builders that turn a sketch + plane matrix into the segment/vertex
 // buffers the sketchEntity / sketchVertex ID layers consume. Lives outside the
@@ -157,4 +158,29 @@ export function buildSketchVertices(
   }
 
   return { vertices, vertexQueries }
+}
+
+export interface SketchJointMarks {
+  // Vertex ids hidden behind the one mark of their joint.
+  suppressed: Set<string>
+  // Per drawn mark, the hover keys of the partners it stands in for.
+  standIns: Map<string, string[]>
+}
+
+/**
+ * Which vertex marks each coincident joint of the shown sketch. Drawing
+ * (EntityLines) and pick registration both take the choice from here, and it is
+ * made among the vertices `buildSketchVertices` really produces, so the marked
+ * vertex always exists and is always pickable.
+ */
+export function sketchJointMarks(
+  constraints: ReadonlyArray<{ kind?: string; a?: unknown; b?: unknown }>,
+  featureId: string,
+  sketch: Sketch,
+): SketchJointMarks {
+  const present = new Set(buildSketchVertices(featureId, sketch, new THREE.Matrix4()).vertexQueries)
+  return {
+    suppressed: suppressedCoincidentVertexIds(constraints, featureId, present),
+    standIns: coincidentVertexStandIns(constraints, featureId, present),
+  }
 }

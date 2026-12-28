@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useSyncExternalStore } from 'react'
 import { useIdPipeline } from '@/picking'
 import { RENDER_ORDER_ID_DEBUG } from '@/utils/core/partColors'
+import IdDebugPointMarks from './IdDebugPointMarks'
 import { buildOverlayMaterial, updateOverlayTexture } from './IdDebugOverlayMaterial'
 
 /**
@@ -46,17 +47,20 @@ export default function IdDebugOverlay() {
   // The quad lives in NDC: vertices already span [-1, 1] so the vertex
   // shader can pass them straight through without a camera transform.
   return (
-    <mesh frustumCulled={false} renderOrder={RENDER_ORDER_ID_DEBUG} material={material} raycast={() => undefined}>
-      <bufferGeometry>
-        <bufferAttribute
-          attach="attributes-position"
-          args={[new Float32Array([
-            -1, -1, 0,
-             3, -1, 0,
-            -1,  3, 0,
-          ]), 3]}
-        />
-      </bufferGeometry>
-    </mesh>
+    <>
+      <mesh frustumCulled={false} renderOrder={RENDER_ORDER_ID_DEBUG} material={material} raycast={() => undefined}>
+        <bufferGeometry>
+          <bufferAttribute
+            attach="attributes-position"
+            args={[new Float32Array([
+              -1, -1, 0,
+               3, -1, 0,
+              -1,  3, 0,
+            ]), 3]}
+          />
+        </bufferGeometry>
+      </mesh>
+      <IdDebugPointMarks />
+    </>
   )
 }

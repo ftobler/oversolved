@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { Line } from '@react-three/drei'
 import type { Sketch, Entity, LineSegment, Circle, Arc, PointEntity, Ellipse, Spline, FitSpline, PartConstraint } from '@/types/cad'
-import { coincidentVertexStandIns, suppressedCoincidentVertexIds } from '@/utils/geometry/dragLogic'
+import { sketchJointMarks } from '@/picking/sketchIdBuilders'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { sampleArc, sampleArcCCW, sampleEllipse, sampleBezier, ellipseAxisPoints, ELLIPSE_AXIS_KEYS, pointTo3D, allFinite } from '@/utils/geometry/sketchHelpers'
 import { DashedLine } from '@/components/Geometry3D/dimensions'
@@ -201,15 +201,11 @@ export function EntityLines({ sketch, featureId, color, lineWidth = 1, isEditing
   // Coincident-bonded partners collapse to one drawn handle. Constraint-backed
   // only: points that merely overlap stay separate. Pick registration hides the
   // same ids so selection/hover lands on the surviving leader.
-  const suppressedVertexIds = useMemo(
-    () => suppressedCoincidentVertexIds(constraints ?? [], featureId),
-    [constraints, featureId],
-  )
   // The drawn leader answers a constraint hover for every partner it hides,
   // so a dimension naming the hidden corner still lights the visible dot.
-  const vertexStandIns = useMemo(
-    () => coincidentVertexStandIns(constraints ?? [], featureId),
-    [constraints, featureId],
+  const { suppressed: suppressedVertexIds, standIns: vertexStandIns } = useMemo(
+    () => sketchJointMarks(constraints ?? [], featureId, sketch),
+    [constraints, featureId, sketch],
   )
   return (
     <>

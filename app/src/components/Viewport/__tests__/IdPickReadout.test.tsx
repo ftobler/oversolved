@@ -3,6 +3,7 @@ import { render, act, cleanup } from '@testing-library/react'
 import type * as THREE from 'three'
 import IdPickReadout from '../IdPickReadout'
 import { PART_EDITOR_CONSUMED_LAYERS } from '../idDispatch/useIdBufferPointerDispatch'
+import { CONSTRAINT_TILE_ATTRIBUTE, createTilePointRoute, publishTilePointPort } from '../idDispatch/tilePointRoute'
 import { DIMENSION_LABEL_LAYER_NAME } from '@/picking/layerNames'
 
 import { useEditorState } from '@/hooks/useEditorState'
@@ -182,5 +183,52 @@ describe('IdPickReadout', () => {
 
     expect(container.textContent).toContain('dirty: true')
     expect(container.textContent).toContain('latched: none')
+  })
+
+  describe('over a constraint tile', () => {
+    const lineHit = { id: 7, entityKey: 'entity:S1:l1', layer: 'sketchEntity', distancePx: 1 }
+    let tile: HTMLElement
+
+    beforeEach(() => {
+      tile = document.createElement('div')
+      tile.setAttribute(CONSTRAINT_TILE_ATTRIBUTE, '')
+      tile.setAttribute('aria-label', 'Midpoint')
+      document.body.append(tile)
+    })
+    afterEach(() => { tile.remove() })
+
+    it('names the tile that takes the click, then the hits below it', () => {
+      live.pipeline = makePipeline(false, [lineHit])
+      const { container, getByText } = render(<IdPickReadout glRef={{ current: gl as unknown as THREE.WebGLRenderer }} />)
+      act(() => { tile.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })) })
+
+      expect(getByText('tile on top: Midpoint')).toBeInTheDocument()
+      expect(container.textContent).toContain('#7 sketchEntity')
+      expect(container.textContent).not.toContain('> #7')  // the click does not take it
+    })
+
+    it('says so when the point below wins', () => {
+      live.pipeline = makePipeline(false, [{ ...lineHit, layer: 'sketchVertex' }])
+      const { container, getByText } = render(<IdPickReadout glRef={{ current: gl as unknown as THREE.WebGLRenderer }} />)
+      const unpublish = publishTilePointPort({ canvas, pointAt: () => true, clearHover: () => {} })
+      const route = createTilePointRoute()
+      tile.addEventListener('pointermove', e => {
+        if (route.route(e as MouseEvent) === 'point') e.stopPropagation()
+      })
+      act(() => { tile.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })) })
+      unpublish()
+
+      expect(getByText('sketch point wins over tile: Midpoint')).toBeInTheDocument()
+      expect(container.textContent).toContain('> #7 sketchVertex')
+    })
+
+    it('drops the tile line back on the canvas', () => {
+      live.pipeline = makePipeline(false, [])
+      vi.stubGlobal('requestAnimationFrame', vi.fn(() => 0))
+      const { queryByText } = render(<IdPickReadout glRef={{ current: gl as unknown as THREE.WebGLRenderer }} />)
+      act(() => { tile.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })) })
+      move(20, 20)
+      expect(queryByText(/Midpoint/)).toBeNull()
+    })
   })
 })

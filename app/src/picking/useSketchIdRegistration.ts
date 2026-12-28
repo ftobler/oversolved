@@ -3,14 +3,12 @@ import * as THREE from 'three'
 import { useIdPipeline } from './IdPipelineContext'
 import type { Sketch, PlaneTransform, PartConstraint, Topology } from '@/types/cad'
 import { planeTransformKey } from './planeTransformKey'
-import { suppressedCoincidentVertexIds } from '@/utils/geometry/dragLogic'
 import { inferredContactCandidates } from '@/utils/geometry/snapDetection'
 import { buildPlaneMatrix } from './idRegistrationUtils'
-import { buildSketchSegments, buildSketchVertices } from './sketchIdBuilders'
+import { buildSketchSegments, buildSketchVertices, sketchJointMarks } from './sketchIdBuilders'
 import { SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME } from './layerNames'
 import { pointPickables, polylinePickables } from './probeMarks'
 import { clearProbeSource, probeSourceKeys, replaceProbeSource } from './sceneProbeStore'
-import { isDevBuild } from '@/kernel/isDevBuild'
 
 
 /**
@@ -57,10 +55,10 @@ export function useSketchIdRegistration(params: {
   const planeKey = useMemo(() => planeTransformKey(planeTransform), [planeTransform])
 
   // Constraint-backed coincident clusters: hide partner vertices so pick matches
-  // the deduped render. Keyed off the constraints object identity.
+  // the deduped render.
   const suppressed = useMemo(
-    () => suppressedCoincidentVertexIds(constraints ?? [], featureId),
-    [constraints, featureId],
+    () => sketchJointMarks(constraints ?? [], featureId, sketch ?? {}).suppressed,
+    [constraints, featureId, sketch],
   )
 
   useEffect(() => {
@@ -125,7 +123,9 @@ export function useSketchIdRegistration(params: {
           edgeQueries: seg.edgeQueries,
         })
       } catch (err) {
-        if (isDevBuild()) console.warn('Sketch entity ID registration failed; continuing without it', { featureId, err })
+        // Reported in every build: the drawn sketch cannot be picked now, and
+        // nothing else says why.
+        console.warn('Sketch entity ID registration failed; continuing without it', { featureId, err })
       }
     }
     if (vtx.vertices.length > 0) {
@@ -136,7 +136,7 @@ export function useSketchIdRegistration(params: {
           vertexQueries: vtx.vertexQueries,
         })
       } catch (err) {
-        if (isDevBuild()) console.warn('Sketch vertex ID registration failed; continuing without it', { featureId, err })
+        console.warn('Sketch vertex ID registration failed; continuing without it', { featureId, err })
       }
     }
     pipeline.markDirty()

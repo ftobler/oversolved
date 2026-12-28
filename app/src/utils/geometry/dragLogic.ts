@@ -180,13 +180,18 @@ export function dragSnapSkips(
  *  a `coincident` constraint (transitively) bonds them, never because they
  *  happen to overlap in space. Drop the constraint and both points come back as
  *  separate handles. Refs to non-local points (e.g. `@builtin_origin`) are
- *  ignored, so a point pinned to the origin keeps its own dot. */
+ *  ignored, so a point pinned to the origin keeps its own dot.
+ *
+ *  `present` is the vertex ids the shown sketch has. A constraint can name a
+ *  point the sketch lacks, and such a point cannot stand in for a joint: the
+ *  leader is the smallest id among the present ones. */
 export function suppressedCoincidentVertexIds(
   constraints: ReadonlyArray<{ kind?: string; a?: unknown; b?: unknown }>,
   featureId: string,
+  present?: ReadonlySet<string>,
 ): Set<string> {
   const suppressed = new Set<string>()
-  for (const members of coincidentClusters(constraints, featureId).values()) {
+  for (const members of coincidentClusters(constraints, featureId, present).values()) {
     for (const m of members.slice(1)) suppressed.add(m.id)
   }
   return suppressed
@@ -201,9 +206,10 @@ export function suppressedCoincidentVertexIds(
 export function coincidentVertexStandIns(
   constraints: ReadonlyArray<{ kind?: string; a?: unknown; b?: unknown }>,
   featureId: string,
+  present?: ReadonlySet<string>,
 ): Map<string, string[]> {
   const standIns = new Map<string, string[]>()
-  for (const [leader, members] of coincidentClusters(constraints, featureId)) {
+  for (const [leader, members] of coincidentClusters(constraints, featureId, present)) {
     standIns.set(leader, members.slice(1).flatMap(m => m.vertexKey === 'xy'
       ? [`${m.entityId}:xy`, m.entityId]
       : [`${m.entityId}:${m.vertexKey}`]))
@@ -213,10 +219,11 @@ export function coincidentVertexStandIns(
 
 /** Coincident-bonded vertex clusters keyed by their leader's composite id, the
  *  leader first in each member list. Only vertices a coincident row names
- *  appear. */
+ *  appear. With `present`, a present vertex leads wherever the cluster has one. */
 function coincidentClusters(
   constraints: ReadonlyArray<{ kind?: string; a?: unknown; b?: unknown }>,
   featureId: string,
+  present?: ReadonlySet<string>,
 ): Map<string, { id: string; entityId: string; vertexKey: string }[]> {
   // Union-find over composite ids; the root is kept as the smallest id so the
   // leader is stable regardless of constraint order.
@@ -250,11 +257,21 @@ function coincidentClusters(
     refs.set(ib, pb)
     union(ia, ib)
   }
-  const clusters = new Map<string, { id: string; entityId: string; vertexKey: string }[]>()
+  const byRoot = new Map<string, string[]>()
   for (const id of parent.keys()) {
     const root = find(id)
-    if (!clusters.has(root)) clusters.set(root, [{ id: root, ...refs.get(root)! }])
-    if (id !== root) clusters.get(root)!.push({ id, ...refs.get(id)! })
+    const ids = byRoot.get(root)
+    if (ids) ids.push(id)
+    else byRoot.set(root, [id])
+  }
+  const clusters = new Map<string, { id: string; entityId: string; vertexKey: string }[]>()
+  for (const [root, ids] of byRoot) {
+    let leader = root
+    if (present && !present.has(root)) {
+      leader = ids.reduce((best, id) => present.has(id) && (best === root || id < best) ? id : best, root)
+    }
+    const ordered = [leader, ...ids.filter(id => id !== leader)]
+    clusters.set(leader, ordered.map(id => ({ id, ...refs.get(id)! })))
   }
   return clusters
 }
