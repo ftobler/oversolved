@@ -1056,6 +1056,11 @@
           "description": "A linear dimension's model direction, as a vector or a name.",
           "type": "string",
           "const": "along"
+        },
+        {
+          "description": "The model directions of an angle's two rays, the one on `a` first. They\nhold its value wherever the text goes; `null` lets the text pick the\nwedge again, as an angle without them does.",
+          "type": "string",
+          "const": "rays"
         }
       ]
     },
@@ -1081,6 +1086,20 @@
           },
           "minItems": 3,
           "maxItems": 3
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "minItems": 2,
+          "maxItems": 2
         },
         {
           "$ref": "#/$defs/Tolerance"
@@ -2257,7 +2276,7 @@
     },
     {
       "type": "set_dimension_field",
-      "description": "Set one dimension field: its text, precision, tolerance, kind, space or\nlinear direction.",
+      "description": "Set one dimension field: its text, precision, tolerance, kind, space,\nlinear direction or an angle's rays. A new angle has no rays, so its\nvalue follows its text from wedge to wedge until they are set.",
       "schema": {
         "type": "object",
         "properties": {

@@ -30,6 +30,7 @@ struct DimensionIdentity {
     frame: ViewFrame,
     kind: DimKind,
     along: Option<[f64; 3]>,
+    rays: Option<[[f64; 3]; 2]>,
     space: Option<MeasureSpace>,
     a: Anchor,
     b: Option<Anchor>,
@@ -43,6 +44,7 @@ impl DimensionIdentity {
             frame: layout::view_frame(doc, view)?,
             kind: def.kind,
             along: def.along,
+            rays: def.rays,
             space: def.space,
             a: def.a.clone(),
             b: def.b.clone(),
@@ -175,7 +177,7 @@ impl LastGood {
             match feature {
                 DrawingFeature::Dimension { id, dimension, .. } => {
                     if let Some(last) = dimension.last.take() {
-                        taken.dimensions.push((id.clone(), last));
+                        taken.dimensions.push((id.clone(), *last));
                     }
                 }
                 DrawingFeature::CentreMark {
@@ -338,7 +340,7 @@ impl LastGood {
         for feature in &mut out.features {
             match feature {
                 DrawingFeature::Dimension { id, dimension, .. } => {
-                    dimension.last = self.dimension(doc, id, dimension).cloned();
+                    dimension.last = self.dimension(doc, id, dimension).cloned().map(Box::new);
                 }
                 DrawingFeature::CentreMark {
                     id, centre_mark, ..

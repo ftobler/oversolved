@@ -329,6 +329,7 @@ fn dimension(
             view: Ref::new(view),
             kind,
             along: (kind == DimKind::Linear).then_some(LINEAR_X),
+            rays: None,
             space: None,
             a,
             b,

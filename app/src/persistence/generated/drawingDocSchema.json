@@ -1274,6 +1274,21 @@
           "minItems": 3,
           "maxItems": 3
         },
+        "rays": {
+          "description": "An `angle`'s measured wedge: the unit model direction of the ray on `a`\nand of the ray on `b`, in the frame `along` uses. With it the text can\nmove anywhere and the value stays; absent, the text picks the wedge.\nEvery other kind has none.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
         "space": {
           "description": "Absent follows the view: a principal view measures in its plane, an\naxonometric view in 3D. Stored only when the user overrides it.",
           "$ref": "#/$defs/MeasureSpace"

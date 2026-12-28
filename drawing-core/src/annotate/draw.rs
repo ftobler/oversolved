@@ -372,7 +372,8 @@ impl<'a> Pen<'a> {
     /// reads along the arc's tangent there, lifted to the side away from the
     /// vertex. An arc too short for both arrows, or a label reaching past a leg
     /// or over an arrow, turns the arrows outside: they point in at the legs
-    /// and the arc continues past each leg by a tail. A leg is an extension
+    /// and the arc continues past each leg by a tail and, on the text's side,
+    /// on under the label, as `linear_run` does. A leg is an extension
     /// line off the edge its ray lies on, whose drawn ends are its entry in
     /// `spans`: an arc that meets the edge itself draws none.
     fn angle(
@@ -408,35 +409,54 @@ impl<'a> Pen<'a> {
             (arc_a, [-tangent_start[0], -tangent_start[1]]),
             (arc_b, tangent_end),
         ];
+        let past = label_past_legs(&label_box, c, middle, sweep);
         let turned = !self.arrows_fit(2, radius * sweep)
-            || label_passes_leg(&label_box, c, middle, sweep)
+            || past.is_none_or(|past| past.iter().any(|angle| *angle > 1e-9))
             || inside
                 .iter()
                 .filter_map(|(tip, direction)| arrow_points(*tip, *direction))
                 .any(|points| label_box.crossed_by_polygon(&points));
-        let (arrows, tail) = if turned {
+        let (arrows, tails) = if turned {
             // An arrowhead is straight: along the chord of its own length its
             // base lands on the arc, where the tangent would leave a small one.
             let lean = (self.arrows.length_mm * 0.5 / radius).min(1.0).asin();
             let (low, high) = (start - lean, end + lean);
             // The tails share what the sweep leaves of the turn and keep a
             // third of it open between them.
-            let open = (std::f64::consts::TAU - sweep).max(0.0) / 3.0;
+            let rest = (std::f64::consts::TAU - sweep).max(0.0);
+            let tail = (self.outside_tail() / radius).min(rest / 3.0);
+            let mut tails = [tail; 2];
+            if let Some([before, after]) = past {
+                // A label wider than the whole sector reaches past both legs;
+                // its centre decides which side it reads from. The tolerance
+                // keeps a centred one on the same side while it is dragged.
+                let (side, beyond) = if after >= before - 1e-9 {
+                    (1, after)
+                } else {
+                    (0, before)
+                };
+                if beyond > 0.0 {
+                    // A long run still stops a tail's width short of the
+                    // other end, so the arc never closes on itself.
+                    let run = beyond + LABEL_GAP_MM / radius;
+                    tails[side] = run.min(rest - 2.0 * tail).max(tail);
+                }
+            }
             (
                 [
                     (arc_a, [-low.sin(), low.cos()]),
                     (arc_b, [high.sin(), -high.cos()]),
                 ],
-                (self.outside_tail() / radius).min(open),
+                tails,
             )
         } else {
-            (inside, 0.0)
+            (inside, [0.0; 2])
         };
         self.primitives.push(Primitive::Arc {
             centre: c,
             radius,
-            start_angle: start - tail,
-            end_angle: end + tail,
+            start_angle: start - tails[0],
+            end_angle: end + tails[1],
             ccw: true,
             style: self.pen_style(),
         });
@@ -460,15 +480,15 @@ impl<'a> Pen<'a> {
     }
 }
 
-/// Whether a label reaches past either leg of the sector `sweep` wide about
-/// the direction `middle`, seen from its vertex `c`. A label over the vertex
-/// itself covers both.
-fn label_passes_leg(label_box: &LabelBox, c: [f64; 2], middle: f64, sweep: f64) -> bool {
-    let Some((low, high)) = label_box.directions_from(c) else {
-        return true;
-    };
-    let off = wrap_half_turn((low + high) * 0.5 - middle).abs();
-    off + (high - low) * 0.5 > sweep * 0.5 + 1e-9
+/// How far a label reaches past the first and the second leg of the sector
+/// `sweep` wide about the direction `middle`, seen from its vertex `c`, as
+/// angles; negative where it stays short of the leg. None for a label over the
+/// vertex itself, which covers both.
+fn label_past_legs(label_box: &LabelBox, c: [f64; 2], middle: f64, sweep: f64) -> Option<[f64; 2]> {
+    let (low, high) = label_box.directions_from(c)?;
+    let off = wrap_half_turn((low + high) * 0.5 - middle);
+    let beyond = (high - low) * 0.5 - sweep * 0.5;
+    Some([beyond - off, beyond + off])
 }
 
 /// The dimension line direction and the extension direction

@@ -33,7 +33,7 @@ use crate::frames::ViewFrame;
 use crate::last_good::LastGood;
 use crate::layout::{plan_views, plan_views_around, Placement};
 use crate::local_cut::{self, CutRequest, DepthNow, ViewCut};
-use crate::projection::{decode, DecodeError, Frame as DvpFrame, Projection};
+use crate::projection::{decode, DecodeError, Frame as DvpFrame, Projection, Vec3};
 use crate::resolutions::ResolutionStore;
 use crate::section_cut::{self, CutLine, CutParent};
 use crate::section_ends::{self, EndsRequest};
@@ -1307,6 +1307,17 @@ impl DrawingModel {
             .chain(of_sheets)
             .find(|(grabbed, _)| grabbed == id)
             .map(|(_, shapes)| shapes)
+    }
+
+    /// The model directions of the two rays angle dimension `id` runs between
+    /// now, the one on `a` first. `None` for anything else, and for an angle
+    /// that is not measured.
+    pub fn angle_rays(&self, id: &str) -> Option<[Vec3; 2]> {
+        self.views
+            .iter()
+            .flat_map(|view| &view.dimensions.rays)
+            .find(|(angle, _)| angle == id)
+            .map(|(_, rays)| *rays)
     }
 
     /// The sheet box of every drawn outline piece of one face in one view.

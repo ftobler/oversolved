@@ -42,6 +42,7 @@ fn test_def(text_at: [f64; 2]) -> DimensionDef {
         view: Ref::new("v1"),
         kind: DimKind::Aligned,
         along: None,
+        rays: None,
         space: None,
         a: Anchor {
             r#ref: "q1".to_string(),

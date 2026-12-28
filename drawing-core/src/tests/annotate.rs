@@ -137,6 +137,7 @@ fn def_of(
         view: Ref::new("v1"),
         kind,
         along,
+        rays: None,
         space: None,
         a,
         b,

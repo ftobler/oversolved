@@ -253,6 +253,17 @@ fn every_kind_stays_drawn_through_loss_save_and_reopen() {
             "angle",
         ),
         (
+            // The text is right of the corner and below it, the wedge above.
+            "held angle with its text outside",
+            dimension(json!({
+                "kind": "angle", "rays": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                "a": edge(&front, BOTTOM, "whole"), "b": edge(&front, LEFT, "whole"),
+            })),
+            "front",
+            &front,
+            "angle",
+        ),
+        (
             "inch source",
             dimension(json!({"kind": "aligned", "a": edge(&inch, 1, "whole")})),
             "front",

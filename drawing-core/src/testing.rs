@@ -516,14 +516,15 @@ fn random_move_dimension_text(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutati
 }
 
 fn random_set_dimension_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
-    let field = match rng.next_u32() % 5 {
+    let field = match rng.next_u32() % 6 {
         0 => DimensionField::Text,
         1 => DimensionField::Precision,
         2 => DimensionField::Space,
         3 => DimensionField::Along,
+        4 => DimensionField::Rays,
         _ => DimensionField::Tolerance,
     };
-    let value = match rng.next_u32() % 10 {
+    let value = match rng.next_u32() % 12 {
         0 => DimensionFieldValue::Text(random_label(rng)),
         1 => DimensionFieldValue::Text(String::new()),
         2 => DimensionFieldValue::Precision(2),
@@ -536,6 +537,8 @@ fn random_set_dimension_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutati
         6 => DimensionFieldValue::Text("2d".to_string()),
         7 => DimensionFieldValue::Text("z".to_string()),
         8 => DimensionFieldValue::Vector([0.0, 1.0, 1.0]),
+        9 => DimensionFieldValue::Rays([[2.0, 0.0, 0.0], [0.0, 1.0, 1.0]]),
+        10 => DimensionFieldValue::Rays([[1.0, 0.0, 0.0], [0.0, 0.0, 0.0]]),
         _ => DimensionFieldValue::Clear(Clear),
     };
     DrawingMutation::SetDimensionField {

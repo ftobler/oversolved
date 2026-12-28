@@ -2280,3 +2280,106 @@ fn reattach_refuses_before_writing_an_angle_vertex() {
         "an angle dimension needs two line anchors"
     );
 }
+
+#[test]
+fn an_angle_takes_keeps_and_drops_its_rays() {
+    let mut session = view_with_dimension();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_dimension", "id": "d2", "view": "@v1", "kind": "angle",
+            "a": {"ref": "q1", "role": "whole"}, "b": {"ref": "q2", "role": "whole"},
+            "text_at": [10, 10]
+        }),
+    );
+    let set = |target: &str, value: serde_json::Value| {
+        json!({
+            "type": "set_dimension_field", "target": target, "field": "rays", "value": value
+        })
+    };
+    let rays = |session: &super::DrawingSession| match session.doc().feature("d2") {
+        Some(crate::doc::features::DrawingFeature::Dimension { dimension, .. }) => dimension.rays,
+        _ => panic!("the angle is in the drawing"),
+    };
+    assert_eq!(rays(&session), None, "a new angle follows its text");
+
+    // Stored as unit vectors.
+    exec_ok(&mut session, set("@d2", json!([[-2, 0, 0], [0, 3, 4]])));
+    let held = Some([[-1.0, 0.0, 0.0], [0.0, 0.6, 0.8]]);
+    assert_eq!(rays(&session), held);
+
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "reattach_anchor", "target": "@d2", "which": "b",
+            "anchor": {"ref": "q9", "role": "whole"}
+        }),
+    );
+    assert_eq!(rays(&session), held, "a re-picked side keeps them");
+
+    for (target, value, message) in [
+        (
+            "@d2",
+            json!([[0, 0, 0], [0, 1, 0]]),
+            "an angle's ray must be a finite nonzero vector",
+        ),
+        (
+            "@d2",
+            json!([0, 1, 0]),
+            "that value is not valid for that field",
+        ),
+        (
+            "@d1",
+            json!([[1, 0, 0], [0, 1, 0]]),
+            "only an angle dimension takes `rays`",
+        ),
+        ("@d1", json!(null), "only an angle dimension takes `rays`"),
+    ] {
+        assert_eq!(refusal(&mut session, set(target, value)), message);
+    }
+    assert_eq!(rays(&session), held, "a refusal writes nothing");
+
+    // The pair is no value for a field that takes one vector.
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "set_dimension_field", "target": "@d1", "field": "along",
+                "value": [[1, 0, 0], [0, 1, 0]]
+            })
+        ),
+        "that value is not valid for that field"
+    );
+
+    exec_ok(&mut session, set("@d2", json!(null)));
+    assert_eq!(rays(&session), None);
+}
+
+#[test]
+fn validation_refuses_rays_that_are_no_direction_or_on_another_kind() {
+    let codes = |kind: &str, rays: serde_json::Value| {
+        let mut feature = dimension_feature("d1", "@v1");
+        feature["dimension"]["kind"] = json!(kind);
+        if kind != "linear" {
+            feature["dimension"]
+                .as_object_mut()
+                .expect("the dimension")
+                .remove("along");
+        }
+        feature["dimension"]["rays"] = rays;
+        let doc: crate::doc::DrawingDoc = serde_json::from_value(document(vec![
+            first_sheet_feature(),
+            base_view_feature("v1", "@s1"),
+            feature,
+        ]))
+        .expect("the drawing parses");
+        doc_core::document::Document::validate(&doc, &crate::context::DrawingContext::standard())
+            .into_iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect::<Vec<_>>()
+    };
+    let good = json!([[1, 0, 0], [0, 1, 0]]);
+    assert!(codes("angle", good.clone()).is_empty());
+    assert_eq!(codes("angle", json!([[1, 0, 0], [0, 0, 0]])), ["bad-rays"]);
+    assert_eq!(codes("linear", good), ["extra-rays"]);
+}

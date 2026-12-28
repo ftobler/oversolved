@@ -13,7 +13,7 @@ use crate::doc::DrawingDoc;
 use crate::last_good::{LastGood, ViewStates};
 use crate::layout::{curve_bbox, sweep_of, Bbox, Placement};
 use crate::precedence::{self, Shape, StyledShape};
-use crate::projection::{Curve2d, Projection, Segment};
+use crate::projection::{Curve2d, Projection, Segment, Vec3};
 use crate::resolutions::ResolutionStore;
 use crate::section_cut::{self, CutLine, CutParent};
 use crate::section_ends::EndsRequest;
@@ -544,6 +544,8 @@ pub struct DerivedDimensions {
     pub picks: Vec<(String, super::PickTarget)>,
     /// What a drag can take hold of on each dimension.
     pub grabs: Vec<(String, GrabShapes)>,
+    /// The rays each measured angle runs between now.
+    pub rays: Vec<(String, [Vec3; 2])>,
     pub reports: Vec<DimensionReport>,
     pub centre_mark_reports: Vec<CentreMarkReport>,
     /// The states measured now, for the last-good table.
@@ -609,6 +611,7 @@ pub(super) fn view_dimensions(
     let mut primitives = Vec::new();
     let mut picks = Vec::new();
     let mut grabs = Vec::new();
+    let mut rays = Vec::new();
     let mut reports = Vec::new();
     let mut centre_mark_reports = Vec::new();
     let mut measured = ViewStates::default();
@@ -655,6 +658,7 @@ pub(super) fn view_dimensions(
                 }
                 primitives.extend(out.primitives);
                 grabs.extend(out.grab.map(|shapes| (id.clone(), shapes)));
+                rays.extend(out.rays.map(|pair| (id.clone(), pair)));
                 picks.push((
                     format!("d:{id}"),
                     super::PickTarget::Dimension {
@@ -750,6 +754,7 @@ pub(super) fn view_dimensions(
         primitives,
         picks,
         grabs,
+        rays,
         reports,
         centre_mark_reports,
         measured,

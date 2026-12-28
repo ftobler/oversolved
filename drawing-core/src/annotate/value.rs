@@ -58,6 +58,9 @@ pub struct DimensionValue {
     pub(super) elements: [Element; 2],
     /// The measurement names the side of the stored `b` first.
     pub(super) swapped: bool,
+    /// The model directions of an angle's two rays as measured, in the order
+    /// of the stored anchors: what `rays` stores to hold this wedge.
+    pub(super) rays: Option<[Vec3; 2]>,
     /// The value before the drawing's unit: millimetres, or degrees for an
     /// angle.
     pub quantity: Option<f64>,
@@ -77,6 +80,7 @@ impl DimensionValue {
             measurement: None,
             elements: Default::default(),
             swapped: false,
+            rays: None,
             quantity: None,
             designation: None,
         }
@@ -406,7 +410,7 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
         DimKind::Radius | DimKind::Diameter => {
             radial(def, context, space, &side_a, side_b.as_ref())
         }
-        DimKind::Angle => angle(context, &side_a, side_b.as_ref()),
+        DimKind::Angle => angle(context, space, &side_a, side_b.as_ref()),
     };
     let (measurement, model_value) = match outcome {
         Ok(pair) => pair,
@@ -433,6 +437,9 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
         lost: false,
         elements: elements_of(geometry_a, geometry_b, swapped, context.projection),
         swapped,
+        rays: side_b
+            .as_ref()
+            .and_then(|side_b| measured_rays(&measurement, swapped, &side_a, side_b)),
         measurement: Some(measurement),
         quantity: Some(quantity),
         designation,
@@ -463,6 +470,30 @@ fn names_b_first(measurement: &Measurement, a: &Side<'_>, b: &Side<'_>) -> bool 
         }
         _ => false,
     }
+}
+
+/// The model direction of the ray an angle measures on each stored anchor.
+fn measured_rays(
+    measurement: &Measurement,
+    swapped: bool,
+    a: &Side<'_>,
+    b: &Side<'_>,
+) -> Option<[Vec3; 2]> {
+    let Measurement::Angle { r1, r2, .. } = measurement else {
+        return None;
+    };
+    let ray = |side: &Side<'_>, drawn: [f64; 2]| {
+        // The true 3D direction where it is known, not the one flattened into
+        // the view, so the wedge stays the meant one if `space` changes.
+        let model = if side.raw.has_depth() {
+            side.raw.line
+        } else {
+            side.model.line
+        };
+        Some(scale3(model?.dir, sense(drawn, side.view.line?.dir)))
+    };
+    let (on_a, on_b) = if swapped { (*r2, *r1) } else { (*r1, *r2) };
+    Some([ray(a, on_a)?, ray(b, on_b)?])
 }
 
 /// The element behind each end of a measurement, in the order the measurement
@@ -911,12 +942,15 @@ fn linear_diameter(frame: ViewFrame, circle: Circle3, along: Vec3) -> Result<Mea
     })
 }
 
-/// The angle between two edges. The sector holding the text is chosen on the
-/// sheet, which fixes which ray of each line is meant; the value is the angle
-/// between those rays' model directions, so a right-angled corner reads 90 in
-/// an isometric view where it draws as 120 or 60.
+/// The angle between two edges. The dimension's stored rays fix which ray of
+/// each line is meant, and the text only chooses between that wedge and the one
+/// opposite; without them the sector holding the text fixes it, chosen on the
+/// sheet. The value is the angle between those rays' model directions, so a
+/// right-angled corner reads 90 in an isometric view where it draws as 120 or
+/// 60.
 fn angle(
     context: &DimensionContext<'_>,
+    space: MeasureSpace,
     a: &Side<'_>,
     b: Option<&Side<'_>>,
 ) -> Result<(Measurement, f64), String> {
@@ -939,10 +973,21 @@ fn angle(
         context.def.text_at[1] / context.placement.scale.max(1e-12),
     ];
     let toward_text = [text[0] - vertex[0], text[1] - vertex[1]];
-    let sector = angle_sector(first.dir, second.dir, toward_text)
-        .ok_or_else(|| "needs two lines that are not parallel".to_string())?;
+    let frame = context.placement.frame;
+    let held = context.def.rays.and_then(|[on_a, on_b]| {
+        Some([
+            along_ray(first, first3, on_a, frame, space)?,
+            along_ray(second, second3, on_b, frame, space)?,
+        ])
+    });
+    let sector = match held {
+        Some([on_first, on_second]) => Some(held_sector(on_first, on_second, toward_text)),
+        // Two rays and their opposites are two sectors, so with one side's
+        // sense open the text decides between all four.
+        None => angle_sector(first.dir, second.dir, toward_text),
+    }
+    .ok_or_else(|| "needs two lines that are not parallel".to_string())?;
     let (r1, r2, sweep) = (sector.from, sector.to, sector.sweep);
-    let sign = |ray: [f64; 2], line: [f64; 2]| if dot2(ray, line) < 0.0 { -1.0 } else { 1.0 };
     // Each ray lies on its own line: the sector may start on either anchor.
     let from_first = (first, first3, a.view.span);
     let from_second = (second, second3, b.view.span);
@@ -951,8 +996,8 @@ fn angle(
     } else {
         (from_first, from_second)
     };
-    let d1 = scale3(from3.dir, sign(r1, from_line.dir));
-    let d2 = scale3(to3.dir, sign(r2, to_line.dir));
+    let d1 = scale3(from3.dir, sense(r1, from_line.dir));
+    let d2 = scale3(to3.dir, sense(r2, to_line.dir));
     let across = length3(cross(d1, d2));
     if across <= PARALLEL_TOL_RAD {
         return Err("needs two lines that are not parallel".to_string());
@@ -968,6 +1013,34 @@ fn angle(
         },
         across.atan2(dot(d1, d2)),
     ))
+}
+
+/// Which way along `line` a ray on it runs: 1 with it, -1 against it.
+fn sense(ray: [f64; 2], line: [f64; 2]) -> f64 {
+    if dot2(ray, line) < 0.0 {
+        -1.0
+    } else {
+        1.0
+    }
+}
+
+/// A line's drawn direction, turned to run the way its stored `ray` does. The
+/// edge's own direction may reverse with any rebuild. `None` for a line square
+/// to the ray, which a re-picked side can be: neither way is nearer.
+fn along_ray(
+    line: Line2,
+    line3: Line3,
+    ray: Vec3,
+    frame: ViewFrame,
+    space: MeasureSpace,
+) -> Option<[f64; 2]> {
+    // Depth the measurement ignores has no say in the sense either.
+    let ray = normalised(match space {
+        MeasureSpace::ViewPlane => sub3(ray, scale3(frame.n, dot(ray, frame.n))),
+        MeasureSpace::Model => ray,
+    })?;
+    let along = dot(ray, line3.dir);
+    (along.abs() > PARALLEL_TOL_RAD).then(|| line.dir.map(|part| part * along.signum()))
 }
 
 /// One sector between two lines: unit rays `from` and `to` and the positive
@@ -1021,6 +1094,26 @@ pub(crate) fn angle_sector(
         }
     }
     best
+}
+
+/// The wedge between two unit rays, or the one opposite the vertex when the
+/// text is nearer to that. Both measure the same angle.
+pub(crate) fn held_sector(first: [f64; 2], second: [f64; 2], toward_text: [f64; 2]) -> Sector {
+    let bisector = [first[0] + second[0], first[1] + second[1]];
+    let turn = sense(toward_text, bisector);
+    let [first, second] = [first, second].map(|ray| ray.map(|part| part * turn));
+    let sweep = cross2(first, second).atan2(dot2(first, second));
+    let (from, to, from_second) = if sweep < 0.0 {
+        (second, first, true)
+    } else {
+        (first, second, false)
+    };
+    Sector {
+        from,
+        to,
+        sweep: sweep.abs(),
+        from_second,
+    }
 }
 
 fn label_for(def: &DimensionDef, value: f64, precision: u8, designation: Option<&str>) -> Label {

@@ -837,6 +837,14 @@ pub struct DimensionDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "[f64; 3]"))]
     pub along: Option<[f64; 3]>,
+    /// An `angle`'s measured wedge: the unit model direction of the ray on `a`
+    /// and of the ray on `b`, in the frame `along` uses. With it the text can
+    /// move anywhere and the value stays; absent, the text picks the wedge.
+    /// Every other kind has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "[[f64; 3]; 2]"))]
+    pub rays: Option<[[f64; 3]; 2]>,
     /// Absent follows the view: a principal view measures in its plane, an
     /// axonometric view in 3D. Stored only when the user overrides it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -866,10 +874,12 @@ pub struct DimensionDef {
     pub tolerance: Option<Tolerance>,
     /// What the dimension last measured, written on save and never authored:
     /// a dimension that lost its reference is drawn from it.
+    // Boxed: a live document never holds one, and unboxed it would make every
+    // feature of the log as large as itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "LastDimension"))]
-    pub last: Option<LastDimension>,
+    pub last: Option<Box<LastDimension>>,
 }
 
 /// A dimension's last good measurement. The quantity is stored rather than the

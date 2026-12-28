@@ -70,6 +70,7 @@ export interface DrawingWasmEngine {
   select_anchors(view: string, predicateJson: string): string
   view_origin(view: string): string
   grab_shapes(id: string): string
+  angle_rays(id: string): string
   free(): void
 }
 
