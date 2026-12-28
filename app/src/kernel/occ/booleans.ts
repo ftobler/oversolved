@@ -162,6 +162,40 @@ export function shapesIntersect(oc: OccModule, target: OccShape, tool: OccShape)
   }
 }
 
+/** Tri-state verdict for whether two solids share material. `unknown` is a
+ *  probe that could not answer, never read as an overlap or a disjointness. */
+export type SolidOverlap = 'overlap' | 'disjoint' | 'unknown'
+
+/**
+ * Whether two solids share positive-volume material, with a cheap bounding-box
+ * prefilter and an `unknown` verdict for a failed Common. A pair of boxes
+ * separated beyond roundoff cannot overlap, so the boolean is skipped; any
+ * remaining pair runs a bare Common and reports `overlap` only when it yields
+ * a solid. A Common that cannot build is `unknown` so a caller that treats
+ * overlap as corruption leaves the result alone rather than rewriting it.
+ */
+export function solidOverlap(oc: OccModule, target: OccShape, tool: OccShape): SolidOverlap {
+  const s = new DisposeScope()
+  try {
+    const a = shapeBndBox(oc, s, target)
+    const b = shapeBndBox(oc, s, tool)
+    // Both boxes already fold in their shape tolerance; the extra margin keeps
+    // a near touch from being read as a separation.
+    const margin = 1e-9 * Math.max(a.diagonal + b.diagonal, 1)
+    for (let k = 0; k < 3; k++) {
+      if (a.max[k] < b.min[k] - margin || b.max[k] < a.min[k] - margin) return 'disjoint'
+    }
+    const inter = buildCommon(oc, s, target, tool)
+    if (inter === null) return 'unknown'
+    return countSolids(oc, s, inter) > 0 ? 'overlap' : 'disjoint'
+  } catch (e) {
+    swallowUnlessTrap(e)
+    return 'unknown'
+  } finally {
+    s.dispose()
+  }
+}
+
 /**
  * The volume of the material two solids share, absolute so an inverted shell is
  * judged by its material. This is the term inclusion and exclusion needs:
