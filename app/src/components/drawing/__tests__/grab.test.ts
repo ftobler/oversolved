@@ -1,9 +1,8 @@
-// What a press on the sheet would drag, row by row: the table the hover outline
-// and the press share.
+// What a press on the sheet would drag, and which marks show it, row by row.
 
 import { describe, expect, it } from 'vitest'
 import type { DrawingGrabShapes, DrawingPickInfo } from '@/drawing/engine'
-import { GRAB_REACH_PX, grabAt, type Grab } from '@/components/drawing/grab'
+import { GRAB_OUTLINE_PX, GRAB_REACH_PX, grabAt, grabMarks, type Grab } from '@/components/drawing/grab'
 
 const SCALE = 0.1
 /** The reach in sheet millimetres at that scale. */
@@ -22,6 +21,7 @@ const SHAPES: Record<string, DrawingGrabShapes> = {
   },
   n1: { text: word([70, 70]), points: [{ at: [50, 50], slot: 'tip' }] },
   t1: { text: word([10, 90]), points: [] },
+  r1: { text: word([200, 20]), points: [{ at: [200, 0], slot: 'a' }] },
   v1: { text: word([20, 60]), points: [] },
 }
 
@@ -31,6 +31,9 @@ const INFO = {
   short: { kind: 'dimension', feature: 'short', view: 'v1' },
   n1: { kind: 'note', feature: 'n1' },
   t1: { kind: 'text', feature: 't1' },
+  r1: { kind: 'dimension', feature: 'r1', view: 'v1' },
+  // Not drawn yet, so it has no shapes.
+  fresh: { kind: 'dimension', feature: 'fresh', view: 'v1' },
   edge: { kind: 'edge', view: 'v1' },
   label: { kind: 'view_label', view: 'v1' },
   mark: { kind: 'centre_mark', feature: 'm1', view: 'v1' },
@@ -102,5 +105,102 @@ describe('what a press would drag', () => {
       expect(press([100.6, 0.1], 'short', selection)).toEqual(side('short', 1))
     }
     expect(REACH).toBeGreaterThan(1)
+  })
+})
+
+describe('which marks show', () => {
+  const infoOf = (id: string) => INFO[id as keyof typeof INFO] ?? null
+
+  function marks(
+    pointer: { at: [number, number]; on: keyof typeof INFO | null } | null,
+    selection: string[] = [],
+    held: Grab | null = null,
+  ) {
+    return grabMarks({
+      held,
+      under: pointer === null ? null : press(pointer.at, pointer.on, selection),
+      at: pointer?.at ?? null,
+      mmPerPx: SCALE,
+      selection,
+      infoOf,
+      shapesOf: id => SHAPES[id] ?? null,
+    })
+  }
+
+  const number = (id: string): Grab => ({ kind: 'dimension', id })
+  const words = (id: string): Grab => ({ kind: 'note', id })
+  const tip: Grab = { kind: 'tip', id: 'n1', point: 0 }
+  const D1 = [number('d1'), side('d1', 0), side('d1', 1)]
+  const R1 = [number('r1'), side('r1', 0)]
+  const N1 = [words('n1'), tip]
+
+  // The number or words, a place near a side or the tip, and one on the lines
+  // that is neither.
+  const ITEMS = [
+    { id: 'd1', all: D1, onWords: [20, -10], nearPoint: [1, 0], onLine: [20, 0], near: side('d1', 0) },
+    { id: 'r1', all: R1, onWords: [200, 20], nearPoint: [200, 1], onLine: [200, 10], near: side('r1', 0) },
+    { id: 'n1', all: N1, onWords: [70, 70], nearPoint: [51, 50], onLine: [60, 60], near: tip },
+  ] as Array<{
+    id: 'd1' | 'r1' | 'n1'; all: Grab[]; near: Grab
+    onWords: [number, number]; nearPoint: [number, number]; onLine: [number, number]
+  }>
+
+  describe.each(ITEMS)('$id', ({ id, all, onWords, nearPoint, onLine, near }) => {
+    it('not selected: only the one the pointer is at', () => {
+      expect(marks({ at: onWords, on: id })).toEqual([all[0]])
+      expect(marks({ at: nearPoint, on: id })).toEqual([near])
+      expect(marks({ at: onLine, on: id })).toEqual([])
+      expect(marks({ at: nearPoint, on: null })).toEqual([])
+      expect(marks(null)).toEqual([])
+    })
+
+    it('the only selected item: all of them once, wherever the pointer is', () => {
+      expect(marks(null, [id])).toEqual(all)
+      for (const at of [onWords, nearPoint, onLine]) {
+        expect(marks({ at, on: id }, [id])).toEqual(all)
+        expect(marks({ at, on: null }, [id])).toEqual(all)
+      }
+    })
+
+    it('one of several selected: as if it were not', () => {
+      const selection = [id, 't1']
+      expect(marks(null, selection)).toEqual([])
+      expect(marks({ at: onWords, on: id }, selection)).toEqual([all[0]])
+      expect(marks({ at: nearPoint, on: id }, selection)).toEqual([near])
+      expect(marks({ at: onLine, on: id }, selection)).toEqual([])
+    })
+
+    it('dragged: only the one held', () => {
+      for (const held of all) expect(marks(null, [id], held)).toEqual([held])
+    })
+  })
+
+  it('shows the box as far out as it is drawn, and not further', () => {
+    // The number of d1 is 10 mm wide around 20, -10.
+    const edge = 25 + GRAB_OUTLINE_PX * SCALE
+    expect(marks({ at: [edge - 1e-6, -10], on: 'd1' })).toEqual([number('d1')])
+    expect(marks({ at: [edge + 1e-6, -10], on: 'd1' })).toEqual([])
+  })
+
+  it('has only the box for words without a leader', () => {
+    expect(marks(null, ['t1'])).toEqual([words('t1')])
+  })
+
+  it('gives nothing for an item whose shapes are not there yet', () => {
+    expect(marks({ at: [0, 0], on: 'fresh' })).toEqual([])
+    expect(marks({ at: [0, 0], on: 'fresh' }, ['fresh'])).toEqual([])
+  })
+
+  it('leaves a view and its name to the pointer, selected or not', () => {
+    for (const selection of [[], ['v1']]) {
+      expect(marks(null, selection)).toEqual([])
+      expect(marks({ at: [20, 20], on: 'edge' }, selection)).toEqual([{ kind: 'view', id: 'v1' }])
+      expect(marks({ at: [20, 60], on: 'label' }, selection)).toEqual([{ kind: 'label', id: 'v1' }])
+    }
+  })
+
+  it('adds what the pointer is at to the marks of the selected item', () => {
+    expect(marks({ at: [20, 20], on: 'edge' }, ['d1'])).toEqual([...D1, { kind: 'view', id: 'v1' }])
+    expect(marks({ at: [70, 70], on: 'n1' }, ['d1'])).toEqual([...D1, words('n1')])
   })
 })

@@ -47,7 +47,7 @@ import { nearestPick, type PickedLine } from './nearestLine'
 import { detailGrabOf, type DetailGrab } from './detailGrab'
 import { DetailCircleOverlay, DetailMiddles } from './DetailOverlay'
 import { SectionOverlay } from './SectionOverlay'
-import { grabAt, type Grab, type GrabKind } from './grab'
+import { grabAt, grabMarks, type Grab, type GrabKind } from './grab'
 import { GrabOutline, type GrabShape } from './GrabOutline'
 import { ViewOutlines } from './ViewOutlines'
 
@@ -261,7 +261,6 @@ const VIEW_LINE_PICK = /^[eosh]:/
  *  circle: each is one thing with its child in two places. */
 const CHILD_MARKS = ['cl', 'dc'] as const
 const NO_CHILD_MARK = CHILD_MARKS.map(kind => `:not([data-pick^="${kind}:"])`).join('')
-const NO_VIEWS: readonly string[] = []
 
 /** Where the free pointer rests: the pick under it and its point on the sheet,
  *  which a pan or a wheel zoom keeps under it. */
@@ -270,7 +269,7 @@ interface Pointed {
   at: [number, number]
 }
 
-/** What the outline marks: what a press here would drag, or what a drag holds. */
+/** What a drag holds. */
 interface Held {
   grab: Grab
   // The pointer, which a dragged side follows.
@@ -279,11 +278,10 @@ interface Held {
 
 /** The words or the point to outline. A view is measured from its drawing
  *  instead, and the marks of a section or a detail have a look of their own. */
-function shapeOf({ grab, at }: Held, shapesOf: DrawingCanvasProps['grabShapes']): GrabShape | null {
+function shapeOf(grab: Grab, shapesOf: (id: string) => DrawingGrabShapes | null): GrabShape | null {
   if (grab.kind === 'view' || grab.kind === 'section_line' || grab.kind === 'detail_circle') return null
-  if (at !== undefined) return { at }
-  const shapes = shapesOf?.(grab.id)
-  if (!shapes) return null
+  const shapes = shapesOf(grab.id)
+  if (shapes === null) return null
   if (grab.point === undefined) return shapes.text
   const point = shapes.points[grab.point]
   return point === undefined ? null : { at: point.at }
@@ -772,24 +770,25 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   // The scale the overlay's screen-pixel sizes are drawn and grabbed at.
   const mmPerPx = size && size.width > 0 ? viewBox.w / size.width : 0.375
 
-  // What a press at a sheet point would drag. The hover outline and the press
-  // itself both come from here.
+  const shapesOf = (id: string) => grabShapes?.(id) ?? null
+
+  // What a press at a sheet point would drag. The marks and the press itself
+  // both come from here.
   const grabUnder = (pick: string | null, at: [number, number]): Grab | null => {
     const grab = grabAt({
       at,
       mmPerPx,
       info: pick === null ? null : pickInfo(pick),
       selection,
-      shapesOf: id => grabShapes?.(id) ?? null,
+      shapesOf,
     })
     return grab !== null && draggable[grab.kind] ? grab : null
   }
   // The same for the resting pointer, asked again on every render: a selection,
   // a tool or a zoom that changes under it changes the answer.
-  const heldUnder = (): Held | null => {
+  const restingGrab = (): Grab | null => {
     if (pointed === null || sheetDrag?.takes(pointed.at, { alt: false, mmPerPx })) return null
-    const grab = grabUnder(pointed.pick, pointed.at)
-    return grab === null ? null : { grab }
+    return grabUnder(pointed.pick, pointed.at)
   }
 
   const emitPick = (
@@ -978,7 +977,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (!drag.active) {
         if (Math.hypot(dx, dy) < 4) return
         drag.active = true
-        // A drag reports no hover: from here on the outline marks what it holds.
+        // A drag reports no hover: from here on the marks show what it holds.
         setPointed(null)
         setHeld(drag.grab === null ? null : { grab: drag.grab })
         if (drag.kind === 'dimension') onDimensionDragStart?.(drag.viewId, drag.startSheet)
@@ -1223,15 +1222,17 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     return rules.join('\n')
   }, [lit, hoveredView, hoveredMark, anchorHover, armedPicks, passThroughPicks, marksStepAside, draggedLine, selection, failedViews, dimensionMarks])
 
-  // One thing at a time is outlined, and nothing while a tool owns the clicks.
-  // Only a view drag can hold several.
-  const outlined = toolActive === true ? null : held ?? heldUnder()
-  const hoverView = outlined?.grab.kind === 'view' ? outlined.grab.id : null
-  const outlinedViews = useMemo(
-    () => draggedViews ?? (hoverView === null ? NO_VIEWS : [hoverView]),
-    [draggedViews, hoverView],
-  )
-  const outlinedShape = outlined === null ? null : shapeOf(outlined, grabShapes)
+  // Nothing is marked while a tool owns the clicks.
+  const marks = toolActive === true ? [] : grabMarks({
+    held: held?.grab ?? null,
+    under: restingGrab(),
+    at: pointed?.at ?? null,
+    mmPerPx,
+    selection,
+    infoOf: id => pickInfo(`d:${id}`) ?? pickInfo(`n:${id}`),
+    shapesOf,
+  }).filter(grab => draggable[grab.kind])
+  const markedView = marks.find(grab => grab.kind === 'view')?.id ?? null
 
   const ghostBox = useMemo(() => {
     if (!ghost || cursor === null) return null
@@ -1269,7 +1270,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       onPointerCancel={cancelPointer}
       onPointerLeave={() => {
         // Even mid-press: a press that leaves before it travels is not captured,
-        // so no later move would clear the outline.
+        // so no later move would clear the marks.
         setPointed(null)
         if (dragRef.current || pinchRef.current) return
         onHover(null)
@@ -1305,19 +1306,26 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         ))}
       </g>
       <ViewOutlines
-        ids={outlinedViews}
+        dragged={draggedViews ?? null}
+        marked={markedView}
         groups={groups}
         paperHeight={paper[1]}
         mmPerPx={mmPerPx}
       />
-      {outlined !== null && outlinedShape !== null && (
-        <GrabOutline
-          of={outlinedShape}
-          name={outlined.grab.point === undefined ? outlined.grab.id : `${outlined.grab.id}:${outlined.grab.point}`}
-          paperHeight={paper[1]}
-          mmPerPx={mmPerPx}
-        />
-      )}
+      {marks.map(grab => {
+        const shape = held?.at === undefined ? shapeOf(grab, shapesOf) : { at: held.at }
+        const name = grab.point === undefined ? grab.id : `${grab.id}:${grab.point}`
+        return shape !== null && (
+          <GrabOutline
+            key={name}
+            of={shape}
+            name={name}
+            colour={grab.kind === 'label' ? 'var(--hover-ink)' : 'var(--pick)'}
+            paperHeight={paper[1]}
+            mmPerPx={mmPerPx}
+          />
+        )
+      })}
       {lassoRegion && (
         <rect
           className="drawing-lasso"

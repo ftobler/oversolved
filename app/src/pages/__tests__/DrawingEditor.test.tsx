@@ -2422,7 +2422,8 @@ describe('drawing editor page', () => {
       expect(container.querySelector('.drawing-anchor-dot')).not.toBeNull()
       point('pointerup', middle)
 
-      expect(outlines(container)).toEqual([])
+      // The drag selected the dimension, which now shows all its marks.
+      expect(outlines(container)).toEqual(['d1', 'd1:0', 'd1:1'])
       expect(measured()).toBeCloseTo(width / 2, 6)
       expect(dimensionOf()).toMatchObject({ kind: before.kind, along: before.along, text_at: before.text_at })
       expect(selected()).toBe(true)
@@ -2449,7 +2450,7 @@ describe('drawing editor page', () => {
       point('pointerdown', side.at, dimensionPick(container)!)
       point('pointermove', middle)
       expect(pressEscapeOnce()).toBe(1)
-      expect(outlines(container)).toEqual([])
+      expect(outlines(container)).toEqual(['d1', 'd1:0', 'd1:1'])
       point('pointerup', middle)
       expect(dimensionOf()).toEqual(before)
       expect(screen.getByLabelText('Undo')).toBeDisabled()
