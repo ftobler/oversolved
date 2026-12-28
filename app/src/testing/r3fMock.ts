@@ -8,10 +8,11 @@ import { vi } from 'vitest'
  *
  * `useThree` takes a selector or none, and hands out one state object for the
  * module's life like the real store: effects key off the identity of
- * `invalidate`, so a fresh one per render would run them every time.
+ * `invalidate`, so a fresh one per render would run them every time. Pass a
+ * hoisted spy as `invalidate` to assert on the frames a component asks for.
  */
-export function r3fMockModule(camera: Record<string, unknown> = {}) {
-  const state = { camera, invalidate: vi.fn() }
+export function r3fMockModule(camera: Record<string, unknown> = {}, invalidate: () => void = vi.fn()) {
+  const state = { camera, invalidate }
   return {
     useFrame: vi.fn(),
     useThree: (selector?: (s: typeof state) => unknown) => (selector ? selector(state) : state),
