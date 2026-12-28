@@ -22,6 +22,7 @@ import DrawingEditor from '@/pages/DrawingEditor'
 import { interpretEntry, parseDocKind, refusalMessage } from '@/workspace/kinds'
 import { migrateInlineStepPayloads } from '@/workspace/inlineStepMigration'
 import { useToastSafe } from '@/contexts/ToastContext'
+import { useRefreshOnReturn } from '@/hooks/useRefreshOnReturn'
 import { errorMessage } from '@/utils/core/errorMessage'
 import '@/pages/Documents.css'
 
@@ -44,6 +45,8 @@ export default function WorkspacePage() {
   const [recoveryBusy, setRecoveryBusy] = useState(false)
   const [recoveryError, setRecoveryError] = useState<string | null>(null)
   const toast = useToastSafe()
+  // Beside the session it follows, so every surface of the workspace is covered.
+  useRefreshOnReturn()
   const recoveryStatus = useRecoveryStore(s => s.status)
   const recoveryWorkspace = useRecoveryStore(s => s.workspace)
   const askingRecovery = recoveryStatus === 'asking' && recoveryWorkspace === workspaceId

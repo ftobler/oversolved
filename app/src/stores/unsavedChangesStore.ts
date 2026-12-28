@@ -151,8 +151,14 @@ export function reconcileDirtyAfterRewind(
 }
 
 // The seam emits on open, close and every mutating verb, so a save or a
-// recovery reset re-derives dirty from the record rather than from React.
-subscribeWorkspaceStore(() => { void useUnsavedChangesStore.getState().refreshWorkspaceDirty() })
+// recovery reset re-derives dirty from the record rather than from React. A write
+// from another tab leaves the flag alone: the record says nothing about the edits
+// this tab still holds in memory, and that tab's save would clear their mark. The
+// other way round, a check that lands between its row and its checkpoint would
+// mark this tab unsaved with nothing to save.
+subscribeWorkspaceStore(origin => {
+  if (origin === 'own') void useUnsavedChangesStore.getState().refreshWorkspaceDirty()
+})
 
 // Imperative guard for navigation outside React render (event handlers). When the document is dirty, schedules a confirm dialog via the
 // store so the shared header can render it. `onProceed` is baked into the stored
