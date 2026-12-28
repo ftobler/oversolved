@@ -43,6 +43,19 @@ export interface ProbePickableSource {
   layer: string
   kind: ProbeMarkKind
   points: ReadonlyArray<readonly [number, number, number]>
+  // The part of the mark that keeps one size on screen. It continues `points`,
+  // which is how an arrow's world-long tail and its head stay one mark.
+  screenSized?: ProbeScreenSizedMark
+}
+
+/**
+ * Marks given in CSS pixels around a world point, as the ID layers take them
+ * (`anchor` on their registrations). They become world points only against the
+ * camera of the question, so a zoom does not have to publish them again.
+ */
+export interface ProbeScreenSizedMark {
+  anchor: readonly [number, number, number]
+  offsets: ReadonlyArray<readonly [number, number, number]>
 }
 
 /** A pickable as published: its marks projected to CSS pixels, canvas origin. */
@@ -184,6 +197,24 @@ function projectPoints(
 }
 
 /**
+ * A source's marks in world space for this camera. One pixel is `1 / zoom`
+ * world units, the orthographic factor the ID layers scale by (`p2w`).
+ */
+function worldMarks(
+  source: ProbePickableSource, camera: ProbeCamera | null,
+): ReadonlyArray<readonly [number, number, number]> {
+  if (!source.screenSized || !camera) return source.points
+  const { anchor, offsets } = source.screenSized
+  const scale = 1 / camera.zoom
+  return [
+    ...source.points,
+    ...offsets.map(([x, y, z]): [number, number, number] => [
+      anchor[0] + x * scale, anchor[1] + y * scale, anchor[2] + z * scale,
+    ]),
+  ]
+}
+
+/**
  * Project world points to CSS pixels with the probe camera; null per point
  * that does not project (behind a perspective camera). The orthographic part
  * viewport never produces null.
@@ -252,7 +283,7 @@ export function buildSceneProbe(input: ProbeBuildInput): SceneProbe {
       entityKey: src.entityKey,
       layer: src.layer,
       kind: src.kind,
-      screenPoints: projectPoints(input.camera, input.canvas, src.points)
+      screenPoints: projectPoints(input.camera, input.canvas, worldMarks(src, input.camera))
         .filter((p): p is [number, number] => p !== null),
     })),
   }

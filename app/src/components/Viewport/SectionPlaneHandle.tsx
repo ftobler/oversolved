@@ -86,11 +86,12 @@ interface RingView {
   key: string
   // Local-to-world pose of the ring plane: local Z is its rotation axis.
   quaternion: THREE.Quaternion
-  // World pick chain, closed (the first point repeats at the end).
+  // Pick chain in pixels around the gizmo centre, closed (the first point
+  // repeats at the end).
   points: Vec3[]
 }
 
-function ringView(key: string, center: Vec3, axis: Vec3, reference: Vec3, radius: number): RingView {
+function ringView(key: string, axis: Vec3, reference: Vec3): RingView {
   // `v` is derived from the axis so the basis is right-handed whatever the
   // reference's own roll.
   const u = new THREE.Vector3(...reference).normalize()
@@ -99,12 +100,12 @@ function ringView(key: string, center: Vec3, axis: Vec3, reference: Vec3, radius
   const quaternion = new THREE.Quaternion().setFromRotationMatrix(
     new THREE.Matrix4().makeBasis(u, v, z),
   )
+  const radius = RING_RADIUS * GIZMO_PIXELS
   const points: Vec3[] = []
   for (let i = 0; i <= RING_SEGMENTS; i++) {
     const angle = (i / RING_SEGMENTS) * Math.PI * 2
     const point = new THREE.Vector3(Math.cos(angle) * radius, Math.sin(angle) * radius, 0)
       .applyQuaternion(quaternion)
-      .add(new THREE.Vector3(...center))
     points.push([point.x, point.y, point.z])
   }
   return { key, quaternion, points }
@@ -139,7 +140,7 @@ export default function SectionPlaneHandle({
   const { camera, gl } = useThree()
   const { active, offset, tilt } = useSectionClip(frame)
   const capturing = useSectionStore(s => s.capturing)
-  const { pxToWorld, rayFrom, cursorAxisParam, trackZoom } = useAxisDrag()
+  const { rayFrom, cursorAxisParam } = useAxisDrag()
 
   const [dragging, setDragging] = useState(false)
   const [ringDrag, setRingDrag] = useState<RingDragView | null>(null)
@@ -193,42 +194,44 @@ export default function SectionPlaneHandle({
     )
   }, [tilted])
 
-  const tipPoint = useMemo<[number, number, number] | null>(() => {
-    if (!tilted || !planePoint) return null
+  // The arrow's pick chain, in pixels around the gizmo centre like the rings'.
+  const arrowPoints = useMemo<Vec3[] | undefined>(() => {
+    if (!tilted) return undefined
     const [nx, ny, nz] = tilted.normal
-    const tip = TIP * pxToWorld
-    return [planePoint[0] + nx * tip, planePoint[1] + ny * tip, planePoint[2] + nz * tip]
-  }, [tilted, planePoint, pxToWorld])
+    return [[0, 0, 0], [nx * TIP, ny * TIP, nz * TIP]]
+  }, [tilted])
 
   // The pitch ring turns about the source u; the yaw ring about the pitched v.
   // Their bearing zeros are fixed source directions, so the dial does not spin
   // under the drag it is measuring.
   const ringViews = useMemo(() => {
-    if (!frame || !tilted || !planePoint) return null
-    const radius = RING_RADIUS * GIZMO_PIXELS * pxToWorld
+    if (!frame || !tilted) return null
     return {
-      pitch: ringView(SECTION_PITCH_RING_KEY, planePoint, frame.u, frame.normal, radius),
-      yaw: ringView(SECTION_YAW_RING_KEY, planePoint, tilted.yawAxis, frame.u, radius),
+      pitch: ringView(SECTION_PITCH_RING_KEY, frame.u, frame.normal),
+      yaw: ringView(SECTION_YAW_RING_KEY, tilted.yawAxis, frame.u),
     }
-  }, [frame, tilted, planePoint, pxToWorld])
+  }, [frame, tilted])
 
-  const arrowActive = active && !capturing && planePoint !== null && tipPoint !== null
+  const pickAnchor: Vec3 = planePoint ?? [0, 0, 0]
+  const arrowActive = active && !capturing && planePoint !== null
   const ringsActive = arrowActive && !dragging && ringDrag === null && ringViews !== null
 
   useFeatureHandleIdRegistration({
     featureId: SECTION_HANDLE_FEATURE_ID,
     field: SECTION_HANDLE_FIELD,
-    start: planePoint ?? [0, 0, 0],
-    end: tipPoint ?? [0, 0, 0],
+    anchor: pickAnchor,
+    points: arrowPoints,
     enabled: arrowActive && !dragging && ringDrag === null,
   })
   useFeatureHandleIdRegistration({
     key: SECTION_PITCH_RING_KEY,
+    anchor: pickAnchor,
     points: ringViews?.pitch.points,
     enabled: ringsActive,
   })
   useFeatureHandleIdRegistration({
     key: SECTION_YAW_RING_KEY,
+    anchor: pickAnchor,
     points: ringViews?.yaw.points,
     enabled: ringsActive,
   })
@@ -318,10 +321,10 @@ export default function SectionPlaneHandle({
       }
       const ray = rayFrom(e.clientX, e.clientY)
       if (!ray) return
-      // The gate is the drawn ring's own radius, so the pick chain above and
-      // the snap boundary are the same circle.
+      // The gate is the drawn ring's own radius at the zoom of this very move, so
+      // the pick chain above and the snap boundary are the same circle.
       const screen = ringScreenSample(camera, gl.domElement, e.clientX, e.clientY) ?? undefined
-      const moved = moveRingDrag(ring.drag, ray, GIZMO_PIXELS * pxToWorld, screen)
+      const moved = moveRingDrag(ring.drag, ray, GIZMO_PIXELS * p2w(camera), screen)
       if (!moved) return
       const applied = applySectionTiltSwing(ring.startTilt, ring.axis, moved.swing)
       // Viewer state only: no Mutation, no solve request. Undo re-solves nothing
@@ -430,7 +433,6 @@ export default function SectionPlaneHandle({
     // in gizmo units, so the group scale is one gizmo's worth of pixels.
     pitchRingRef.current?.scale.setScalar(scale * GIZMO_PIXELS)
     yawRingRef.current?.scale.setScalar(scale * GIZMO_PIXELS)
-    trackZoom(scale)
   })
 
   if (!active || !frame || !tilted || !planePoint || capturing || !ringViews) return null
@@ -448,7 +450,7 @@ export default function SectionPlaneHandle({
         color={OUTLINE_COLOR}
       />
       <group position={planePoint} quaternion={arrowQuaternion}>
-        <ScreenArrow color={color} headRef={headRef} pixelsPerWorld={pxToWorld} />
+        <ScreenArrow color={color} headRef={headRef} />
       </group>
 
       <group ref={pitchRingRef} position={planePoint} quaternion={ringViews.pitch.quaternion}>

@@ -13,12 +13,29 @@ export interface CameraPoseSnapshot {
 }
 
 const ELEMENTS = 16
-// Same per-element tolerance the former world-matrix-only comparison used.
+// Same per-element tolerance the former world-matrix-only comparison used:
+// absolute for the world matrix, relative for the projection.
 const EPSILON = 1e-6
 
 function differs(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
   for (let i = 0; i < ELEMENTS; i++) {
     if (Math.abs(a[i] - b[i]) > EPSILON) return true
+  }
+  return false
+}
+
+/**
+ * The projection's elements scale with the zoom, so at a far zoom-out a whole
+ * wheel step is smaller than any useful absolute tolerance. Each element is
+ * compared against its own size instead; the floor keeps the rounding noise of
+ * an element that is zero from counting as a move.
+ */
+const PROJECTION_NOISE = 1e-14
+
+function projectionDiffers(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+  for (let i = 0; i < ELEMENTS; i++) {
+    const tolerance = Math.max(PROJECTION_NOISE, EPSILON * Math.max(Math.abs(a[i]), Math.abs(b[i])))
+    if (Math.abs(a[i] - b[i]) > tolerance) return true
   }
   return false
 }
@@ -53,5 +70,5 @@ export function recordCameraPoseInto(prev: CameraPoseSnapshot, camera: THREE.Cam
 export function cameraPoseChanged(prev: CameraPoseSnapshot | null, camera: THREE.Camera): boolean {
   if (!prev) return false
   return differs(prev.matrixWorld, camera.matrixWorld.elements)
-    || differs(prev.projectionMatrix, camera.projectionMatrix.elements)
+    || projectionDiffers(prev.projectionMatrix, camera.projectionMatrix.elements)
 }

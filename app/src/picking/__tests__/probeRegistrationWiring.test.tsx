@@ -34,6 +34,9 @@ const CAMERA: ProbeCamera = {
 
 const sketch = { e1: { kind: 'line', start: [0, 0], end: [10, 0] } } as unknown as Sketch
 
+// Memoized by callers, so a constant here too.
+const ARROW: [number, number, number][] = [[0, 0, 0], [0, 10, 0]]
+
 function expectScreenPoints(actual: [number, number][], expected: [number, number][]): void {
   expect(actual).toHaveLength(expected.length)
   expected.forEach(([ex, ey], i) => {
@@ -90,9 +93,9 @@ describe('probe publication from registration hooks', () => {
     expectScreenPoints(pickables[0].screenPoints, [[400, 300]])
   })
 
-  it('publishes a feature handle as its arrow segment', () => {
+  it('publishes a feature handle as its arrow, sized in pixels at the anchor', () => {
     renderHook(() => useFeatureHandleIdRegistration({
-      featureId: 'F1', field: 'depth', start: [0, 0, 0], end: [0, 10, 0],
+      featureId: 'F1', field: 'depth', anchor: [0, 0, 0], points: ARROW,
     }))
     const pickables = getSceneProbe().pickables
     expect(pickables).toHaveLength(1)

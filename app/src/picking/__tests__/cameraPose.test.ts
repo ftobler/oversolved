@@ -74,6 +74,32 @@ describe('cameraPoseChanged', () => {
     expect(cameraPoseChanged(snapshotCameraPose(base), perspectiveCamera(70))).toBe(true)
   })
 
+  it.each([
+    [800, 600, 0.005], [2500, 1300, 0.01], [800, 600, 0.00005],
+  ])('flags one wheel step on a %i x %i canvas zoomed out to %f, and no still camera', (width, height, zoom) => {
+    // R3F's frustum is the canvas in pixels, so a far zoom-out leaves projection
+    // elements so small that an absolute tolerance swallows a whole step.
+    const at = (z: number) => {
+      const cam = new THREE.OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, -1e5, 1e5)
+      cam.zoom = z
+      cam.updateProjectionMatrix()
+      return cam
+    }
+    const prev = snapshotCameraPose(at(zoom))
+    expect(cameraPoseChanged(prev, at(zoom))).toBe(false)
+    expect(cameraPoseChanged(prev, at(zoom * 0.95))).toBe(true)
+    expect(cameraPoseChanged(prev, at(zoom / 0.95))).toBe(true)
+  })
+
+  it('reads rounding noise in the projection as a still camera', () => {
+    const cam = orthoCamera(0.005)
+    const prev = snapshotCameraPose(cam)
+    cam.projectionMatrix.elements[0] *= 1 + 1e-12
+    // An element that is zero in one frame has nothing to be relative to.
+    cam.projectionMatrix.elements[12] += 1e-17
+    expect(cameraPoseChanged(prev, cam)).toBe(false)
+  })
+
   it('treats the first frame (null snapshot) as unchanged', () => {
     expect(cameraPoseChanged(null, orthoCamera(1))).toBe(false)
   })

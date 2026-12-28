@@ -262,17 +262,23 @@ function HandleArrow({ featureId, feature, handle, variables, laterVariables }: 
   const tailValue = activeDrag ? activeDrag.currentValue : handle.value
   const tailLen = handleTailLength(handle.kind, tailValue, handle.unit_scale)
 
-  const { pxToWorld, cursorAxisParam, trackZoom } = useAxisDrag()
+  const { cursorAxisParam } = useAxisDrag()
 
-  // The pick segment spans the visible arrow: tail start (world-sized part)
-  // through the screen-sized head to the cone tip.
+  // The pick shape spans the visible arrow: the world-sized tail up to the grab
+  // point, then the head in pixels to the cone tip.
   const headStartPx = tailLen > 0 ? 0 : SHAFT_START
-  const tipWorld = TIP * pxToWorld
+  const headPoints = useMemo<[number, number, number][]>(
+    () => [[0, 0, 0], [dx * TIP, dy * TIP, dz * TIP]],
+    [dx, dy, dz],
+  )
   useFeatureHandleIdRegistration({
     featureId,
     field: handle.field,
-    start: [ax - dx * tailLen, ay - dy * tailLen, az - dz * tailLen],
-    end: [ax + dx * tipWorld, ay + dy * tipWorld, az + dz * tipWorld],
+    anchor: handle.anchor,
+    points: headPoints,
+    ...(tailLen > 0 && {
+      tailStart: [ax - dx * tailLen, ay - dy * tailLen, az - dz * tailLen] as [number, number, number],
+    }),
     enabled: !activeDrag,
   })
 
@@ -495,7 +501,6 @@ function HandleArrow({ featureId, feature, handle, variables, laterVariables }: 
     // The tail's radius is screen-constant but its length is world-sized, so
     // it cannot live in the uniformly rescaled head group.
     tailRef.current?.scale.set(SHAFT_RADIUS * f, tailLen, SHAFT_RADIUS * f)
-    trackZoom(f)
   })
 
   const color = handleColor(hovered, !!activeDrag)
@@ -539,7 +544,7 @@ function HandleArrow({ featureId, feature, handle, variables, laterVariables }: 
         tailRef={tailRef}
         headStartPx={headStartPx}
         headRef={groupRef}
-        pixelsPerWorld={pxToWorld}
+        pixelsPerWorld={p2w(camera)}
       >
         {showLabel && (
           // The label is HTML, so no tone mapping sits between it and the page:

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { IdRegistry } from './IdRegistry'
 import { idToRGBNormalized } from './idEncoding'
 import { primitivePickKey } from './pickKey'
+import { p2w } from './screenSpaceScale'
 
 /**
  * Layer-Z policy controls how a layer interacts with the depth buffer
@@ -35,9 +36,11 @@ export interface IdLayer {
    * render-target dimensions (device pixels) and its device-pixel ratio so the
    * layer can update viewport-dependent shader uniforms (screen-space
    * fattening, depth bias). The ratio matters where a screen-space size has to
-   * match the CSS-pixel pick window, which is DPR-scaled at read time.
+   * match the CSS-pixel pick window, which is DPR-scaled at read time. The
+   * camera is the one this very render uses, so a part registered in pixels is
+   * sized for the zoom its ids are drawn at.
    */
-  onBeforeRender?(width: number, height: number, pixelRatio: number): void
+  onBeforeRender?(width: number, height: number, pixelRatio: number, camera: THREE.Camera): void
   /**
    * Pipeline hook for a content change (a registration or unregistration). The
    * pipeline uses it to clear a failure latch and, when the layer was latched,
@@ -58,6 +61,8 @@ export interface IdLayerPartRecord<M extends THREE.Object3D = THREE.Object3D> {
   mesh: M
   geometry: THREE.BufferGeometry
   allocatedIds: number[]
+  // Registered in pixels around an anchor: rescaled before every render.
+  screenSized?: boolean
 }
 
 // Module-level so a given (layer, query) collision warns at most once across the
@@ -225,6 +230,18 @@ export abstract class IdLayerBase<M extends THREE.Object3D = THREE.Object3D> imp
 
   setContentChangedListener(listener: (() => void) | null): void {
     this.contentChanged = listener
+  }
+
+  /**
+   * Size the parts that were registered in pixels. This is the factor the drawn
+   * handles scale themselves by each frame (`p2w`), so the two cannot disagree
+   * at any zoom, and a zoom needs no new registration. The camera is only read
+   * when such a part exists.
+   */
+  onBeforeRender(_width: number, _height: number, _pixelRatio: number, camera: THREE.Camera): void {
+    for (const rec of this.parts.values()) {
+      if (rec.screenSized) rec.mesh.scale.setScalar(p2w(camera))
+    }
   }
 
   // Report that the set of registered primitives changed; see IdLayer.

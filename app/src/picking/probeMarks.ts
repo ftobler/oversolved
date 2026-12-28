@@ -5,7 +5,9 @@
 // geometry the resolver's pixels were not drawn from. The ID layers own the
 // GPU buffers; this module owns the probe-facing view of the same data.
 
-import { sketchPointToWorld, type ProbePickableSource, type ProbePlane } from './sceneProbe'
+import {
+  sketchPointToWorld, type ProbePickableSource, type ProbePlane, type ProbeScreenSizedMark,
+} from './sceneProbe'
 
 export function pointPickable(
   layer: string, entityKey: string, point: readonly [number, number, number],
@@ -15,8 +17,12 @@ export function pointPickable(
 
 export function polylinePickable(
   layer: string, entityKey: string, points: ReadonlyArray<readonly [number, number, number]>,
+  screenSized?: ProbeScreenSizedMark,
 ): ProbePickableSource {
-  return { pickKey: entityKey, entityKey, layer, kind: 'polyline', points }
+  return {
+    pickKey: entityKey, entityKey, layer, kind: 'polyline', points,
+    ...(screenSized && { screenSized }),
+  }
 }
 
 export function polygonPickable(

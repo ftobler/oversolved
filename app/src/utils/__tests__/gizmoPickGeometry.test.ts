@@ -69,7 +69,7 @@ function toPixels(local: number): number {
 
 describe('parseGizmoHandleKey', () => {
   it('round-trips every handle key the builder emits', () => {
-    const geom = buildGizmoPickGeometry([0, 0, 0], IDENTITY, 1)
+    const geom = buildGizmoPickGeometry(IDENTITY, 1)
     expect(geom.faceQueries).toHaveLength(9)  // 3 arrows, 3 rings, 3 planes
     for (const query of geom.faceQueries) {
       const ref = parseGizmoHandleKey(query)
@@ -90,7 +90,7 @@ describe('parseGizmoHandleKey', () => {
 
 describe('buildGizmoPickGeometry', () => {
   it('emits whole triangles with one face index each', () => {
-    const geom = buildGizmoPickGeometry([0, 0, 0], IDENTITY, 1)
+    const geom = buildGizmoPickGeometry(IDENTITY, 1)
     expect(geom.positions.length % 9).toBe(0)
     expect(geom.triangleToFace.length).toBe(geom.positions.length / 9)
     // Every declared handle actually carries triangles, or it would be drawn
@@ -101,7 +101,7 @@ describe('buildGizmoPickGeometry', () => {
   })
 
   it('puts each arrow along its own axis, reaching the drawn tip', () => {
-    const geom = buildGizmoPickGeometry([0, 0, 0], IDENTITY, 1)
+    const geom = buildGizmoPickGeometry(IDENTITY, 1)
     const tip = ARROW_LENGTH + HEAD_LENGTH
     const { min, max } = handleBounds(geom, gizmoHandleKey('translate', 'x'))
     expect(max[0]).toBeCloseTo(tip, 6)
@@ -112,7 +112,7 @@ describe('buildGizmoPickGeometry', () => {
   })
 
   it('puts each ring in the plane normal to its own axis', () => {
-    const geom = buildGizmoPickGeometry([0, 0, 0], IDENTITY, 1)
+    const geom = buildGizmoPickGeometry(IDENTITY, 1)
     const { min, max } = handleBounds(geom, gizmoHandleKey('rotate', 'z'))
     const outer = RING_RADIUS + RING_PICK_TUBE
     expect(max[0]).toBeCloseTo(outer, 6)
@@ -126,7 +126,7 @@ describe('buildGizmoPickGeometry', () => {
   })
 
   it('lays each plane quad flat in its own plane, clear of arrows and rings', () => {
-    const geom = buildGizmoPickGeometry([0, 0, 0], IDENTITY, 1)
+    const geom = buildGizmoPickGeometry(IDENTITY, 1)
     const { min, max } = handleBounds(geom, gizmoHandleKey('plane', 'z'))
     // `gizmo:plane:z` is the XY quad: keyed by its normal, like a ring.
     expect(min[2]).toBeCloseTo(0, 6)
@@ -160,7 +160,7 @@ describe('buildGizmoPickGeometry', () => {
   it('draws and registers the same quad', () => {
     // TriadGizmo builds its mesh from planeHandleCorners; if the pick soup were
     // built from anything else the visible quad and the grab region could drift.
-    const geom = buildGizmoPickGeometry([0, 0, 0], IDENTITY, 1)
+    const geom = buildGizmoPickGeometry(IDENTITY, 1)
     const corners = planeHandleCorners(GIZMO_AXES[2])
     const { min, max } = handleBounds(geom, gizmoHandleKey('plane', 'z'))
     for (let c = 0; c < 3; c++) {
@@ -169,11 +169,10 @@ describe('buildGizmoPickGeometry', () => {
     }
   })
 
-  it('scales and translates with the gizmo pose', () => {
-    const origin: [number, number, number] = [10, -3, 2]
-    const geom = buildGizmoPickGeometry(origin, IDENTITY, 4)
+  it('scales about the anchor', () => {
+    const geom = buildGizmoPickGeometry(IDENTITY, 4)
     const { max } = handleBounds(geom, gizmoHandleKey('translate', 'x'))
-    expect(max[0]).toBeCloseTo(origin[0] + (ARROW_LENGTH + HEAD_LENGTH) * 4, 5)
+    expect(max[0]).toBeCloseTo((ARROW_LENGTH + HEAD_LENGTH) * 4, 5)
   })
 
   // The grab regions used to be 3-4x the drawn line, which bought no reach the
@@ -181,7 +180,7 @@ describe('buildGizmoPickGeometry', () => {
   // over the same pixels. These pin the rule, not the numbers: a pick line is
   // about as wide as the line the user is aiming at.
   it('picks the arrow shaft at the width it is drawn, not a multiple of it', () => {
-    const geom = buildGizmoPickGeometry([0, 0, 0], IDENTITY, 1)
+    const geom = buildGizmoPickGeometry(IDENTITY, 1)
     // Shaft only. The arrowhead has its own, deliberately wider tube: it is a
     // solid target rather than a line.
     const shaft = handlePoints(geom, gizmoHandleKey('translate', 'x'))
@@ -194,7 +193,7 @@ describe('buildGizmoPickGeometry', () => {
   })
 
   it('picks the ring at the width it is drawn, not a multiple of it', () => {
-    const geom = buildGizmoPickGeometry([0, 0, 0], IDENTITY, 1)
+    const geom = buildGizmoPickGeometry(IDENTITY, 1)
     const radii = handlePoints(geom, gizmoHandleKey('rotate', 'z')).map(p => Math.hypot(p[0], p[1]))
     const tube = (Math.max(...radii) - Math.min(...radii)) / 2
     expect(tube).toBeLessThanOrEqual(RING_TUBE)
@@ -205,7 +204,7 @@ describe('buildGizmoPickGeometry', () => {
   it('keeps the arrowhead grabbable over the cone the user can see', () => {
     // Thinning the shaft must not thin the head with it: the head is the part
     // of the arrow a user aims at the middle of.
-    const geom = buildGizmoPickGeometry([0, 0, 0], IDENTITY, 1)
+    const geom = buildGizmoPickGeometry(IDENTITY, 1)
     const pts = handlePoints(geom, gizmoHandleKey('translate', 'x'))
     const widest = pts.reduce((best, p) => (Math.abs(p[1]) > Math.abs(best[1]) ? p : best))
     expect(Math.abs(widest[1])).toBeCloseTo(ARROW_HEAD_PICK_RADIUS, 6)
@@ -219,7 +218,7 @@ describe('buildGizmoPickGeometry', () => {
     // ARROW_PICK_START exists so the three arrows do not share the pixels where
     // they meet. With hairline tubes an arrow reaches |y|,|z| <= its radius, so
     // no arrow can enter the slab another arrow's start reserves.
-    const geom = buildGizmoPickGeometry([0, 0, 0], IDENTITY, 1)
+    const geom = buildGizmoPickGeometry(IDENTITY, 1)
     const pts = handlePoints(geom, gizmoHandleKey('translate', 'x'))
     expect(Math.min(...pts.map(p => p[0]))).toBeCloseTo(ARROW_PICK_START, 6)
     const offAxis = Math.max(...pts.map(p => Math.max(Math.abs(p[1]), Math.abs(p[2]))))
@@ -228,7 +227,7 @@ describe('buildGizmoPickGeometry', () => {
 
   it('turns with the part: a quarter turn about Z sends the X arrow up +Y', () => {
     const q = quatFromAxisAngle([0, 0, 1], Math.PI / 2)
-    const geom = buildGizmoPickGeometry([0, 0, 0], q, 1)
+    const geom = buildGizmoPickGeometry(q, 1)
     const { max } = handleBounds(geom, gizmoHandleKey('translate', 'x'))
     expect(max[1]).toBeCloseTo(ARROW_LENGTH + HEAD_LENGTH, 6)
     expect(max[0]).toBeLessThan(0.2)

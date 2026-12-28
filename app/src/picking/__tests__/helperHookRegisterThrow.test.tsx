@@ -28,6 +28,8 @@ describe('helper registration hooks survive a throwing registerPart (g4-M2)', ()
     return p
   }
 
+  const ARROW: [number, number, number][] = [[0, 0, 0], [0, 0, 1]]
+
   const cornerSketch = (): Sketch => ({
     lineA: { start: [0, 0], end: [2, 0] } as LineSegment,
     lineB: { start: [2, 0], end: [2, 2] } as LineSegment,
@@ -55,7 +57,7 @@ describe('helper registration hooks survive a throwing registerPart (g4-M2)', ()
       name: 'feature handle',
       layer: (p) => p.featureHandleLayer,
       useRun: () => useFeatureHandleIdRegistration({
-        featureId: 'f1', field: 'distance', start: [0, 0, 0], end: [0, 0, 1],
+        featureId: 'f1', field: 'distance', anchor: [0, 0, 0], points: ARROW,
       }),
       partCount: (p) => p.featureHandleLayer.partCount(),
     },
@@ -93,4 +95,21 @@ describe('helper registration hooks survive a throwing registerPart (g4-M2)', ()
       p.dispose()
     })
   }
+
+  it('feature handle: a tail that cannot register takes its head back', () => {
+    const p = livePipeline()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const real = p.featureHandleLayer.registerPart.bind(p.featureHandleLayer)
+    vi.spyOn(p.featureHandleLayer, 'registerPart').mockImplementation(reg => {
+      if (reg.anchor === undefined) throw new Error('IdRegistry: exhausted 24-bit ID space')
+      real(reg)
+    })
+    const { unmount } = renderHook(() => useFeatureHandleIdRegistration({
+      featureId: 'f1', field: 'distance', anchor: [0, 0, 0], points: ARROW, tailStart: [0, 0, -5],
+    }))
+    expect(p.featureHandleLayer.partCount()).toBe(0)
+    unmount()
+    expect(p.registry.size()).toBe(0)
+    p.dispose()
+  })
 })

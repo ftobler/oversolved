@@ -1,5 +1,5 @@
-// The triad gizmo's grab regions as world-space triangle soup, generated
-// without a viewport.
+// The triad gizmo's grab regions as triangle soup around the triad's anchor,
+// generated without a viewport.
 //
 // Why the gizmo is picked from the ID buffer and not from R3F's raycaster: the
 // gizmo's materials run with `depthTest: false`, so it always DRAWS on top, but
@@ -74,9 +74,9 @@ const RING_SEGMENTS = 28
  * from any angle.
  *
  * Derivation, so the next reader can re-derive rather than trust a number:
- * GizmoPickLayer scales this soup by `GIZMO_PIXELS * p2w(camera)`, and `p2w` is
- * world units per screen pixel, so one local unit is exactly GIZMO_PIXELS (90)
- * pixels on screen at any zoom -- a local length L renders at L * 90 px.
+ * GizmoPickLayer registers this soup at GIZMO_PIXELS (90) pixels per local unit
+ * and the ID layer scales pixels to the camera it renders with, so a local
+ * length L renders at L * 90 px at any zoom.
  * `addTube`/`addTorus` give the tube a regular TUBE_SIDES-gon cross-section of
  * circumradius r, whose NARROWEST silhouette is across the flats, 2r*cos(pi/n).
  * So the worst-case rasterized width is 2r*cos(pi/n)*GIZMO_PIXELS pixels, and
@@ -180,7 +180,7 @@ export function parseGizmoHandleKey(key: string | null | undefined): GizmoHandle
 }
 
 export interface GizmoPickGeometry {
-  // Non-indexed triangles, world space, length = tris * 9.
+  // Non-indexed triangles around the anchor, along the world axes, length = tris * 9.
   positions: Float32Array
   triangleToFace: Uint32Array
   faceQueries: string[]
@@ -293,13 +293,12 @@ export function planeHandleOutline(def: GizmoAxisDef): [Vec3, Vec3, Vec3, Vec3, 
 }
 
 /**
- * Every triad handle as one registration payload, posed exactly like the drawn
- * gizmo: local units scaled by `scale` (which the caller derives from the
- * camera so the gizmo keeps its pixel size), rotated into the part's frame,
- * then placed at the triad's anchor (the part's box centre).
+ * Every triad handle as one registration payload, turned exactly like the drawn
+ * gizmo: local units scaled by `scale` and rotated into the part's frame. The
+ * soup stays centred on zero; the registration's anchor (the part's box centre)
+ * places it.
  */
 export function buildGizmoPickGeometry(
-  origin: Vec3,
   orientation: Quat,
   scale: number,
 ): GizmoPickGeometry {
@@ -326,9 +325,7 @@ export function buildGizmoPickGeometry(
   for (let i = 0; i < b.points.length; i++) {
     const p = b.points[i]
     const w = rotateVector(orientation, [p[0] * scale, p[1] * scale, p[2] * scale])
-    positions[i * 3] = origin[0] + w[0]
-    positions[i * 3 + 1] = origin[1] + w[1]
-    positions[i * 3 + 2] = origin[2] + w[2]
+    positions.set(w, i * 3)
   }
 
   return {

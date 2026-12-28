@@ -231,7 +231,7 @@ describe('SectionPlaneHandle', () => {
       />,
     )
 
-    expect((registration(SECTION_HANDLE_KEY)!.start as number[])[0]).toBeCloseTo(12, 9)
+    expect((registration(SECTION_HANDLE_KEY)!.anchor as number[])[0]).toBeCloseTo(12, 9)
     expect(registeredKeys()).toEqual(expect.arrayContaining([SECTION_PITCH_RING_KEY, SECTION_YAW_RING_KEY]))
     expect(seams.rings.slice(-2).map(ring => ring.color)).toEqual([TRIAD_COLOR_HOVER, TRIAD_COLOR])
     expect(outlineSize().u).toBeLessThan(120)
@@ -277,8 +277,8 @@ describe('SectionPlaneHandle', () => {
       field: 'offset',
       enabled: true,
     })
-    // The grab segment starts on the plane (builtin front at z = offset).
-    expect((registration(SECTION_HANDLE_KEY)!.start as number[])[2]).toBeCloseTo(2, 9)
+    // The arrow is anchored on the plane (builtin front at z = offset).
+    expect((registration(SECTION_HANDLE_KEY)!.anchor as number[])[2]).toBeCloseTo(2, 9)
   })
 
   it('registers the two tilt rings as closed chains, and no roll ring', () => {
