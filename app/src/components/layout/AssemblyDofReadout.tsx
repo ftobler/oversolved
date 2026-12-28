@@ -8,6 +8,8 @@ import { useAssemblyStore } from '@/stores/assemblyStore'
 export default function AssemblyDofReadout() {
   const solveStatus = useAssemblyStore(s => s.solveStatus)
   if (solveStatus?.verdict !== 'underconstrained') return null
+  // Forgotten after a cancelled solve: the count is as old as the free dots.
+  if (solveStatus.freeDof === undefined) return null
   const dof = solveStatus.dof ?? 0
   return (
     <div className="measurement-display dof-readout" data-testid="assembly-dof-readout">

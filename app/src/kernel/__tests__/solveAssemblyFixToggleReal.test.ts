@@ -97,8 +97,12 @@ function chain(scale: number): AssemblyDoc {
 const solve = (doc: AssemblyDoc) => solveAssembly(partSpecs(doc), revs, mateSpecs(doc), relay, solveMate!)
 type Solved = Awaited<ReturnType<typeof solve>>
 
-const toggle = (doc: AssemblyDoc, handle: string, fixed: boolean, last: Solved) =>
-  setInstanceFixedFromSolved(doc, handle, fixed, last.transforms, new Set(last.movedParts))
+// The editor bakes every pose on screen; a headless run bakes only the parts the
+// solve reported as moved, so the rest keep their authored seeds.
+const BAKES: readonly [string, (last: Solved) => ReadonlySet<string> | undefined][] = [
+  ['every pose', () => undefined],
+  ['the moved poses', last => new Set(last.movedParts)],
+]
 
 /** The largest pose change of any part, in part sizes and quaternion units.
  *  Read beside `movedParts`, so the solver's own report is not the only witness. */
@@ -119,8 +123,11 @@ beforeEach(() => {
 })
 
 describeReal('fixing or unfixing a part moves nothing', () => {
-  for (const scale of [1, 100, 2000]) {
-    it(`holds every part of a floating assembly at scale ${scale}`, async () => {
+  const cases = BAKES.flatMap(([baked, moved]) => [1, 100, 2000].map(scale => ({ baked, moved, scale })))
+  for (const { baked, moved, scale } of cases) {
+    it(`holds every part of a floating assembly at scale ${scale}, baking ${baked}`, async () => {
+      const toggle = (doc: AssemblyDoc, handle: string, fixed: boolean, last: Solved) =>
+        setInstanceFixedFromSolved(doc, handle, fixed, last.transforms, moved(last))
       for (const handle of HANDLES) await bundleCachePut(bundle(`doc-${handle}`, scale))
       const placed = chain(scale)
       const first = await solve(placed)
