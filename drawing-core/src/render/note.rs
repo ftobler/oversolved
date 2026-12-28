@@ -94,8 +94,8 @@ pub(super) fn sheet_items(
     }
 }
 
-/// A view's own label. Only a base view's can be dragged, so only it is a pick
-/// target of its own.
+/// A view's own title. Only a base or detail view's can be dragged, so only
+/// those are a pick target of their own.
 pub(super) fn push_view_label(
     derived: &mut DerivedNotes,
     doc: &DrawingDoc,
@@ -104,17 +104,13 @@ pub(super) fn push_view_label(
 ) {
     let draggable = doc
         .feature(&placement.id)
-        .is_some_and(|feature| feature.is_base_view());
+        .is_some_and(|feature| feature.is_base_view() || feature.is_detail_view());
     let pick = draggable.then(|| format!("vl:{}", placement.id));
     derived.primitives.push(label.primitive(pick.clone()));
     if let Some(pick) = pick {
         let view = placement.id.clone();
         let at = label.centre;
-        let shapes = GrabShapes {
-            text: label.text_box(),
-            points: Vec::new(),
-        };
-        derived.grabs.push((view.clone(), shapes));
+        derived.grabs.push((view.clone(), label.grab_shapes()));
         derived
             .picks
             .push((pick, PickTarget::ViewLabel { view, at }));

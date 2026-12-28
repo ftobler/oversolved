@@ -54,9 +54,32 @@ fn shaft_from(old_name: &str) -> Value {
 }
 
 fn move_label(session: &mut DrawingSession, to: [f64; 2]) {
+    move_label_of(session, "@v1", to);
+}
+
+fn move_label_of(session: &mut DrawingSession, target: &str, to: [f64; 2]) {
     exec_ok(
         session,
-        json!({"type": "move_view_label", "target": "@v1", "to": to}),
+        json!({"type": "move_view_label", "target": target, "to": to}),
+    );
+}
+
+/// A section `v3` and a detail `d1` of the base view `v1`.
+fn add_cut_views(session: &mut DrawingSession) {
+    exec_ok(
+        session,
+        json!({
+            "type": "add_section_view", "id": "v3", "parent": "@v1",
+            "line": {"type": "at", "orientation": "vertical", "position": 0},
+            "from": "right", "offset": 60
+        }),
+    );
+    exec_ok(
+        session,
+        json!({
+            "type": "add_detail_view", "id": "d1", "parent": "@v1", "center": [0, 0],
+            "radius": 10, "scale": [5, 1], "sheet": "@s1", "at": [300, 100]
+        }),
     );
 }
 
@@ -253,17 +276,18 @@ fn only_a_projected_view_has_no_label() {
     assert_eq!(text_of(&session, "v3").as_deref(), Some("A-A"));
     assert_eq!(text_of(&session, "v4").as_deref(), Some("B (5:1)"));
 
-    // Only the base view's label is a thing of its own to press.
+    // A section's title is not a thing of its own to press.
     let mut deriver = Deriver::new();
     update(&mut deriver, &session);
     let info = |pick: &str| deriver.model().pick_info(pick);
-    let label = label_of(&session, "v1").unwrap();
-    assert_eq!(
-        info("vl:v1"),
-        Some(json!({"kind": "view_label", "view": "v1", "at": label.centre}))
-    );
+    for id in ["v1", "v4"] {
+        let label = label_of(&session, id).unwrap();
+        assert_eq!(
+            info(&format!("vl:{id}")),
+            Some(json!({"kind": "view_label", "view": id, "at": label.centre}))
+        );
+    }
     assert_eq!(info("vl:v3"), None);
-    assert_eq!(info("vl:v4"), None);
 }
 
 #[test]
@@ -308,6 +332,30 @@ fn a_dragged_label_keeps_its_place_relative_to_the_view() {
 }
 
 #[test]
+fn a_dragged_detail_title_keeps_its_place_relative_to_the_detail() {
+    let mut session = session();
+    add_view(&mut session, "v1", Some("Gearbox"));
+    add_cut_views(&mut session);
+    let before = super::doc_value(&session);
+    move_label_of(&mut session, "@d1", [330.0, 40.0]);
+    let centre = |session: &DrawingSession| label_of(session, "d1").unwrap().centre;
+    assert_eq!(centre(&session), [330.0, 40.0]);
+    assert!(session.undo());
+    assert_eq!(super::doc_value(&session), before);
+    assert!(session.redo());
+    exec_ok(
+        &mut session,
+        json!({"type": "move_view", "target": "@d1", "to": [250, 90]}),
+    );
+    assert_eq!(centre(&session), [280.0, 30.0]);
+    exec_ok(
+        &mut session,
+        json!({"type": "set_detail_field", "target": "@d1", "field": "scale", "value": {"scale": [10, 1]}}),
+    );
+    assert_eq!(centre(&session), [280.0, 30.0]);
+}
+
+#[test]
 fn a_label_move_is_one_undo_entry() {
     let mut session = session();
     add_view(&mut session, "v1", Some("Gearbox"));
@@ -329,11 +377,12 @@ fn a_label_move_refuses_other_targets_and_points() {
         &mut session,
         json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 60}),
     );
+    add_cut_views(&mut session);
     let move_to = |target: &str| json!({"type": "move_view_label", "target": target, "to": [1, 2]});
-    for target in ["@s1", "@v2"] {
+    for target in ["@s1", "@v2", "@v3"] {
         assert_eq!(
             refusal(&mut session, move_to(target)),
-            "only a base view's label can be moved"
+            "only a base or detail view's title can be moved"
         );
     }
     assert_eq!(

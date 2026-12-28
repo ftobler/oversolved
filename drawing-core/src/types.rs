@@ -99,6 +99,7 @@ mod tests {
             SectionLine,
             SectionEnds,
             SectionViewDef,
+            CircleLabelPlace,
             DetailViewDef,
             NoteAttach,
             NoteLeader,

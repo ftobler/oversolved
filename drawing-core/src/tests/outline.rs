@@ -95,6 +95,8 @@ fn rendered(projection: &Projection) -> Deriver {
             scale: Ratio(2, 1),
             sheet: Ref::new("s1"),
             at: [300.0, 80.0],
+            label_offset: None,
+            circle_label: None,
             letter: None,
         },
     });

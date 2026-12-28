@@ -3,13 +3,17 @@
 
 use std::path::Path;
 
+use doc_core::session::Session;
 use export_2d::Primitive;
 use serde_json::{json, Value};
 
+use crate::context::DrawingContext;
 use crate::detail_tool::{detail_spot, starting_scale};
-use crate::doc::features::Ratio;
+use crate::doc::features::{CircleLabelPlace, DrawingFeature, Ratio};
+use crate::doc::validate::validate;
 use crate::doc::DrawingDoc;
 use crate::layout::Placement;
+use crate::mutations::{DetailField, DetailFieldValue, DrawingMutation};
 use crate::projection::{decode, Projection, Region, RegionCurve, RegionLoop};
 use crate::projection::{Curve2d, SurfaceFacts};
 use crate::render::{
@@ -162,6 +166,42 @@ fn a_new_radius_draws_a_new_picture() {
     assert_eq!(circle(border[0]).expect("a circle").1, 18.0);
 }
 
+#[test]
+fn a_label_place_that_is_not_finite_is_refused_and_flagged() {
+    let mut session = Session::new(
+        parsed(drawing("v1", [1, 1], [5, 1])),
+        DrawingContext::standard(),
+        7,
+    );
+    let detail_with = |label_offset, circle_label| {
+        let mut doc = parsed(drawing("v1", [1, 1], [5, 1]));
+        if let Some(DrawingFeature::DetailView { detail_view, .. }) = doc.feature_mut("d1") {
+            detail_view.label_offset = label_offset;
+            detail_view.circle_label = circle_label;
+        }
+        let findings = validate(&doc, &DrawingContext::standard());
+        findings.into_iter().map(|row| row.code).collect::<Vec<_>>()
+    };
+    for (angle, gap) in [(f64::NAN, 1.0), (0.0, f64::INFINITY)] {
+        let circle_label = CircleLabelPlace { angle, gap };
+        let error = session
+            .execute(&DrawingMutation::SetDetailField {
+                target: "@d1".to_string(),
+                field: DetailField::CircleLabel,
+                value: DetailFieldValue::CircleLabel { circle_label },
+            })
+            .expect_err("the place is refused");
+        assert_eq!(error.message, "the label position must be a finite point");
+        assert_eq!(detail_with(None, Some(circle_label)), ["not-finite"]);
+    }
+    assert_eq!(detail_with(Some([0.0, f64::NAN]), None), ["not-finite"]);
+    let place = CircleLabelPlace {
+        angle: 10.0,
+        gap: 1.0,
+    };
+    assert!(detail_with(Some([1.0, 2.0]), Some(place)).is_empty());
+}
+
 /// The hatch lines of a view, each as its two ends.
 fn hatch(view: &ViewModel) -> Vec<[[f64; 2]; 2]> {
     let primitives = view.geometry.primitives.iter();
@@ -216,23 +256,164 @@ fn hatching_keeps_its_spacing_on_paper() {
 }
 
 #[test]
-fn the_parents_circle_and_its_letter_pick_the_detail() {
+fn the_parents_circle_and_its_label_pick_the_detail() {
     let deriver = derived(drawing("v1", [2, 1], [5, 1]));
     let parent = view(&deriver, "v1");
-    let mark = picked(&parent.notes.primitives, "dc:d1");
-    assert_eq!(mark.len(), 2);
-    assert!(mark
-        .iter()
-        .any(|primitive| matches!(primitive, Primitive::Text { text, .. } if text == "B")));
-    let info = deriver
-        .model()
-        .pick_info("dc:d1")
-        .expect("the mark is a pick");
+    let circles = picked(&parent.notes.primitives, "dc:d1");
+    assert_eq!(circles.len(), 1);
+    assert!(circle(circles[0]).is_some());
+    let labels = picked(&parent.notes.primitives, "dl:d1");
+    assert!(matches!(labels[..], [Primitive::Text { text, .. }] if text == "B"));
+
+    let info = |pick: &str| deriver.model().pick_info(pick);
     let at = parent.placement.model_to_sheet(CENTRE);
     assert_eq!(
-        info,
-        json!({"kind": "detail_circle", "view": "d1", "at": at, "radius": 10.0})
+        info("dc:d1"),
+        Some(json!({"kind": "detail_circle", "view": "d1", "at": at, "radius": 10.0}))
     );
+    assert_eq!(
+        info("dl:d1"),
+        Some(json!({"kind": "detail_label", "view": "d1", "at": label_centre(&deriver)}))
+    );
+    let title = info("vl:d1").expect("the title is a pick");
+    assert_eq!(title["kind"], "view_label");
+    assert_eq!(title["view"], "d1");
+
+    // The title goes by its view, so the label's box needs a name of its own.
+    let on_label = deriver.model().grab_shapes("dl:d1").expect("the label");
+    assert_near(on_label.text.centre, label_centre(&deriver), "its box");
+    let on_title = deriver.model().grab_shapes("d1").expect("the title");
+    let title_at: [f64; 2] = serde_json::from_value(title["at"].clone()).expect("a point");
+    assert!((on_title.text.centre[0] - title_at[0]).abs() <= 1e-9);
+    assert!(on_label.points.is_empty() && on_title.points.is_empty());
+}
+
+/// Where the middle of the label beside the circle is drawn.
+fn label_centre(deriver: &Deriver) -> [f64; 2] {
+    let drawn = deriver.model().views.iter();
+    let labels: Vec<[f64; 2]> = drawn
+        .flat_map(|view| picked(&view.notes.primitives, "dl:d1"))
+        .map(|primitive| match primitive {
+            Primitive::Text {
+                at, height, text, ..
+            } => {
+                let width = export_2d::text::width(text, *height);
+                [at[0] + width * 0.5, at[1] + height * 0.5]
+            }
+            other => panic!("the label is a text, not {other:?}"),
+        })
+        .collect();
+    assert_eq!(labels.len(), 1, "one label");
+    labels[0]
+}
+
+/// The label's middle from the circle's, as its angle in degrees and how far
+/// it stands off the line.
+fn label_place(deriver: &Deriver) -> [f64; 2] {
+    let info = deriver.model().pick_info("dc:d1").expect("the circle");
+    let at: [f64; 2] = serde_json::from_value(info["at"].clone()).expect("a point");
+    let radius = info["radius"].as_f64().expect("a radius");
+    let label = label_centre(deriver);
+    let [dx, dy] = [label[0] - at[0], label[1] - at[1]];
+    [dy.atan2(dx).to_degrees(), dx.hypot(dy) - radius]
+}
+
+fn with_detail(mut doc: Value, field: &str, value: Value) -> Value {
+    doc["features"][4]["detail_view"][field] = value;
+    doc
+}
+
+#[test]
+fn a_label_that_was_not_moved_stands_right_of_the_circle() {
+    let deriver = derived(drawing("v1", [2, 1], [5, 1]));
+    let parent = view(&deriver, "v1");
+    let centre = parent.placement.model_to_sheet(CENTRE);
+    let labels = picked(&parent.notes.primitives, "dl:d1");
+    let [Primitive::Text { at, height, .. }] = labels[..] else {
+        panic!("one text");
+    };
+    assert_near(*at, [centre[0] + 12.0, centre[1] + 5.0], "its baseline");
+    assert_eq!(*height, style::TEXT_LARGE_MM);
+}
+
+#[test]
+fn a_moved_label_keeps_its_direction_and_its_gap_to_the_line() {
+    let place = json!({"angle": 120.0, "gap": 7.0});
+    let doc = |scale| with_detail(drawing("v1", scale, [5, 1]), "circle_label", place.clone());
+    let one = doc([1, 1]);
+    for (what, doc) in [
+        ("as stored", one.clone()),
+        ("a larger parent", doc([2, 1])),
+        ("a smaller parent", doc([1, 2])),
+        (
+            "a larger circle",
+            with_detail(one.clone(), "radius", json!(40.0)),
+        ),
+        (
+            "a moved circle",
+            with_detail(one, "center", json!([-7.0, 9.0])),
+        ),
+    ] {
+        assert_near(label_place(&derived(doc)), [120.0, 7.0], what);
+    }
+}
+
+#[test]
+fn a_label_inside_stops_at_the_middle_of_a_shrunk_circle() {
+    let place = json!({"angle": 0.0, "gap": -8.0});
+    let doc = with_detail(drawing("v1", [2, 1], [5, 1]), "circle_label", place);
+    let inside = derived(doc.clone());
+    assert_near(label_place(&inside), [0.0, -8.0], "two off the middle");
+    let shrunk = derived(with_detail(doc, "radius", json!(1.0)));
+    let middle = view(&shrunk, "v1").placement.model_to_sheet(CENTRE);
+    assert_near(label_centre(&shrunk), middle, "not past the middle");
+}
+
+#[test]
+fn a_moved_label_redraws_its_parent_and_nothing_else() {
+    let doc = drawing("v1", [1, 1], [2, 1]);
+    let mut deriver = Deriver::new();
+    derive_into(&mut deriver, &parsed(doc.clone()), None);
+    let revisions = |deriver: &Deriver| {
+        let views = deriver.model().views.iter();
+        views.map(|view| view.notes_rev).collect::<Vec<_>>()
+    };
+    let before = revisions(&deriver);
+    let place = json!({"angle": 270.0, "gap": 3.0});
+    derive_into(
+        &mut deriver,
+        &parsed(with_detail(doc, "circle_label", place)),
+        None,
+    );
+    let after = revisions(&deriver);
+    assert_near(label_place(&deriver), [-90.0, 3.0], "no stale group");
+    let changed: Vec<usize> = (0..after.len())
+        .filter(|&index| before[index] != after[index])
+        .collect();
+    assert_eq!(changed, [0], "only the parent");
+}
+
+#[test]
+fn the_label_field_is_set_cleared_and_undone() {
+    let mut session = Session::new(
+        parsed(drawing("v1", [1, 1], [5, 1])),
+        DrawingContext::standard(),
+        7,
+    );
+    let before = super::doc_value(&session);
+    let set = |value: Value| json!({"type": "set_detail_field", "target": "@d1", "field": "circle_label", "value": value});
+    let place = json!({"angle": 200.0, "gap": -1.5});
+    super::exec_ok(&mut session, set(json!({"circle_label": place})));
+    let wanted = with_detail(before.clone(), "circle_label", place);
+    assert_eq!(super::doc_value(&session), wanted, "and nothing else");
+    assert_eq!(
+        session.undo_labels().last().map(String::as_str),
+        Some("move detail label")
+    );
+    super::exec_ok(&mut session, set(Value::Null));
+    assert_eq!(super::doc_value(&session), before);
+    assert!(session.undo() && session.undo());
+    assert_eq!(super::doc_value(&session), before);
 }
 
 #[test]

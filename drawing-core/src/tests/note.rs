@@ -1102,6 +1102,8 @@ fn a_leader_in_a_detail_view_lands_at_the_click_in_its_own_scale() {
             scale: Ratio(3, 1),
             sheet: Ref::new("s1"),
             at: [320.0, 100.0],
+            label_offset: None,
+            circle_label: None,
             letter: None,
         },
     });

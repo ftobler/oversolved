@@ -126,16 +126,17 @@ afterEach(() => {
 })
 
 describe('drawing canvas lasso', () => {
-  it('leaves a view label out of the lasso boxes, wherever it was dragged', () => {
+  it('leaves dragged labels out of the lasso boxes, wherever they are', () => {
     const infos: Record<string, DrawingPickInfo> = {
       'vl:v1': { kind: 'view_label', view: 'v1', at: [300, 20] },
+      'dl:v2': { kind: 'detail_label', view: 'v2', at: [10, 280] },
       'n:n1': { kind: 'note', feature: 'n1' },
     }
     const { ref } = renderCanvas({
       groups: [{
         key: 'annotations:v1',
         rev: '1',
-        svg: '<g data-group="annotations:v1"><text data-pick="vl:v1">V</text><text data-pick="n:n1">N</text></g>',
+        svg: '<g data-group="annotations:v1"><text data-pick="vl:v1">V</text><text data-pick="dl:v2">A</text><text data-pick="n:n1">N</text></g>',
       }],
       pickInfo: pick => infos[pick] ?? null,
     })

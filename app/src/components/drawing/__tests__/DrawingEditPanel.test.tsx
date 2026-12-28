@@ -326,7 +326,7 @@ describe('DrawingEditPanel property rows', () => {
     expectSharedRows(section.panel)
     expect(within(section.panel).queryByText('Parent')).toBeNull()
     expect(within(section.panel).queryByText('Line')).toBeNull()
-    fireEvent.change(within(section.panel).getByLabelText('Letter'), { target: { value: 'C' } })
+    fireEvent.change(within(section.panel).getByLabelText('Label'), { target: { value: 'C' } })
     expect(section.execute).toHaveBeenLastCalledWith({
       type: 'set_section_field', target: '@v3', field: 'letter', value: { letter: 'C' },
     })
@@ -343,7 +343,11 @@ describe('DrawingEditPanel property rows', () => {
     // The picture and its circle are dragged on the sheet, so the card holds
     // neither the position nor the parent, and starts with what is set most.
     expect([...detail.panel.querySelectorAll('.feature-field-label')].map(label => label.textContent))
-      .toEqual(['Scale', 'Letter', 'Radius'])
+      .toEqual(['Scale', 'Label', 'Radius'])
+    fireEvent.change(within(detail.panel).getByLabelText('Label'), { target: { value: 'D' } })
+    expect(detail.execute).toHaveBeenLastCalledWith({
+      type: 'set_detail_field', target: '@v4', field: 'letter', value: { letter: 'D' },
+    })
     fireEvent.change(within(detail.panel).getByLabelText('Radius'), { target: { value: '4' } })
     expect(detail.execute).toHaveBeenLastCalledWith({
       type: 'set_detail_field', target: '@v4', field: 'radius', value: { radius: 4 },

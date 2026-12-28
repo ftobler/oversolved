@@ -544,9 +544,10 @@ pub struct SectionViewDef {
     pub from: Side,
     /// Centre distance from the parent along the derived sheet side, millimetres.
     pub offset: f64,
-    /// Absent means the next free letter in log order (A, B, ... skipping I, O,
-    /// Q). An add resolves and stores the letter, so a deleted view's letter is
-    /// free for the next new one and never reshuffles the ones already placed.
+    /// What the edit card calls Label. Absent means the next free letter in log
+    /// order (A, B, ... skipping I, O, Q). An add resolves and stores the letter,
+    /// so a deleted view's letter is free for the next new one and never
+    /// reshuffles the ones already placed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "String"))]
@@ -585,6 +586,20 @@ pub struct SectionViewDef {
     pub last: Option<f64>,
 }
 
+/// Where the label beside a detail's circle stands, seen from the circle, so
+/// that it follows a circle that moves, is resized or changes its scale.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CircleLabelPlace {
+    /// The direction from the circle's middle in degrees, counter-clockwise from
+    /// the sheet's right.
+    pub angle: f64,
+    /// Sheet millimetres from the circle's line to the text's centre, negative
+    /// inside. The text never passes the circle's middle.
+    pub gap: f64,
+}
+
 /// A detail view: a circle on its parent, drawn again enlarged and placed
 /// freely. It has no projection of its own, so scale and position are the
 /// whole of its placement.
@@ -602,8 +617,21 @@ pub struct DetailViewDef {
     pub sheet: Ref,
     /// Sheet millimetres, the detail's own centre.
     pub at: [f64; 2],
-    /// Absent means the next free letter in log order (A, B, ... skipping I, O,
-    /// Q), the same sequence sections use.
+    /// Where the detail's title, its label and scale, stands once dragged: sheet
+    /// millimetres from `at` to the text's centre. Absent keeps the title above
+    /// the detail, following its size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "[f64; 2]"))]
+    pub label_offset: Option<[f64; 2]>,
+    /// Where the label beside the circle stands once dragged. Absent keeps it to
+    /// the upper right of the circle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "CircleLabelPlace"))]
+    pub circle_label: Option<CircleLabelPlace>,
+    /// What the edit card calls Label. Absent means the next free letter in log
+    /// order (A, B, ... skipping I, O, Q), the same sequence sections use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "String"))]

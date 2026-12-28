@@ -187,7 +187,7 @@ fn section_line_usable(line: &SectionLine, from: Side) -> Result<(), Refusal> {
 /// cannot share one, because the label would name two places.
 fn letter_usable(doc: &DrawingDoc, id: &str, letter: &str) -> Result<(), Refusal> {
     if letter.trim().is_empty() {
-        return Err(Refusal::refused("a letter cannot be empty"));
+        return Err(Refusal::refused("a label cannot be empty"));
     }
     let taken = doc.features.iter().any(|feature| {
         if feature.id() == id {
@@ -202,7 +202,7 @@ fn letter_usable(doc: &DrawingDoc, id: &str, letter: &str) -> Result<(), Refusal
     });
     if taken {
         return Err(Refusal::refused(
-            "that letter is already used by another view",
+            "that label is already used by another view",
         ));
     }
     Ok(())
@@ -390,6 +390,8 @@ pub(crate) fn add_detail_view(
             scale,
             sheet: Ref::new(sheet),
             at,
+            label_offset: None,
+            circle_label: None,
             letter: Some(letter),
         },
     });
@@ -457,6 +459,11 @@ pub(crate) fn set_detail_field(
             finite_point(*at, "view position")?;
             next.at = *at;
         }
+        (DetailField::CircleLabel, DetailFieldValue::CircleLabel { circle_label }) => {
+            finite_point([circle_label.angle, circle_label.gap], "label position")?;
+            next.circle_label = Some(*circle_label);
+        }
+        (DetailField::CircleLabel, DetailFieldValue::Clear(_)) => next.circle_label = None,
         (DetailField::Letter, DetailFieldValue::Letter { letter }) => {
             letter_usable(doc, &id, letter)?;
             next.letter = Some(letter.clone());
@@ -565,8 +572,8 @@ pub(crate) fn move_view(
     })
 }
 
-/// Store where a base view's label was dropped, relative to the view, so a
-/// later view move carries it along.
+/// Store where the title of a base or detail view was dropped, relative to the
+/// view, so a later view move carries it along.
 pub(crate) fn move_view_label(
     doc: &mut DrawingDoc,
     target: &str,
@@ -576,10 +583,20 @@ pub(crate) fn move_view_label(
     let Some(feature) = doc.feature_mut(target) else {
         return Err(Refusal::refused("that view is not in the drawing"));
     };
-    let DrawingFeature::BaseView { id, base_view, .. } = feature else {
-        return Err(Refusal::refused("only a base view's label can be moved"));
+    let (id, at, label_offset) = match feature {
+        DrawingFeature::BaseView { id, base_view, .. } => {
+            (id, base_view.at, &mut base_view.label_offset)
+        }
+        DrawingFeature::DetailView {
+            id, detail_view, ..
+        } => (id, detail_view.at, &mut detail_view.label_offset),
+        _ => {
+            return Err(Refusal::refused(
+                "only a base or detail view's title can be moved",
+            ));
+        }
     };
-    base_view.label_offset = Some([to[0] - base_view.at[0], to[1] - base_view.at[1]]);
+    *label_offset = Some([to[0] - at[0], to[1] - at[1]]);
     Ok(Applied {
         created: Vec::new(),
         scaled: None,

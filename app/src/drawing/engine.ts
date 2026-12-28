@@ -443,8 +443,9 @@ export interface DrawingPickInfo {
   feature?: string
   field?: string
   instance?: string
-  // Where a drag starts: the sheet point a view label's text is centred on, a
-  // point on a section's cut line, or the middle of a detail's circle.
+  // Where a drag starts: the sheet point a view's title or the label of a
+  // detail's circle is centred on, a point on a section's cut line, or the
+  // middle of a detail's circle.
   at?: [number, number]
   // The radius of a detail's circle on its parent, in sheet millimetres.
   radius?: number
@@ -599,8 +600,9 @@ export interface DrawingHandle {
   selectAnchors(view: string, predicate: DrawingAnchorPredicate): DrawingAnchorSelection
   // A view's annotation origin in sheet millimetres, or null when it is not placed.
   viewOrigin(view: string): [number, number] | null
-  // What a drag can take hold of on a dimension, a note, a text or, by the
-  // view's id, a view name. Null for any other feature and one that is not drawn.
+  // What a drag can take hold of on a dimension, a note, a text, by the view's
+  // id a view's title, or by its pick the label beside a detail's circle. Null
+  // for anything else and for what is not drawn.
   grabShapes(id: string): DrawingGrabShapes | null
   // The rays an angle dimension measures now, as its `rays` field stores them.
   // Null for any other feature and for an angle that is not measured.

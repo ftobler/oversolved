@@ -40,6 +40,7 @@ const INFO = {
   title: { kind: 'title', feature: 's1', field: 'title' },
   cut: { kind: 'section_line', view: 'v2' },
   circle: { kind: 'detail_circle', view: 'v3' },
+  circleLabel: { kind: 'detail_label', view: 'v3' },
 } satisfies Record<string, DrawingPickInfo>
 
 function press(at: [number, number], on: keyof typeof INFO | null, selection: string[] = [], mmPerPx = SCALE) {
@@ -62,6 +63,7 @@ describe('what a press would drag', () => {
     ['a projection', press([20, 20], 'edge'), { kind: 'view', id: 'v1' }],
     ['a cut line', press([20, 20], 'cut'), { kind: 'section_line', id: 'v2' }],
     ['a detail\'s circle', press([20, 20], 'circle'), { kind: 'detail_circle', id: 'v3' }],
+    ['the label beside it', press([20, 20], 'circleLabel'), { kind: 'detail_label', id: 'v3' }],
     ['a centre mark', press([20, 20], 'mark'), null],
     ['the title block', press([20, 20], 'title'), null],
     ['empty paper', press([20, 20], null), null],

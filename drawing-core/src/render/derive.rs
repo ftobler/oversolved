@@ -846,12 +846,17 @@ pub(super) struct MarkInput {
     pub center: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radius: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub circle_label: Option<crate::doc::features::CircleLabelPlace>,
 }
 
 /// What the marks on one parent draw and answer.
 pub(super) struct ViewMarks {
     pub primitives: Vec<Primitive>,
     pub picks: Vec<(String, super::PickTarget)>,
+    /// The words of a mark that are dragged on their own, by their pick: the
+    /// child's id already names its title.
+    pub grabs: Vec<(String, crate::annotate::GrabShapes)>,
     pub marks: Vec<MarkInput>,
     /// Each visible section of this parent and where it cuts.
     pub cuts: Vec<(String, CutLine)>,
@@ -870,6 +875,7 @@ pub(super) fn view_marks(
 ) -> ViewMarks {
     let mut primitives = Vec::new();
     let mut picks = Vec::new();
+    let mut grabs = Vec::new();
     let mut marks = Vec::new();
     let mut cuts = Vec::new();
     for feature in &doc.features {
@@ -928,22 +934,17 @@ pub(super) fn view_marks(
                     ends: section_view.ends,
                     center: None,
                     radius: None,
+                    circle_label: None,
                 });
             }
             DrawingFeature::DetailView {
                 id, detail_view, ..
             } if detail_view.parent.target() == placement.id.as_str() => {
                 let letter = doc.view_letter(id).unwrap_or_else(|| "?".to_string());
-                let mut mark = crate::section::detail_mark_primitives(
-                    &letter,
-                    detail_view.center,
-                    detail_view.radius,
-                    placement,
-                );
+                let mut circle = crate::section::detail_circle_primitive(detail_view, placement);
                 let pick = format!("dc:{id}");
-                for primitive in &mut mark {
-                    primitive.style_mut().pick = Some(pick.clone());
-                }
+                circle.style_mut().pick = Some(pick.clone());
+                primitives.push(circle);
                 picks.push((
                     pick,
                     super::PickTarget::DetailCircle {
@@ -952,7 +953,17 @@ pub(super) fn view_marks(
                         radius: detail_view.radius * placement.scale,
                     },
                 ));
-                primitives.extend(mark);
+                let label = crate::section::detail_circle_label(&letter, detail_view, placement);
+                let pick = format!("dl:{id}");
+                primitives.push(label.primitive(Some(pick.clone())));
+                grabs.push((pick.clone(), label.grab_shapes()));
+                picks.push((
+                    pick,
+                    super::PickTarget::DetailLabel {
+                        view: id.clone(),
+                        at: label.centre,
+                    },
+                ));
                 marks.push(MarkInput {
                     id: id.clone(),
                     kind: "detail",
@@ -963,6 +974,7 @@ pub(super) fn view_marks(
                     ends: None,
                     center: Some(detail_view.center),
                     radius: Some(detail_view.radius),
+                    circle_label: detail_view.circle_label,
                 });
             }
             _ => {}
@@ -971,6 +983,7 @@ pub(super) fn view_marks(
     ViewMarks {
         primitives,
         picks,
+        grabs,
         marks,
         cuts,
     }

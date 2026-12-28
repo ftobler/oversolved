@@ -9,10 +9,12 @@ export const GRAB_OUTLINE_PX = 5
 /** How near a dimension's side or a note's tip the pointer has to be. */
 export const GRAB_REACH_PX = 20
 
-/** `label` is a base view's name and scale, `note` a note's or text's words,
- *  `side` one end of a dimension and `tip` a note's leader tip. */
+/** `label` is the title of a base or detail view, `detail_label` the label beside
+ *  a detail's circle, `note` a note's or text's words, `side` one end of a
+ *  dimension and `tip` a note's leader tip. */
 export type GrabKind =
   | 'view' | 'label' | 'dimension' | 'side' | 'note' | 'tip' | 'section_line' | 'detail_circle'
+  | 'detail_label'
 
 /** What a drag from here would move. */
 export interface Grab {
@@ -22,6 +24,12 @@ export interface Grab {
   id: string
   // Which of the feature's grab points, on a side or a tip only.
   point?: number
+}
+
+/** What the engine knows the words or points of a grab by: the feature's id, but
+ *  the pick of a mark's label, because the id names the view's title. */
+export function shapesKeyOf(grab: Grab): string {
+  return grab.kind === 'detail_label' ? `dl:${grab.id}` : grab.id
 }
 
 export interface GrabPress {
@@ -60,6 +68,7 @@ export function grabAt(press: GrabPress): Grab | null {
       return view(info, 'label')
     case 'section_line':
     case 'detail_circle':
+    case 'detail_label':
       return view(info, info.kind)
     default:
       return view(info, 'view')
