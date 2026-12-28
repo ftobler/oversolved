@@ -76,8 +76,9 @@ describe('captureReportContext', () => {
     })
   })
 
-  // The report's own chip can stay armed while the header button is pressed
-  // again; it says nothing about what the user was doing.
+  // An armed chip of the report means an open, started draft, which keeps its
+  // context, so normally no capture sees one. Should one do so, the chip still
+  // says nothing about what the user was doing.
   it('leaves out the pick field of the report itself', () => {
     editorState.setState({ activePickField: { featureId: 'bug-report:set-1', field: 'picks' } })
     expect(captureReportContext().pickField).toBeNull()
@@ -127,6 +128,28 @@ describe('the context of a report', () => {
       editing: { id: 'sk2', label: 'sketch 2' },
       camera: { zoom: 2 },
     })
+  })
+
+  it('stays the first one when the button is pressed again on an open, started draft', () => {
+    editorState.setState({ editingFeatureId: 'sk2' })
+    uninstall.push(setViewportViewReader(() => VIEW))
+    useBugReportStore.getState().openReport([])
+    useBugReportStore.getState().setText({ title: 'Started' })
+    editorState.setState({ editingFeatureId: null })
+    uninstall.push(setViewportViewReader(() => ({ ...VIEW, zoom: 9 })))
+    useBugReportStore.getState().openReport([])
+    expect(useBugReportStore.getState().context).toMatchObject({
+      editing: { id: 'sk2', label: 'sketch 2' },
+      camera: { zoom: 2 },
+    })
+  })
+
+  it('is taken again when the button is pressed on an open, empty panel', () => {
+    editorState.setState({ editingFeatureId: 'sk2' })
+    useBugReportStore.getState().openReport([])
+    editorState.setState({ editingFeatureId: 'ex1' })
+    useBugReportStore.getState().openReport([])
+    expect(useBugReportStore.getState().context?.editing?.label).toBe('extrude 1')
   })
 
   it('is taken again when a kept draft is reopened, and goes with a discard', () => {

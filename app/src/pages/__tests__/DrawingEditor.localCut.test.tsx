@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -326,6 +326,15 @@ describe('the card of a local cut', () => {
     fireEvent.keyDown(window, { key: 's' })
     await screen.findByText(SECTION_CUT_PROMPT)
     expect(captureReportContext()).toEqual({ editing: null, tool: 'section view', pickField: null })
+  })
+
+  it('tells a bug report when the feature of the open card is gone', async () => {
+    await mount(FIXED)
+    fireEvent.doubleClick(rowOf('Local cut 1'))
+    await waitFor(() => expect(card()).toHaveTextContent('Fixed'))
+    act(() => { page.session!.execute({ type: 'delete_feature', target: '@c1', cascade: false }) })
+    expect(cut()).toBeUndefined()
+    expect(captureReportContext().editing).toEqual({ id: 'c1', label: 'a feature no longer in the document' })
   })
 
   it('adds the part under a click to Not cut', async () => {

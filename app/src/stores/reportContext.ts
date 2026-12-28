@@ -37,6 +37,9 @@ export const SECTION_VIEW_SUBJECT: ReportSubject = {
   label: 'the section view',
 }
 
+/** What a report calls a feature that was deleted under its open editor. */
+export const MISSING_FEATURE_LABEL = 'a feature no longer in the document'
+
 // The chips of the report's own selection sets carry this prefix, which matches
 // no feature.
 const REPORT_PICK_PREFIX = 'bug-report:'
@@ -75,7 +78,7 @@ function partEditorState(): ReportEditorState {
   const { features } = usePartEditorStore.getState()
   const subject = (id: string): ReportSubject => ({
     id,
-    label: reportFeatureLabel(id, features) ?? 'a feature no longer in the document',
+    label: reportFeatureLabel(id, features) ?? MISSING_FEATURE_LABEL,
   })
   const pickOwner = activePickField === null || activePickField.featureId.startsWith(REPORT_PICK_PREFIX)
     ? null

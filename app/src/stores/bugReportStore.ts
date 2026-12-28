@@ -45,8 +45,10 @@ export interface BugReportDraft {
   description: string
   sets: SelectionSet[]
   attachments: ReportAttachments
-  // What was open and how it was seen when the panel was last opened; null
-  // until then. Not read at submit: by that time the editor may be closed.
+  // What was open and how it was seen when the panel was opened; null until
+  // then. The header button takes it again on an empty panel and on a draft
+  // reopened after a close, never on an open, started draft. Not read at
+  // submit: by that time the editor may be closed.
   context: ReportContext | null
 }
 
@@ -160,12 +162,15 @@ export const useBugReportStore = create<BugReportState>((set, get) => ({
   nextSetNumber: 1,
 
   openReport: (seedSelection = [], ctx) => set(state => {
-    const opened = { open: true, context: captureReportContext() }
     // An existing draft wins over a fresh selection: reopening after a close
     // must not replace the sets the user already named. An empty open panel,
     // though, still takes the selection the user made before pressing the
     // header button.
     const hasDraft = state.sets.length > 0 || state.title !== '' || state.description !== ''
+    // Pressing the button again on a started report is no new opening: the
+    // editor it was opened in may be closed by now.
+    if (hasDraft && state.open) return {}
+    const opened = { open: true, context: captureReportContext() }
     if (hasDraft) return opened
     if (seedSelection.length === 0) return opened
     const identity = nextSetIdentity(state.nextSetNumber, state.sets)

@@ -16,6 +16,7 @@ import {
   confirmDiscardUnsavedChanges,
   useUnsavedChangesStore,
 } from '@/stores/unsavedChangesStore'
+import { MISSING_FEATURE_LABEL } from '@/stores/reportContext'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useToast } from '@/contexts/ToastContext'
 import { subscribeWorkspaceStore, workspaceStoreRevision } from '@/workspace/storeEvents'
@@ -1414,7 +1415,10 @@ export default function DrawingEditor({
   const localCutBorder = useLocalCutBorder({ session, cutId: reshaped('local_cut'), revision: groups, reject })
 
   useReportEditorState(() => {
-    const editing = editingId === null ? null : { id: editingId, label: labelOf(editingId) }
+    const edited = doc && editingId !== null ? featureById(doc, editingId) : undefined
+    const editing = editingId === null
+      ? null
+      : { id: editingId, label: doc && edited ? featureLabel(doc, edited) : MISSING_FEATURE_LABEL }
     // Two chips of the open card take their value from the sheet. They are pick
     // fields to the reader, not tools.
     const armedChip = localCutTool.depthOf !== null ? 'depth' : uncutPick.armed ? 'not cut' : null
