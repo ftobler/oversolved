@@ -20,6 +20,8 @@ export function DetailCircleOverlay({ circle, paperHeight }: {
 /**
  * The grab points in the middle of the selected details' circles. They exist
  * only while their detail is selected, so they never cover the part otherwise.
+ * The painted dot always moves the circle; the reach around it gives way to the
+ * detail's label where that lies over it, see `pointerPick` in the canvas.
  */
 export function DetailMiddles({ middles, paperHeight, markRadius }: {
   middles: ReadonlyArray<{ id: string; at: [number, number]; radius: number }>
@@ -36,7 +38,7 @@ export function DetailMiddles({ middles, paperHeight, markRadius }: {
     >
       {/* A wide reach, but never as far as the line that resizes. */}
       <circle r={Math.min(markRadius * 2.5, radius / 2)} fill="transparent" pointerEvents="all" />
-      <circle className="drawing-detail-middle-dot" r={Math.min(markRadius, radius / 4)} pointerEvents="none" />
+      <circle className="drawing-detail-middle-dot" r={Math.min(markRadius, radius / 4)} pointerEvents="all" />
     </g>
   ))
 }

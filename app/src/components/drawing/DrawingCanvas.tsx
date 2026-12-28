@@ -47,7 +47,7 @@ import { nearestPick, type PickedLine } from './nearestLine'
 import { detailGrabOf, type DetailGrab } from './detailGrab'
 import { DetailCircleOverlay, DetailMiddles } from './DetailOverlay'
 import { SectionOverlay } from './SectionOverlay'
-import { grabAt, grabMarks, shapesKeyOf, type Grab, type GrabKind } from './grab'
+import { grabAt, grabMarks, inOutline, shapesKeyOf, type Grab, type GrabKind } from './grab'
 import { GrabOutline, type GrabShape } from './GrabOutline'
 import { ViewOutlines } from './ViewOutlines'
 
@@ -745,6 +745,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (!(target instanceof Element)) return null
     const pickOf = (element: Element) => element.closest(PICK_SELECTOR)?.getAttribute('data-pick') ?? null
     const top = pickOf(target)
+    // The reach of a detail's middle is drawn over everything, also over a label
+    // that was dropped there. The label takes the box its outline shows, so the
+    // dot and the label can both be grabbed at every zoom.
+    const middle = target.closest('.drawing-detail-middle')
+    if (middle !== null && !target.classList.contains('drawing-detail-middle-dot')) {
+      const label = `dl:${middle.getAttribute('data-pick')?.slice('dc:'.length)}`
+      const words = shapesOf(label)?.text
+      if (words !== undefined && inOutline(words, clientToSheet(event.clientX, event.clientY), mmPerPx)) return label
+    }
     if (top === null || !VIEW_LINE_PICK.test(top)) return top
     if (typeof document.elementsFromPoint !== 'function') return top
     // The reach of a line covers its neighbours, a thread's major line the bore

@@ -166,6 +166,50 @@ fn a_new_radius_draws_a_new_picture() {
     assert_eq!(circle(border[0]).expect("a circle").1, 18.0);
 }
 
+/// Where an exported sheet writes a text: the middle of its words, y up.
+fn exported_centre(deriver: &Deriver, words: &str) -> [f64; 2] {
+    let svg = deriver.export_sheet("s1").expect("the sheet");
+    let (head, _) = svg
+        .split_once(&format!(">{words}</text>"))
+        .expect("the text is exported");
+    let (_, tag) = head.rsplit_once("translate(").expect("its place");
+    let numbers: Vec<f64> = tag
+        .split(')')
+        .next()
+        .expect("the place ends")
+        .split([' ', ','])
+        .map(|number| number.parse().expect("a number"))
+        .collect();
+    let width = export_2d::text::width(words, style::TEXT_LARGE_MM);
+    [
+        numbers[0] + width * 0.5,
+        numbers[1] + style::TEXT_LARGE_MM * 0.5,
+    ]
+}
+
+#[test]
+fn an_export_shows_both_texts_where_they_were_moved_to() {
+    let stood = derived(drawing("v1", [2, 1], [5, 1]));
+    let doc = with_detail(
+        drawing("v1", [2, 1], [5, 1]),
+        "circle_label",
+        json!({"angle": 180.0, "gap": 6.0}),
+    );
+    let moved = derived(with_detail(doc, "label_offset", json!([20.0, -35.0])));
+    let middle = view(&moved, "v1").placement.model_to_sheet(CENTRE);
+    for (words, wanted) in [
+        ("B", [middle[0] - 16.0, middle[1]]),
+        ("B (5:1)", [350.0, 165.0]),
+    ] {
+        let found = exported_centre(&moved, words);
+        // The export rounds what it writes.
+        let off = (found[0] - wanted[0]).hypot(found[1] - wanted[1]);
+        assert!(off <= 0.01, "{words}: {found:?}, not {wanted:?}");
+        let before = exported_centre(&stood, words);
+        assert!((before[0] - wanted[0]).hypot(before[1] - wanted[1]) > 5.0);
+    }
+}
+
 #[test]
 fn a_label_place_that_is_not_finite_is_refused_and_flagged() {
     let mut session = Session::new(

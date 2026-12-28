@@ -359,11 +359,55 @@ describe('the label beside the circle', () => {
     await waitFor(() => expect(container.querySelector('.drawing-grab-outline')?.getAttribute('data-grab')).toBe('dl:d1'))
   })
 
+  // The wide reach of the middle lies over the label there.
+  describe('on the middle of a selected detail', () => {
+    async function onTheMiddle(beside = 0) {
+      const page_ = await mount(true)
+      page.session!.execute({
+        type: 'set_detail_field', target: '@d1', field: 'circle_label', value: { circle_label: { angle: 0, gap: beside - 8 } },
+      })
+      page_.click([VIEW_AT[0] + 8, VIEW_AT[1]], page_.line())
+      await waitFor(() => expect(page_.middle()).not.toBeNull())
+      expect(placeOf('dl:d1')).toEqual(near([VIEW_AT[0] + beside, VIEW_AT[1]]))
+      const [reach, dot] = page_.middle()!.querySelectorAll('circle')
+      const boxes = () => [...page_.container.querySelectorAll('.drawing-grab-outline')].map(box => box.getAttribute('data-grab'))
+      return { ...page_, reach: reach!, dot: dot!, boxes }
+    }
+    const onLabel: [number, number] = [VIEW_AT[0] + 1, VIEW_AT[1] - 2]
+
+    it('is what a press on its words takes, not the circle', async () => {
+      const { send, drag, reach, boxes } = await onTheMiddle()
+      const stored = detail()
+      send('pointermove', onLabel, reach, { buttons: 0 })
+      await waitFor(() => expect(boxes()).toEqual(['dl:d1']))
+      const to: [number, number] = [onLabel[0], onLabel[1] + 20]
+      drag(onLabel, to, reach)
+      send('pointerup', to)
+      expect(detail()).toEqual({ ...stored, circle_label: { angle: expect.closeTo(90), gap: expect.closeTo(12) } })
+    })
+
+    it.each<[string, 'dot' | 'reach', number, [number, number]]>([
+      ['the dot', 'dot', 0, VIEW_AT],
+      ['the reach beside the words', 'reach', 4, [VIEW_AT[0] - 3, VIEW_AT[1]]],
+    ])('leaves %s to move the circle', async (_name, part, beside, from) => {
+      const parts = await onTheMiddle(beside)
+      parts.send('pointermove', from, parts[part], { buttons: 0 })
+      expect(parts.boxes()).toEqual([])
+      const to: [number, number] = [from[0] + 6, from[1]]
+      parts.drag(from, to, parts[part])
+      parts.send('pointerup', to)
+      expect(detail()?.center).toEqual([expect.closeTo(MIDDLE[0] + 6), expect.closeTo(MIDDLE[1])])
+      expect(detail()?.circle_label).toEqual({ angle: 0, gap: beside - 8 })
+    })
+  })
+
   it('goes back when Escape ends the drag', async () => {
     const { send, drag, drawn } = await mount(true)
     const start = placeOf('dl:d1')
     drag(start, VIEW_AT, drawn('dl:d1'))
+    expect(placeOf('dl:d1')).toEqual(near(VIEW_AT))
     fireEvent.keyDown(window, { key: 'Escape' })
+    expect(placeOf('dl:d1')).toEqual(near(start))
     send('pointerup', VIEW_AT)
     expect(detail()?.circle_label).toBeUndefined()
     expect(undoable()).toBeDisabled()

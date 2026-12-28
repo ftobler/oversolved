@@ -102,7 +102,7 @@ export function grabMarks(input: GrabMarksInput): Grab[] {
   if (under === null || chosen.some(mark => mark.id === under.id && mark.point === under.point)) return chosen
   if (under.kind === 'dimension' || under.kind === 'note') {
     const text = shapesOf(under.id)?.text
-    if (text === undefined || at === null || !holds(text, at, GRAB_OUTLINE_PX * mmPerPx)) return chosen
+    if (text === undefined || at === null || !inOutline(text, at, mmPerPx)) return chosen
   }
   return [...chosen, under]
 }
@@ -145,6 +145,11 @@ function pointOf({ at, mmPerPx, shapesOf }: GrabPress, id: string): Grab | null 
     nearest = pointGrab(id, point, index)
   })
   return nearest
+}
+
+/** Whether the point lies in the box as `GrabOutline` draws it around words. */
+export function inOutline(text: DrawingTextBox, at: readonly [number, number], mmPerPx: number): boolean {
+  return holds(text, at, GRAB_OUTLINE_PX * mmPerPx)
 }
 
 /** Whether the point lies in the box, or no further than `margin` outside it. */
