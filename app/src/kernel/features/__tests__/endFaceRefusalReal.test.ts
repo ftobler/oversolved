@@ -91,7 +91,7 @@ describe.skipIf(!oc || !solveBytes)('fillet end-face refusal text (real OCC + Ru
     expect(picked).toHaveLength(4)
 
     const fallback = makeFilletPrismFallback(2, 'fi2')
-    for (const edge of picked) expect(fallback.qualifies(oc!, scope, shape, edge)).toBe(false)
+    for (const edge of picked) expect(fallback.qualifies(oc!, scope, shape, edge, picked)).toBe(false)
     scope.dispose()
   }, 180_000)
 
@@ -112,7 +112,7 @@ describe.skipIf(!oc || !solveBytes)('fillet end-face refusal text (real OCC + Ru
     for (const edge of picked) {
       if (tangentChain(oc!, shape, [edge]).chain <= 1) continue
       chained++
-      if (fallback.qualifies(oc!, scope, shape, edge)) qualified++
+      if (fallback.qualifies(oc!, scope, shape, edge, picked)) qualified++
     }
     expect(chained).toBeGreaterThan(0)
     expect(qualified).toBe(0)

@@ -37,8 +37,8 @@ const ready = oc && solveBytes
 
 const m = (mutation: Record<string, unknown>): ScriptStep => ({ mutation } as ScriptStep)
 
-const NOTE = 'fillet: edges[0], edges[1], edges[2], edges[3] blended by a prism cut ' +
-  'because the rolling-ball blend could not consume its end face'
+const NOTE = 'fillet: edges[0], edges[1], edges[2], edges[3] cut to shape ' +
+  'because the blend uses up a whole face next to it'
 /** 4 * (1 - pi/4) * 9^2 * 3: the four overhang corner wedges. */
 const CORNER_CUTS = 4 * (1 - Math.PI / 4) * 81 * 3
 

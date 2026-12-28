@@ -1,23 +1,28 @@
-// A blend on a straight edge between two planes, measured and built as a prism.
+// A blend with a constant cross-section, measured and built as a cutting tool.
 //
 // OCC's rolling-ball builder cannot consume a face it was not asked to blend:
-// ChFi3d has no switch for it, so a fillet whose
-// setback runs past a small end face is refused by the maker. Where
-// the picked edge is a straight line and both adjacent faces are planes, the
-// blend cross-section is constant along the edge, so it can be cut instead: the
-// corner region between the two face planes and the blend arc (fillet) or chord
-// (chamfer), extruded over exactly the edge's length.
+// ChFi3d has no switch for it, so a blend whose setback reaches the far side of
+// a neighbouring face, or runs past a small end face, is refused by the maker.
+// The cross-section is constant along the edge in two cases, and there the
+// corner can be cut instead: a straight edge between two planes (the section is
+// extruded over exactly the edge's length), and a whole circle between a plane
+// square to its axis and a cylinder about it (the section is revolved once
+// around). The section is the corner region between the two faces and the blend
+// arc (fillet) or chord (chamfer).
 //
-// This module only measures and builds. Whether the prism is the rolling-ball
-// result -- perpendicular planar caps, no tangent chain, a consumed end face --
-// is the leaf's decision (features/endFaceBlend.ts), and it is made on the
-// pre-modifier shape.
+// This module only measures and builds. Whether the cut is the rolling-ball
+// result -- perpendicular planar caps, no tangent chain, a consumed face -- is
+// the leaf's decision (features/endFaceBlend.ts).
 
 import type { DisposeScope } from './disposeScope'
 import type { OccModule, OccShape, OccSubShape } from './occTypes'
 import { canonicalEdges, canonicalFaces, canonicalVertices } from './partNames'
+import { makeAxis } from './prismLineage'
 import {
+  edgeToGeom,
   faceNormal,
+  faceSurfaceFrame,
+  faceSurfaceType,
   makeArcEdge,
   makeFaceFromWire,
   makeLineEdge,
@@ -25,6 +30,7 @@ import {
   type Vec3,
 } from './primitives'
 import { countSolids } from './booleans'
+import { OCC_CONFUSION } from '../solverConstants'
 
 type ShapePair = [OccShape, OccShape]
 type VecPair = [Vec3, Vec3]
@@ -34,7 +40,8 @@ type NumberPair = [number, number]
 export type CornerBlendSpec =
   | { kind: 'fillet'; radius: number }
   // `distance2` is a two-distance chamfer's second leg; `angleRad` an
-  // angle-distance chamfer's angle. At most one is set.
+  // angle-distance chamfer's angle. At most one is set. With either, the fit
+  // needs the reference face `distance` is measured on.
   | { kind: 'chamfer'; distance: number; distance2?: number; angleRad?: number }
 
 /** The corner a blend sits in, read off the pre-modifier shape. */
@@ -45,18 +52,27 @@ export interface CornerFit {
   to: Vec3
   direction: Vec3
   length: number
-  // The two planes that contain the edge, in canonical face order (the order
-  // BRepFilletAPI's chamfer reference face is found in).
+  // Set when the edge is a whole circle: `from` and `to` are then its one
+  // vertex, `direction` the tangent there and `length` the circumference.
+  circle: EdgeCircle | null
+  // The two faces beside the edge, in canonical face order.
   faces: ShapePair
-  // Their outward normals.
+  // Their outward normals (at `from`, where a face is curved).
   normals: VecPair
   // The in-plane direction into each face, perpendicular to the edge.
   inward: VecPair
   // The interior dihedral angle between the faces, from their outward normals.
   angle: number
   // How far the blend runs along each face from the edge: equal for a fillet
-  // and a distance chamfer, asymmetric for an angle-distance chamfer.
+  // and a distance chamfer, its own value per face for the other two kinds.
   setbacks: NumberPair
+}
+
+/** The circle a picked edge runs once around. */
+export interface EdgeCircle {
+  centre: Vec3
+  axis: Vec3
+  radius: number
 }
 
 /** How an end face reaches from the edge's end vertex along the two faces. */
@@ -88,6 +104,12 @@ const CAP_TILT_LIMIT = Math.cos(Math.PI / 4)
 const dot3 = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+
+const cross3 = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+]
 
 const unit = (v: Vec3): Vec3 | null => {
   const len = Math.hypot(v[0], v[1], v[2])
@@ -219,13 +241,75 @@ function straightEdge(oc: OccModule, scope: DisposeScope, edge: OccShape): {
   return { from, to, direction, length }
 }
 
+/** The edge as a run of one cross-section: where it starts, which way it leaves
+ *  and how long it is. */
+type EdgeRun = Pick<CornerFit, 'from' | 'to' | 'direction' | 'length' | 'circle'>
+
+/** An edge that is one whole circle, or null. An arc is not one: the cut would
+ *  have to end somewhere, and neither end is square to a cap in general. */
+function wholeCircle(oc: OccModule, scope: DisposeScope, edge: OccShape): EdgeRun | null {
+  const curve = scope.track(new oc.BRepAdaptor_Curve_2(edge))
+  if (curve.GetType().value !== oc.GeomAbs_CurveType.GeomAbs_Circle.value) return null
+  const { ed } = edgeToGeom(oc, scope, edge)
+  if (ed.kind !== 'circle') return null
+  const vertices = canonicalVertices(oc, scope, edge)
+  if (vertices.length !== 1) return null
+  // The edge's own vertex, where the seam of the cylinder beside it starts: a
+  // tool whose seam lies there too leaves no second seam vertex on the rim.
+  const from = vertexPoint(oc, scope, vertices[0])
+  const radial = unit(sub3(from, ed.center))
+  if (radial === null) return null
+  const direction = unit(cross3(ed.axis, radial))
+  if (direction === null) return null
+  return {
+    from, to: from, direction,
+    length: 2 * Math.PI * ed.radius,
+    circle: { centre: ed.center, axis: ed.axis, radius: ed.radius },
+  }
+}
+
+/** The outward normal at the start of the run: any point's for a plane; for a
+ *  circle's cylinder the radial there. Null when the face breaks the constant
+ *  cross-section (tilted plane, cylinder about another axis, any other surface). */
+function normalAtRun(oc: OccModule, scope: DisposeScope, run: EdgeRun, face: OccShape): Vec3 | null {
+  const plane = planarFaceNormal(oc, scope, face)
+  const circle = run.circle
+  if (circle === null) return plane
+  const parallel = (v: Vec3): boolean => Math.abs(dot3(v, circle.axis)) >= 1 - 1e-12
+  if (plane !== null) return parallel(plane) ? plane : null
+  if (faceSurfaceType(oc, scope, face) !== 'cylinderface') return null
+  const frame = faceSurfaceFrame(oc, scope, face)
+  if (frame === null || !parallel(frame.axis)) return null
+  const off = sub3(frame.origin, circle.centre)
+  const along = dot3(off, circle.axis)
+  if (Math.hypot(...sub3(off, addScaled([0, 0, 0], circle.axis, along))) > OCC_CONFUSION) return null
+  // Outside of a shaft or inside of a bore: compare the outward normal at the
+  // face's middle with the radial there.
+  const adaptor = scope.track(new oc.BRepAdaptor_Surface_2(face, true))
+  const p = scope.track(new oc.gp_Pnt_1())
+  const du = scope.track(new oc.gp_Vec_1())
+  const dv = scope.track(new oc.gp_Vec_1())
+  adaptor.D1(
+    (adaptor.FirstUParameter() + adaptor.LastUParameter()) / 2,
+    (adaptor.FirstVParameter() + adaptor.LastVParameter()) / 2,
+    p, du, dv,
+  )
+  const outward = dot3(faceNormal(oc, scope, face), sub3([p.X(), p.Y(), p.Z()], circle.centre)) > 0
+  const radial = unit(sub3(run.from, circle.centre))
+  if (radial === null) return null
+  return outward ? radial : [-radial[0], -radial[1], -radial[2]]
+}
+
 /**
- * The corner at `edge`, or null when the prism is not the rolling-ball result:
- * a curved edge, a curved adjacent face, a concave edge, or a spec whose
- * setbacks cannot be placed. `spec.kind` decides the setback: a fillet sets
- * back `r / tan(theta/2)` along both faces; a distance chamfer its distance on
- * both; a two-distance chamfer its two legs; an angle-distance chamfer its
- * distance and the matching leg on the other face.
+ * The corner at `edge`, or null when a cut is not the rolling-ball result: an
+ * edge that is neither straight nor a whole circle, a face beside it that
+ * breaks the constant cross-section, a concave edge, or a spec whose setbacks
+ * cannot be placed. `spec.kind` decides the setback: a fillet sets back
+ * `r / tan(theta/2)` along both faces; a distance chamfer its distance on both;
+ * a two-distance chamfer its two legs; an angle-distance chamfer its distance
+ * and the matching leg on the other face. The last two measure `distance` on
+ * `referenceFace` and are refused without one: a bevel on the wrong leg is
+ * worse than none.
  *
  * Nothing here checks the END faces: a blend that ends on a perpendicular
  * planar cap is exactly this prism, but whether it does is measured against the
@@ -237,17 +321,19 @@ export function cornerFit(
   shape: OccShape,
   edge: OccShape,
   spec: CornerBlendSpec,
+  referenceFace: OccShape | null = null,
 ): CornerFit | null {
   const line = straightEdge(oc, scope, edge)
-  if (line === null) return null
+  const run: EdgeRun | null = line !== null ? { ...line, circle: null } : wholeCircle(oc, scope, edge)
+  if (run === null) return null
   const adjacent = facesOf(oc, scope, shape).filter((f) => hasEdge(oc, scope, f, edge))
   if (adjacent.length !== 2) return null
   const [fa, fb] = adjacent
   if ((fa as OccSubShape).IsSame(fb as OccSubShape)) return null
-  const na = planarFaceNormal(oc, scope, fa)
-  const nb = planarFaceNormal(oc, scope, fb)
+  const na = normalAtRun(oc, scope, run, fa)
+  const nb = normalAtRun(oc, scope, run, fb)
   if (na === null || nb === null) return null
-  // A prism cut removes material from a convex corner. A concave one is a fill,
+  // A cut removes material from a convex corner. A concave one is a fill,
   // which this tool cannot produce.
   if (!isConvexEdge(oc, scope, shape, edge)) return null
 
@@ -262,11 +348,7 @@ export function cornerFit(
   const bisector = unit([-(normals[0][0] + normals[1][0]), -(normals[0][1] + normals[1][1]), -(normals[0][2] + normals[1][2])])
   if (bisector === null) return null
   const inward = (normal: Vec3): Vec3 | null => {
-    const perpendicular = unit([
-      line.direction[1] * normal[2] - line.direction[2] * normal[1],
-      line.direction[2] * normal[0] - line.direction[0] * normal[2],
-      line.direction[0] * normal[1] - line.direction[1] * normal[0],
-    ])
+    const perpendicular = unit(cross3(run.direction, normal))
     if (perpendicular === null) return null
     return dot3(perpendicular, bisector) >= 0
       ? perpendicular
@@ -295,13 +377,16 @@ export function cornerFit(
       setbacks = [spec.distance, (spec.distance * Math.sin(spec.angleRad)) / sinTotal]
       if (!(setbacks[1] > 1e-9)) return null
     }
+    if (spec.distance2 !== undefined || spec.angleRad !== undefined) {
+      const same = (face: OccShape): boolean =>
+        referenceFace !== null && (face as OccSubShape).IsSame(referenceFace as OccSubShape)
+      if (same(fb)) setbacks = [setbacks[1], setbacks[0]]
+      else if (!same(fa)) return null
+    }
   }
 
   return {
-    from: line.from,
-    to: line.to,
-    direction: line.direction,
-    length: line.length,
+    ...run,
     faces: [fa, fb],
     normals,
     inward: [t1, t2],
@@ -376,19 +461,8 @@ export function consumedEndFace(
   scope: DisposeScope,
   shape: OccShape,
   edge: OccShape,
-  spec: CornerBlendSpec,
-  knownFit?: CornerFit,
-): { fit: CornerFit; reach: EndFaceReach; limit: number } | null {
-  const fit = knownFit ?? cornerFit(oc, scope, shape, edge, spec)
-  if (fit === null) return null
-  // A two-distance spec cannot say which adjacent face gets which leg: the
-  // reference face is chosen by the kernel's FORWARD-use rule, which this
-  // measurement does not see. Test both faces with the larger leg, the reach
-  // that can actually consume the end face.
-  const maxLeg = spec.kind === 'chamfer' && spec.distance2 !== undefined
-    ? Math.max(spec.distance, spec.distance2)
-    : null
-  const setbacks: NumberPair = maxLeg === null ? fit.setbacks : [maxLeg, maxLeg]
+  fit: CornerFit,
+): { reach: EndFaceReach; limit: number } | null {
   for (const vertex of canonicalVertices(oc, scope, edge) as OccShape[]) {
     for (const face of facesAtVertex(oc, scope, shape, vertex)) {
       if (fit.faces.some((adjacent) => (adjacent as OccSubShape).IsSame(face as OccSubShape))) continue
@@ -396,31 +470,34 @@ export function consumedEndFace(
       if (reach === null) continue
       // A face that is not square to the edge is consumed at every size: the
       // blend does not end flat on it, so no extent bounds the cross-section.
-      if (!reach.square) return { fit, reach, limit: NaN }
-      const crossed = reach.extents.filter((extent, i) => setbacks[i] >= extent - 1e-9 * Math.max(1, extent))
-      if (crossed.length > 0) return { fit, reach, limit: Math.min(...crossed) }
+      if (!reach.square) return { reach, limit: NaN }
+      const crossed = reach.extents.filter((extent, i) => fit.setbacks[i] >= extent - 1e-9 * Math.max(1, extent))
+      if (crossed.length > 0) return { reach, limit: Math.min(...crossed) }
     }
   }
   return null
 }
 
 /** The corner region to remove: the two face legs from the start vertex and the
- *  blend arc (fillet) or chord (chamfer) closing them. Extruded over the edge's
- *  exact length, so its end caps are flush with whatever caps the edge has. */
+ *  blend arc (fillet) or chord (chamfer) closing them. Extruded over a straight
+ *  edge's exact length, so its end caps are flush with whatever caps the edge
+ *  has, or revolved once around a circle's axis. */
 export function makeCornerTool(
   oc: OccModule,
   scope: DisposeScope,
   fit: CornerFit,
-  spec: CornerBlendSpec,
+  kind: CornerBlendSpec['kind'],
 ): CornerTool | null {
-  const { from, direction, inward, normals, setbacks } = fit
+  const { from, direction, inward, normals, setbacks, circle } = fit
   const t1 = inward[0]
   const t2 = inward[1]
   const start = addScaled(from, t1, setbacks[0])
   const end = addScaled(from, t2, setbacks[1])
   let blend: OccShape
-  if (spec.kind === 'fillet') {
-    const radius = spec.radius
+  if (kind === 'fillet') {
+    // Read back from the setback, which the leaf may have set to a face's exact
+    // width: the arc has to end where the leg ends.
+    const radius = setbacks[0] * Math.tan(fit.angle / 2)
     const centre = addScaled(addScaled(from, t1, setbacks[0]), normals[0], -radius)
     const a1 = angleInFrame(sub3(start, centre), t1, direction)
     const a2 = angleInFrame(sub3(end, centre), t1, direction)
@@ -436,13 +513,17 @@ export function makeCornerTool(
   const wire = makeWire(oc, scope, [legStart, blend, legEnd], { requireClosed: true })
   const face = makeFaceFromWire(oc, scope, wire)
   const vec = scope.track(new oc.gp_Vec_4(direction[0] * fit.length, direction[1] * fit.length, direction[2] * fit.length))
-  const builder = scope.track(new oc.BRepPrimAPI_MakePrism_1(face, vec, true, true))
+  const builder = circle === null
+    ? scope.track(new oc.BRepPrimAPI_MakePrism_1(face, vec, true, true))
+    : scope.track(new oc.BRepPrimAPI_MakeRevol_1(face, makeAxis(oc, scope, circle.centre, circle.axis), 2 * Math.PI, true))
   const shape = scope.track(builder.Shape())
   if (!builder.IsDone() || countSolids(oc, scope, shape) !== 1) {
     scope.release(shape)
     return null
   }
-  const blendFace = blendFaceOf(oc, scope, shape, direction, normals)
+  const blendFace = circle === null
+    ? blendFaceOf(oc, scope, shape, direction, normals)
+    : revolvedBlendFaceOf(oc, scope, shape)
   if (blendFace === null) {
     scope.release(shape)
     return null
@@ -473,13 +554,19 @@ function blendFaceOf(
   return matches.length === 1 ? matches[0] : null
 }
 
+/** The same for a revolved tool: its legs sweep a plane and a cylinder, so the
+ *  blend is the one face that is neither (a cone, a torus or a sphere). */
+function revolvedBlendFaceOf(oc: OccModule, scope: DisposeScope, tool: OccShape): OccShape | null {
+  const matches = facesOf(oc, scope, tool).filter((face) => {
+    const type = faceSurfaceType(oc, scope, face)
+    return type !== 'flatface' && type !== 'cylinderface'
+  })
+  return matches.length === 1 ? matches[0] : null
+}
+
 /** The angle of `v` around `axis` (the plane normal), measured from `xAxis`. */
 function angleInFrame(v: Vec3, xAxis: Vec3, axis: Vec3): number {
-  const yAxis: Vec3 = [
-    axis[1] * xAxis[2] - axis[2] * xAxis[1],
-    axis[2] * xAxis[0] - axis[0] * xAxis[2],
-    axis[0] * xAxis[1] - axis[1] * xAxis[0],
-  ]
+  const yAxis = cross3(axis, xAxis)
   return Math.atan2(dot3(v, yAxis), dot3(v, xAxis))
 }
 

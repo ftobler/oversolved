@@ -34,6 +34,7 @@ import {
   applyFilletWithLineage,
   applyChamferWithLineage,
   type ChamferKind,
+  type ChamferParams,
   type EdgeModifierResult,
   type OldNames,
 } from '../occ/edgeModifier'
@@ -56,7 +57,7 @@ interface EdgeFeatureResult {
   // result.
   failed_edges?: string[]
   // The blend ran past the picks along a tangent chain (OCC continues over a
-  // G1 joint), or a refused edge was built as a prism cut. The feature built
+  // G1 joint), or a refused edge was cut to shape instead. The feature built
   // what the pick produces; the note says how. Informational, so it is not a
   // solver_warning: that word is kept for a fallback that changes the outcome.
   solver_note?: string
@@ -549,7 +550,7 @@ function applyEdgeFeature(
   // invisible in the document, which holds only the picks.
   let chainSize = 0
   let unpickedSize = 0
-  // Positions in the authored edge list a prism fallback built. One per refused
+  // Positions in the authored edge list the cut fallback built. One per refused
   // edge; the note names them so a different builder is never silent.
   const prismEdges: number[] = []
   let handle: FeatureHandle | null = null
@@ -689,14 +690,14 @@ function applyEdgeFeature(
   if (applied.length === 0) throw new Error(`${featureKind}: no edges resolved`)
 
   // Two informational notes ride this channel: the blend the kernel took beyond
-  // the picks, and the edges a prism cut had to build. Neither is a problem, so
+  // the picks, and the edges a cut had to build. Neither is a problem, so
   // neither is a `solver_warning` (that word is for a fallback or a no-op).
   const noteParts: string[] = []
   const fallbackEdges = [...new Set(prismEdges)].sort((a, b) => a - b)
   if (fallbackEdges.length > 0) {
     noteParts.push(
-      `${featureKind}: ${fallbackEdges.map((i) => `edges[${i}]`).join(', ')} blended by a prism cut ` +
-      'because the rolling-ball blend could not consume its end face',
+      `${featureKind}: ${fallbackEdges.map((i) => `edges[${i}]`).join(', ')} cut to shape ` +
+      'because the blend uses up a whole face next to it',
     )
   }
   if (unpickedSize > 0) {
@@ -796,15 +797,8 @@ export function solveChamfer(
     throw new Error('chamfer: second distance must be positive')
   }
   const reverse = sub.reverse === true
-  // The prism cut is only offered for a symmetric distance chamfer. The
-  // reference face is no longer the obstacle (chamferReferenceFace is ours),
-  // but makeChamferPrismFallback builds one symmetric setback and cornerFit's
-  // face order does not carry the FORWARD-use mapping, so a two-distance or
-  // angle-distance prism would put a leg on the wrong face. A wrong-leg bevel
-  // is worse than the refusal.
-  const fallback = endFacePrismEnabled() && chamferMode === 'distance'
-    ? makeChamferPrismFallback(distance, (feature.id as string) ?? '')
-    : undefined
+  const params: ChamferParams = { kind: chamferMode, distance, distance2, angleDeg: angle, reverse }
+  const fallback = endFacePrismEnabled() ? makeChamferPrismFallback(params, (feature.id as string) ?? '') : undefined
   // What the build asks for, in the authored field names, so a refusal names
   // the values without claiming which one the geometry could not take.
   const asked = chamferMode === 'two_distance'
@@ -813,7 +807,7 @@ export function solveChamfer(
       ? `distance ${shown(distance)} at ${shown(angle)} deg`
       : `distance ${shown(distance)}`
   return applyEdgeFeature(oc, scope, table, sub, (feature.id as string) ?? '', globalRepo, partStore, 'chamfer', (o, s, shape, edges, nm) =>
-    applyChamferWithLineage(o, s, shape, { kind: chamferMode, distance, distance2, angleDeg: angle, reverse }, edges, nm, fallback),
+    applyChamferWithLineage(o, s, shape, params, edges, nm, fallback),
   asked,
   // See fillet above: unit_scale=1 is a 1:1 UX approximation along the
   // face-bisector normal, not the exact chamfer geometry relation.
