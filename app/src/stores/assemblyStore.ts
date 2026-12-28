@@ -507,10 +507,10 @@ interface AssemblyEditorState extends AssemblyEditorData {
   setActiveMateField: (target: MateFieldTarget | null) => void
   // Push a mate edit to the solver, unless a chip is armed; then it is owed.
   requestSolveOrDefer: () => void
-  /** Forget which parts the last solve measured as held, when the document moved
-   *  on without a new measurement. Unknown can be dragged, and the drag's own
-   *  solve measures again. */
-  releaseHeldParts: () => void
+  /** Forget every part's measured freedom, when the solve that would have
+   *  measured the current document never finished. Unknown draws no free dot and
+   *  can be dragged, and the solve after that drag measures again. */
+  forgetFreeDof: () => void
   setSolveResult: (result: AssemblySolveResult) => void
   /**
    * A live-drag solve: merge the follower parts' new poses over the current
@@ -840,13 +840,8 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     callbacks?.requestSolve()
   },
 
-  releaseHeldParts: () => set(({ solveStatus }) => (solveStatus?.freeDof
-    ? {
-      solveStatus: {
-        ...solveStatus,
-        freeDof: Object.fromEntries(Object.entries(solveStatus.freeDof).filter(([, free]) => free !== 0)),
-      },
-    }
+  forgetFreeDof: () => set(({ solveStatus }) => (solveStatus?.freeDof
+    ? { solveStatus: { ...solveStatus, freeDof: undefined } }
     : {})),
 
   setSolveResult: (result) => set((prev) => ({

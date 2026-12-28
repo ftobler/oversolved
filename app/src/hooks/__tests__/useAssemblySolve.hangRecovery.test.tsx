@@ -108,7 +108,7 @@ describe('assembly solve hang recovery', () => {
     useAssemblyStore.getState().setSnapshot({ ...DEFAULT_ASSEMBLY_EDITOR_DATA, doc: docWith(instance('p1')) })
     useAssemblyStore.setState({
       solveStatus: {
-        verdict: 'fully_constrained', residualNorm: 0, rank: 6, dof: 0, iters: 1, mates: {}, parts: {}, freeDof: { p1: 0 },
+        verdict: 'fully_constrained', residualNorm: 0, rank: 6, dof: 0, iters: 1, mates: {}, parts: {}, freeDof: { p1: 0, p2: 3 },
       },
     })
     expect(useAssemblyStore.getState().beginPartDrag('p1', [0, 0, 0])).toBe(false)
@@ -118,6 +118,7 @@ describe('assembly solve hang recovery', () => {
     await act(async () => { result.current.requestSolve() })
 
     expect(useAssemblyStore.getState().solveStatus?.verdict).toBe('fully_constrained')
+    expect(useAssemblyStore.getState().solveStatus?.freeDof).toBeUndefined()
     expect(useAssemblyStore.getState().beginPartDrag('p1', [0, 0, 0])).toBe(true)
   })
 

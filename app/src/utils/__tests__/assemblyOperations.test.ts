@@ -29,8 +29,8 @@ const EXPECTED: Array<Pick<
   { id: 'delete_part', label: 'Delete part', bake: true, undo: 'one-shot', solve: 'solve' },
   { id: 'set_part_visible', label: 'Toggle visibility', bake: false, undo: 'one-shot', solve: 'skip' },
   { id: 'set_builtin_visible', label: 'Toggle plane visibility', bake: false, undo: 'one-shot', solve: 'skip' },
-  { id: 'set_part_fixed', label: 'Fix/unfix part', bake: true, undo: 'fold', solve: 'release' },
-  { id: 'set_part_fixed_oneshot', label: 'Fix/unfix part', bake: true, undo: 'one-shot', solve: 'release' },
+  { id: 'set_part_fixed', label: 'Fix/unfix part', bake: true, undo: 'fold', solve: 'defer' },
+  { id: 'set_part_fixed_oneshot', label: 'Fix/unfix part', bake: true, undo: 'one-shot', solve: 'defer' },
   { id: 'set_part_position', label: 'Set position', bake: true, undo: 'fold', solve: 'solve' },
   { id: 'set_part_rotation', label: 'Set rotation', bake: true, undo: 'fold', solve: 'solve' },
   { id: 'set_part_doc', label: 'Replace part', bake: true, undo: 'fold', solve: 'solve' },
@@ -139,7 +139,7 @@ describe('ASSEMBLY_OPERATIONS table', () => {
       expect(label.length).toBeGreaterThan(0)
       expect(typeof def.bake).toBe('boolean')
       expect(['one-shot', 'fold']).toContain(def.undo)
-      expect(['solve', 'defer', 'skip', 'release']).toContain(def.solve)
+      expect(['solve', 'defer', 'skip']).toContain(def.solve)
     }
   })
 })
@@ -289,7 +289,6 @@ describe('runAssemblyOperation effect dispatch', () => {
     applyOneShot: ReturnType<typeof vi.fn>
     requestSolve: ReturnType<typeof vi.fn>
     requestSolveOrDefer: ReturnType<typeof vi.fn>
-    releaseHeldParts: ReturnType<typeof vi.fn>
     live: () => AssemblyDoc
   } {
     let current = live
@@ -311,7 +310,6 @@ describe('runAssemblyOperation effect dispatch', () => {
       }),
       requestSolve: vi.fn(),
       requestSolveOrDefer: vi.fn(),
-      releaseHeldParts: vi.fn(),
       live: () => current,
     }
     // The tests write `host.doc` to stand in for a document change between
@@ -339,7 +337,6 @@ describe('runAssemblyOperation effect dispatch', () => {
       const solveCalls = solve === 'solve' || solve === 'defer' ? 1 : 0
       expect(host.requestSolve, `${id} solve cell`).toHaveBeenCalledTimes(solve === 'solve' ? 1 : 0)
       expect(host.requestSolveOrDefer, `${id} solve cell`).toHaveBeenCalledTimes(solve === 'defer' ? 1 : 0)
-      expect(host.releaseHeldParts, `${id} solve cell`).toHaveBeenCalledTimes(solve === 'release' ? 1 : 0)
       expect(host.requestSolve.mock.calls.length + host.requestSolveOrDefer.mock.calls.length).toBe(solveCalls)
     }
   })
@@ -405,6 +402,7 @@ describe('runAssemblyOperation effect dispatch', () => {
       const applied = id === 'set_part_fixed' ? host.applySession : host.applyOneShot
       expect(applied, id).toHaveBeenCalledTimes(1)
       expect(applied.mock.results[0]?.value, id).toBe(false)
+      expect(host.requestSolveOrDefer, id).not.toHaveBeenCalled()
     }
   })
 

@@ -242,11 +242,10 @@ export function setInstanceFixed(doc: AssemblyDoc, handle: string, fixed: boolea
 //
 // So we bake the current solved pose of every instance the solve moved into its
 // seed (`transforms`, keyed by handle; `moved` names the handles the solver
-// actually changed) and set the toggled part's flag. The caller does not
-// re-solve on the toggle itself (nothing needs to move); the next real solve
-// then starts from the exact current, already mate-satisfying configuration and
-// holds it. An absent `moved` means no report reached this call: every pose is
-// written, the pre-report behaviour.
+// actually changed) and set the toggled part's flag. The solve that follows the
+// toggle measures the new freedom; it starts from the exact current, already
+// mate-satisfying configuration and holds it. An absent `moved` means no report
+// reached this call: every pose is written, the pre-report behaviour.
 export function setInstanceFixedFromSolved(
   doc: AssemblyDoc,
   handle: string,

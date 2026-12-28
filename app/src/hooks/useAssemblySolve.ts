@@ -550,9 +550,9 @@ export function useAssemblySolve(
           },
         })
       } else if (!live) {
-        // The solve that would have measured this document never finished. The
-        // last one may hold a part the edit released.
-        useAssemblyStore.getState().releaseHeldParts()
+        // The solve that would have measured this document never finished, and
+        // the edit behind it may have freed or held any part.
+        useAssemblyStore.getState().forgetFreeDof()
       }
     } finally {
       if (!live) {

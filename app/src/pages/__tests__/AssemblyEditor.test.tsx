@@ -70,13 +70,13 @@ vi.mock('@/adapters/backend', () => ({
 // mock forwards a ref exposing the thumbnail capturer, so the save path can be
 // asserted end to end without a GL context.
 vi.mock('@/components/Viewport/AssemblyViewport', () => ({
-  default: forwardRef((_props, ref) => {
+  default: forwardRef(({ readout }: { readout?: ReactNode }, ref) => {
     useImperativeHandle(ref, () => ({
       captureScreenshotForSaving: h.captureScreenshotForSaving,
       // The cursor is not over the canvas: a paste keeps the clip's own poses.
       shiftToCursor: () => null,
     }))
-    return <div data-testid="assembly-viewport" />
+    return <div data-testid="assembly-viewport">{readout}</div>
   }),
 }))
 vi.mock('@/kernel/worker/anchorSolverClient', () => ({
@@ -981,42 +981,97 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(screen.queryByText('Unground')).toBeNull()
   })
 
-  // Fixing a part that is already in place must not re-solve: a re-solve can
-  // slide the whole assembly along the solver's gauge freedom, which the user
-  // sees as the camera jumping. The flag flips; nothing re-poses.
-  it('fix toggle does not trigger a re-solve', async () => {
+  // The solver's answer for parts welded into one group: one fixed part holds
+  // them all, none fixed leaves the group six ways to move.
+  const weldedSolve = (parts: readonly { handle: string; fixed?: boolean }[]) => {
+    const free = parts.some(part => part.fixed) ? 0 : 6
+    return {
+      payload: {
+        transforms: {}, bodies: {},
+        status: {
+          verdict: free === 0 ? 'fully_constrained' : 'underconstrained',
+          residualNorm: 0, rank: 0, dof: free, iters: 1, mates: {}, parts: {},
+          freeDof: Object.fromEntries(parts.map(part => [part.handle, free])),
+        },
+      },
+    }
+  }
+  const freeDots = () => document.querySelectorAll('.row-badge--free').length
+  const partMenu = async (row: number, item: 'Fix' | 'Unfix') => {
+    fireEvent.click(screen.getAllByLabelText('Part options')[row])
+    fireEvent.click(screen.getByText(item))
+    await tick()
+  }
+
+  // Fixing one part also holds what is mated to it, so only a solve can tell
+  // which dots go. The kernel's fix toggle test guards that it moves nothing.
+  it('fixing a part clears the free dots and the readout, unfixing brings them back', async () => {
+    h.solveAssemblyViaWorker.mockImplementation(async (_uuid, parts) => weldedSolve(parts))
     await renderLoaded()
     await insertFreePart('Bracket')
-    await waitFor(() => expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(2))
-    fireEvent.click(screen.getByLabelText('Part options'))
-    fireEvent.click(screen.getByText('Fix'))
+    await insertPart('Bolt')
+    expect(freeDots()).toBe(2)
+    expect(screen.getByTestId('assembly-dof-readout').textContent).toBe('6 degrees of freedom')
+
+    await partMenu(0, 'Fix')
+    expect(freeDots()).toBe(0)
+    expect(screen.queryByTestId('assembly-dof-readout')).toBeNull()
+
+    await partMenu(0, 'Unfix')
+    expect(freeDots()).toBe(2)
+    expect(screen.getByTestId('assembly-dof-readout').textContent).toBe('6 degrees of freedom')
+  })
+
+  // A solve drops the candidates an armed mate field is choosing from.
+  it('a fix toggle under an armed mate field solves when the field closes', async () => {
+    await renderLoaded()
+    await insertFreePart('Bracket')
+    const { handle } = useAssemblyStore.getState().instances[0]
+    act(() => { useAssemblyStore.getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' }) })
+    const count = h.solveAssemblyViaWorker.mock.calls.length
+    act(() => { executeCommand('set_part_fixed_oneshot', { handle, fixed: true }) })
     await tick()
-    expect(useAssemblyStore.getState().instances[0].fixed).toBe(true)
-    expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(2)
+    expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(count)
+
+    act(() => { useAssemblyStore.getState().setActiveMateField(null) })
+    await tick()
+    expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(count + 1)
   })
 
   // A held part starts no drag, so the 0 the fixed part was measured at must not
-  // outlive the flag: nothing re-solves here, and the part would stay locked.
-  it('an unfixed part can be dragged at once', async () => {
+  // outlive the flag.
+  it('an unfixed part can be dragged once its solve has answered', async () => {
+    h.solveAssemblyViaWorker.mockImplementation(async (_uuid, parts) => weldedSolve(parts))
     await renderLoaded()
-    await insertFreePart('Bracket')
-    fireEvent.click(screen.getByLabelText('Part options'))
-    fireEvent.click(screen.getByText('Fix'))
-    await tick()
+    await insertPart('Bracket')
     const { handle } = useAssemblyStore.getState().instances[0]
-    act(() => useAssemblyStore.setState({
-      solveStatus: {
-        verdict: 'none', residualNorm: 0, rank: 0, dof: 0, iters: 0, mates: {}, parts: {},
-        freeDof: { [handle]: 0, other: 3 },
-      },
-    }))
-    expect(useAssemblyStore.getState().beginPartDrag(handle, [0, 0, 0])).toBe(false)
+    expect(useAssemblyStore.getState().solveStatus?.freeDof).toEqual({ [handle]: 0 })
 
-    fireEvent.click(screen.getByLabelText('Part options'))
-    fireEvent.click(screen.getByText('Unfix'))
+    await partMenu(0, 'Unfix')
+
+    expect(useAssemblyStore.getState().solveStatus?.freeDof).toEqual({ [handle]: 6 })
+    act(() => { expect(useAssemblyStore.getState().beginPartDrag(handle, [0, 0, 0])).toBe(true) })
+    act(() => useAssemblyStore.getState().cancelPartManipulation())
+  })
+
+  // The insert's solve was asked with the part fixed. Landing after the unfix,
+  // it would lock the part again until some other edit solved.
+  it('a part unfixed while its insert still solves can be dragged', async () => {
+    await renderLoaded()
+    let answerInsert = () => {}
+    h.solveAssemblyViaWorker
+      .mockImplementationOnce((_uuid, parts) => new Promise(resolve => {
+        answerInsert = () => resolve(weldedSolve(parts))
+      }))
+      .mockImplementation(async (_uuid, parts) => weldedSolve(parts))
+    await insertPart('Bracket')
+    const { handle } = useAssemblyStore.getState().instances[0]
+    expect(fixedFlags()).toEqual([true])
+    await partMenu(0, 'Unfix')
+    await act(async () => { answerInsert() })
     await tick()
 
-    expect(useAssemblyStore.getState().solveStatus?.freeDof).toEqual({ other: 3 })
+    expect(useAssemblyStore.getState().solveStatus?.freeDof).toEqual({ [handle]: 6 })
     act(() => { expect(useAssemblyStore.getState().beginPartDrag(handle, [0, 0, 0])).toBe(true) })
     act(() => useAssemblyStore.getState().cancelPartManipulation())
   })
