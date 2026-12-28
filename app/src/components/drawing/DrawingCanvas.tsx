@@ -334,10 +334,19 @@ function regionBetween(a: [number, number], b: [number, number]): SelectRegion {
   }
 }
 
+/**
+ * A view's own lines. Its hatching has no pick, because the reach of one would
+ * take the clicks meant for the edges between, so it is found by its class.
+ */
+function viewInkSelectors(viewId: string): string[] {
+  const group = `.drawing-visible [data-group="view:${cssString(viewId)}"]`
+  return [`${group} [data-pick]`, `${group} .hatch`]
+}
+
 function visibleSelectors(featureId: string): string[] {
   const id = cssString(featureId)
   return [
-    `.drawing-visible [data-group="view:${id}"] [data-pick]`,
+    ...viewInkSelectors(featureId),
     // A cut line or a detail's circle is drawn in the parent but belongs to its
     // section or detail. The exception weighs nothing, so a later mark still
     // outranks this rule.
@@ -1143,8 +1152,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const draggedLine = sectionOverlay?.replaces ?? null
   const style = useMemo(() => {
     const rules = [
-      '.drawing-hit { pointer-events: none; }',
-      '.drawing-hit [data-pick] { fill: transparent !important; stroke: transparent !important; stroke-width: 14px !important; vector-effect: non-scaling-stroke; pointer-events: stroke !important; }',
+      // Opacity hides the whole copy, what has no pick too, and still lets it
+      // take the pointer.
+      '.drawing-hit { opacity: 0; pointer-events: none; }',
+      '.drawing-hit [data-pick] { stroke-width: 14px !important; vector-effect: non-scaling-stroke; pointer-events: stroke !important; }',
       // Title block cells tile the block, so the reach a thin line needs would
       // only put each field over its neighbours.
       '.drawing-hit [data-pick^="t:"] { stroke-width: 0 !important; }',
@@ -1201,7 +1212,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (selection.includes(view)) continue
       const id = cssString(view)
       // A hovered view stays red: its outline already shows the hover.
-      rules.push(...inkRules([`.drawing-visible [data-group="view:${id}"] [data-pick]`], '#ff6b61'))
+      rules.push(...inkRules(viewInkSelectors(view), '#ff6b61'))
       if (!isLit(`cl:${view}`)) {
         rules.push(...inkRules([`.drawing-visible [data-group] [data-pick="cl:${id}"]`], '#ff6b61'))
       }

@@ -158,7 +158,16 @@ beforeEach(() => {
   vi.spyOn(SVGElement.prototype, 'getBoundingClientRect').mockImplementation(() => RECT)
 })
 
+/** jsdom ignores a style element inside an svg, so the injected rules are
+    copied to the head before a computed style is read. */
+function applyStyle(container: HTMLElement): void {
+  const sheet = document.createElement('style')
+  sheet.textContent = container.querySelector('style')?.textContent ?? ''
+  document.head.append(sheet)
+}
+
 afterEach(() => {
+  document.head.replaceChildren()
   vi.restoreAllMocks()
 })
 
@@ -324,6 +333,86 @@ describe('drawing canvas selection style', () => {
     expect(coloursWith({ hovered: 'e:v3:1' })).toEqual({ line: HOVER, letter: HOVER, view: ERROR })
     expect(coloursWith({ selection: ['v3'] })).toEqual({ line: PICK, letter: PICK, view: PICK })
     expect(coloursWith({ selection: ['v3'], hovered: 'cl:v3' })).toEqual({ line: PICK, letter: PICK, view: PICK })
+  })
+
+  describe('of section hatching', () => {
+    const section = (id: string) => ({
+      key: `view:${id}`,
+      rev: '1',
+      svg: [
+        `<g data-group="view:${id}">`,
+        `<line class="visible" data-pick="e:${id}:1" fill="none" stroke="currentColor" stroke-width="0.5" />`,
+        '<line class="hatch" fill="none" stroke="currentColor" stroke-width="0.25" />',
+        '</g>',
+      ].join(''),
+    })
+    const groups = [
+      {
+        key: 'annotations:v1',
+        rev: '1',
+        svg: '<g data-group="annotations:v1"><line class="center" data-pick="cl:v3" fill="none" stroke="currentColor" /></g>',
+      },
+      section('v3'),
+      section('v4'),
+    ]
+    const info: Record<string, DrawingPickInfo> = {
+      'cl:v3': { kind: 'view', view: 'v3' },
+      'e:v3:1': { kind: 'view', view: 'v3' },
+    }
+    const renderSections = (overrides: Partial<Parameters<typeof DrawingCanvas>[0]>) =>
+      renderCanvas({ groups, pickInfo: pick => info[pick] ?? null, ...overrides })
+    const failedViews = new Set(['v3'])
+
+    it.each([
+      ['plain at rest', {}, null],
+      ['orange while its section is selected', { selection: ['v3'] }, PICK],
+      ['red while its section failed', { failedViews }, ERROR],
+      ['blue while its cut line is hovered', { hovered: 'cl:v3' }, HOVER],
+      ['plain while one edge of the section is hovered', { hovered: 'e:v3:1' }, null],
+      ['orange while selected and hovered', { selection: ['v3'], hovered: 'cl:v3' }, PICK],
+      ['orange while selected and failed', { selection: ['v3'], failedViews }, PICK],
+      // The section's own ink stays red under a hovered cut line.
+      ['red while failed and hovered', { hovered: 'cl:v3', failedViews }, ERROR],
+    ])('is %s', (_name, overrides, colour) => {
+      const { container } = renderSections(overrides)
+      expect(paint(container, '[data-group="view:v3"] .hatch')).toEqual({ stroke: colour, fill: null })
+      expect(paint(container, '[data-group="view:v4"] .hatch')).toEqual({ stroke: null, fill: null })
+      const css = container.querySelector('style')?.textContent ?? ''
+      if (visibleRules(css).length > 0) expectColourOnly(css)
+    })
+
+    it('takes no pointer events in the hit copy, where the edges still do', () => {
+      const { container } = renderSections({ selection: ['v3'] })
+      const hit = container.querySelector('.drawing-hit')!
+      applyStyle(container)
+      const events = (target: string) => getComputedStyle(hit.querySelector(target)!).pointerEvents
+      expect(events('.hatch')).toBe('none')
+      expect(events('[data-pick="e:v3:1"]')).toBe('stroke')
+    })
+  })
+
+  // A second copy of the ink on top would cover every colour given below it.
+  // Opacity hides it whole and, unlike visibility, leaves the hit test alone.
+  it('shows nothing of the hit copy and keeps its hit areas', () => {
+    const groups = [{
+      key: 'sheet:s1',
+      rev: '1',
+      svg: [
+        '<g data-group="sheet:s1">',
+        '<line class="frame" fill="none" stroke="currentColor" />',
+        '<path class="title" data-pick="t:s1:title" d="M 0 0 L 9 0 L 9 9 Z" fill="none" stroke="currentColor" stroke-width="0" pointer-events="all" />',
+        '<text class="text" data-pick="n:n1" fill="currentColor">A</text>',
+        '</g>',
+      ].join(''),
+    }]
+    const { container } = renderCanvas({ groups })
+    applyStyle(container)
+    const hit = container.querySelector('.drawing-hit')!
+    expect(getComputedStyle(hit).opacity).toBe('0')
+    expect(getComputedStyle(hit).visibility).toBe('visible')
+    const events = (pick: string) => getComputedStyle(hit.querySelector(`[data-pick="${pick}"]`)!).pointerEvents
+    expect(events('t:s1:title')).toBe('all')
+    expect(events('n:n1')).toBe('stroke')
   })
 
   // Nothing but the rule order keeps these orange: a direct pick selector

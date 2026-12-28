@@ -1201,8 +1201,8 @@ describe('drawing editor page', () => {
     expect(container.querySelector('.drawing-status-panel')).toBeNull()
     expect(container.querySelector('.feature-status-panel')).toBeNull()
     const style = container.querySelector('svg style')?.textContent ?? ''
-    expect(style).toContain('.drawing-visible [data-group="view:v1"] [data-pick][stroke]:not([stroke="none"]) { stroke: #ff6b61 !important; }')
-    expect(style).toContain('.drawing-visible [data-group="view:v1"] [data-pick][fill="currentColor"] { fill: #ff6b61 !important; }')
+    expect(style).toContain('.drawing-visible [data-group="view:v1"] [data-pick][stroke]:not([stroke="none"]),\n.drawing-visible [data-group="view:v1"] .hatch[stroke]:not([stroke="none"]) { stroke: #ff6b61 !important; }')
+    expect(style).toContain('.drawing-visible [data-group="view:v1"] [data-pick][fill="currentColor"],\n.drawing-visible [data-group="view:v1"] .hatch[fill="currentColor"] { fill: #ff6b61 !important; }')
 
     fireEvent.doubleClick(screen.getByText('Base view 1'))
     const panel = await waitFor(() => {
