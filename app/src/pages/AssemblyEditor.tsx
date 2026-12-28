@@ -21,6 +21,8 @@ import { SectionPanel } from '@/components/Viewport/SectionPanel'
 import { SectionCornerButton } from '@/components/Viewport/SectionCornerButton'
 import { SectionAssemblyPick } from '@/components/Viewport/SectionAssemblyPick'
 import { sectionCardVisible, useSectionStore } from '@/stores/sectionStore'
+import { SECTION_VIEW_SUBJECT, type ReportSubject } from '@/stores/reportContext'
+import { useReportEditorState } from '@/hooks/useReportEditorState'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import { useOpenEntryInNewTab } from '@/hooks/useOpenEntryInNewTab'
@@ -65,7 +67,7 @@ import AssemblyExport, { type AssemblyExportHandle } from '@/pages/AssemblyExpor
 import { getAssemblyBuiltins } from '@/utils/assemblyRender'
 import { assemblyVerdict } from '@/utils/core/assemblyStatus'
 import { MATE_KINDS, MATE_KIND_LABELS } from '@/utils/mateKinds'
-import { instanceLabel } from '@/utils/instanceLabel'
+import { instanceLabel, MISSING_PART_LABEL } from '@/utils/instanceLabel'
 import AssemblyToolbar from '@/pages/AssemblyToolbar'
 import AssemblyMeasurementDisplay from '@/components/layout/AssemblyMeasurementDisplay'
 import AssemblyDofReadout from '@/components/layout/AssemblyDofReadout'
@@ -976,6 +978,25 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     (handle: string) => instanceLabel(instances, docNames, handle),
     [instances, docNames],
   )
+
+  useReportEditorState(() => {
+    const mateSubject = (id: string): ReportSubject => {
+      const mate = mates.find(m => m.id === id)?.mate
+      return { id, label: mate ? `mate '${mate.label || MATE_KIND_LABELS[mate.kind]}'` : 'a mate no longer in the document' }
+    }
+    return {
+      editing: editingSubject.kind === 'mate'
+        ? mateSubject(editingSubject.id)
+        : editingSubject.kind === 'instance'
+          ? { id: editingSubject.handle, label: `part '${labelFor(editingSubject.handle) ?? MISSING_PART_LABEL}'` }
+          : null,
+      pickField: activeMateField
+        ? { ...mateSubject(activeMateField.featureId), field: activeMateField.field === 'ref_a' ? 'reference A' : 'reference B' }
+        : useSectionStore.getState().picking
+          ? { ...SECTION_VIEW_SUBJECT, field: 'plane' }
+          : null,
+    }
+  })
 
   // The raw anchor id is a hash; the solve's descriptor table (and the local
   // anchor table behind it: a kind needs no pose) is where the geometry class

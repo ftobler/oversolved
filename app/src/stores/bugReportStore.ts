@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { PartFeature } from '@/types/cad'
 import { editorState } from '@/stores/editorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
+import { captureReportContext, reportFeatureLabel, type ReportContext } from '@/stores/reportContext'
 import { queryLabel } from '@/utils/query/queryLabel'
 import { renameReference } from '@/utils/core/reportReferences'
 
@@ -20,8 +21,10 @@ export interface ReportPick {
   // nothing here is invalidated by moving the bar later.
   rollback: number | null
   barFeatureId: string | null
+  barFeatureLabel: string | null
   // The feature editor that was open during the pick, if any.
   editingFeatureId: string | null
+  editingFeatureLabel: string | null
 }
 
 export interface SelectionSet {
@@ -42,6 +45,11 @@ export interface BugReportDraft {
   description: string
   sets: SelectionSet[]
   attachments: ReportAttachments
+  // What was open and how it was seen when the panel was opened; null until
+  // then. The header button takes it again on an empty panel and on a draft
+  // reopened after a close, never on an open, started draft. Not read at
+  // submit: by that time the editor may be closed.
+  context: ReportContext | null
 }
 
 export interface PickContext {
@@ -67,6 +75,7 @@ export function emptyDraft(): BugReportDraft {
     description: '',
     sets: [],
     attachments: { ...DEFAULT_ATTACHMENTS },
+    context: null,
   }
 }
 
@@ -96,7 +105,9 @@ export function reportPick(query: string, ctx: PickContext): ReportPick {
     label: queryLabel(query, ctx.features, ctx.partLabels),
     rollback: ctx.rollback,
     barFeatureId: ctx.barFeatureId,
+    barFeatureLabel: reportFeatureLabel(ctx.barFeatureId, ctx.features),
     editingFeatureId: ctx.editingFeatureId,
+    editingFeatureLabel: reportFeatureLabel(ctx.editingFeatureId, ctx.features),
   }
 }
 
@@ -156,17 +167,21 @@ export const useBugReportStore = create<BugReportState>((set, get) => ({
     // though, still takes the selection the user made before pressing the
     // header button.
     const hasDraft = state.sets.length > 0 || state.title !== '' || state.description !== ''
-    if (hasDraft) return { open: true }
-    if (seedSelection.length === 0) return { open: true }
+    // Pressing the button again on a started report is no new opening: the
+    // editor it was opened in may be closed by now.
+    if (hasDraft && state.open) return {}
+    const opened = { open: true, context: captureReportContext() }
+    if (hasDraft) return opened
+    if (seedSelection.length === 0) return opened
     const identity = nextSetIdentity(state.nextSetNumber, state.sets)
-    const context = ctx ?? livePickContext()
+    const pickContext = ctx ?? livePickContext()
     return {
-      open: true,
+      ...opened,
       nextSetNumber: identity.nextNumber,
       sets: [{
         id: identity.id,
         name: 'selection',
-        picks: seedSelection.map(query => reportPick(query, context)),
+        picks: seedSelection.map(query => reportPick(query, pickContext)),
       }],
     }
   }),

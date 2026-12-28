@@ -147,7 +147,7 @@ describe('telemetry adapter', () => {
         selectionSets: [{
           name: 'before',
           picks: [
-            { query: 'q1', label: 'Face of extrude1', rollback: 5, barFeatureId: 'fillet1', editingFeatureId: null },
+            { query: 'q1', label: 'Face of extrude1', rollback: 5, barFeatureId: 'fi1', barFeatureLabel: 'fillet 1', editingFeatureId: null },
             { query: 'q2', label: 'Edge of extrude1', rollback: 3, barFeatureId: null, editingFeatureId: null },
           ],
         }],
@@ -156,10 +156,56 @@ describe('telemetry adapter', () => {
       expect(md).toContain('<h2 id="selection-set-before">Selection set: before</h2>')
       expect(md).toContain('2 picks')
       expect(md).not.toContain('<a id=')
-      expect(md).toContain('- Face of extrude1 - picked after fillet1')
+      expect(md).toContain('- Face of extrude1 - picked after fillet 1')
       expect(md).toContain('- Edge of extrude1 - picked with the bar at 3')
       expect(md).toContain('## Rollback\n\nBar position: 5')
       expect(md).not.toContain('[#missing]')
+    })
+
+    it('says by label which feature was being edited during a pick', () => {
+      const pick = {
+        query: 'q1', label: 'Face of extrude 1', rollback: 3,
+        barFeatureId: 'ex1', barFeatureLabel: 'extrude 1',
+        editingFeatureId: 'sk2', editingFeatureLabel: 'sketch 2',
+      }
+      const md = formatBugReportMarkdown({
+        title: 'boom',
+        selectionSets: [{ name: 'one', picks: [pick, { ...pick, barFeatureId: null, barFeatureLabel: null }] }],
+      })
+      expect(md).toContain('- Face of extrude 1 - picked while editing sketch 2, after extrude 1\n')
+      expect(md).toContain('- Face of extrude 1 - picked while editing sketch 2, with the bar at 3\n')
+    })
+
+    it('writes the whole context as sentences above its JSON', () => {
+      const context = {
+        editing: { id: 'ex1', label: 'extrude 1' },
+        tool: 'line',
+        pickField: { id: 'ex1', label: 'extrude 1', field: 'sketch' },
+        camera: {
+          position: [10.00049, 20, 30], target: [0, 0, 0], up: [0, 1, 0],
+          zoom: 2.5, projection: 'parallel', width: 800, height: 600,
+        },
+        sectionView: true,
+        constraintSymbols: false,
+      }
+      expect(formatBugReportMarkdown({ title: 'boom', context })).toBe([
+        '# boom',
+        '## Context',
+        'Editing extrude 1, line tool active.',
+        'Picking for the sketch field of extrude 1.',
+        'Camera at (10, 20, 30), looking at (0, 0, 0), up (0, 1, 0), zoom 2.5, parallel projection, viewport 800 x 600.',
+        'Section view on. Constraint symbols hidden.',
+        '```json\n' + JSON.stringify(context, null, 2) + '\n```',
+      ].join('\n\n') + '\n')
+    })
+
+    it('leaves out of the context text what the editor does not have', () => {
+      const lines = (context: object) =>
+        formatBugReportMarkdown({ title: 'boom', context }).split('```json')[0].trim().split('\n\n').slice(2)
+      expect(lines({ editing: null, tool: null, pickField: null })).toEqual(['Nothing being edited, no tool active.'])
+      expect(lines({ editing: { id: 'm1', label: "mate 'Hinge'" }, pickField: null, sectionView: false }))
+        .toEqual(["Editing mate 'Hinge'.", 'Section view off.'])
+      expect(lines({})).toEqual(['No editor was open.'])
     })
 
     it('puts the pick count on a normal line below the heading', () => {

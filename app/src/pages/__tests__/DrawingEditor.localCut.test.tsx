@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -23,8 +23,10 @@ import { sha256Hex } from '@/kernel/sha256'
 import { decodeDvp } from '@/kernel/drawing/dvpCodec'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
+import { captureReportContext } from '@/stores/reportContext'
 import { ToastProvider } from '@/contexts/ToastContext'
 import { LOCAL_CUT_BORDER_PROMPT, LOCAL_CUT_CLOSE_PROMPT, LOCAL_CUT_DEPTH_PROMPT } from '../hooks/useLocalCutTool'
+import { SECTION_CUT_PROMPT } from '../hooks/useSectionTool'
 
 const page = vi.hoisted(() => ({
   content: '',
@@ -309,6 +311,30 @@ describe('the card of a local cut', () => {
     expect(cut()?.depth.type).toBe('through')
     await waitFor(() => expect(card()).toHaveTextContent('Circle'))
     expect(screen.queryByText(LOCAL_CUT_DEPTH_PROMPT)).toBeNull()
+  })
+
+  it('tells a bug report the open card, its armed chip and the tool', async () => {
+    await mount(FIXED)
+    expect(captureReportContext()).toEqual({ editing: null, tool: null, pickField: null })
+    fireEvent.doubleClick(rowOf('Local cut 1'))
+    await waitFor(() => expect(card()).toHaveTextContent('Fixed'))
+    fireEvent.click(within(card()!).getByText('Fixed'))
+    await screen.findByText(LOCAL_CUT_DEPTH_PROMPT)
+    const editing = { id: 'c1', label: 'Local cut 1' }
+    expect(captureReportContext()).toEqual({ editing, tool: null, pickField: { ...editing, field: 'depth' } })
+
+    fireEvent.keyDown(window, { key: 's' })
+    await screen.findByText(SECTION_CUT_PROMPT)
+    expect(captureReportContext()).toEqual({ editing: null, tool: 'section view', pickField: null })
+  })
+
+  it('tells a bug report when the feature of the open card is gone', async () => {
+    await mount(FIXED)
+    fireEvent.doubleClick(rowOf('Local cut 1'))
+    await waitFor(() => expect(card()).toHaveTextContent('Fixed'))
+    act(() => { page.session!.execute({ type: 'delete_feature', target: '@c1', cascade: false }) })
+    expect(cut()).toBeUndefined()
+    expect(captureReportContext().editing).toEqual({ id: 'c1', label: 'a feature no longer in the document' })
   })
 
   it('adds the part under a click to Not cut', async () => {

@@ -180,6 +180,19 @@ describe('bug report draft store', () => {
     })
   })
 
+  // The names are taken at pick time, like the pick's own label: a later rename
+  // or delete must not change what the report says.
+  it('records the names of the bar feature and the open edit with a pick', () => {
+    expect(reportPick('@ex1', { ...CTX, editingFeatureId: 'sk1' })).toMatchObject({
+      barFeatureLabel: "extrude 'Extrude 1'",
+      editingFeatureLabel: "sketch 'Sketch 1'",
+    })
+    expect(reportPick('@ex1', { ...CTX, barFeatureId: null })).toMatchObject({
+      barFeatureLabel: null,
+      editingFeatureLabel: null,
+    })
+  })
+
   it('seeds no set from an empty selection', () => {
     useBugReportStore.getState().openReport([], CTX)
     expect(useBugReportStore.getState().open).toBe(true)

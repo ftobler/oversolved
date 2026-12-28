@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import BugReportPanel from '@/components/bugReport/BugReportPanel'
 import { backendBundle } from '@/adapters/backend'
 import { usePartEditorStore } from '@/stores/partEditorStore'
+import { useEditorModeStore } from '@/stores/editorModeStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import { reportPick, useBugReportStore, type PickContext } from '@/stores/bugReportStore'
 import { findReferences } from '@/utils/core/reportReferences'
@@ -122,6 +123,24 @@ describe('BugReportPanel', () => {
         picks: [{ query: 'edge-1', rollback: 2, barFeatureId: 'ex1' }],
       }],
     })
+  })
+
+  it('sends the context from opening the panel, also when the editor closed since', async () => {
+    const send = vi.spyOn(backendBundle.telemetry, 'send').mockResolvedValue()
+    useEditorModeStore.setState({ activeEditor: 'part' })
+    useEditorState.setState({ editingFeatureId: 'sk1' })
+    useBugReportStore.getState().openReport([])
+    useBugReportStore.getState().setText({ title: 'No picks' })
+    render(<BugReportPanel canPick />)
+    act(() => { useEditorState.setState({ editingFeatureId: null }) })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(sentReport(send)).toMatchObject({
+      selectionSets: [],
+      context: { editing: { id: 'sk1', label: "sketch 'Sketch 1'" }, tool: null },
+    })
+    useEditorModeStore.setState({ activeEditor: null })
   })
 
   it('omits attachments the user unchecks but keeps the selection sets', async () => {
