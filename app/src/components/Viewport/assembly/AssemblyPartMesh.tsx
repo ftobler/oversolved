@@ -103,7 +103,7 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
   // The part's own look (its part document, or its STEP file's colour), read by
   // the same rule the part editor uses: a selection takes over the colour and
   // leaves the rest of the material.
-  const surface = partSurfaceLook({ selected, ...item.look })
+  const surface = partSurfaceLook({ ...item.look, selected })
   const translucent = isTranslucent(surface)
   const faceColor = surface.color
   const invalidate = useThree(s => s.invalidate)

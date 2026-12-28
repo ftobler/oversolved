@@ -8,7 +8,9 @@
 //
 // Drawn with `depthTest: false` and a renderOrder above the triad's, matching
 // the gizmo it annotates: the dial sits at the part's box centre, inside the
-// solid, and would otherwise be swallowed by the body it is measuring.
+// solid, and would otherwise be swallowed by the body it is measuring. Every
+// piece is `transparent` for the same reason as the triad's: a see-through body
+// draws after all opaque objects and would veil the dial.
 
 import { useMemo } from 'react'
 import { Line } from '@react-three/drei'
@@ -96,6 +98,7 @@ export default function AngleDial({
           color={ringColor}
           lineWidth={tick.major ? 2 : 1}
           depthTest={false}
+          transparent
           renderOrder={RENDER_ORDER}
         />
       ))}

@@ -12,7 +12,7 @@
 // This test takes the render orders the triad actually draws with, builds the
 // same objects, and sorts them with three's own WebGLRenderList. It fails for
 // the "body material is newer" creation order before the fix.
-import { describe, it, expect, vi, beforeAll } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import * as THREE from 'three'
@@ -40,6 +40,8 @@ vi.mock('@/components/Viewport/labelFont', () => ({
 }))
 
 import TriadGizmo from '@/components/Viewport/assembly/TriadGizmo'
+import { GIZMO_AXES } from '@/utils/gizmoPickGeometry'
+import type { GizmoDragState } from '@/types/drag'
 import { partSurfaceLook } from '@/components/Geometry3D/constants'
 import { assemblyPartMaterialProps } from '@/components/Geometry3D/partMaterial'
 
@@ -50,11 +52,21 @@ interface PieceOrder {
   line: boolean
 }
 
-/** The orders the idle triad draws its pieces with, straight from the render. */
-function collectOrders(): PieceOrder[] {
+// Idle draws every handle; a drag draws only the held one, plus pieces no other
+// state has: the ring's dial and the plane's halo.
+const AXIS = GIZMO_AXES[0].name
+const TRIAD_STATES: Record<string, GizmoDragState | null> = {
+  idle: null,
+  'axis drag': { kind: 'axis', axis: AXIS },
+  'plane drag': { kind: 'plane', axis: AXIS },
+  'ring drag': { kind: 'ring', axis: AXIS, datum: 0, swing: Math.PI / 6, snapped: true, snapArmed: true },
+}
+
+/** The orders the triad draws its pieces with in one state, straight from the render. */
+function collectOrders(drag: GizmoDragState | null): PieceOrder[] {
   lineProps.length = 0
   const { container } = render(
-    <TriadGizmo origin={[0, 0, 0]} orientation={[0, 0, 0, 1]} hovered={null} drag={null} />,
+    <TriadGizmo origin={[0, 0, 0]} orientation={[0, 0, 0, 1]} hovered={null} drag={drag} />,
   )
 
   const orders: PieceOrder[] = lineProps.map(props => ({
@@ -143,18 +155,20 @@ function drawOrder(orders: PieceOrder[], kind: BodyKind, partMaterialLast: boole
   return { order, part, pieces }
 }
 
-describe('triad draw order against the part', () => {
-  let orders: PieceOrder[] = []
+describe.each(Object.entries(TRIAD_STATES))('triad draw order against the part: %s', (_state, drag) => {
+  const orders = collectOrders(drag)
 
-  beforeAll(() => { orders = collectOrders() })
+  it('puts every piece in the last pass', () => {
+    expect(orders.length).toBeGreaterThan(0)
+    expect(orders.filter(order => !order.transparent)).toEqual([])
+  })
 
   it.each([
     ['opaque', false], ['opaque', true],
     ['transparent', false], ['transparent', true],
     ['glass', false], ['glass', true],
-  ] as [BodyKind, boolean][])('draws every triad piece after a %s part (part material newer: %s)', (kind, newer) => {
+  ] as [BodyKind, boolean][])('draws every piece after a %s part (part material newer: %s)', (kind, newer) => {
     const { order, part, pieces } = drawOrder(orders, kind, newer)
-    expect(pieces.length).toBeGreaterThan(0)
     for (const piece of pieces) {
       expect(order.indexOf(piece.object)).toBeGreaterThan(order.indexOf(part))
     }
