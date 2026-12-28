@@ -916,11 +916,13 @@ function assertProfileOnPath(
  * MakePipeShell sweeps one outer wire and the producer cuts the rest out as
  * holes, so a second filled area in the list would become a hole of the first.
  * Pieces that share an edge (a disc split by a line) are one area: their common
- * edges cancel and the outline that is left is swept. Anything else is refused.
+ * edges cancel and the outline that is left is swept. Shared edges are found by
+ * vertex id, which only one sketch keeps unique, so pieces of several sketches
+ * are not merged. Anything else is refused.
  */
-function oneSweepArea(loops: Dict[][]): Dict[][] {
+function oneSweepArea(loops: Dict[][], oneSketch: boolean): Dict[][] {
   let groups = classifyLoops(loops)
-  if (groups.length > 1) {
+  if (groups.length > 1 && oneSketch) {
     const outline = dissolveAdjacentLoops(groups.map(([outer]) => outer))
     groups = classifyLoops([...outline, ...groups.flatMap(([, holes]) => holes)])
   }
@@ -1164,7 +1166,7 @@ export function solveSweep(
   }
   if (!multisection) {
     if (allLoops.length === 0) throw new Error('sweep: no closed profile found')
-    allLoops = oneSweepArea(allLoops)
+    allLoops = oneSweepArea(allLoops, new Set(loopsByRef.map((r) => r.sketchId)).size === 1)
   }
 
   // Every outer loop is one section; a section with a hole has no meaning here

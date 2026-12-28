@@ -318,8 +318,9 @@ export interface ProfileReferenceLoops {
  *
  * This is a union only because the areas of one sketch never overlap. Areas of
  * two sketches can, so loops are compared within their own sketch, and when a
- * loop of one sketch lies inside another's, every loop is left as it came: a
- * joined outline there would read as a clean hole of the other sketch.
+ * loop of one sketch lies in a filled area of another, every loop is left as it
+ * came: a joined outline there would read as a clean hole of the other sketch.
+ * Lying in the other's empty bore is no overlap.
  */
 export function joinProfileReferences(references: ProfileReferenceLoops[]): Dict[][] {
   const asGiven = references.flatMap((r) => r.loops)
@@ -356,7 +357,9 @@ export function joinProfileReferences(references: ProfileReferenceLoops[]): Dict
   const joined = all.filter((j) => !(j.filled && j.hole))
   if (uses.size > 1) {
     const { container } = loopContainment(joined.map((j) => j.loop as LoopEdge[]), CENTROID_ARC_SAMPLES)
-    if (container.some((c, i) => c >= 0 && joined[c].sketchId !== joined[i].sketchId)) return asGiven
+    const overlaps = container.some((c, i) =>
+      c >= 0 && joined[c].sketchId !== joined[i].sketchId && joined[c].filled)
+    if (overlaps) return asGiven
   }
   // Every area touching a disc may be picked too; the mark keeps the disc from
   // being read as the hole they leave.

@@ -936,6 +936,15 @@ describe('classifyLoops with one circle traced twice', () => {
       expect(groups[0][1]).toEqual([])
     }
   })
+
+  it('leaves the pair to the face builder when a loop nests inside it', () => {
+    // Whether the inner loop is a hole depends on which copy it came with, so
+    // neither fill is safe; `sketchLoopsToFace` refuses the repeated outline.
+    const whole = [arcEdge(0, 0, 2, 0, 360)]
+    const pieces = [arcEdge(0, 0, 2, 270, 180, true), arcEdge(0, 0, 2, 180, 270, true)]
+    const groups = classifyLoops([whole, pieces, [arcEdge(0.5, 0, 0.5, 0, 360)]])
+    expect(groups.some(([, holes]) => holes.length === 1)).toBe(true)
+  })
 })
 
 describe('profileClusters', () => {

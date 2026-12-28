@@ -212,6 +212,8 @@ export function sameLoop(a: LoopOutline, b: LoopOutline): boolean {
  * A hole that is its own container's outline is dropped. Two sketches can draw
  * one circle, once whole and once in arcs, and the sampled polygon of one then
  * lies a hair inside the other: one filled disc, not a disc without a middle.
+ * With a loop nested inside the pair the parity is no longer known, so the copy
+ * stays and `sketchLoopsToFace` refuses the face.
  */
 export function classifyLoops(loops: LoopEdge[][]): [LoopEdge[], LoopEdge[][]][] {
   if (loops.length === 0) return []
@@ -219,9 +221,9 @@ export function classifyLoops(loops: LoopEdge[][]): [LoopEdge[], LoopEdge[][]][]
 
   const { depth, container } = loopContainment(loops, CENTROID_ARC_SAMPLES)
   return fillGroups(loops, depth, container).map(({ outer, holes }) => {
-    if (holes.length === 0) return [loops[outer], []]
-    const outline = loopOutline(loops[outer])
-    const inside = holes.map((i) => loops[i]).filter((hole) => !sameLoop(loopOutline(hole), outline))
+    const inside = holes.map((i) => loops[i])
+    if (inside.length === 1 && !container.includes(holes[0])
+      && sameLoop(loopOutline(inside[0]), loopOutline(loops[outer]))) return [loops[outer], []]
     return [loops[outer], dissolveAdjacentLoops(inside)]
   })
 }

@@ -205,6 +205,44 @@ describe.skipIf(!oc || !solveBytes)('picked areas that touch (real OCC + Rust so
     }
   })
 
+  // One sketch in the empty middle of another's ring: nothing overlaps, so the
+  // inner sketch's areas join as if the ring were not there. Off the centre,
+  // because two parts with one centre are refused for their order.
+  it('joins the areas of a sketch that sits in the bore of another', () => {
+    const ring = sketch('s2', TOP, { a: [0, 0, 20], b: [0, 0, 15] })
+    const ringArea = areaQueries(ring).find((q) => q.includes('@s2/a'))!
+    const corner = sketch('s1', TOP, { ...square(1, 9), h: [3, 3, 2] })
+    const washer = sketch('s1', TOP, { cb: [5, 0, 6], cc: [5, 0, 3] })
+    for (const [inner, area] of [[corner, 64], [washer, 36 * PI]] as const) {
+      for (const picks of [[ringArea, ...areaQueries(inner)], [...areaQueries(inner), ringArea]]) {
+        const result = h.run({ features: [ring, inner, extrude('ex', picks)] })
+        expect(h.res(result, 'ex').status, String(h.res(result, 'ex').exception)).toBe('ok')
+        const store = result._build_state!.checkpoints.ex.body_store_snapshot
+        const scope = new DisposeScope()
+        try {
+          const volumes = Object.values(store).map((p) => volumeOf(oc!, scope, h.table.get<OccShape>(p.shape!)))
+          expect(volumes).toHaveLength(2)
+          expect(volumes[0] + volumes[1]).toBeCloseTo(175 * PI + area, 3)
+        } finally {
+          scope.dispose()
+        }
+      }
+    }
+  })
+
+  // The disc covers the ring's hole, so an even/odd reading is wrong either way
+  // (91 pi with the hole, 109 pi with the hole's disc built on top).
+  it('refuses a disc drawn in arcs over a ring of another sketch', () => {
+    const chord = Math.sqrt(75)
+    const disc = sketch('s1', TOP, { ca: [0, 0, 10], ln: [-chord, 5, chord, 5] })
+    const ring = sketch('s2', TOP, { c: [0, 0, 10], d: [2, 0, 3] })
+    const ringArea = areaQueries(ring).find((q) => q.includes('@s2/c'))!
+    for (const picks of [['entity:s1:ca', ringArea], [ringArea, 'entity:s1:ca']]) {
+      expect(h.res(h.run({ features: [disc, ring, extrude('ex', picks)] }), 'ex').status).toBe('exception')
+      expect(h.res(h.run({ features: [disc, ring, path, sweep('sw', picks)] }), 'sw').status).toBe('exception')
+    }
+  })
+
   it('fills a corner hole from a second sketch', () => {
     const plate = sketch('s1', TOP, { ...square(0, 20), h: [2, 2, 2] })
     const plug = sketch('s2', TOP, { c: [2, 2, 2] })
@@ -226,6 +264,18 @@ describe.skipIf(!oc || !solveBytes)('picked areas that touch (real OCC + Rust so
     ])('refuses %s', (_name, profile, picks) => {
       const res = h.res(run(profile, picks), 'sw')
       expect(res.status).toBe('exception')
+      expect(res.exception).toBe(REFUSAL)
+    })
+
+    // Each sketch numbers its vertices from the start, so edges of two sketches
+    // can carry the same vertex ids without touching.
+    it('refuses separate areas of several sketches whose vertex ids match', () => {
+      const profiles = [
+        sketch('k1', TOP, { a: [0, 0, 4, 0], b: [4, 0, 0, 4], c: [0, 4, 0, 0] }),
+        sketch('k2', TOP, { a: [10, 0, 10, 4], b: [10, 4, 14, 0], c: [14, 0, 10, 0] }),
+        sketch('k3', TOP, square(-4, -1)),
+      ]
+      const res = h.res(h.run({ features: [...profiles, path, sweep('sw', ['@k1', '@k2', '@k3'])] }), 'sw')
       expect(res.exception).toBe(REFUSAL)
     })
 
