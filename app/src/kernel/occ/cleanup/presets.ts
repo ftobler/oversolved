@@ -16,6 +16,7 @@ import type { CleanupPlan, CleanupPlanEntry } from './types'
 import type { CleanTolerances } from './unifySameDomain'
 import { canonicalCylinders } from './canonicalCylinders'
 import { heal } from './heal'
+import { joinCylinderWalls } from './joinCylinderWalls'
 import { reseatSeams } from './reseatSeams'
 import { unifySameDomain } from './unifySameDomain'
 
@@ -28,6 +29,9 @@ function reseatEntry(): CleanupPlanEntry {
   return { name: 'reseatSeams', pass: reseatSeams, guard: { validity: 'always' } }
 }
 
+/** The wall join's name, for the caller that treats its refusal on its own. */
+export const JOIN_WALLS = 'joinCylinderWalls'
+
 export interface BooleanPlanOptions {
   unifyFaces: boolean
   tolerance?: CleanTolerances
@@ -37,8 +41,9 @@ export interface BooleanPlanOptions {
 
 /**
  * A boolean result: canonicalise cylindrical strips, re-seat a seam that a
- * feature rim cut, then fold coincident faces and split edges. `unifyFaces:
- * false` is the imported-STEP gate and keeps the edge merge only.
+ * feature rim cut, fold coincident faces and split edges, then join the bore
+ * walls the fold left in pieces. `unifyFaces: false` is the imported-STEP gate:
+ * it keeps the edge merge only, so it leaves the join out too.
  */
 export function booleanPlan(options: BooleanPlanOptions): CleanupPlan {
   return [
@@ -55,6 +60,9 @@ export function booleanPlan(options: BooleanPlanOptions): CleanupPlan {
       },
       guard: {},
     },
+    ...(options.unifyFaces
+      ? [{ name: JOIN_WALLS, pass: joinCylinderWalls, guard: { validity: 'always', solids: true } } satisfies CleanupPlanEntry]
+      : []),
   ]
 }
 

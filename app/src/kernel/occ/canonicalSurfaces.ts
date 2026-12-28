@@ -231,10 +231,10 @@ interface CylMember {
   xDir: V3 | null
 }
 
-type CylAxis = Pick<CylFit, 'd' | 'c' | 'r'>
+export type CylAxis = Pick<CylFit, 'd' | 'c' | 'r'>
 
 /** Do two cylinders coincide (coaxial, equal radius, either direction)? */
-function sameCylinder(a: CylAxis, b: CylAxis): boolean {
+export function sameCylinder(a: CylAxis, b: CylAxis): boolean {
   if (Math.abs(Math.abs(dot(a.d, b.d)) - 1) > 1e-9) return false
   if (Math.abs(a.r - b.r) > CLUSTER_TOL) return false
   return norm(cross(sub(b.c, a.c), a.d)) < CLUSTER_TOL

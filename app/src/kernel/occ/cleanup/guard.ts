@@ -120,6 +120,9 @@ export function guardShape(
         return UNSOUND
       }
     }
+    if (options.solids && topoCounts(oc, scope, after).solids !== topoCounts(oc, scope, before).solids) {
+      return UNSOUND
+    }
     return { sound: true, validated: demandValidity ? after : null }
   } catch (e) {
     swallowUnlessTrap(e)

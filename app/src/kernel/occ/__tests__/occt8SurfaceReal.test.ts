@@ -182,6 +182,7 @@ const INTERFACE_CLASSES: Record<string, string[] | null> = {
   OccDefeaturingMaker: ['BRepAlgoAPI_Defeaturing'],
   OccScaledDefeaturingMaker: ['OversolvedDefeaturing'],
   OccHistory: ['BRepTools_History'],
+  OccHistoryRecord: ['BRepTools_History'],
   OccHistoryHandle: ['Handle_BRepTools_History'],
   OccExtrema: ['BRepExtrema_DistShapeShape'],
   OccBooleanOp: ['BRepAlgoAPI_Cut', 'BRepAlgoAPI_Fuse', 'BRepAlgoAPI_Common'],

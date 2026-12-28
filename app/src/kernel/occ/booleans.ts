@@ -31,7 +31,7 @@ import {
 } from './cleanup/compose'
 import { isClosedByVolume, shapeIsValid } from './cleanup/guard'
 import { runCleanup } from './cleanup/pipeline'
-import { booleanPlan } from './cleanup/presets'
+import { booleanPlan, JOIN_WALLS } from './cleanup/presets'
 import { swallowUnlessTrap } from '../errors'
 import { OCC_CONFUSION } from '../solverConstants'
 import { mergeTolerance, type KernelPrecision, type MergeTolerance } from '../precision'
@@ -929,7 +929,7 @@ function withFoldedCavities(
 
 /**
  * One full boolean pipeline: raw boolean, then the BOOLEAN cleanup plan
- * (cylinder canonicalization, the merge).
+ * (cylinder canonicalization, the merge, the wall join).
  *
  * A rejected or throwing pass keeps the pre-clean result, but that handle may
  * have been mutated in place by the merge, so the fallback rebuilds it from the
@@ -959,7 +959,9 @@ function composeBooleanAttempt(
     booleanPlan({ unifyFaces, tolerance: { linearTol: tolerance.linearTol, angularTol: tolerance.angularTol } }),
   )
   markFeatureProgress()
-  if (cleaned.passes.some((p) => p.status === 'rejected')) {
+  // A refused wall join is not a failed clean: the pass builds a new shape, so
+  // the merged one before it stands, with that bore in pieces.
+  if (cleaned.passes.some((p) => p.status === 'rejected' && p.name !== JOIN_WALLS)) {
     // The fallback cannot reuse the pre-clean shape: the merge works in place,
     // so a rejected or half-applied clean may have left it -- and the pre-clean
     // result is only safely readable from the untouched operands. Rebuild it.
@@ -993,12 +995,10 @@ function composeBooleanAttempt(
  * false here, and so does the probe (shapesIntersect's docblock): touching is
  * not a hit.
  *
- * One case the probe and this classification can disagree on: a cut whose new
- * surface is entirely absorbed by an existing coplanar or coaxial face keeps
- * that face's TARGET name (`composeOriginThroughClean` prefers the target
- * source), so no tool face is reported. Such a copy still removed material and
- * would be named a miss here; the probe reported a hit. It needs a cut that
- * removes material without leaving a surface of its own.
+ * A cut whose new surface goes whole into an existing coplanar or coaxial face
+ * leaves that face its TARGET name (`composeOriginThroughClean` prefers the
+ * target source). It removed material all the same, so the tool faces such a
+ * face took in (`folded`) count as well.
  */
 export function toolsThatShaped(
   oc: OccModule,
@@ -1013,9 +1013,10 @@ export function toolsThatShaped(
   })
   const shaped = new Set<number>()
   for (const origin of faceOrigin) {
-    if (!origin.fromTool) continue
-    const index = toolOfFace.get(origin.source)
-    if (index >= 0) shaped.add(index)
+    for (const source of [...(origin.fromTool ? [origin.source] : []), ...(origin.folded ?? [])]) {
+      const index = toolOfFace.get(source)
+      if (index >= 0) shaped.add(index)
+    }
   }
   return shaped
 }

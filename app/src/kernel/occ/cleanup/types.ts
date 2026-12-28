@@ -68,6 +68,8 @@ export type CleanupPass = (
  * - `topology: true` demands the same solid/face/edge counts, the promise a
  *   projector-like pass (the healer) makes: a heal that invents or drops a
  *   face is corruption wearing a repair.
+ * - `solids: true` demands the same solid count, the promise of a pass that
+ *   replaces and removes faces: the body must neither fall apart nor fuse.
  * - `positiveVolume: true` refuses a pass whose input or result has no
  *   material (a collapsed shell), which keeping a ~0 volume would otherwise
  *   pass. The input's magnitude is read, not its sign: a mixed-orientation
@@ -77,6 +79,7 @@ export type CleanupPass = (
 export interface GuardOptions {
   validity?: 'whenClosed' | 'always'
   topology?: boolean
+  solids?: boolean
   positiveVolume?: boolean
   // A mixed-orientation invalid input can integrate a negative volume; the
   // healer may adopt its positive valid repair. Off by default: a positive but
@@ -142,4 +145,7 @@ export interface FaceOrigin {
   output: OccSubShape
   source: OccSubShape
   fromTool: boolean
+  // The tool faces a merge folded into this one. They give it no name, but a
+  // tool that says something about its own face still finds it here.
+  folded?: readonly OccSubShape[]
 }

@@ -64,7 +64,7 @@ import { transferBooleanNames } from './booleanLineage'
 import {
   canonicalFaces, carryFaceNames, emptyShapeNames, namesToArray, readPartNames, type ShapeNames,
 } from '../occ/partNames'
-import { boreFamily, threadResult } from './threadCarry'
+import { boreFamily, threadResult, threadSitesOfPart } from './threadCarry'
 import { DRILL_POINT_ANGLE, threadEntry } from '../threadTable'
 import { MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
 import { DOC_GRID, round } from '@/utils/yamlMutations/helpers'
@@ -1463,6 +1463,7 @@ export function solveHole(
   // The sites that cut, with the exact placement and tapped run, for the
   // pattern leaf's later tool build.
   const drillRecordSites: HoleDrillRecord['sites'] = []
+  const tappedBefore = new Set(threadSitesOfPart(globalRepo, targetPart).flatMap((site) => site.bore_uuids))
   let cutAny = false
   // Set when a missed blind site would cut with the opposite direction, so the
   // all-missed warning can point at `direction` instead of only reporting.
@@ -1571,6 +1572,15 @@ export function solveHole(
       eid, radius: site.radius, center3d, countersinkDepth, tipHeight, airGap, overhang,
       thread: tapped.run === null ? null : { ...tapped.run },
     })
+    // A bore drilled down an existing one of its size becomes part of that wall,
+    // which keeps its own name: the thread is then on that face. A wall that is
+    // already tapped keeps the thread it has.
+    if (tapped.run !== null) {
+      const [bore] = tapped.run.bore_uuids
+      const wall = res.faceOrigin.find((o) => o.folded?.some((face) => tool.faceNames.get(face) === bore))
+      const wallUuid = wall === undefined ? undefined : names.faceNames.get(wall.output)
+      if (wallUuid !== undefined && !tappedBefore.has(wallUuid)) tapped.run.bore_uuids = [wallUuid]
+    }
   }
 
   const total = resolvedSites.length
