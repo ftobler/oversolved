@@ -32,7 +32,7 @@ import {
   type Vec3,
 } from './primitives'
 import { uvTo3d } from './prismGeometry'
-import { syncFitSplineEnds, type LoopEdge } from '../profileLoops'
+import { loopOutline, sameLoop, syncFitSplineEnds, type LoopEdge } from '../profileLoops'
 import { copyShape } from './transforms'
 import { swallowUnlessTrap } from '../errors'
 import { JOINT_SNAP_TOL, OCC_CONFUSION, TOL_TOPOLOGY_MERGE } from '../solverConstants'
@@ -654,6 +654,19 @@ function safeProfileReport(loops: LoopEdge[][], when: 'suspect' | 'always'): str
 }
 
 /**
+ * Refuse a face that carries one closed loop twice. OCC takes two coincident
+ * hole wires without a word and the solid loses the hole's volume twice: a wrong
+ * part with status ok.
+ */
+function refuseRepeatedLoop(loops: LoopEdge[][]): void {
+  if (loops.length < 2) return
+  const outlines = loops.map(loopOutline)
+  if (outlines.some((a, i) => outlines.slice(0, i).some((b) => sameLoop(a, b)))) {
+    throw new Error('the profile uses the same closed outline twice; the build was refused')
+  }
+}
+
+/**
  * Convert 2D profile boundary-edge loops to a planar OCC face with holes
  * (mirrors `sketch_loops_to_face`). loops[0] is the outer boundary; loops[1:]
  * are holes. A loop made entirely of arcs on one shared circle is emitted as a
@@ -665,6 +678,7 @@ export function sketchLoopsToFace(
   loops: LoopEdge[][],
   plane: PlaneLike,
 ): OccShape {
+  refuseRepeatedLoop(loops)
   // Snap ONCE, here, so the wires below and the dump attached to a failure are
   // the same geometry. Snapping inside buildWire meant the report described the
   // pre-snap loops: it accused joints snapLoopJoints had already repaired and
@@ -682,8 +696,8 @@ export function sketchLoopsToFace(
       scope.release(outerWire)
       for (const w of holeWires) scope.release(w)
     }
-    // A profile can build into a wrong-but-valid solid with no error anywhere
-    // (a duplicated hole wire). Leave a trace when that happens, gated like
+    // A profile can build into a wrong-but-valid solid with no error anywhere.
+    // Leave a trace when that happens, gated like
     // every other hot-path diagnostic so production solves stay silent.
     if (isDevBuild()) {
       const suspect = safeProfileReport(snapped, 'suspect')

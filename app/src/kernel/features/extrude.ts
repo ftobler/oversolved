@@ -25,7 +25,7 @@ import { samePlane, sketchToWorld2d, type PlaneLike } from './shared/planes'
 import { resolvePartIds } from './shared/partResolution'
 import { partFrame, projectedRadius } from './shared/partExtent'
 import { surfaceEntityIds } from './shared/partRef'
-import { openJointHint, profileAreaReport } from './shared/profileLoops'
+import { joinProfileReferences, openJointHint, profileAreaReport, type ProfileReferenceLoops } from './shared/profileLoops'
 import { loopCentroid } from '../profileLoops'
 import { linearHandle, offsetAlong } from './featureHandles'
 import { applyPartOperation, type PartOperation } from './partOps'
@@ -428,7 +428,7 @@ export function solveExtrude(
   const edgeRefs = sketchRefs.filter(isEdgeProfileRef)
   const profileRefs = sketchRefs.filter((s) => !isEdgeProfileRef(s))
 
-  const allLoops: Dict[][] = []
+  const loopsByRef: ProfileReferenceLoops[] = []
   const cqFaces: OccShape[] = []
   let firstPt: PlaneLike | null = null
   let firstSketchId = ''
@@ -470,7 +470,7 @@ export function solveExtrude(
     if (resolved.face !== null) {
       cqFaces.push(resolved.face)
     } else {
-      allLoops.push(...resolved.loops)
+      loopsByRef.push({ sketchId: resolved.sketchId, loops: resolved.loops })
       if (firstPt === null) {
         firstPt = resolved.plane
         firstSketchId = resolved.sketchId
@@ -529,6 +529,7 @@ export function solveExtrude(
     }
   }
 
+  const allLoops = joinProfileReferences(loopsByRef)
   if (profileErrors.length && cqFaces.length === 0 && allLoops.length === 0) {
     throw new Error(profileErrors.join('; '))
   }

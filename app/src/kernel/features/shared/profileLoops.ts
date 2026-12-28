@@ -5,12 +5,19 @@
 import { TOL_LOOP_CLOSURE, TOL_TOPOLOGY_MERGE } from '../../solverConstants'
 import {
   ANCHORED_KINDS,
+  CENTROID_ARC_SAMPLES,
+  PICKED_FILL,
   arcSamplePoints,
   ellipseArcSamplePoints,
+  fillGroups,
+  loopContainment,
   loopGeometryKey,
+  loopOutline,
+  sameLoop,
   splineSamplePoints,
   fitSplineSamplePoints,
   type LoopEdge,
+  type LoopOutline,
 } from '../../profileLoops'
 
 type Dict = Record<string, unknown>
@@ -284,6 +291,81 @@ export function extractProfileLoops(
   }
 
   return allLoops
+}
+
+/** The loops one profile reference resolved to, and the sketch they lie on. */
+export interface ProfileReferenceLoops {
+  sketchId: string
+  loops: Dict[][]
+}
+
+/**
+ * Join the loops of several profile references into the one list a feature
+ * builds, so that the picked areas of a sketch come out as their union.
+ *
+ * `classifyLoops` fills a flat list by even/odd nesting and cannot tell a hole of
+ * one picked area from the outline of another. A ring and the disc inside it both
+ * carry the inner circle, and the flat list had it twice: two holes, so the disc
+ * was cut out twice. Each reference is therefore read on its own first:
+ *
+ *  - a loop that is a hole in one reference and filled in another is a border
+ *    between two picked areas, so it goes;
+ *  - a loop with the same role in several references is kept once.
+ *
+ * What is left nests even/odd as before, which is what a whole sketch and picked
+ * curves mean. A repeat inside ONE reference is malformed and stays, for
+ * `sketchLoopsToFace` to refuse. A sketch named once passes through untouched.
+ *
+ * This is a union only because the areas of one sketch never overlap. Areas of
+ * two sketches can, so loops are compared within their own sketch, and when a
+ * loop of one sketch lies in a filled area of another, every loop is left as it
+ * came: a joined outline there would read as a clean hole of the other sketch.
+ * Lying in the other's empty bore is no overlap.
+ */
+export function joinProfileReferences(references: ProfileReferenceLoops[]): Dict[][] {
+  const asGiven = references.flatMap((r) => r.loops)
+  const uses = new Map<string, number>()
+  for (const { sketchId } of references) uses.set(sketchId, (uses.get(sketchId) ?? 0) + 1)
+  if (uses.size === references.length) return asGiven
+
+  interface JoinedLoop {
+    loop: Dict[]
+    sketchId: string
+    outline: LoopOutline
+    reference: number
+    filled: boolean
+    hole: boolean
+  }
+  const all: JoinedLoop[] = []
+  references.forEach(({ sketchId, loops }, reference) => {
+    const { depth, container } = loopContainment(loops as LoopEdge[][], CENTROID_ARC_SAMPLES)
+    const groups = fillGroups(loops as LoopEdge[][], depth, container)
+    const filled = new Set(groups.map((g) => g.outer))
+    const holes = new Set(groups.flatMap((g) => g.holes))
+    loops.forEach((loop, i) => {
+      const outline = loopOutline(loop as LoopEdge[])
+      const seen = all.find((j) =>
+        j.sketchId === sketchId && j.reference !== reference && sameLoop(j.outline, outline))
+      if (seen === undefined) {
+        all.push({ loop, sketchId, outline, reference, filled: filled.has(i), hole: holes.has(i) })
+        return
+      }
+      seen.filled ||= filled.has(i)
+      seen.hole ||= holes.has(i)
+    })
+  })
+  const joined = all.filter((j) => !(j.filled && j.hole))
+  if (uses.size > 1) {
+    const { container } = loopContainment(joined.map((j) => j.loop as LoopEdge[]), CENTROID_ARC_SAMPLES)
+    const overlaps = container.some((c, i) =>
+      c >= 0 && joined[c].sketchId !== joined[i].sketchId && joined[c].filled)
+    if (overlaps) return asGiven
+  }
+  // Every area touching a disc may be picked too; the mark keeps the disc from
+  // being read as the hole they leave.
+  return joined.map((j) => (j.filled && (uses.get(j.sketchId) ?? 0) > 1
+    ? j.loop.map((e) => ({ ...e, [PICKED_FILL]: true }))
+    : j.loop))
 }
 
 /**

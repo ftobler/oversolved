@@ -571,6 +571,27 @@ describe.skipIf(!oc)('profile validation (real OCC)', () => {
     }
   })
 
+  it('refuses a face that carries one loop twice, whichever way it was traced', () => {
+    // OCC takes two coincident hole wires and subtracts the hole twice, with no
+    // error; the refusal must not depend on a development build.
+    const occ = oc!
+    const scope = new DisposeScope()
+    const outer = [arcLoopEdge(6.5, 0, 360)]
+    const hole = [arcLoopEdge(3, 0, 180), arcLoopEdge(3, 180, 360)]
+    const back = [arcLoopEdge(3, 360, 180), arcLoopEdge(3, 180, 0)].map((e) => ({ ...e, ccw: false }))
+    vi.stubEnv('DEV', false)
+    try {
+      for (const loops of [[outer, hole, hole], [outer, hole, back], [outer, outer]]) {
+        expect(() => sketchLoopsToFace(occ, scope, loops, XY_PLANE))
+          .toThrow(/^the profile uses the same closed outline twice; the build was refused$/)
+      }
+      expect(() => sketchLoopsToFace(occ, scope, [outer, hole], XY_PLANE)).not.toThrow()
+    } finally {
+      vi.unstubAllEnvs()
+      scope.dispose()
+    }
+  })
+
   it('still builds an ordinary square profile', () => {
     const scope = new DisposeScope()
     try {

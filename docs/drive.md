@@ -1458,6 +1458,13 @@ banner on stdout, so a client config must use the direct node invocation.
   the 1.4726 of the same sketch with that hole inside the rim. Keep a cut loop
   inside its boundary, or cut with a separate sketch. A region enclosed between
   touching loops is filled too, so draw a frame as an outer and an inner loop.
+  Several picked areas (`?` refs) of one sketch in an `extrude`, `revolve`,
+  `sweep` or `wrap` are their union instead: a ring and the disc inside it build
+  the full disc. Areas of two sketches are not joined; keep them clear of each
+  other. A sweep without `multisection` carries one connected area: pieces that
+  share an edge sweep as one, separate areas are refused.
+  Picked curves (`entity:` refs) stay even/odd, so two concentric circles picked
+  as curves are a washer.
 - A sketch line split by a construction line, and collinear lines that meet end
   to end, extrude, revolve and sweep as one lateral face: the profile fuses
   collinear and co-circular neighbours before the wire is built. The sketch
