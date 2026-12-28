@@ -5,14 +5,15 @@ import { GRAB_OUTLINE_PX } from './grab'
 export type GrabShape = DrawingTextBox | { at: [number, number] }
 
 /**
- * The one mark of a thing a drag takes hold of: a thin hollow line around it, as
- * far off and as round in screen pixels at every zoom. Around a point that is a
+ * The mark of a thing a drag takes hold of: a thin hollow line around it, as far
+ * off and as round in screen pixels at every zoom. Around a point that is a
  * circle. It is canvas overlay, so no export ever contains it.
  */
-export function GrabOutline({ of, name, paperHeight, mmPerPx }: {
+export function GrabOutline({ of, name, colour, paperHeight, mmPerPx }: {
   of: GrabShape
   // What it surrounds, for the tests: a feature id, or `<id>:<point>`.
   name: string
+  colour: string
   paperHeight: number
   mmPerPx: number
 }) {
@@ -33,7 +34,7 @@ export function GrabOutline({ of, name, paperHeight, mmPerPx }: {
       rx={reach}
       transform={turn}
       fill="none"
-      stroke="var(--hover-ink)"
+      stroke={colour}
       strokeWidth={1}
       vectorEffect="non-scaling-stroke"
       pointerEvents="none"

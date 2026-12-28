@@ -1,7 +1,9 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DrawingEngineGroup } from '@/drawing/engine'
 import { GrabOutline } from './GrabOutline'
 import { viewGroupBounds, type SheetBounds } from './sheetBounds'
+
+const NO_VIEWS: readonly string[] = []
 
 type ViewOutline = SheetBounds & { id: string }
 
@@ -19,12 +21,16 @@ function sameOutlines(a: readonly ViewOutline[], b: readonly ViewOutline[]): boo
  * groups, so `groups` is a dependency: a drag preview re-renders a moved view
  * and its outline follows in the same paint.
  */
-export function ViewOutlines({ ids, groups, paperHeight, mmPerPx }: {
-  ids: readonly string[]
+export function ViewOutlines({ dragged, marked, groups, paperHeight, mmPerPx }: {
+  // The views a drag moves, null while none runs: only a drag can hold several.
+  dragged: readonly string[] | null
+  // The one view a press or a drag takes hold of.
+  marked: string | null
   groups: readonly DrawingEngineGroup[]
   paperHeight: number
   mmPerPx: number
 }) {
+  const ids = useMemo(() => dragged ?? (marked === null ? NO_VIEWS : [marked]), [dragged, marked])
   const layerRef = useRef<SVGGElement>(null)
   const [outlines, setOutlines] = useState<readonly ViewOutline[]>([])
   useLayoutEffect(() => {
@@ -44,6 +50,7 @@ export function ViewOutlines({ ids, groups, paperHeight, mmPerPx }: {
         <GrabOutline
           key={id}
           name={id}
+          colour="var(--hover-ink)"
           of={{ centre: [(minX + maxX) / 2, (minY + maxY) / 2], size: [maxX - minX, maxY - minY], angle: 0 }}
           paperHeight={paperHeight}
           mmPerPx={mmPerPx}

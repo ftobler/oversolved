@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// The one blue outline on the sheet: it shows what a press would drag, a view,
-// words or one point, and what a drag holds. It is canvas overlay, so the
-// exported drawing content never holds one.
+// The outlines on the sheet: what a press would drag, a view, words or one
+// point, every mark of the one selected annotation, and what a drag holds. They
+// are canvas overlay, so the exported drawing content never holds one.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render } from '@testing-library/react'
@@ -55,7 +55,7 @@ const props: DrawingCanvasProps = {
   paper: PAPER,
   hovered: null,
   selection: [],
-  pickInfo: pick => INFO[pick] ?? { kind: 'edge', view: pick.split(':')[1]! },
+  pickInfo: pick => INFO[pick] ?? (pick.startsWith('e:') ? { kind: 'edge', view: pick.split(':')[1]! } : null),
   viewAt: () => [120, 200],
   onHover: () => {},
   onPick: () => {},
@@ -69,6 +69,8 @@ const props: DrawingCanvasProps = {
 
 const rects = (container: HTMLElement) => [...container.querySelectorAll('.drawing-grab-outline')]
 const names = (container: HTMLElement) => rects(container).map(rect => rect.getAttribute('data-grab'))
+const colours = (container: HTMLElement) =>
+  rects(container).map(rect => [rect.getAttribute('data-grab'), rect.getAttribute('stroke')])
 
 function mmPerPx(container: HTMLElement): number {
   const [, , width] = container.querySelector('svg')!.getAttribute('viewBox')!.split(' ').map(Number)
@@ -139,22 +141,58 @@ describe('drawing canvas grab outline', () => {
       fireEvent(pickOf(container, pick), at(container, 'pointermove', point))
       return outlines(container)
     }
-    expect(hover('d:d1', [60, 90])).toEqual([{ name: 'd1', box: [54, 195, 12, 4] }])
+    expect(hover('d:d1', [60, 90])).toEqual([])
+    expect(hover('d:d1', [60, 100])).toEqual([{ name: 'd1', box: [54, 195, 12, 4] }])
     expect(hover('d:d1', [41, 90])).toEqual([{ name: 'd1:0', box: [40, 207, 0, 0] }])
     expect(hover('d:d1', [79, 90])).toEqual([{ name: 'd1:1', box: [80, 207, 0, 0] }])
-    expect(hover('n:n1', [280, 180])).toEqual([{ name: 'n1', box: [290, 94.5, 20, 5] }])
+    expect(hover('n:n1', [280, 180])).toEqual([])
+    expect(hover('n:n1', [300, 200])).toEqual([{ name: 'n1', box: [290, 94.5, 20, 5] }])
     expect(hover('n:n1', [251, 151])).toEqual([{ name: 'n1:0', box: [250, 147, 0, 0] }])
     expect(hover('l:v1', [120, 40])).toEqual([{ name: 'v1', box: [112, 255, 16, 4] }])
   })
 
-  it('shows a side of the one selected dimension from beside it', () => {
-    const { container, rerender } = render(<DrawingCanvas {...props} selection={['d1']} />)
-    const svg = container.querySelector('svg')!
-    fireEvent(svg, at(container, 'pointermove', [41, 91]))
-    expect(names(container)).toEqual(['d1:0'])
-    rerender(<DrawingCanvas {...props} selection={[]} />)
-    fireEvent(svg, at(container, 'pointermove', [41, 91]))
+  it.each([['d1', ['d1', 'd1:0', 'd1:1']], ['n1', ['n1', 'n1:0']]])(
+    'shows every mark of %s while it alone is selected, with the pointer off the sheet', (id, all) => {
+      const { container, rerender } = render(<DrawingCanvas {...props} selection={[id]} />)
+      expect(names(container)).toEqual(all)
+      rerender(<DrawingCanvas {...props} selection={[]} />)
+      expect(names(container)).toEqual([])
+      rerender(<DrawingCanvas {...props} selection={['d1', 'n1']} />)
+      expect(names(container)).toEqual([])
+    })
+
+  it('marks a dimension and a note in the selection colour, a view and its name in the hover colour', () => {
+    const { container, rerender } = render(<DrawingCanvas {...props} />)
+    const hover = (pick: string, point: [number, number]) => {
+      fireEvent(pickOf(container, pick), at(container, 'pointermove', point))
+      return colours(container)
+    }
+    expect(hover('d:d1', [60, 100])).toEqual([['d1', 'var(--pick)']])
+    expect(hover('d:d1', [41, 90])).toEqual([['d1:0', 'var(--pick)']])
+    expect(hover('n:n1', [300, 200])).toEqual([['n1', 'var(--pick)']])
+    expect(hover('n:n1', [251, 151])).toEqual([['n1:0', 'var(--pick)']])
+    expect(hover('l:v1', [120, 40])).toEqual([['v1', 'var(--hover-ink)']])
+    rerender(<DrawingCanvas {...props} selection={['d1']} />)
+    expect(hover('e:v1:a', [120, 220])).toEqual([
+      ['v1', 'var(--hover-ink)'], ['d1', 'var(--pick)'], ['d1:0', 'var(--pick)'], ['d1:1', 'var(--pick)'],
+    ])
+  })
+
+  it('starts the number drag from the line away from the number, and shows its box from then on', () => {
+    const onDimensionDragStart = vi.fn()
+    const { container } = render(<DrawingCanvas {...props} onDimensionDragStart={onDimensionDragStart} />)
+    fireEvent(pickOf(container, 'd:d1'), at(container, 'pointerdown', [60, 90], { button: 0, buttons: 1 }))
     expect(names(container)).toEqual([])
+    fireEvent(container.querySelector('svg')!, at(container, 'pointermove', [60, 70], { buttons: 1 }))
+    expect(onDimensionDragStart.mock.calls.map(([id]) => id as string)).toEqual(['d1'])
+    expect(names(container)).toEqual(['d1'])
+  })
+
+  it('moves the marks of the selected dimension with its shapes', () => {
+    const { container, rerender } = render(<DrawingCanvas {...props} selection={['d1']} />)
+    const moved = { ...SHAPES.d1!, text: { ...SHAPES.d1!.text, centre: [60, 120] as [number, number] } }
+    rerender(<DrawingCanvas {...props} selection={['d1']} grabShapes={() => moved} />)
+    expect(outlines(container)[0]).toEqual({ name: 'd1', box: [54, 175, 12, 4] })
   })
 
   // The pointer rests while what it means changes under it.
@@ -163,15 +201,17 @@ describe('drawing canvas grab outline', () => {
     ['nothing any more', ['d1'], [], 'v1'],
     ['the dimension', [], ['d1'], 'd1:0'],
   ])('follows a selection that becomes %s, as the press does', (_name, before, after, name) => {
+    const shown = (selection: DrawingCanvasProps['selection']) =>
+      selection[0] === 'd1' ? ['d1', 'd1:0', 'd1:1'] : ['v1']
     const onViewDragStart = vi.fn()
     const onDimensionEndDragStart = vi.fn()
     const drags = { onViewDragStart, onDimensionEndDragStart }
     const { container, rerender } = render(<DrawingCanvas {...props} {...drags} selection={before} />)
     const edge = pickOf(container, 'e:v1:a')
     fireEvent(edge, at(container, 'pointermove', [41, 91]))
-    expect(names(container)).toEqual([before.length > 0 ? 'd1:0' : 'v1'])
+    expect(names(container)).toEqual(shown(before))
     rerender(<DrawingCanvas {...props} {...drags} selection={after} />)
-    expect(names(container)).toEqual([name])
+    expect(names(container)).toEqual(shown(after))
 
     fireEvent(edge, at(container, 'pointerdown', [41, 91], { button: 0, buttons: 1 }))
     fireEvent(container.querySelector('svg')!, at(container, 'pointermove', [90, 91], { buttons: 1 }))
@@ -181,10 +221,10 @@ describe('drawing canvas grab outline', () => {
   })
 
   it('follows a wheel zoom that brings a side out of reach', () => {
-    const { container } = render(<DrawingCanvas {...props} selection={['d1']} />)
+    const { container } = render(<DrawingCanvas {...props} />)
     const svg = container.querySelector('svg')!
     const point: [number, number] = [43, 90]
-    fireEvent(svg, at(container, 'pointermove', point))
+    fireEvent(pickOf(container, 'd:d1'), at(container, 'pointermove', point))
     expect(names(container)).toEqual(['d1:0'])
     const { clientX, clientY } = at(container, 'wheel', point)
     fireEvent(svg, new WheelEvent('wheel', { bubbles: true, clientX, clientY, deltaY: -2000 }))
@@ -201,11 +241,14 @@ describe('drawing canvas grab outline', () => {
   })
 
   it('shows nothing the page cannot drag', () => {
-    const { container } = render(<DrawingCanvas {...props} onViewDragStart={undefined} onDimensionDragStart={undefined} />)
+    const fixed = { ...props, onViewDragStart: undefined, onDimensionDragStart: undefined }
+    const { container, rerender } = render(<DrawingCanvas {...fixed} />)
     for (const pick of ['e:v1:a', 'd:d1']) {
-      fireEvent(pickOf(container, pick), at(container, 'pointermove', [60, 90]))
+      fireEvent(pickOf(container, pick), at(container, 'pointermove', [60, 100]))
       expect(names(container)).toEqual([])
     }
+    rerender(<DrawingCanvas {...fixed} selection={['d1']} />)
+    expect(names(container)).toEqual(['d1:0', 'd1:1'])
   })
 
   it.each<[string, Partial<DrawingCanvasProps>]>([
@@ -213,11 +256,11 @@ describe('drawing canvas grab outline', () => {
     ['text placement', { placingText: true }],
     ['a placement ghost', { ghost: { kind: 'base', size: [40, 25] } }],
   ])('hides during %s, from the moment it starts', (_name, mode) => {
-    const { container, rerender } = render(<DrawingCanvas {...props} />)
+    const { container, rerender } = render(<DrawingCanvas {...props} selection={['d1']} />)
     const edge = pickOf(container, 'e:v1:a')
     fireEvent(edge, at(container, 'pointermove', [120, 220]))
-    expect(names(container)).toEqual(['v1'])
-    rerender(<DrawingCanvas {...props} {...mode} toolActive />)
+    expect(names(container)).toEqual(['v1', 'd1', 'd1:0', 'd1:1'])
+    rerender(<DrawingCanvas {...props} selection={['d1']} {...mode} toolActive />)
     expect(names(container)).toEqual([])
     fireEvent(edge, at(container, 'pointermove', [121, 220]))
     expect(names(container)).toEqual([])
