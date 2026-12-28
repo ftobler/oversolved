@@ -11,10 +11,7 @@ import { join } from 'node:path'
 import type { Mesh3D, EdgeData } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 const { minted } = vi.hoisted(() => ({ minted: [] as string[] }))
 

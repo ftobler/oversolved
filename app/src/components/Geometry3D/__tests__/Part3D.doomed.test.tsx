@@ -24,10 +24,7 @@ import { useEditorState } from '@/hooks/useEditorState'
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { markColor } from '@/components/Viewport/markColor'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 const { palettes, registrations } = vi.hoisted(() => ({
   palettes: [] as unknown[],

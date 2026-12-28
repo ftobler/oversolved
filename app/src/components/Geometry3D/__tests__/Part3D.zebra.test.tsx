@@ -4,13 +4,12 @@
 // installed on the one declarative material, so no per-toggle instance leaks.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render } from '@testing-library/react'
-import type { Mesh3D } from '@/types/cad'
+import type { Mesh3D, PartFinish } from '@/types/cad'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+const { invalidate } = vi.hoisted(() => ({ invalidate: vi.fn() }))
+
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule({}, invalidate))
 
 const mesh: Mesh3D = {
   vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
@@ -42,6 +41,17 @@ function materialName(container: HTMLElement): string | null {
   const material = container.querySelector('meshphysicalmaterial')
   return material ? (material.getAttribute('name') ?? (material as unknown as { name: string }).name ?? null) : null
 }
+
+describe('Part3D surface finish', () => {
+  it('asks the Canvas for a frame when the FDM direction changes', async () => {
+    const { default: Part3D } = await import('@/components/Geometry3D/Part3D')
+    const part = (finish: PartFinish) => <Part3D featureId="ex1" partId="body_ex1" mesh={mesh} finish={finish} />
+    const { rerender } = render(part({ kind: 'fdm', up: 'y' }))
+    invalidate.mockClear()
+    rerender(part({ kind: 'fdm', up: 'x' }))
+    expect(invalidate).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe('Part3D zebra', () => {
   it('uses the plain body material while zebra is off', async () => {

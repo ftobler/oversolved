@@ -15,12 +15,9 @@ import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 // live render loop. The per-frame painter is driven through a null ref under
 // that stub, so its behaviour is pinned in vertexInstancePainter's own tests
 // rather than pretended to here.
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  // p2w requires a real orthographic camera now; the degenerate `{}` mock used
-  // to be read as a zoom-less fallback of 1.
-  useThree: () => ({ camera: { isOrthographicCamera: true, zoom: 1 } }),
-}))
+// p2w requires a real orthographic camera now; the degenerate `{}` mock used
+// to be read as a zoom-less fallback of 1.
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule({ isOrthographicCamera: true, zoom: 1 }))
 
 vi.mock('@/components/Geometry3D/vertexInstancePainter', () => ({
   VertexInstancePainter: class {

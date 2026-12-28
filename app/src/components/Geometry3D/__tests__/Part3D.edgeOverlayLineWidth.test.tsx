@@ -9,10 +9,7 @@ import { EDGE_HIGHLIGHT_LINE_WIDTH } from '@/components/Geometry3D/constants'
 import type { Mesh3D, EdgeData } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 const mesh: Mesh3D = {
   vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),

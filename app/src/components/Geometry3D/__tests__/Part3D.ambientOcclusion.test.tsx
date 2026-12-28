@@ -10,10 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render } from '@testing-library/react'
 import type { Mesh3D } from '@/types/cad'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 const { occluderCalls } = vi.hoisted(() => ({
   occluderCalls: [] as { opaque: boolean }[],

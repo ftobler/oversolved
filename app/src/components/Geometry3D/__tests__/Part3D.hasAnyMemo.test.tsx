@@ -11,10 +11,7 @@ import { HighlightIndex } from '@/picking/selectionHighlight'
 import type { Mesh3D } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 // Legacy mesh (no face_queries) and no edges, so the ONLY HighlightIndex.hasAny
 // calls in the component are the two memoized vertex ones -- the face/edge JSX

@@ -4,10 +4,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as THREE from 'three'
 import { render } from '@testing-library/react'
+import type { PartFinish } from '@/types/cad'
 import type { PartRenderItem } from '@/components/Viewport/partUtils'
 import type { AssemblyThreadFaces } from '@/utils/assemblyBodies'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import AssemblyPartMesh from '../AssemblyPartMesh'
+
+const { invalidate } = vi.hoisted(() => ({ invalidate: vi.fn() }))
+
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule({}, invalidate))
 
 vi.mock('@/utils/edgeSampling', () => ({ buildCurveSegments: () => new Float32Array(0) }))
 
@@ -89,5 +94,15 @@ describe('AssemblyPartMesh thread shading', () => {
       <AssemblyPartMesh item={withFinish} curves={[]} selected={false} aiming={false} onGrab={() => {}} />,
     )
     expect(programKey(container)).toBe('finish:fdm')
+  })
+
+  it('asks the Canvas for a frame when the FDM direction changes', () => {
+    const part = (finish: PartFinish) => (
+      <AssemblyPartMesh item={{ ...item, finish }} curves={[]} selected={false} aiming={false} onGrab={() => {}} />
+    )
+    const { rerender } = render(part({ kind: 'fdm', up: 'y' }))
+    invalidate.mockClear()
+    rerender(part({ kind: 'fdm', up: 'x' }))
+    expect(invalidate).toHaveBeenCalledTimes(1)
   })
 })

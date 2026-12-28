@@ -17,10 +17,7 @@ import { useEditorState } from '@/hooks/useEditorState'
  * stayed visible. These assertions pin the shared layer and blending.
  */
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 // The mark's tone-mapping inverse is pinned in viewportSelectionHue.test.ts; here the
 // overlays are found by their hue, which jsdom can only show as a hex string.

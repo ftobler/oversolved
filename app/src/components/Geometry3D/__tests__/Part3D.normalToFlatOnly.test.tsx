@@ -14,10 +14,7 @@ import type { BuildContextMenuCallbacks } from '@/pages/buildContextMenu'
 import type { Mesh3D } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 // Face 0 is a flat cap; face 1 is tagged as a cylinder. Its triangles are flat
 // here on purpose, so only the B-rep surface type can tell the two apart.

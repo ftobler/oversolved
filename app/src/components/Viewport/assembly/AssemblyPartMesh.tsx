@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import type { ThreeEvent } from '@react-three/fiber'
+import { useThree, type ThreeEvent } from '@react-three/fiber'
 import type { PartRenderItem } from '@/components/Viewport/partUtils'
 import { buildPartGeometry, buildPartSurfaceGeometry } from '@/components/Geometry3D/partGeometry'
 import { perFaceFromBundle, writeThreadAttributes } from '@/components/Geometry3D/threadShading'
@@ -104,6 +104,7 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
   // by the same rule the part editor uses: the selection colour wins over it.
   const surface = partSurfaceLook({ selected, color: item.color, finish: item.finish })
   const faceColor = surface.color
+  const invalidate = useThree(s => s.invalidate)
   usePartAnalysisMaterial(materialRef, {
     mode: analysisMode,
     mixVertexColor: false,
@@ -114,7 +115,7 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
     threaded: threadAttributes !== null,
     finish: surface.finish,
     mmPerUnit: 1,
-  })
+  }, invalidate)
 
   return (
     <>

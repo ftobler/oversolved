@@ -13,6 +13,8 @@ import { COLOR_PART_DEFAULT, COLOR_PART_SELECTED } from '@/components/Geometry3D
  * was aiming at.
  */
 
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
+
 vi.mock('@/components/Geometry3D/partGeometry', () => ({
   buildBodyGeometry: () => ({
     positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),

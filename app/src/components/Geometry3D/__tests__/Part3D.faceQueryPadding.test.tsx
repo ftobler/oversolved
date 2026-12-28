@@ -15,10 +15,7 @@ import { COLOR_SELECTED } from '@/components/Geometry3D/constants'
 import type { Mesh3D } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 // The mark's tone-mapping inverse is pinned in viewportSelectionHue.test.ts; here the
 // outline is found by its hue, which jsdom can only show as the hex string.
