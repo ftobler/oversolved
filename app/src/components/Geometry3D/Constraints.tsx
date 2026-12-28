@@ -48,7 +48,7 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
   }
   // True when a sketch point under the tile took the event.
   const pointTook = (e: React.MouseEvent) => {
-    if (route.route(e.nativeEvent) === 'tile') return false
+    if (route.route(e.nativeEvent, e.currentTarget) === 'tile') return false
     e.stopPropagation()
     return true
   }
@@ -109,7 +109,7 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
       title={title}
       // The reveal clock counts the pointer over the box, whoever owns it: a
       // point under the tile must not make the tiles go away.
-      onMouseEnter={(e) => { pointerOverRef.current = true; light(route.enter(e.nativeEvent) === 'tile'); onTileEnter?.() }}
+      onMouseEnter={(e) => { pointerOverRef.current = true; light(route.enter(e.nativeEvent, e.currentTarget) === 'tile'); onTileEnter?.() }}
       onMouseLeave={() => { pointerOverRef.current = false; light(false); onTileLeave?.() }}
       onPointerMove={(e) => {
         const taken = pointTook(e)

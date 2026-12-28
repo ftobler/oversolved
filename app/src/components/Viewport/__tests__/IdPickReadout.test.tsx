@@ -213,7 +213,7 @@ describe('IdPickReadout', () => {
       const unpublish = publishTilePointPort({ canvas, pointAt: () => true, clearHover: () => {} })
       const route = createTilePointRoute()
       tile.addEventListener('pointermove', e => {
-        if (route.route(e as MouseEvent) === 'point') e.stopPropagation()
+        if (route.route(e as MouseEvent, tile) === 'point') e.stopPropagation()
       })
       act(() => { tile.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 })) })
       unpublish()

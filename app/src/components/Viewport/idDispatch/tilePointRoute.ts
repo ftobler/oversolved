@@ -39,8 +39,8 @@ export function tileHandedOn(e: Event): Element | null {
   return tileOfEvent.get(e) ?? null
 }
 
-function dispatchFromTile(port: TilePointPort, clone: Event, tile: Element | null): void {
-  if (tile) tileOfEvent.set(clone, tile)
+function dispatchFromTile(port: TilePointPort, clone: Event, tile: Element): void {
+  tileOfEvent.set(clone, tile)
   port.canvas.dispatchEvent(clone)
 }
 
@@ -53,10 +53,12 @@ export interface TilePointRoute {
   // The tile came under the pointer, by a move or by appearing below a resting
   // one. The canvas has just lost its hover to the tile, so a covered point
   // gets it back without waiting for a move.
-  enter: (e: MouseEvent) => TileOwner
+  // The caller names the tile: React builds mouseenter from the mouseout of the
+  // element the pointer came from, so the event's target can be the canvas.
+  enter: (e: MouseEvent, tile: Element) => TileOwner
   // Decide one event. On 'point' it has already run on the canvas and the
   // original must go no further.
-  route: (e: MouseEvent) => TileOwner
+  route: (e: MouseEvent, tile: Element) => TileOwner
   // The pointer left the tile.
   leave: () => void
 }
@@ -93,7 +95,7 @@ export function createTilePointRoute(): TilePointRoute {
   }
 
   return {
-    enter: e => {
+    enter: (e, tile) => {
       if (press !== null) return press.owner  // the gesture's own moves carry the hover
       const owner = ask(e)
       if (owner === 'point' && livePort) {
@@ -102,11 +104,11 @@ export function createTilePointRoute(): TilePointRoute {
         // read it as one.
         dispatchFromTile(livePort, new PointerEvent('pointermove', {
           clientX: e.clientX, clientY: e.clientY, buttons: e.buttons, bubbles: false,
-        }), (e.target as Element | null)?.closest(`[${CONSTRAINT_TILE_ATTRIBUTE}]`) ?? null)
+        }), tile)
       }
       return owner
     },
-    route: e => {
+    route: (e, tile) => {
       const owner = decide(e)
       if (owner === 'tile' || !livePort) {
         if (e.type === 'pointermove') dropHover()
@@ -117,7 +119,7 @@ export function createTilePointRoute(): TilePointRoute {
       // (pointer id and type, buttons, modifiers) is copied from it.
       const Ctor = e.constructor as new (type: string, init: MouseEventInit) => MouseEvent
       const clone = new Ctor(e.type, e)
-      dispatchFromTile(livePort, clone, (e.target as Element | null)?.closest(`[${CONSTRAINT_TILE_ATTRIBUTE}]`) ?? null)
+      dispatchFromTile(livePort, clone, tile)
       if (clone.defaultPrevented) e.preventDefault()
       return 'point'
     },

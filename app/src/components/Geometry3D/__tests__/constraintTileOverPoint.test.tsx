@@ -28,6 +28,7 @@ vi.mock('@/utils/geometry/sketchHelpers', async (importOriginal) => ({
 }))
 
 import { ConstraintOverlays } from '@/components/Geometry3D/Constraints'
+import { tileHandedOn } from '@/components/Viewport/idDispatch/tilePointRoute'
 import { PART_EDITOR_CONSUMED_LAYERS, useIdBufferPointerDispatch } from '@/components/Viewport/idDispatch/useIdBufferPointerDispatch'
 
 const LINE = 'entity:S1:line1'
@@ -149,6 +150,16 @@ describe('constraint tile over a sketch point', () => {
     await settleHover()
     expect(store().hoveredVertexId).toBe(END)
     expect(tile.style.background).toBe('transparent')
+  })
+
+  it('names the tile on the handed-on hover when the pointer comes from the canvas', () => {
+    // React builds this mouseenter from the canvas' own mouseout, so the native
+    // event's target is the canvas, not the tile. The pick readout needs the tile.
+    const { tile } = renderPane()
+    const from: (Element | null)[] = []
+    canvas.addEventListener('pointermove', e => { from.push(tileHandedOn(e)) })
+    fireEvent.mouseOut(canvas, { relatedTarget: tile, ...POINT })
+    expect(from).toEqual([tile])
   })
 
   it.each([['over the line', OFF_POINT], ['over a face', ON_FACE]])('past the reach, %s, the tile keeps hover and click', async (_name, at) => {
