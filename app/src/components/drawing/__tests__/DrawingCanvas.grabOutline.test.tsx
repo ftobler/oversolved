@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render } from '@testing-library/react'
 import type { DrawingEngineGroup, DrawingGrabShapes, DrawingPickInfo } from '@/drawing/engine'
 import { DrawingCanvas, type DrawingCanvasProps } from '@/components/drawing/DrawingCanvas'
+import { GRAB_REACH_PX } from '@/components/drawing/grab'
 
 const PAPER: [number, number] = [420, 297]
 const RECT = {
@@ -187,7 +188,7 @@ describe('drawing canvas grab outline', () => {
     expect(names(container)).toEqual(['d1:0'])
     const { clientX, clientY } = at(container, 'wheel', point)
     fireEvent(svg, new WheelEvent('wheel', { bubbles: true, clientX, clientY, deltaY: -2000 }))
-    expect(15 * mmPerPx(container)).toBeLessThan(3)
+    expect(GRAB_REACH_PX * mmPerPx(container)).toBeLessThan(3)
     expect(names(container)).toEqual([])
   })
 
