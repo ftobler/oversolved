@@ -19,14 +19,29 @@ type FeatureHandleIdentity =
   | { key: string; featureId?: undefined; field?: undefined }
 
 interface FeatureHandleGeometry {
-  // The arrow's tail and tip, in world space.
-  start?: Vec3
-  end?: Vec3
-  // A closed chain of world points, registered as consecutive segments under
-  // ONE key. A ring is one grab target, not one per sampled segment, so the
-  // resolver's window and the hover/selection id stay per-handle.
-  points?: ReadonlyArray<Vec3>
+  // Where the handle sits in the world.
+  anchor: Vec3
+  /**
+   * The handle's shape: a chain in CSS pixels around the anchor, along the world
+   * axes. The ID layer scales it with the camera it renders, so a zoom needs no
+   * new registration. All consecutive segments answer under ONE key: a ring is
+   * one grab target, not one per sampled segment. Pass a memoized array, a fresh
+   * one registers again.
+   */
+  points: ReadonlyArray<Vec3> | undefined
+  // Where an arrow's tail starts, in world space. It runs to the anchor and is
+  // as long as the model says, so it cannot be part of the pixel chain.
+  tailStart?: Vec3
   enabled?: boolean
+}
+
+function chainSegments(chain: ReadonlyArray<Vec3>): Float32Array {
+  const positions = new Float32Array((chain.length - 1) * 6)
+  for (let i = 0; i < chain.length - 1; i++) {
+    positions.set(chain[i], i * 6)
+    positions.set(chain[i + 1], i * 6 + 3)
+  }
+  return positions
 }
 
 /**
@@ -34,7 +49,7 @@ interface FeatureHandleGeometry {
  *
  * The layer is priority=80 / no-depth, so the handle's pixels win over every
  * other layer, matching the always-on-top drawing. The handle is one or more
- * line segments: an arrow registers its tail-to-tip segment, a ring its closed
+ * line segments: an arrow registers its shaft up to the tip, a ring its closed
  * chain. The resolver's snap window then gives the whole handle the same grab
  * slop a vertex point gets, instead of only one point on a much longer visual.
  */
@@ -42,36 +57,44 @@ export function useFeatureHandleIdRegistration(
   params: FeatureHandleIdentity & FeatureHandleGeometry,
 ): void {
   const pipeline = useIdPipeline()
-  const { enabled = true } = params
+  const { enabled = true, points } = params
   const entityKey = params.key !== undefined
     ? params.key
     : featureHandleKey(params.featureId, params.field)
+  // A second part of the same handle: it shares the key, hence the id.
+  const tailPartKey = `${entityKey}#tail`
 
-  // Scalars keep the arrow's effect stable across renders that hand in a fresh
-  // array; the ring path passes a memoized chain.
-  const [sx, sy, sz] = params.start ?? [0, 0, 0]
-  const [ex, ey, ez] = params.end ?? [0, 0, 0]
-  const points = params.points
+  // Scalars keep the effects stable across renders that hand in fresh arrays.
+  const [ax, ay, az] = params.anchor
+  const hasTail = params.tailStart !== undefined
+  const [tx, ty, tz] = params.tailStart ?? params.anchor
 
   const geometry = useMemo(() => {
-    const chain: ReadonlyArray<Vec3> = points ?? [[sx, sy, sz], [ex, ey, ez]]
-    if (chain.length < 2) return null
-    const positions = new Float32Array((chain.length - 1) * 6)
-    for (let i = 0; i < chain.length - 1; i++) {
-      positions.set(chain[i], i * 6)
-      positions.set(chain[i + 1], i * 6 + 3)
+    if (!points || points.length < 2) return null
+    const anchor: Vec3 = [ax, ay, az]
+    const tailStart: Vec3 | null = hasTail ? [tx, ty, tz] : null
+    return {
+      anchor,
+      points,
+      tailStart,
+      head: chainSegments(points),
+      tail: tailStart && chainSegments([tailStart, anchor]),
     }
-    return { chain, positions }
-  }, [points, sx, sy, sz, ex, ey, ez])
+  }, [points, ax, ay, az, hasTail, tx, ty, tz])
 
   const registered = enabled && geometry !== null
 
-  // The probe publishes the same segments the layer registers.
+  // The probe publishes the same shape the layer registers, tail and head as
+  // one mark, so a handle keeps one name and one aim point.
   useEffect(() => {
     if (!registered || !geometry) return
     const probeKey = probeSourceKeys.featureHandle(entityKey)
     replaceProbeSource(probeKey, [
-      polylinePickable(FEATURE_HANDLE_LAYER_NAME, entityKey, geometry.chain),
+      polylinePickable(
+        FEATURE_HANDLE_LAYER_NAME, entityKey,
+        geometry.tailStart ? [geometry.tailStart] : [],
+        { anchor: geometry.anchor, offsets: geometry.points },
+      ),
     ])
     return () => clearProbeSource(probeKey)
   }, [registered, entityKey, geometry])
@@ -82,23 +105,38 @@ export function useFeatureHandleIdRegistration(
     entityKey,
     (p) => {
       if (!geometry) return false
+      const layer = p.featureHandleLayer
       try {
-        p.featureHandleLayer.registerPart({
+        layer.registerPart({
           partKey: entityKey,
-          segmentPositions: geometry.positions,
-          segmentToEdge: new Array(geometry.chain.length - 1).fill(0),
+          segmentPositions: geometry.head,
+          segmentToEdge: new Array(geometry.head.length / 6).fill(0),
           edgeQueries: [entityKey],
+          anchor: geometry.anchor,
         })
+        if (geometry.tail) {
+          layer.registerPart({
+            partKey: tailPartKey,
+            segmentPositions: geometry.tail,
+            segmentToEdge: [0],
+            edgeQueries: [entityKey],
+          })
+        }
         return true
       } catch (err) {
         // No error boundary above a passive effect throw here: a registerBody
         // failure would unmount the viewport root. Warn and return false, as
-        // the body hooks do; useRegisteredBody skips markDirty on false.
+        // the body hooks do; useRegisteredBody skips markDirty on false. It
+        // skips the cleanup too, so a head whose tail failed is taken back here.
+        layer.unregisterPart(entityKey)
         if (isDevBuild()) console.warn('Feature handle ID registration failed; continuing without it', { entityKey, err })
         return false
       }
     },
-    (p) => p.featureHandleLayer.unregisterPart(entityKey),
+    (p) => {
+      p.featureHandleLayer.unregisterPart(entityKey)
+      p.featureHandleLayer.unregisterPart(tailPartKey)
+    },
     [geometry],
   )
 }

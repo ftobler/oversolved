@@ -589,7 +589,7 @@ export class IdPipeline {
             this.restoreFaceDepth(renderer, camera)
             restoredFaceDepth = true
           }
-          layer.onBeforeRender?.(w, h, this.pixelRatio)
+          layer.onBeforeRender?.(w, h, this.pixelRatio, camera)
 
           switch (layer.zPolicy) {
             case 'clear-then-fresh':

@@ -3,16 +3,13 @@
 // hit. Splitting them is the point -- the gizmo draws with depthTest off, and
 // only the ID buffer's layer priority reproduces that rule for picking.
 //
-// The gizmo is screen-scaled, so its world size changes with zoom. Registering
-// on every zoom tick would rebuild the ID buffer continuously, so the scale is
-// quantized: only a step of more than ~10% re-registers, and the resolver's
-// snap window absorbs the residual.
+// The gizmo keeps one size on screen, so its regions are registered in pixels
+// around the part's anchor and the ID layer scales them with the camera it
+// renders. A zoom rebuilds nothing here.
 
-import { useId, useMemo, useState } from 'react'
-import { useFrame, useThree } from '@react-three/fiber'
+import { useId, useMemo } from 'react'
 import { useIdPipeline } from '@/picking'
 import { useRegisteredPart } from '@/picking/idRegistrationUtils'
-import { p2w } from '@/components/Geometry3D/sketchSceneHelpers'
 import { buildGizmoPickGeometry, GIZMO_PIXELS } from '@/utils/gizmoPickGeometry'
 import type { Quat, Vec3 } from '@/utils/transform3d'
 
@@ -29,30 +26,22 @@ interface GizmoPickLayerProps {
 
 export default function GizmoPickLayer({ origin, orientation, enabled }: GizmoPickLayerProps) {
   const pipeline = useIdPipeline()
-  const { camera } = useThree()
   // Per-instance, not a module constant: a second mount (a split view, or a
   // StrictMode remount whose cleanup races the new register) must not overwrite
   // the first's registration, and one instance's unregister must not remove the
   // other's. The single-viewport-only invariant is broader than this layer.
   const partKey = `assembly-triad-gizmo:${useId()}`
-  const [pxToWorld, setPxToWorld] = useState(() => p2w(camera))
-
-  useFrame(() => {
-    const f = p2w(camera)
-    if (f > pxToWorld * 1.1 || f < pxToWorld * 0.91) setPxToWorld(f)
-  })
 
   const [ox, oy, oz] = origin
   const [qx, qy, qz, qw] = orientation
-  const scale = GIZMO_PIXELS * pxToWorld
 
   // Disabled means the layer answers no picks, and useRegisteredBody returns
   // before registering anyway. Building the 1158-triangle soup here would only
   // throw it away the same frame, so the ternary skips the build entirely; the
   // memo factory still runs per move while disabled, but it is now a null return.
   const geometry = useMemo(
-    () => (enabled ? buildGizmoPickGeometry([ox, oy, oz], [qx, qy, qz, qw], scale) : null),
-    [enabled, ox, oy, oz, qx, qy, qz, qw, scale],
+    () => (enabled ? buildGizmoPickGeometry([qx, qy, qz, qw], GIZMO_PIXELS) : null),
+    [enabled, qx, qy, qz, qw],
   )
 
   useRegisteredPart(
@@ -61,11 +50,11 @@ export default function GizmoPickLayer({ origin, orientation, enabled }: GizmoPi
     partKey,
     (p) => {
       if (!geometry) return false
-      p.gizmoHandleLayer.registerPart({ partKey, ...geometry })
+      p.gizmoHandleLayer.registerPart({ partKey, ...geometry, anchor: [ox, oy, oz] })
       return true
     },
     (p) => p.gizmoHandleLayer.unregisterPart(partKey),
-    [geometry],
+    [geometry, ox, oy, oz],
   )
 
   return null

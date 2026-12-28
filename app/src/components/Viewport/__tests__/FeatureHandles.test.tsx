@@ -251,10 +251,10 @@ describe('FeatureHandles container', () => {
     expect(render(<FeatureHandles />).container.firstChild).toBeNull()
   })
 
-  it('registers the pick segment from the tail to the tip while not dragging', () => {
+  it('registers the pick shape from the tail to the tip while not dragging', () => {
     render(<FeatureHandles />)
     expect(seams.registration).toMatchObject({ featureId: 'F1', field: 'distance', enabled: true })
-    const start = seams.registration!.start as number[]
+    const start = seams.registration!.tailStart as number[]
     // tail length = value * unit_scale = 5, so the tail starts 5 behind the anchor
     expect(start[0]).toBeCloseTo(-5, 6)
   })

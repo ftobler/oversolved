@@ -52,12 +52,32 @@ export function pickRadiusPx(windowSize: number = DEFAULT_WINDOW_SIZE): number {
  * which is what makes one formula cover both projections.
  *
  * For an R3F orthographic camera (frustum height = canvas height / zoom) this
- * reduces to `1 / zoom`, i.e. it agrees with `p2w()` in sketchHelpers.
+ * reduces to `1 / zoom`, i.e. it agrees with `p2w()` below.
  */
 export function worldUnitsPerPixel(projectionY: number, viewportHeight: number, clipW: number): number {
   const h = Math.max(viewportHeight, 1)
   if (!Number.isFinite(projectionY) || projectionY === 0) return 0
   return (2 * clipW) / (projectionY * h)
+}
+
+// World units per pixel for an orthographic camera.
+//
+// A perspective camera has no distance-free world-per-pixel: world size depends
+// on depth. The old helper's `'zoom' in camera ? 1 / zoom : 1` never caught one
+// (three's PerspectiveCamera carries a `zoom` too, defaulting to 1), so every
+// screen-space size silently became 1 world unit per pixel. Throw instead, so a
+// future perspective mode must add its own distance-aware helper rather than
+// ship wrong sizes. Inert today: every Canvas here is orthographic. Takes any
+// object rather than a three.js camera because this module stays free of three.
+export function p2w(camera: object): number {
+  const ortho = camera as { isOrthographicCamera?: boolean; zoom: number }
+  if (!ortho.isOrthographicCamera) {
+    throw new Error('p2w requires an orthographic camera; a perspective camera has no distance-free world-per-pixel')
+  }
+  if (!Number.isFinite(ortho.zoom) || ortho.zoom === 0) {
+    throw new Error('p2w requires a finite, non-zero camera zoom')
+  }
+  return 1 / ortho.zoom
 }
 
 /**

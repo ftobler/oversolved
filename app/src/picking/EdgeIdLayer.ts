@@ -3,6 +3,7 @@ import { IdLayerBase, type LayerZPolicy } from './IdLayer'
 import type { IdRegistry } from './IdRegistry'
 import { EDGE_LAYER_NAME } from './layerNames'
 import { applySectionClipping } from '@/viewport/sectionClipping'
+import type { Vec3 } from '@/utils/vec3'
 
 /**
  * Concrete ID layer for B-rep edges.
@@ -50,6 +51,11 @@ export interface EdgePartRegistration {
    * layer (feature handles, sketch composites) have unique keys and leave it off.
    */
   perPrimitivePickKeys?: boolean
+  /**
+   * World point a screen-sized part sits at. When given, `segmentPositions` are
+   * CSS pixels around it and the layer scales them with the rendering camera.
+   */
+  anchor?: Vec3
 }
 
 const VERT_SHADER = `
@@ -137,7 +143,7 @@ export class EdgeIdLayer extends IdLayerBase<THREE.LineSegments> {
   isXrayEdges(): boolean { return this.xrayEnabled }
 
   registerPart(reg: EdgePartRegistration): void {
-    const { segmentPositions, segmentToEdge, edgeQueries } = reg
+    const { segmentPositions, segmentToEdge, edgeQueries, anchor } = reg
 
     if (segmentPositions.length % 6 !== 0) {
       throw new Error(`EdgeIdLayer: segmentPositions length ${segmentPositions.length} is not a multiple of 6`)
@@ -155,6 +161,8 @@ export class EdgeIdLayer extends IdLayerBase<THREE.LineSegments> {
     // A re-register with zero segments still replaces (not silently keeps) the
     // old body's registration.
     if (numSegments === 0) return
+    // A non-finite anchor places every segment nowhere, like non-finite endpoints.
+    if (anchor && !anchor.every(Number.isFinite)) return
 
     // 2 vertices per segment (a line), 3 floats per vertex.
     const ids = this.primitiveIds(reg.partKey, reg.perPrimitivePickKeys)
@@ -207,8 +215,11 @@ export class EdgeIdLayer extends IdLayerBase<THREE.LineSegments> {
       const mat = this.xrayEnabled ? this.xrayMaterial : this.material
       const mesh = new THREE.LineSegments(geometry, mat)
       mesh.frustumCulled = false
+      if (anchor) mesh.position.set(...anchor)
       this.scene.add(mesh)
-      this.parts.set(reg.partKey, { mesh, geometry, allocatedIds: ids.allocatedIds })
+      this.parts.set(reg.partKey, {
+        mesh, geometry, allocatedIds: ids.allocatedIds, screenSized: anchor !== undefined,
+      })
     } catch (err) {
       // A mid-loop allocation failure (24-bit ID exhaustion) must not leak the
       // ids already taken for this pass.

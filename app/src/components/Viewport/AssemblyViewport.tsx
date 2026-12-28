@@ -975,8 +975,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     // fresh each move: the ring drag gates its snapping on the cursor being
     // inside the DRAWN circle, and the camera may dolly mid-drag. Reading it
     // here rather than caching it is what keeps the gate and the ring the user
-    // is aiming at the same circle. GizmoPickLayer quantizes the same product,
-    // but only because re-registering the ID buffer is expensive; this is free.
+    // is aiming at the same circle.
     const camera = cameraRef.current
     const gl = glRef.current
     // Only a ring drag measures in screen space; the other gestures keep the

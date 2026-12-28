@@ -3,6 +3,7 @@ import { IdLayerBase, type LayerZPolicy } from './IdLayer'
 import type { IdRegistry } from './IdRegistry'
 import { FACE_LAYER_NAME } from './layerNames'
 import { applySectionClipping } from '@/viewport/sectionClipping'
+import type { Vec3 } from '@/utils/vec3'
 
 /**
  * Concrete ID layer for B-rep faces.
@@ -41,6 +42,11 @@ export interface FacePartRegistration {
    * layer (sketch surfaces) have unique keys and leave it off.
    */
   perPrimitivePickKeys?: boolean
+  /**
+   * World point a screen-sized part sits at. When given, `positions` are CSS
+   * pixels around it and the layer scales them with the rendering camera.
+   */
+  anchor?: Vec3
 }
 
 // The clipping chunks are compiled in permanently (with `clipping: true` on the
@@ -111,7 +117,7 @@ export class FaceIdLayer extends IdLayerBase<THREE.Mesh> {
   }
 
   registerPart(reg: FacePartRegistration): void {
-    const { positions, triangleToFace, faceQueries } = reg
+    const { positions, triangleToFace, faceQueries, anchor } = reg
     if (positions.length % 9 !== 0) {
       throw new Error(`FaceIdLayer: positions length ${positions.length} is not a multiple of 9`)
     }
@@ -126,6 +132,8 @@ export class FaceIdLayer extends IdLayerBase<THREE.Mesh> {
     // If already registered under this key, replace (geometry may have changed).
     this.unregisterPart(reg.partKey)
     this.notifyContentChanged()
+    // A non-finite anchor places every triangle nowhere, like non-finite corners.
+    if (anchor && !anchor.every(Number.isFinite)) return
 
     const ids = this.primitiveIds(reg.partKey, reg.perPrimitivePickKeys)
     try {
@@ -178,9 +186,12 @@ export class FaceIdLayer extends IdLayerBase<THREE.Mesh> {
 
       const mesh = new THREE.Mesh(geometry, this.material)
       mesh.frustumCulled = false
+      if (anchor) mesh.position.set(...anchor)
       this.scene.add(mesh)
 
-      this.parts.set(reg.partKey, { mesh, geometry, allocatedIds: ids.allocatedIds })
+      this.parts.set(reg.partKey, {
+        mesh, geometry, allocatedIds: ids.allocatedIds, screenSized: anchor !== undefined,
+      })
     } catch (err) {
       // A mid-loop allocation failure (24-bit ID exhaustion) must not leak the
       // ids already taken for this pass.
