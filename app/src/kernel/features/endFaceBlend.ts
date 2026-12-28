@@ -98,7 +98,7 @@ function fallback(blend: CornerBlendSpec, createdBy: string, referenceFace?: Ref
         if (names !== null && edgeUuid === undefined) return null
         const tool = makeCornerTool(oc, scope, corner.fit, blend.kind)
         if (tool === null) return null
-        if (corner.usedUp.length > 0 && !insideBody(oc, scope, shape, tool.shape)) return null
+        if (corner.usedUp.length > 0 && !insidePart(oc, scope, shape, tool.shape)) return null
         const blendUuid = edgeUuid === undefined ? null : mintFaceUuid(filletFacePath(createdBy, edgeUuid))
         const cut = booleanWithDiff(oc, scope, shape, tool.shape, 'cut')
         cutShape = cut.shape
@@ -311,10 +311,10 @@ function otherPickTouches(
     canonicalVertices(oc, scope, pick).some((v) => corners.some((c) => c.IsSame(v))))
 }
 
-/** Whether the whole tool is material of the body. Once a face is used up the
- *  blend reaches the body's next corner, and past a hole or an undercut there
+/** Whether the whole tool is material of the part. Once a face is used up the
+ *  blend reaches the part's next corner, and past a hole or an undercut there
  *  the cut would no longer be the blend. */
-function insideBody(oc: OccModule, scope: DisposeScope, shape: OccShape, tool: OccShape): boolean {
+function insidePart(oc: OccModule, scope: DisposeScope, shape: OccShape, tool: OccShape): boolean {
   const whole = Math.abs(volumeOf(oc, scope, tool))
   return Math.abs(commonVolume(oc, scope, shape, tool) - whole) <= 1e-6 * whole
 }
