@@ -63,7 +63,6 @@ export interface SectionState {
   // The tilt is clamped to the cone where the plane still cuts along its own
   // normal (see clampSectionTilt), so no caller can park the section at 90.
   setTilt: (tilt: SectionTilt) => void
-  resetTilt: () => void
   setFlipped: (flipped: boolean) => void
   toggleFlipped: () => void
   setPicking: (picking: boolean) => void
@@ -159,8 +158,6 @@ export const useSectionStore = create<SectionState>((set, get) => ({
     if (!Number.isFinite(tilt.pitch) || !Number.isFinite(tilt.yaw)) return
     set({ tilt: clampSectionTilt(tilt) })
   },
-
-  resetTilt: () => set({ tilt: { ...NO_TILT } }),
 
   setFlipped: (flipped) => set({ flipped }),
 

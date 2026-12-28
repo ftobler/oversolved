@@ -58,10 +58,6 @@ describe('section store', () => {
     expect(useSectionStore.getState().tilt).toEqual({ pitch: 0, yaw: 0 })
 
     useSectionStore.getState().setTilt({ pitch: 0.4, yaw: 0.2 })
-    useSectionStore.getState().resetTilt()
-    expect(useSectionStore.getState().tilt).toEqual({ pitch: 0, yaw: 0 })
-
-    useSectionStore.getState().setTilt({ pitch: 0.4, yaw: 0.2 })
     useSectionStore.getState().reset()
     expect(useSectionStore.getState().tilt).toEqual({ pitch: 0, yaw: 0 })
   })

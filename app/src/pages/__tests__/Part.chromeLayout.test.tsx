@@ -258,7 +258,7 @@ describe('Part editor chrome', () => {
     fireEvent.focus(offset)
     fireEvent.change(offset, { target: { value: '12.5' } })
     fireEvent.blur(offset)
-    fireEvent.click(screen.getByLabelText('Reverse direction'))
+    fireEvent.click(screen.getByRole('switch', { name: 'Reverse direction' }))
 
     expect(useSectionStore.getState().plane).toEqual({ kind: 'builtin', id: 'top' })
     expect(useSectionStore.getState().offset).toBe(12.5)
