@@ -123,6 +123,27 @@ def angle_add_90(ctx):
         ctx.fill()
 
 
+@icon("app/src/assets/icons/angle-reset.svg")
+def angle_reset(ctx):
+    """Set an angle back to 0: a swing that lands on the zero line.
+
+    The line is what tells it from undo and from the add-90 turn, which are both
+    a bare curved arrow at the size of a field button.
+    """
+    zero_y = 0.8
+    ctx.move_to(0.1, zero_y)
+    ctx.line_to(0.9, zero_y)
+    stroke(ctx, 1.5)
+    # The swing turns about the line's left end; its tip touches the line's top.
+    cx, cy, r = 0.12, zero_y - px(1.5) / 2, 0.64
+    base = -19
+    # As in add-90, the stroke stops inside a head that lies along the chord.
+    ctx.arc(cx, cy, r, math.radians(-84), math.radians(base + 3))
+    stroke(ctx, 1.5)
+    chord = 2 * r * math.sin(math.radians(-base / 2))
+    _arrowhead(ctx, cx + r, cy, base / 2 + 90, chord / math.cos(math.radians(30)))
+
+
 @icon("app/src/assets/icons/bug-report.svg")
 def bug_report(ctx):
     """Icon for Report a bug: a beetle silhouette, so the card's white tint

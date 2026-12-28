@@ -298,6 +298,15 @@
   color: var(--text);
 }
 
+/* Nothing to do (a reset at 0): dimmed in place, so the unit never jumps. After
+   the hover rule, which it cancels. */
+.field-action-btn:disabled {
+  background: transparent;
+  color: var(--text-3);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* A toggle (reverse direction) that is on; a momentary step has no such state. */
 .field-action-btn[aria-pressed='true'] {
   background: var(--select-bg);

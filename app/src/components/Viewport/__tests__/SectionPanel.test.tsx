@@ -113,7 +113,11 @@ describe('SectionPanel tick', () => {
     useSectionStore.setState({ enabled: true, offset: 5 })
     render(<SectionPanel />)
     expect(tick()).toHaveClass('feature-ok-btn')
-    expect(tick().nextElementSibling).toBe(screen.getByRole('button', { name: 'Exit section view' }))
+    const exit = screen.getByRole('button', { name: 'Exit section view' })
+    expect(tick().nextElementSibling).toBe(exit)
+    // Ending the section throws it away, so the X wears the red of the pair.
+    expect(exit).toHaveClass('feature-cancel-btn')
+    expect(exit).not.toHaveClass('feature-neutral-btn')
 
     fireEvent.click(tick())
     expect(screen.queryByText('Section')).toBeNull()
@@ -142,7 +146,10 @@ describe('SectionPanel tick', () => {
     useSectionStore.setState({ enabled: false, disabledReason: 'the picked face is gone' })
     render(<SectionPanel />)
     expect(screen.queryByRole('button', { name: 'Keep the section and hide its controls' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Exit section view' })).toBeInTheDocument()
+    // Nothing is left to lose either, so the X stays neutral.
+    const exit = screen.getByRole('button', { name: 'Exit section view' })
+    expect(exit).toHaveClass('feature-neutral-btn')
+    expect(exit).not.toHaveClass('feature-cancel-btn')
   })
 })
 
@@ -242,7 +249,7 @@ describe('SectionPanel in the assembly', () => {
     part.unmount()
     render(<AssemblySectionPanel />)
     expect(rowLabels()).toEqual(rows)
-    expect(rows).toEqual(['Plane', 'Face or plane', 'Offset', 'Pitch', 'Yaw', 'Tilt', 'Reverse'])
+    expect(rows).toEqual(['Plane', 'Face or plane', 'Offset', 'Pitch', 'Yaw', 'Reverse'])
     expect(chipText()).toBe('(pick face or plane)')
   })
 
@@ -381,24 +388,61 @@ describe('SectionPanel tilt', () => {
     expect(pitchBox().value).toBe('85')
   })
 
-  it('resets both angles from the Reset tilt button', () => {
+  it.each([
+    { name: 'Reset pitch', box: pitchBox, left: { pitch: 0, yaw: 0.2 } },
+    { name: 'Reset yaw', box: yawBox, left: { pitch: 0.4, yaw: 0 } },
+  ])('$name sits in its field, zeroes that angle only and is disabled at 0', ({ name, box, left }) => {
     useSectionStore.setState({ enabled: true, tilt: { pitch: 0.4, yaw: 0.2 } })
     render(<SectionPanel />)
+    const button = screen.getByRole('button', { name })
+    expect(button.parentElement).toBe(box().parentElement)
+    expect(button).toBeEnabled()
+    // Momentary: it changes the value and has no state of its own to show.
+    expect(button).not.toHaveAttribute('aria-pressed')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reset tilt' }))
-    expect(useSectionStore.getState().tilt).toEqual({ pitch: 0, yaw: 0 })
+    fireEvent.click(button)
+    expect(useSectionStore.getState().tilt).toEqual(left)
+    expect(box().value).toBe('0')
+    expect(button).toBeDisabled()
   })
 })
 
 describe('SectionPanel reverse', () => {
-  it('toggles the kept side', () => {
+  const offsetButton = () => screen.getByRole('button', { name: 'Reverse direction' })
+  const bottomSwitch = () => screen.getByRole('switch', { name: 'Reverse direction' })
+  const expectFlipped = (flipped: boolean) => {
+    expect(useSectionStore.getState().flipped).toBe(flipped)
+    expect(offsetButton()).toHaveAttribute('aria-pressed', String(flipped))
+    expect(bottomSwitch()).toHaveAttribute('aria-checked', String(flipped))
+  }
+
+  it('shows one kept side in the Offset field and the switch, whichever was used', () => {
     useSectionStore.setState({ enabled: true })
     render(<SectionPanel />)
+    expect(offsetButton().parentElement).toBe(offsetBox().parentElement)
+    expectFlipped(false)
 
-    fireEvent.click(screen.getByLabelText('Reverse direction'))
-    expect(useSectionStore.getState().flipped).toBe(true)
-    fireEvent.click(screen.getByLabelText('Reverse direction'))
-    expect(useSectionStore.getState().flipped).toBe(false)
+    fireEvent.click(offsetButton())
+    expectFlipped(true)
+    fireEvent.click(bottomSwitch())
+    expectFlipped(false)
+    fireEvent.click(bottomSwitch())
+    expectFlipped(true)
+    fireEvent.click(offsetButton())
+    expectFlipped(false)
+  })
+
+  it.each([12.5, -3])('never moves the plane from the Offset field, at offset %d', offset => {
+    const pose = { plane: { kind: 'builtin', id: 'top' }, offset, tilt: { pitch: 0.4, yaw: -0.2 } } as const
+    useSectionStore.setState({ enabled: true, ...pose })
+    render(<SectionPanel />)
+
+    for (const flipped of [true, false]) {
+      fireEvent.click(offsetButton())
+      expectFlipped(flipped)
+      expect(useSectionStore.getState()).toMatchObject(pose)
+      expect(offsetBox().value).toBe(String(offset))
+    }
   })
 })
 

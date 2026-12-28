@@ -23,6 +23,8 @@ import '@/components/Viewport/SectionPanel.css'
 import sectionIcon from '@/assets/icons/feature-section.svg'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
+import reverseIcon from '@/assets/icons/direction-reverse.svg'
+import resetAngleIcon from '@/assets/icons/angle-reset.svg'
 
 export interface SectionPanelProps {
   // The editor's own "Face or plane" chip. Everything else on the card is the
@@ -81,6 +83,28 @@ function SectionPlaneTrack({ chosen, onPick }: SectionPlaneTrackProps) {
   )
 }
 
+interface ResetAngleButtonProps {
+  label: string
+  angle: number
+  onReset: () => void
+}
+
+// Disabled at 0 rather than hidden, so the unit beside it does not jump.
+function ResetAngleButton({ label, angle, onReset }: ResetAngleButtonProps) {
+  return (
+    <button
+      type="button"
+      className="field-action-btn"
+      aria-label={label}
+      title={label}
+      disabled={angle === 0}
+      onClick={onReset}
+    >
+      <Icon src={resetAngleIcon} />
+    </button>
+  )
+}
+
 export function SectionPanel({ pick, lengthUnit = 'mm' }: SectionPanelProps) {
   const enabled = useSectionStore(s => s.enabled)
   const plane = useSectionStore(s => s.plane)
@@ -94,8 +118,8 @@ export function SectionPanel({ pick, lengthUnit = 'mm' }: SectionPanelProps) {
   const setPlane = useSectionStore(s => s.setPlane)
   const setOffset = useSectionStore(s => s.setOffset)
   const setTilt = useSectionStore(s => s.setTilt)
-  const resetTilt = useSectionStore(s => s.resetTilt)
   const setFlipped = useSectionStore(s => s.setFlipped)
+  const toggleFlipped = useSectionStore(s => s.toggleFlipped)
 
   // An off section with no reason has nothing to say. The assembly's column
   // reads the same predicate.
@@ -137,9 +161,11 @@ export function SectionPanel({ pick, lengthUnit = 'mm' }: SectionPanelProps) {
                 <Icon src={okIcon} />
               </button>
             )}
+            {/* Beside the tick the X throws the cut away, so it is the red half of
+                the commit pair; alone there is nothing left to lose. */}
             <button
               type="button"
-              className="feature-neutral-btn"
+              className={enabled ? 'feature-cancel-btn' : 'feature-neutral-btn'}
               title="Exit section view"
               aria-label="Exit section view"
               onClick={() => setEnabled(false)}
@@ -189,6 +215,20 @@ export function SectionPanel({ pick, lengthUnit = 'mm' }: SectionPanelProps) {
                 quantity="length"
                 lengthUnit={lengthUnit}
                 ariaLabel="Section offset"
+                // A shortcut to the Reverse switch below: it swaps the kept
+                // half and leaves the plane and the offset's sign alone.
+                action={(
+                  <button
+                    type="button"
+                    className="field-action-btn"
+                    aria-label="Reverse direction"
+                    aria-pressed={flipped}
+                    title="Reverse direction"
+                    onClick={toggleFlipped}
+                  >
+                    <Icon src={reverseIcon} />
+                  </button>
+                )}
               />
             </div>
 
@@ -199,6 +239,13 @@ export function SectionPanel({ pick, lengthUnit = 'mm' }: SectionPanelProps) {
                 onChange={commitTilt('pitch')}
                 quantity="angle"
                 ariaLabel="Section pitch"
+                action={(
+                  <ResetAngleButton
+                    label="Reset pitch"
+                    angle={tilt.pitch}
+                    onReset={() => setTilt({ ...tilt, pitch: 0 })}
+                  />
+                )}
               />
             </div>
             <div className="feature-field-row">
@@ -208,13 +255,14 @@ export function SectionPanel({ pick, lengthUnit = 'mm' }: SectionPanelProps) {
                 onChange={commitTilt('yaw')}
                 quantity="angle"
                 ariaLabel="Section yaw"
+                action={(
+                  <ResetAngleButton
+                    label="Reset yaw"
+                    angle={tilt.yaw}
+                    onReset={() => setTilt({ ...tilt, yaw: 0 })}
+                  />
+                )}
               />
-            </div>
-            <div className="feature-field-row">
-              <span className="feature-field-label">Tilt</span>
-              <button type="button" className="section-panel-again" onClick={resetTilt}>
-                Reset tilt
-              </button>
             </div>
 
             <div className="feature-field-row">
