@@ -10,10 +10,7 @@ import { makeAncestryQuery } from '@/kernel/query'
 import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 interface PaintCall {
   hinted?: readonly boolean[] | null

@@ -7,10 +7,7 @@ import { render } from '@testing-library/react'
 import type { Mesh3D } from '@/types/cad'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 const mesh: Mesh3D = {
   vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),

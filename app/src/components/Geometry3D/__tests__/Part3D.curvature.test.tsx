@@ -9,10 +9,7 @@ import type { Mesh3D } from '@/types/cad'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { icosphere } from '@/testing/curvatureFixtures'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 const { curvatureSpy, surfaces } = vi.hoisted(() => ({
   curvatureSpy: vi.fn(),

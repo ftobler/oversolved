@@ -44,10 +44,25 @@ export interface PartAnalysisPatch {
   }
   // Named for the dropdown and for tests; it is also the material's `name`.
   name: string
-  setStripeCount?: (value: number) => void
-  setBaseColor?: (hex: string) => void
-  setCurvature?: (kind: CurvatureKind, range: [number, number]) => void
-  setFinish?: (finish: PartFinish | null, mmPerUnit: number) => void
+  // Each setter answers whether a uniform moved, so the hook asks for a frame
+  // only when the picture can differ.
+  setStripeCount?: (value: number) => boolean
+  setBaseColor?: (hex: string) => boolean
+  setCurvature?: (kind: CurvatureKind, range: [number, number]) => boolean
+  setFinish?: (finish: PartFinish | null, mmPerUnit: number) => boolean
+}
+
+function writeNumber(uniform: { value: number }, next: number): boolean {
+  if (uniform.value === next) return false
+  uniform.value = next
+  return true
+}
+
+function writeColor(uniform: { value: THREE.Color }, hex: string): boolean {
+  const next = new THREE.Color(hex)
+  if (uniform.value.equals(next)) return false
+  uniform.value.copy(next)
+  return true
 }
 
 // How much a vertex colour has to move before it counts as a highlight. The
@@ -96,9 +111,10 @@ export class ZebraProgram implements PartAnalysisPatch {
 
   customProgramCacheKey = (): string => `zebra-${this.mixVertexColor ? 'vc' : 'plain'}`
 
-  setStripeCount = (value: number): void => { this.uniforms.uStripeFrequency!.value = value }
+  setStripeCount = (value: number): boolean => writeNumber(this.uniforms.uStripeFrequency!, value)
 
-  setBaseColor = (hex: string): void => { this.uniforms.uBaseColor?.value.set(hex) }
+  setBaseColor = (hex: string): boolean =>
+    this.uniforms.uBaseColor !== undefined && writeColor(this.uniforms.uBaseColor, hex)
 
   onBeforeCompile = (shader: WebGLProgramParametersWithUniforms): void => {
     const declarations = 'uniform float uStripeFrequency;\n'
@@ -157,11 +173,15 @@ export class CurvatureProgram implements PartAnalysisPatch {
 
   customProgramCacheKey = (): string => `curvature-${this.mixVertexColor ? 'vc' : 'plain'}`
 
-  setBaseColor = (hex: string): void => { this.uniforms.uBaseColor?.value.set(hex) }
+  setBaseColor = (hex: string): boolean =>
+    this.uniforms.uBaseColor !== undefined && writeColor(this.uniforms.uBaseColor, hex)
 
-  setCurvature = (kind: CurvatureKind, range: [number, number]): void => {
-    this.uniforms.uCurvatureKind!.value = kind === 'gaussian' ? 1 : 0
-    this.uniforms.uCurvatureRange!.value.set(range[0], range[1])
+  setCurvature = (kind: CurvatureKind, range: [number, number]): boolean => {
+    const kindMoved = writeNumber(this.uniforms.uCurvatureKind!, kind === 'gaussian' ? 1 : 0)
+    const current = this.uniforms.uCurvatureRange!.value
+    const rangeMoved = current.x !== range[0] || current.y !== range[1]
+    current.set(range[0], range[1])
+    return kindMoved || rangeMoved
   }
 
   onBeforeCompile = (shader: WebGLProgramParametersWithUniforms): void => {
@@ -290,10 +310,13 @@ export class FinishProgram implements PartAnalysisPatch {
 
   customProgramCacheKey = (): string => finishKey(this.finish)
 
-  setFinish = (finish: PartFinish | null, mmPerUnit: number): void => {
+  setFinish = (finish: PartFinish | null, mmPerUnit: number): boolean => {
     const up = finish?.kind === 'fdm' ? finishUpVector(finish.up) : [0, 0, 1]
-    this.uniforms.uFinishUp!.value.set(up[0], up[1], up[2])
-    this.uniforms.uMmPerUnit!.value = mmPerUnit
+    const current = this.uniforms.uFinishUp!.value
+    const upMoved = current.x !== up[0] || current.y !== up[1] || current.z !== up[2]
+    current.set(up[0], up[1], up[2])
+    const scaleMoved = writeNumber(this.uniforms.uMmPerUnit!, mmPerUnit)
+    return upMoved || scaleMoved
   }
 
   onBeforeCompile = (shader: WebGLProgramParametersWithUniforms): void => {
@@ -373,20 +396,22 @@ export class CompositePatch implements PartAnalysisPatch {
     }
   }
 
-  setStripeCount = (value: number): void => {
-    for (const patch of this.patches) patch.setStripeCount?.(value)
-  }
+  setStripeCount = (value: number): boolean =>
+    this.writeAll(patch => patch.setStripeCount?.(value))
 
-  setBaseColor = (hex: string): void => {
-    for (const patch of this.patches) patch.setBaseColor?.(hex)
-  }
+  setBaseColor = (hex: string): boolean =>
+    this.writeAll(patch => patch.setBaseColor?.(hex))
 
-  setCurvature = (kind: CurvatureKind, range: [number, number]): void => {
-    for (const patch of this.patches) patch.setCurvature?.(kind, range)
-  }
+  setCurvature = (kind: CurvatureKind, range: [number, number]): boolean =>
+    this.writeAll(patch => patch.setCurvature?.(kind, range))
 
-  setFinish = (finish: PartFinish | null, mmPerUnit: number): void => {
-    for (const patch of this.patches) patch.setFinish?.(finish, mmPerUnit)
+  setFinish = (finish: PartFinish | null, mmPerUnit: number): boolean =>
+    this.writeAll(patch => patch.setFinish?.(finish, mmPerUnit))
+
+  // Every patch is written before the answers are read: `some` over the writes
+  // themselves would stop at the first one that moved.
+  private writeAll(write: (patch: PartAnalysisPatch) => boolean | undefined): boolean {
+    return this.patches.map(write).some(moved => moved === true)
   }
 }
 
@@ -451,10 +476,16 @@ export function selectPartPatch(params: PartAnalysisParams): PartAnalysisPatch |
  * `mode`, `mixVertexColor`, `threaded`, `ao` and `transparent` are the only
  * compile-time inputs; every other field updates the already compiled program
  * through its uniforms.
+ *
+ * `invalidate` asks the viewport for a frame. The frame a store change asks for
+ * is drawn before these effects run, and neither a uniform nor a swapped
+ * program is a prop R3F can see, so each effect asks again after its write. It
+ * must be stable: a new identity reinstalls the program.
  */
 export function usePartAnalysisMaterial(
   materialRef: RefObject<THREE.Material | null>,
   params: PartAnalysisParams,
+  invalidate: () => void,
 ): PartAnalysisPatch | null {
   const { mode, mixVertexColor } = params
   const threaded = params.threaded ?? false
@@ -468,20 +499,20 @@ export function usePartAnalysisMaterial(
   )
 
   useEffect(() => {
-    patch?.setStripeCount?.(params.zebraStripes)
-  }, [patch, params.zebraStripes])
+    if (patch?.setStripeCount?.(params.zebraStripes)) invalidate()
+  }, [patch, params.zebraStripes, invalidate])
 
   useEffect(() => {
-    patch?.setBaseColor?.(params.baseColor)
-  }, [patch, params.baseColor])
+    if (patch?.setBaseColor?.(params.baseColor)) invalidate()
+  }, [patch, params.baseColor, invalidate])
 
   useEffect(() => {
-    patch?.setCurvature?.(params.curvatureKind, params.curvatureRange)
-  }, [patch, params.curvatureKind, params.curvatureRange])
+    if (patch?.setCurvature?.(params.curvatureKind, params.curvatureRange)) invalidate()
+  }, [patch, params.curvatureKind, params.curvatureRange, invalidate])
 
   useEffect(() => {
-    patch?.setFinish?.(params.finish ?? null, params.mmPerUnit ?? 1)
-  }, [patch, params.finish, params.mmPerUnit])
+    if (patch?.setFinish?.(params.finish ?? null, params.mmPerUnit ?? 1)) invalidate()
+  }, [patch, params.finish, params.mmPerUnit, invalidate])
 
   useEffect(() => {
     const material = materialRef.current
@@ -504,13 +535,14 @@ export function usePartAnalysisMaterial(
     // state.
     if (typeof material.dispose === 'function') material.dispose()
     material.needsUpdate = true
+    invalidate()
     return () => {
       // The material is about to unmount; leave it in a state a recycled
       // instance would not paint with a stale program.
       material.onBeforeCompile = NO_PATCH as THREE.Material['onBeforeCompile']
       material.customProgramCacheKey = NO_KEY
     }
-  }, [materialRef, patch])
+  }, [materialRef, patch, invalidate])
 
   return patch
 }

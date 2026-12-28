@@ -12,10 +12,7 @@ import { useEditorState } from '@/hooks/useEditorState'
  * one overlay recipe, and this pins that they draw the same welded geometry.
  */
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 // Capture the geometry caches Part3D hands the overlay rather than reading a
 // three.js object out of jsdom, where the overlay host elements have no scene.

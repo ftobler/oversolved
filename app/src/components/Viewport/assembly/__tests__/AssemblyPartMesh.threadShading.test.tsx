@@ -9,6 +9,8 @@ import type { AssemblyThreadFaces } from '@/utils/assemblyBodies'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import AssemblyPartMesh from '../AssemblyPartMesh'
 
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
+
 vi.mock('@/utils/edgeSampling', () => ({ buildCurveSegments: () => new Float32Array(0) }))
 
 const { surfaces } = vi.hoisted(() => ({ surfaces: [] as THREE.BufferGeometry[] }))

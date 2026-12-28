@@ -9,10 +9,7 @@ import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { constructionUuidToken, makeAncestryQuery } from '@/kernel/queryWire'
 import type { ThreadSiteIndex } from '@/components/Geometry3D/threadShading'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 const { surfaces } = vi.hoisted(() => ({ surfaces: [] as THREE.BufferGeometry[] }))
 

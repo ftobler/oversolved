@@ -1,5 +1,5 @@
 import { useMemo, useEffect, useCallback, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { Mesh3D, EdgeData, PartFinish } from '@/types/cad'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
@@ -543,6 +543,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
     applyAoOccluder(mesh.layers, occluder)
   }, [occluder])
 
+  const invalidate = useThree(s => s.invalidate)
   usePartAnalysisMaterial(partMaterialRef, {
     mode: analysisMode,
     // The part editor is the one place with a vertex-colour highlight, so the
@@ -564,7 +565,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
       capturing: sectionCapturing,
     }),
     transparent: surface.transparency > 0 || surface.transmission > 0,
-  })
+  }, invalidate)
 
   // The section clips the body's faces and edges, not the reference geometry
   // around them. The cap is the fill of the cut itself, in the body's colour.

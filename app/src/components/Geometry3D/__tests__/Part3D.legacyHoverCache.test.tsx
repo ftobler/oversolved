@@ -23,10 +23,7 @@ import { FACE_LAYER_NAME } from '@/picking/layerNames'
 import type { Mesh3D } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 // Record every useHighlightColors call. A legacy body renders no edges, so the
 // face paint is the only call with a non-empty runs count, which isolates it

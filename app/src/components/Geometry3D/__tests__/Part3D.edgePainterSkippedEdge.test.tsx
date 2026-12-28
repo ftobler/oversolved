@@ -11,10 +11,7 @@ import * as THREE from 'three'
 import type { EdgeData, Mesh3D } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  useThree: () => ({ camera: {} }),
-}))
+vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
 
 // Capture the runs AND the geometry of every useHighlightColors call so a test
 // can read the colour buffer the painter writes into.
