@@ -113,7 +113,11 @@ describe('SectionPanel tick', () => {
     useSectionStore.setState({ enabled: true, offset: 5 })
     render(<SectionPanel />)
     expect(tick()).toHaveClass('feature-ok-btn')
-    expect(tick().nextElementSibling).toBe(screen.getByRole('button', { name: 'Exit section view' }))
+    const exit = screen.getByRole('button', { name: 'Exit section view' })
+    expect(tick().nextElementSibling).toBe(exit)
+    // Ending the section throws it away, so the X wears the red of the pair.
+    expect(exit).toHaveClass('feature-cancel-btn')
+    expect(exit).not.toHaveClass('feature-neutral-btn')
 
     fireEvent.click(tick())
     expect(screen.queryByText('Section')).toBeNull()
@@ -142,7 +146,10 @@ describe('SectionPanel tick', () => {
     useSectionStore.setState({ enabled: false, disabledReason: 'the picked face is gone' })
     render(<SectionPanel />)
     expect(screen.queryByRole('button', { name: 'Keep the section and hide its controls' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Exit section view' })).toBeInTheDocument()
+    // Nothing is left to lose either, so the X stays neutral.
+    const exit = screen.getByRole('button', { name: 'Exit section view' })
+    expect(exit).toHaveClass('feature-neutral-btn')
+    expect(exit).not.toHaveClass('feature-cancel-btn')
   })
 })
 

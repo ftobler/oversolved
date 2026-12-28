@@ -137,9 +137,11 @@ export function SectionPanel({ pick, lengthUnit = 'mm' }: SectionPanelProps) {
                 <Icon src={okIcon} />
               </button>
             )}
+            {/* Beside the tick the X throws the cut away, so it is the red half of
+                the commit pair; alone there is nothing left to lose. */}
             <button
               type="button"
-              className="feature-neutral-btn"
+              className={enabled ? 'feature-cancel-btn' : 'feature-neutral-btn'}
               title="Exit section view"
               aria-label="Exit section view"
               onClick={() => setEnabled(false)}
