@@ -31,6 +31,7 @@ import {
   MATE_PARAM_LABELS, isMateRefEmpty, mateLimitIsAngle, mateOffsetIsAxial, mateParamLabel, mateParams,
   mateRefLabel, normalizeMateAngleDeg, type MateParam,
 } from '@/utils/mateKinds'
+import { ReverseButton } from '@/components/editors/widgets/ReverseButton'
 import { WheelNumberInput } from '@/components/editors/widgets/WheelNumberInput'
 import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 
@@ -87,31 +88,42 @@ function numericValue(v: unknown): string {
   return typeof v === 'number' ? String(v) : ''
 }
 
-type Triple = readonly [string, string, string]
+/** A box's report as a param value: emptied means "unset", never zero, and
+ *  `undefined` is what `updateMate` deletes the key for. */
+function typedNumber(raw: string): number | undefined {
+  return raw === '' ? undefined : Number(raw)
+}
+
 const OFFSET_AXES = ['x', 'y', 'z'] as const
 const OFFSET_LABELS = ['X', 'Y', 'Z'] as const
 
 /**
- * The three boxes folded back into the document's shape. An empty box is an
- * ABSENT component, never a zero: `mateOffsetVector` reads a missing component
- * as 0 anyway, so writing one would only be YAML noise, and emptying all three
- * must leave `offset` unset rather than `{x: 0, y: 0, z: 0}`. `undefined` is
- * what `updateMate` deletes the key for.
+ * One axis folded into the stored offset. An unset axis is an ABSENT component,
+ * never a zero: `mateOffsetVector` reads a missing component as 0 anyway, so
+ * writing one would only be YAML noise, and unsetting the last one must leave
+ * `offset` unset rather than `{x: 0, y: 0, z: 0}`.
  */
-function offsetFromText(text: Triple): MateOffsetVec | undefined {
+function withOffsetAxis(offset: MateOffsetVec | null, index: number, value: number | undefined): MateOffsetVec | undefined {
   const vec: MateOffsetVec = {}
-  let authored = false
   OFFSET_AXES.forEach((axis, i) => {
-    const raw = text[i].trim()
-    if (raw === '') return
-    const n = Number(raw)
-    // A half-typed box ('-', '1e') parses to nothing; leave that component out
-    // and keep the others, so entry on one axis never voids the row.
-    if (!Number.isFinite(n)) return
-    vec[axis] = n
-    authored = true
+    const component = i === index ? value : offset?.[axis]
+    if (component !== undefined) vec[axis] = component
   })
-  return authored ? vec : undefined
+  return Object.keys(vec).length > 0 ? vec : undefined
+}
+
+/** The reverse toggle of one offset box. A mate has no direction field: the sign
+ *  of the number is the direction, so this only changes that sign. */
+function offsetReverse(value: unknown, onReverse: (next: number) => void, axis?: string) {
+  const current = typeof value === 'number' ? value : 0
+  return (
+    <ReverseButton
+      label={axis === undefined ? undefined : `Reverse direction ${axis}`}
+      reversed={current < 0}
+      disabled={current === 0}
+      onClick={() => onReverse(-current)}
+    />
+  )
 }
 
 interface FlipRowProps {
@@ -155,21 +167,6 @@ export function MateEditor({
 }: MateEditorProps) {
   const result = currentMateResult(status, { id: featureId, ...mate })
   const staleRefs = new Set(result?.staleRefs ?? [])
-  // The box's own text, not `mate.angle` directly: a half-typed keystroke ('-',
-  // '1e') must stay visible so the user can finish the number, rather than
-  // snapping back to the last committed value mid-entry. Resynced
-  // from the document whenever the committed angle changes from elsewhere (a
-  // +90 click, a different mate selected) -- done inline during render
-  // (the React-recommended way to adjust state on a prop change) rather than
-  // in an effect, which would commit the stale text for one extra render.
-  const [angleText, setAngleText] = useState(() => numericValue(mate.angle))
-  const [syncedFor, setSyncedFor] = useState<{ featureId: string; angle: unknown }>({
-    featureId, angle: mate.angle,
-  })
-  if (syncedFor.featureId !== featureId || syncedFor.angle !== mate.angle) {
-    setSyncedFor({ featureId, angle: mate.angle })
-    setAngleText(numericValue(mate.angle))
-  }
 
   // Which control `offset` gets is decided by the AUTHORED SHAPE first, and only
   // then by the kind. A document is always shown in the form it actually holds,
@@ -187,33 +184,11 @@ export function MateEditor({
   const legacyScalarOffset = typeof mate.offset === 'number'
   const axialOnly = mateOffsetIsAxial(mate.kind)
   const offsetTriple = offsetVec !== null || (!legacyScalarOffset && !axialOnly)
-  const offsetValues: Triple = [
-    numericValue(offsetVec?.x), numericValue(offsetVec?.y), numericValue(offsetVec?.z),
-  ]
-  // Same dirty-text discipline as the angle box and the instance editor's
-  // vectors: the boxes hold the user's keystrokes, and follow the document only
-  // when the committed offset (or the mate itself) changes from elsewhere.
-  const offsetKey = `${featureId}|${offsetValues.join('|')}`
-  const [offsetText, setOffsetText] = useState<Triple>(offsetValues)
-  const [offsetSyncedFor, setOffsetSyncedFor] = useState(offsetKey)
-  if (offsetSyncedFor !== offsetKey) {
-    setOffsetSyncedFor(offsetKey)
-    setOffsetText(offsetValues)
-  }
+  const setOffsetAxis = (index: number, value: number | undefined) =>
+    onUpdate({ offset: withOffsetAxis(offsetVec, index, value) })
 
-  const commitOffsetAxis = (index: number, raw: string) => {
-    const next: Triple = [
-      index === 0 ? raw : offsetText[0],
-      index === 1 ? raw : offsetText[1],
-      index === 2 ? raw : offsetText[2],
-    ]
-    setOffsetText(next)
-    onUpdate({ offset: offsetFromText(next) })
-  }
-
-  // The two bound boxes hold keystrokes for the same reason the angle box does:
-  // a limit is often negative, and committing '-' before the digits would snap
-  // the controlled value back and make the sign untypeable.
+  // The two bounds keep their own text here, unlike the other boxes: a refused
+  // pair is never written, and its text has to stay on screen with the reason.
   const limitValues = [numericValue(mate.limit_min), numericValue(mate.limit_max)]
   const limitKey = `${featureId}|${limitValues[0]}|${limitValues[1]}`
   const [limitText, setLimitText] = useState<string[]>(limitValues)
@@ -261,9 +236,8 @@ export function MateEditor({
     const key = index === 0 ? 'limit_min' : 'limit_max'
     if (raw.trim() === '') { onUpdate({ [key]: undefined } as MateParamPatch); return }
     const canonical = limitCanonical(raw)
-    // A half-typed box commits nothing and keeps its text, like the angle box;
-    // an unrepresentable or inverted pair also stays on screen for the user to
-    // fix rather than reaching a document the loader will refuse.
+    // An unrepresentable or inverted pair stays on screen for the user to fix
+    // rather than reaching a document the loader will refuse.
     if (canonical === undefined || limitRangeError(next[0], next[1]) !== null) return
     onUpdate({ [key]: canonical } as MateParamPatch)
   }
@@ -277,8 +251,8 @@ export function MateEditor({
 
   // Overflow cleans itself up: the +90 button steps forever and lands back in
   // [0, 360); shift-click steps back, so no second button is needed. Not used by
-  // the free-text box's per-keystroke commit, which would
-  // rewrite a leading '-' into 351 before the user could type the '90' after it.
+  // the box's per-keystroke commit, which would rewrite '-9' into 351 before the
+  // user could type the '0' after it.
   const commitAngle = (next: number) => {
     onUpdate({ angle: normalizeMateAngleDeg(next) })
   }
@@ -302,12 +276,15 @@ export function MateEditor({
             <VectorFieldRows
               label={MATE_PARAM_LABELS.offset}
               axes={OFFSET_LABELS}
-              values={offsetText}
+              values={OFFSET_AXES.map(axis => numericValue(offsetVec?.[axis]))}
               quantity="length"
               ariaPrefix={MATE_PARAM_LABELS.offset}
               placeholder="0"
-              onChange={commitOffsetAxis}
-              onStep={(i, next) => commitOffsetAxis(i, String(next))}
+              action={i => offsetReverse(
+                offsetVec?.[OFFSET_AXES[i]], next => setOffsetAxis(i, next), OFFSET_LABELS[i],
+              )}
+              onChange={(i, raw) => setOffsetAxis(i, typedNumber(raw))}
+              onStep={setOffsetAxis}
             />
             {/* A vector authored on a kind that reduces it to one distance:
                 the boxes stay editable so the data can be fixed or cleared;
@@ -325,13 +302,8 @@ export function MateEditor({
                 value={numericValue(mate.offset)}
                 placeholder="0"
                 quantity="length"
-                onChange={raw => {
-                  if (raw === '') { onUpdate({ offset: undefined }); return }
-                  const n = Number(raw)
-                  // A half-typed box ('-', '1e') parses to nothing; refuse it so
-                  // updateMate never persists NaN and stalls the solve.
-                  if (Number.isFinite(n)) onUpdate({ offset: n })
-                }}
+                action={offsetReverse(mate.offset, next => onUpdate({ offset: next }))}
+                onChange={raw => onUpdate({ offset: typedNumber(raw) })}
                 onStep={n => onUpdate({ offset: n })}
               />
             </label>
@@ -356,31 +328,22 @@ export function MateEditor({
               </button>
             }
             ariaLabel={MATE_PARAM_LABELS.angle}
-            value={angleText}
+            value={numericValue(mate.angle)}
             placeholder={mate.kind === 'rotating' ? 'free' : '0'}
             quantity="angle"
-            onChange={raw => {
-              setAngleText(raw)
-              if (raw === '') { onUpdate({ angle: undefined }); return }
-              const next = Number(raw)
-              // Committed unnormalised so a negative stays typeable; the roll
-              // residual wraps either way, so the document is never wrong in
-              // between, only unnormalised. Garbage commits nothing and stays
-              // on screen for the user to fix.
-              if (Number.isFinite(next)) onUpdate({ angle: next })
-            }}
+            // Committed unnormalised so a negative stays typeable; the roll
+            // residual wraps either way, so the document is never wrong in
+            // between, only unnormalised.
+            onChange={raw => onUpdate({ angle: typedNumber(raw) })}
             onStep={n => onUpdate({ angle: n })}
             // Entry is finished: fold whatever was typed into [0, 360). 270
             // and -90 name the same roll (mate_residuals.rs wraps the
             // difference), so this is a display normalisation, not a change
             // of pose.
             onBlur={() => {
-              if (angleText.trim() === '') return
-              const typed = Number(angleText)
-              if (!Number.isFinite(typed)) return
-              const normalized = normalizeMateAngleDeg(typed)
-              setAngleText(String(normalized))
-              if (normalized !== typed) onUpdate({ angle: normalized })
+              if (typeof mate.angle !== 'number') return
+              const normalized = normalizeMateAngleDeg(mate.angle)
+              if (normalized !== mate.angle) onUpdate({ angle: normalized })
             }}
           />
         </label>
@@ -436,14 +399,7 @@ export function MateEditor({
           placeholder="0"
           // Radius is a length; Ratio is a true ratio and shows no unit.
           quantity={param === 'radius' ? 'length' : 'none'}
-          onChange={raw => {
-            // An emptied box means "unset", not zero: the solver defaults these
-            // itself, and writing 0 would pin an offset the user did not ask for.
-            if (raw === '') { onUpdate({ [param]: undefined } as MateParamPatch); return }
-            const n = Number(raw)
-            // Same finiteness gate as the sibling branches: never persist NaN.
-            if (Number.isFinite(n)) onUpdate({ [param]: n } as MateParamPatch)
-          }}
+          onChange={raw => onUpdate({ [param]: typedNumber(raw) } as MateParamPatch)}
           onStep={n => onUpdate({ [param]: n } as MateParamPatch)}
         />
       </label>
@@ -512,7 +468,9 @@ export function MateEditor({
           drawn here: the tree heads this editor with the row's mark, the same
           status line every feature, part and mate editor gets. */}
 
-      <div className="mate-param-list">{mateParams(mate.kind).map(renderParam)}</div>
+      {/* Keyed by the mate: the next one can hold the same numbers, and text
+          half typed for this one must not stay in its boxes. */}
+      <div key={featureId} className="mate-param-list">{mateParams(mate.kind).map(renderParam)}</div>
     </div>
   )
 }

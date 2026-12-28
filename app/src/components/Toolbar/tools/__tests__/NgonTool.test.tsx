@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import NgonTool from '@/components/Toolbar/tools/NgonTool'
 import { useSketchUiStore } from '@/stores/sketchEditorStore'
+import { typeOver, visibleText } from '@/testing/typeNumberKeys'
 import { useEditorState } from '@/hooks/useEditorState'
 
 // The side-count field used to write every keystroke straight into the store,
@@ -65,5 +66,25 @@ describe('NgonTool side-count input', () => {
     fireEvent.blur(input())
     expect(storeSides()).toBe(64)
     expect(input().value).toBe('64')
+  })
+
+  it('takes a number key by key and clamps it on Enter, with the box still focused', () => {
+    render(<NgonTool />)
+    typeOver(input(), '12')
+    expect(visibleText(input())).toBe('12')
+    expect(storeSides()).toBe(6)
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    expect(storeSides()).toBe(12)
+    typeOver(input(), '99')
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    expect(storeSides()).toBe(64)
+    expect(visibleText(input())).toBe('64')
+  })
+
+  it('shows the committed count after a half-typed one is left', () => {
+    render(<NgonTool />)
+    typeOver(input(), '1e')
+    fireEvent.blur(input())
+    expect(visibleText(input())).toBe(String(storeSides()))
   })
 })

@@ -60,9 +60,15 @@ type RotAxis = 'rx' | 'ry' | 'rz'
 const ROT_AXES: readonly RotAxis[] = ['rx', 'ry', 'rz']
 
 /** Degrees are round-tripped through a quaternion, so 90 can come back 89.999...
- *  3 decimals is far below anything visible and keeps the boxes readable. */
+ *  3 decimals is far below anything visible and keeps the boxes readable. The
+ *  addition folds a rounded -0 back onto plain 0. */
 function round3(v: number): number {
-  return Math.round(v * 1000) / 1000
+  return Math.round(v * 1000) / 1000 + 0
+}
+
+function shownRotation(t: Transform3D): EulerDeg {
+  const r = rotationFromTransform(t)
+  return { rx: round3(r.rx), ry: round3(r.ry), rz: round3(r.rz) }
 }
 
 export function PartInstanceEditor({
@@ -71,31 +77,27 @@ export function PartInstanceEditor({
   // The drawn pose is the basis, not the seed: the seed can sit where the part
   // was placed while the viewport draws it pulled onto its mates.
   const t = pose ?? instance.transform
-  // The boxes' own text, not the transform directly: a partial keystroke ("-",
-  // "1.") must stay visible rather than snap back to the last committed number.
-  // Resynced when a different instance is selected or its transform changes from
-  // elsewhere (the gizmo), inline during render rather than in an effect.
-  const [text, setText] = useState<Record<Axis, string>>(() => ({
-    tx: String(t.tx),
-    ty: String(t.ty),
-    tz: String(t.tz),
-  }))
+  // The numbers the boxes hold, not the transform directly: the page freezes
+  // `pose` when the card opens, so an edit never comes back through it, and the
+  // other axes of a commit must be the ones on screen. Resynced when a different
+  // instance is selected or its transform changes from elsewhere, inline during
+  // render rather than in an effect.
+  const [position, setPosition] = useState({ tx: t.tx, ty: t.ty, tz: t.tz })
   const [syncedFor, setSyncedFor] = useState({
     handle: instance.handle, tx: t.tx, ty: t.ty, tz: t.tz,
   })
   if (syncedFor.handle !== instance.handle || syncedFor.tx !== t.tx || syncedFor.ty !== t.ty || syncedFor.tz !== t.tz) {
     setSyncedFor({ handle: instance.handle, tx: t.tx, ty: t.ty, tz: t.tz })
-    setText({ tx: String(t.tx), ty: String(t.ty), tz: String(t.tz) })
+    setPosition({ tx: t.tx, ty: t.ty, tz: t.tz })
   }
 
-  const commitAxis = (axis: Axis, raw: string) => {
-    setText(prev => ({ ...prev, [axis]: raw }))
-    const next = Number(raw)
-    if (raw === '' || Number.isNaN(next)) return  // wait for a complete number
-    onSetPosition({ tx: t.tx, ty: t.ty, tz: t.tz, [axis]: next })
+  const commitAxis = (axis: Axis, value: number) => {
+    const next = { ...position, [axis]: value }
+    setPosition(next)
+    onSetPosition(next)
   }
 
-  // Rotation carries the same dirty-text discipline, but keys the resync on the
+  // Rotation holds its numbers the same way, but keys the resync on the
   // QUATERNION rather than on the degrees, because degrees are derived: the
   // stored quaternion is the only thing that says whether the orientation
   // actually changed. `rotSyncedFor` holds the quaternion last OBSERVED from
@@ -103,10 +105,7 @@ export function PartInstanceEditor({
   // when the parent stores something other than the exact quaternion sent
   // (a rejected edit, a bake, a clamp): the boxes would silently snap back to a
   // number the user never typed.
-  const [rotText, setRotText] = useState<Record<RotAxis, string>>(() => {
-    const r = rotationFromTransform(t)
-    return { rx: String(round3(r.rx)), ry: String(round3(r.ry)), rz: String(round3(r.rz)) }
-  })
+  const [rotation, setRotation] = useState<EulerDeg>(() => shownRotation(t))
   const [rotSyncedFor, setRotSyncedFor] = useState({
     handle: instance.handle, qx: t.qx, qy: t.qy, qz: t.qz, qw: t.qw,
   })
@@ -115,33 +114,17 @@ export function PartInstanceEditor({
     rotSyncedFor.qx !== t.qx || rotSyncedFor.qy !== t.qy ||
     rotSyncedFor.qz !== t.qz || rotSyncedFor.qw !== t.qw
   ) {
-    const r = rotationFromTransform(t)
     setRotSyncedFor({ handle: instance.handle, qx: t.qx, qy: t.qy, qz: t.qz, qw: t.qw })
-    setRotText({ rx: String(round3(r.rx)), ry: String(round3(r.ry)), rz: String(round3(r.rz)) })
+    setRotation(shownRotation(t))
   }
 
-  const commitRot = (axis: RotAxis, raw: string) => {
-    const nextText = { ...rotText, [axis]: raw }
-    setRotText(nextText)
-    if (raw === '' || Number.isNaN(Number(raw))) return  // wait for a complete number
-    // The other two axes come from what is TYPED, not from the stored
+  const commitRot = (axis: RotAxis, value: number) => {
+    // The other two axes come from what is SHOWN, not from the stored
     // quaternion: at gimbal lock the readback is a different (equivalent)
     // triple, and feeding it back would rewrite angles the user did not touch.
-    // An EMPTY or half-typed sibling box has nothing typed to use, so fall back
-    // to the last read-back instead of committing it as 0 (the position row
-    // holds the same way).
-    const readback = rotationFromTransform(t)
-    const axisValue = (key: RotAxis): number => {
-      const text = nextText[key]
-      if (text.trim() === '') return readback[key]
-      const n = Number(text)
-      return Number.isFinite(n) ? n : readback[key]
-    }
-    onSetRotation({
-      rx: axisValue('rx'),
-      ry: axisValue('ry'),
-      rz: axisValue('rz'),
-    })
+    const next = { ...rotation, [axis]: value }
+    setRotation(next)
+    onSetRotation(next)
   }
 
   const partLabel = partMissing ? MISSING_PART_LABEL : (partName || MISSING_PART_LABEL)
@@ -177,23 +160,27 @@ export function PartInstanceEditor({
         <span className="feature-field-label instance-label--wide">Fixed</span>
         <Switch label="Fixed" checked={!!instance.fixed} onChange={onSetFixed} />
       </label>
+      {/* A placement always has a number per axis, so an emptied box writes
+          nothing and shows the last one again when it is left. */}
       <VectorFieldRows
+        key={`position:${instance.handle}`}
         label="Position"
         axes={VECTOR_AXES}
-        values={AXES.map(axis => text[axis])}
+        values={AXES.map(axis => String(position[axis]))}
         quantity="length"
         ariaPrefix="Position"
-        onChange={(i, raw) => commitAxis(AXES[i], raw)}
-        onStep={(i, next) => commitAxis(AXES[i], String(next))}
+        onChange={(i, raw) => { if (raw !== '') commitAxis(AXES[i], Number(raw)) }}
+        onStep={(i, next) => commitAxis(AXES[i], next)}
       />
       <VectorFieldRows
+        key={`rotation:${instance.handle}`}
         label="Rotation"
         axes={VECTOR_AXES}
-        values={ROT_AXES.map(axis => rotText[axis])}
+        values={ROT_AXES.map(axis => String(rotation[axis]))}
         quantity="angle"
         ariaPrefix="Rotation"
-        onChange={(i, raw) => commitRot(ROT_AXES[i], raw)}
-        onStep={(i, next) => commitRot(ROT_AXES[i], String(next))}
+        onChange={(i, raw) => { if (raw !== '') commitRot(ROT_AXES[i], Number(raw)) }}
+        onStep={(i, next) => commitRot(ROT_AXES[i], next)}
       />
     </div>
   )
