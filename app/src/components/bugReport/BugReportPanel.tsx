@@ -102,6 +102,7 @@ export default function BugReportPanel({ canPick = false, placement = 'overlay' 
       const report: Record<string, unknown> = {
         title: state.title,
         description: state.description,
+        context: state.context,
         // The bar the attached document was saved at, so a triager can reopen
         // the same partial build.
         rollback: editorState.getState().rollbackPosition,

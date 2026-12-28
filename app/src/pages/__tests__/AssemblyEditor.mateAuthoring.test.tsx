@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { forwardRef, useImperativeHandle, type ReactNode } from 'react'
 import { screen, fireEvent, act, waitFor, within } from '@testing-library/react'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
+import { useEditorModeStore } from '@/stores/editorModeStore'
+import { captureReportContext } from '@/stores/reportContext'
 
 const navigateSpy = vi.fn()
 vi.mock('react-router-dom', () => ({
@@ -239,6 +241,29 @@ describe('AssemblyEditor mate authoring (Stage 8)', () => {
     expect(useAssemblyStore.getState().activeMateField).toBeNull()
     expect(useAssemblyStore.getState().mateFieldDirty).toBe(false)
     await waitFor(() => expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(before + 1))
+  })
+
+  it('tells a bug report which mate or part is being edited, by name', async () => {
+    useEditorModeStore.setState({ activeEditor: 'assembly' })
+    h.list = [{ uuid: 'part-1', name: 'Bracket', kind: 'part', meta: { rev: 5 } }]
+    const { unmount } = renderEditor()
+    await tick()
+    await tick()
+    await insertPart('Bracket')
+    act(() => { executeCommand(insertMateCommand('spherical')) })
+    await tick()
+    const mate = { id: mateId(), label: "mate 'Spherical 1'" }
+    expect(captureReportContext()).toEqual({
+      editing: mate, pickField: { ...mate, field: 'reference A' }, sectionView: false,
+    })
+
+    fireEvent.click(screen.getByLabelText('Edit part instance'))
+    await tick()
+    expect(captureReportContext()).toMatchObject({ editing: { label: "part 'Bracket'" }, pickField: null })
+
+    unmount()
+    expect(captureReportContext()).not.toHaveProperty('editing')
+    useEditorModeStore.setState({ activeEditor: null })
   })
 
   // Clicking the armed chip disarms it, leaving the editor open.

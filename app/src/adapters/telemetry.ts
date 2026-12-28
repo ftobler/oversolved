@@ -10,7 +10,9 @@
 // the user pastes it into an issue tracker or a chat. The bulky attachments stay
 // fenced JSON inside it so they remain machine-readable for whoever triages.
 
+import type { ReportContext } from '@/stores/reportContext'
 import { linkReferences, selectionSetAnchors } from '@/utils/core/reportReferences'
+import { roundTo } from '@/utils/core/round'
 
 export type BugReport = Record<string, unknown>
 
@@ -25,13 +27,14 @@ function jsonBlock(value: unknown): string {
 // Keys the formatter gives a shaped rendering to. Anything else the debug panel
 // starts attaching later still reaches the file as a generic JSON section rather
 // than being silently dropped.
-const SHAPED_KEYS = ['title', 'description', 'doc', 'selection', 'selectionSets', 'rollback', 'history']
+const SHAPED_KEYS = ['title', 'description', 'doc', 'selection', 'selectionSets', 'rollback', 'history', 'context']
 
 interface RenderedPick {
   query?: unknown
   label?: unknown
   rollback?: unknown
-  barFeatureId?: unknown
+  barFeatureLabel?: unknown
+  editingFeatureLabel?: unknown
 }
 
 function pickLabel(pick: RenderedPick): string {
@@ -42,14 +45,54 @@ function pickLabel(pick: RenderedPick): string {
 
 // The list line says where the pick was made, which is the half a triager
 // cannot recover from the document: the bar may sit somewhere else today.
-function pickOrigin(pick: RenderedPick): string {
-  if (typeof pick.barFeatureId === 'string' && pick.barFeatureId) {
-    return `picked after ${pick.barFeatureId}`
+function barPlace(pick: RenderedPick): string {
+  if (typeof pick.barFeatureLabel === 'string' && pick.barFeatureLabel) {
+    return `after ${pick.barFeatureLabel}`
   }
   if (typeof pick.rollback === 'number') {
-    return `picked with the bar at ${pick.rollback}`
+    return `with the bar at ${pick.rollback}`
   }
-  return 'picked with the bar at the end'
+  return 'with the bar at the end'
+}
+
+function pickOrigin(pick: RenderedPick): string {
+  return typeof pick.editingFeatureLabel === 'string' && pick.editingFeatureLabel
+    ? `picked while editing ${pick.editingFeatureLabel}, ${barPlace(pick)}`
+    : `picked ${barPlace(pick)}`
+}
+
+function pointText(point: readonly number[]): string {
+  return `(${point.map(v => roundTo(v, 1e3)).join(', ')})`
+}
+
+// Sentences for the reader, names only; the ids and the full-precision camera
+// are in the JSON below them.
+function renderContext(context: ReportContext): string[] {
+  const { editing, tool, pickField, camera, sectionView, constraintSymbols } = context
+  const lines: string[] = []
+  if (editing === undefined) {
+    lines.push('No editor was open.')
+  } else {
+    const subject = editing ? `Editing ${editing.label}` : 'Nothing being edited'
+    lines.push(tool === undefined ? `${subject}.` : `${subject}, ${tool ?? 'no'} tool active.`)
+  }
+  if (pickField) lines.push(`Picking for the ${pickField.field} field of ${pickField.label}.`)
+  if (camera) {
+    lines.push([
+      `Camera at ${pointText(camera.position)}`,
+      `looking at ${pointText(camera.target)}`,
+      `up ${pointText(camera.up)}`,
+      `zoom ${roundTo(camera.zoom, 1e3)}`,
+      `${camera.projection} projection`,
+      `viewport ${Math.round(camera.width)} x ${Math.round(camera.height)}.`,
+    ].join(', '))
+  }
+  const view = [
+    ...(sectionView === undefined ? [] : [`Section view ${sectionView ? 'on' : 'off'}.`]),
+    ...(constraintSymbols === undefined ? [] : [`Constraint symbols ${constraintSymbols ? 'shown' : 'hidden'}.`]),
+  ]
+  if (view.length > 0) lines.push(view.join(' '))
+  return ['## Context', ...lines, jsonBlock(context)]
 }
 
 function selectionSetName(set: unknown, index: number): string {
@@ -106,6 +149,8 @@ export function formatBugReportMarkdown(report: BugReport): string {
   } else if (description && description.trim()) {
     sections.push(description.trim())
   }
+
+  if (report.context) sections.push(...renderContext(report.context as ReportContext))
 
   if (report.doc !== undefined) {
     sections.push('## Document', jsonBlock(report.doc))

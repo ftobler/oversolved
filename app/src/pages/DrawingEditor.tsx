@@ -10,6 +10,7 @@ import { backendBundle } from '@/adapters/backend'
 import { errorMessage } from '@/utils/core/errorMessage'
 import { downloadBlob } from '@/utils/core/downloadBlob'
 import { useDocPersistence } from '@/hooks/useDocPersistence'
+import { useReportEditorState } from '@/hooks/useReportEditorState'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import {
   confirmDiscardUnsavedChanges,
@@ -77,7 +78,7 @@ import {
 import { useDrawingCommands } from '@/pages/DrawingKeyboardShortcuts'
 import { useDimensionEndDrag } from '@/pages/hooks/useDimensionEndDrag'
 import { useNoteDrag } from '@/pages/hooks/useNoteDrag'
-import { useNoteTool } from '@/pages/hooks/useNoteTool'
+import { TEXT_TOOL_PROMPT, useNoteTool } from '@/pages/hooks/useNoteTool'
 import { useCentreMarkTool } from '@/pages/hooks/useCentreMarkTool'
 import { useDetailCircleDrag } from '@/pages/hooks/useDetailCircleDrag'
 import { useDetailTool } from '@/pages/hooks/useDetailTool'
@@ -1411,6 +1412,28 @@ export default function DrawingEditor({
             : {}),
         }
   const localCutBorder = useLocalCutBorder({ session, cutId: reshaped('local_cut'), revision: groups, reject })
+
+  useReportEditorState(() => {
+    const editing = editingId === null ? null : { id: editingId, label: labelOf(editingId) }
+    // Two chips of the open card take their value from the sheet. They are pick
+    // fields to the reader, not tools.
+    const armedChip = localCutTool.depthOf !== null ? 'depth' : uncutPick.armed ? 'not cut' : null
+    const tools: [boolean, string][] = [
+      [noteTool.armed || noteTool.placing, noteTool.prompt === TEXT_TOOL_PROMPT ? 'text' : 'note'],
+      [centreMarkTool.armed, 'centre mark'],
+      [dimensionTool.active, 'dimension'],
+      [sectionTool.armed, 'section view'],
+      [detailTool.armed || detailTool.placing, 'detail view'],
+      [localCutTool.armed && localCutTool.depthOf === null, 'local cut'],
+      [placement?.kind === 'base', 'base view'],
+      [placement !== null, 'projected view'],
+    ]
+    return {
+      editing,
+      tool: tools.find(([active]) => active)?.[1] ?? null,
+      pickField: editing && armedChip ? { ...editing, field: armedChip } : null,
+    }
+  })
 
   // Open paints the bare dark page, matching the assembly editor and the route
   // wait: a spinner this brief only flashes before the toolbar and sheet mount.

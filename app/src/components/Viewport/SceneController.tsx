@@ -7,6 +7,7 @@ import { orbitView, rollView, snapToDirection } from '@/components/Viewport/came
 import { deriveOrbitEnabled } from '@/components/Viewport/orbitEnabled'
 import { pickPivotPoint } from '@/components/Viewport/pivotPick'
 import type { PointerClaims } from '@/viewport/pointerClaim'
+import { setViewportViewReader } from '@/viewport/viewportView'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import {
   restoreTurntablePose,
@@ -121,6 +122,22 @@ export default function SceneController({
     announcedRef.current = true
     onReady?.()
   }, [camera, onReady])
+
+  // Both viewports mount this component and only it holds camera and target, so
+  // it answers for them. Read on request: orbiting publishes nothing.
+  useEffect(() => setViewportViewReader(() => {
+    const controls = ctrlRef.current
+    if (!controls) return null
+    return {
+      position: camera.position.toArray(),
+      target: controls.target.toArray(),
+      up: new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).toArray(),
+      zoom: controls.zoom,
+      projection: camera instanceof THREE.PerspectiveCamera ? 'perspective' : 'parallel',
+      width: gl.domElement.clientWidth,
+      height: gl.domElement.clientHeight,
+    }
+  }), [camera, gl])
 
   const setIsRotating = useSketchEditorStore(s => s.setIsRotating)
   const orbitAroundCursor = useViewOptionsStore(s => s.orbit_around_cursor)

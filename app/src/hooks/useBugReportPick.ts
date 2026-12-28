@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from 'react'
 import { usePickField } from '@/hooks/usePickField'
 import { livePickContext, reportPick, useBugReportStore } from '@/stores/bugReportStore'
+import { reportPickFieldId } from '@/stores/reportContext'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 
 /**
@@ -17,7 +18,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 export function useBugReportPick(setId: string) {
   const addPick = useBugReportStore(s => s.addPick)
   const removePick = useBugReportStore(s => s.removePick)
-  const featureId = `bug-report:${setId}`
+  const featureId = reportPickFieldId(setId)
 
   const onPick = useCallback((query: string) => {
     addPick(setId, reportPick(query, livePickContext()))

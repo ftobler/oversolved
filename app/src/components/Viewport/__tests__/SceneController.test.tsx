@@ -6,6 +6,7 @@ import SceneController from '@/components/Viewport/SceneController'
 import { deriveOrbitEnabled } from '@/components/Viewport/orbitEnabled'
 import { anglesFromDirection, TurntableControls } from '@/components/Viewport/turntable'
 
+import { readViewportView } from '@/viewport/viewportView'
 import type { Pv, Hit } from '@/components/misc/CubeGizmo.utils'
 import { useEditorState } from '@/hooks/useEditorState'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
@@ -152,6 +153,29 @@ describe('SceneController camera preservation', () => {
 
     expectPosition([50, 60, 100])
     expect(cam.zoom).toBe(300)
+  })
+})
+
+describe('SceneController viewport view', () => {
+  it('answers with the live camera on request and with nothing once unmounted', async () => {
+    const { useThree } = await import('@react-three/fiber')
+    const props = propsFor()
+    ;(useThree as unknown as ReturnType<typeof vi.fn>).mockReturnValue(useThreeState(makeCamera()))
+    const { unmount } = render(<SceneController {...props} />)
+
+    // Moved after the mount and without a render: the read must see it.
+    act(() => {
+      props.controlsRef.current!.setPose({
+        target: [1, 2, 3], distance: 10, azimuth: 0, elevation: 0, zoom: 4, roll: 0,
+      })
+    })
+    const view = readViewportView()!
+    expect(view).toMatchObject({ target: [1, 2, 3], zoom: 4, projection: 'parallel', width: 800, height: 600 })
+    expect(Math.hypot(...view.position.map((v, i) => v - view.target[i]))).toBeCloseTo(10, 9)
+    expect(view.up.map(v => Math.round(v * 1e6) / 1e6 + 0)).toEqual([0, 1, 0])
+
+    unmount()
+    expect(readViewportView()).toBeNull()
   })
 })
 
