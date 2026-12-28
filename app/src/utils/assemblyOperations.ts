@@ -257,6 +257,18 @@ export interface AssemblyOperationHost extends AssemblyOperationContext {
   releaseHeldParts?: () => void
 }
 
+/**
+ * The first part of an assembly arrives fixed, so the rest has something to
+ * stand on; the user may unfix it and nothing puts the flag back. Only the page's
+ * insert and paste call this: a script states `fixed` itself. A part that
+ * already states the flag keeps its value.
+ */
+export function fixFirstPart(doc: AssemblyDoc, parts: readonly AddPartInput[]): readonly AddPartInput[] {
+  if (parts.length === 0 || (doc.features ?? []).some(f => f.kind === 'part_instance')) return parts
+  const [first, ...rest] = parts
+  return [{ ...first, fixed: first.fixed ?? true }, ...rest]
+}
+
 function addPartWire(part: AddPartInput): AddPartWire {
   return {
     docId: part.docId,

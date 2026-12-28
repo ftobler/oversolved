@@ -71,7 +71,11 @@ vi.mock('@/adapters/backend', () => ({
 // asserted end to end without a GL context.
 vi.mock('@/components/Viewport/AssemblyViewport', () => ({
   default: forwardRef((_props, ref) => {
-    useImperativeHandle(ref, () => ({ captureScreenshotForSaving: h.captureScreenshotForSaving }))
+    useImperativeHandle(ref, () => ({
+      captureScreenshotForSaving: h.captureScreenshotForSaving,
+      // The cursor is not over the canvas: a paste keeps the clip's own poses.
+      shiftToCursor: () => null,
+    }))
     return <div data-testid="assembly-viewport" />
   }),
 }))
@@ -104,7 +108,9 @@ import { useEditorModeStore } from '@/stores/editorModeStore'
 import { backendBundle } from '@/adapters/backend'
 import { MAX_STEP_IMPORT_BYTES } from '@/persistence/stepImport'
 import { findMate } from '@/utils/assemblyMutations'
-import { tick, renderEditor, installSessionFromList, insertPart, pickerItem, rowAction, cardAction } from './AssemblyEditor.harness'
+import { serializeAssemblyClip } from '@/utils/clipboard/assemblyClipboard'
+import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
+import { tick, renderEditor, installSessionFromList, insertPart, insertFreePart, pickerItem, rowAction, cardAction } from './AssemblyEditor.harness'
 import { ToastProvider } from '@/contexts/ToastContext'
 
 const SECTION_TICK = 'Keep the section and hide its controls'
@@ -166,6 +172,8 @@ function gatedSession(initial: EntryMeta[]) {
     },
   }
 }
+
+const fixedFlags = () => useAssemblyStore.getState().instances.map(inst => inst.fixed === true)
 
 describe('AssemblyEditor (Stage 6b)', () => {
   beforeEach(() => {
@@ -872,9 +880,85 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(instances[0].handle).not.toBe(instances[1].handle)
   })
 
-  it('fix toggle (in the options menu) marks the instance fixed', async () => {
+  it('fixes the first inserted part and leaves the second free', async () => {
     await renderLoaded()
     await insertPart('Bracket')
+    expect(fixedFlags()).toEqual([true])
+    await insertPart('Bolt')
+    expect(fixedFlags()).toEqual([true, false])
+  })
+
+  it('fixes a sub-assembly inserted first', async () => {
+    h.list = [{ uuid: 'sub', name: 'Stand', kind: 'assembly', meta: { rev: 1 } }]
+    await renderLoaded()
+    await insertPart('Stand')
+    expect(fixedFlags()).toEqual([true])
+  })
+
+  it('never fixes a part again after the user unfixed the first one', async () => {
+    await renderLoaded()
+    await insertPart('Bracket')
+    fireEvent.click(screen.getByLabelText('Part options'))
+    fireEvent.click(screen.getByText('Unfix'))
+    await tick()
+    expect(fixedFlags()).toEqual([false])
+    await insertPart('Bolt')
+    expect(fixedFlags()).toEqual([false, false])
+  })
+
+  it('hands the flag to no other part on delete, and fixes the next first insert', async () => {
+    await renderLoaded()
+    await insertPart('Bracket')
+    await insertPart('Bolt')
+    const [first, second] = useAssemblyStore.getState().instances
+    act(() => { executeCommand('delete_part', first.handle) })
+    await tick()
+    expect(fixedFlags()).toEqual([false])
+    act(() => { executeCommand('delete_part', second.handle) })
+    await tick()
+    expect(fixedFlags()).toEqual([])
+    await insertPart('Bracket')
+    expect(fixedFlags()).toEqual([true])
+  })
+
+  it('undoes the first insert in one step and redoes it fixed', async () => {
+    await renderLoaded()
+    await insertPart('Bracket')
+    expect(useAssemblyStore.getState().undoStack).toHaveLength(1)
+    act(() => { executeCommand('undo') })
+    await tick()
+    expect(fixedFlags()).toEqual([])
+    act(() => { executeCommand('redo') })
+    await tick()
+    expect(fixedFlags()).toEqual([true])
+  })
+
+  it('fixes only the first part of a paste into an empty assembly', async () => {
+    await renderLoaded()
+    const clip = serializeAssemblyClip({
+      oversolved: 1,
+      kind: 'assembly-parts',
+      workspace: 'asm-1',
+      parts: ['part-1', 'part-2'].map(docId => ({
+        key: docId, doc_id: docId, doc_rev: 1, transform: IDENTITY_TRANSFORM,
+      })),
+      mates: [],
+    })
+    const paste = async () => {
+      const event = new Event('paste', { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'clipboardData', { value: { getData: () => clip } })
+      act(() => { document.dispatchEvent(event) })
+      await tick()
+    }
+    await paste()
+    expect(fixedFlags()).toEqual([true, false])
+    await paste()
+    expect(fixedFlags()).toEqual([true, false, false, false])
+  })
+
+  it('fix toggle (in the options menu) marks the instance fixed', async () => {
+    await renderLoaded()
+    await insertFreePart('Bracket')
     fireEvent.click(screen.getByLabelText('Part options'))
     fireEvent.click(screen.getByText('Fix'))
     await tick()
@@ -885,7 +969,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
   // and asserting its absence keeps a half-done rename from passing.
   it('offers Fix, then Unfix once the instance is fixed, and never the old wording', async () => {
     await renderLoaded()
-    await insertPart('Bracket')
+    await insertFreePart('Bracket')
     fireEvent.click(screen.getByLabelText('Part options'))
     expect(screen.getByText('Fix')).toBeTruthy()
     expect(screen.queryByText('Ground (fix)')).toBeNull()
@@ -902,7 +986,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
   // sees as the camera jumping. The flag flips; nothing re-poses.
   it('fix toggle does not trigger a re-solve', async () => {
     await renderLoaded()
-    await insertPart('Bracket')
+    await insertFreePart('Bracket')
     await waitFor(() => expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(2))
     fireEvent.click(screen.getByLabelText('Part options'))
     fireEvent.click(screen.getByText('Fix'))
@@ -915,7 +999,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
   // outlive the flag: nothing re-solves here, and the part would stay locked.
   it('an unfixed part can be dragged at once', async () => {
     await renderLoaded()
-    await insertPart('Bracket')
+    await insertFreePart('Bracket')
     fireEvent.click(screen.getByLabelText('Part options'))
     fireEvent.click(screen.getByText('Fix'))
     await tick()
@@ -951,7 +1035,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
   // menu runs, or a Fix from the viewport would be a silent no-op.
   it('draws the viewport right-click menu with the part items and fixes from it', async () => {
     await renderLoaded()
-    await insertPart('Bracket')
+    await insertFreePart('Bracket')
     const handle = useAssemblyStore.getState().instances[0].handle
     act(() => { useAssemblyStore.getState().openContextMenu([40, 60], { kind: 'part', handle }) })
 
@@ -968,7 +1052,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
 
   it('opens the floating edit card for an edited instance and fixes via its switch', async () => {
     await renderLoaded()
-    await insertPart('Bracket')
+    await insertFreePart('Bracket')
     fireEvent.click(screen.getByLabelText('Edit part instance'))
     // The row carries no form any more: the card is the only place the fields
     // render, and the row marks itself as the subject the card describes.
@@ -984,7 +1068,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
 
   it('cancelling an instance edit reverts the fixed flag from the snapshot', async () => {
     await renderLoaded()
-    await insertPart('Bracket')
+    await insertFreePart('Bracket')
     fireEvent.click(screen.getByLabelText('Edit part instance'))
     fireEvent.click(screen.getByRole('switch', { name: 'Fixed' }))
     await tick()
@@ -1001,7 +1085,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     // must restore the flag to what it was when the editor opened, so a Cancel
     // on a saved doc cannot leave the save prompt lit.
     await renderLoaded()
-    await insertPart('Bracket')
+    await insertFreePart('Bracket')
     fireEvent.click(screen.getByLabelText('Save'))
     await tick()
     await tick()
@@ -1033,7 +1117,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
   // drawn pose; building them from the seed writes the seed back over the bake.
   it('edits an instance from the drawn solved pose, not the seed', async () => {
     await renderLoaded()
-    await insertPart('Bracket')
+    await insertFreePart('Bracket')
     const handle = useAssemblyStore.getState().instances[0].handle
     act(() => {
       useAssemblyStore.setState({
@@ -1405,7 +1489,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(h.addStepPart).toHaveBeenCalledWith('asm-1', expect.any(Uint8Array), { fileName: 'bracket.step' })
     const instances = useAssemblyStore.getState().instances
     expect(instances).toHaveLength(1)
-    expect(instances[0]).toMatchObject({ doc_id: 'step-part' })
+    expect(instances[0]).toMatchObject({ doc_id: 'step-part', fixed: true })
   })
 
   it('imports a STEP as one part per solid into this assembly', async () => {
@@ -1438,6 +1522,8 @@ describe('AssemblyEditor (Stage 6b)', () => {
     })
     expect(useAssemblyStore.getState().instances.map(instance => instance.doc_id))
       .toEqual(['step-part-1', 'step-part-2'])
+    // The assembly was empty, so the first of the batch arrives fixed.
+    expect(fixedFlags()).toEqual([true, false])
   })
 
   it('offers a STEP part imported while the assembly is open to the rebind picker', async () => {    h.loadContent = DANGLING_ASSEMBLY

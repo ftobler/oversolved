@@ -132,6 +132,8 @@ describe('AssemblyEditor pose ownership', () => {
     await insertPart('Bracket')
 
     const [h1, h2] = useAssemblyStore.getState().instances.map(i => i.handle)
+    // The first part arrives fixed, and a fixed part cannot be dragged.
+    act(() => { executeCommand('set_part_fixed_oneshot', { handle: h1, fixed: false }) })
     // A solve left h1 displayed at 10 while the doc seed is still the origin.
     useAssemblyStore.setState({
       transforms: { [h1]: { ...IDENTITY_TRANSFORM, tx: 10 }, [h2]: { ...IDENTITY_TRANSFORM } },

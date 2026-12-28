@@ -87,7 +87,7 @@ import { executeCommand } from '@/hooks/commandRegistry'
 import { assemblyEntityKey } from '@/utils/anchorCandidates'
 import { findMate } from '@/utils/assemblyMutations'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
-import { tick, renderEditor, installSessionFromList, insertPart, rowAction, cardAction } from './AssemblyEditor.harness'
+import { tick, renderEditor, installSessionFromList, insertPart, insertFreePart, rowAction, cardAction } from './AssemblyEditor.harness'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
 
 // The tree reorders on pointer events, so the page tests must fire a real
@@ -258,8 +258,9 @@ describe('AssemblyEditor undo/redo', () => {
     await tick()
     await tick()
     await insertPart('Bracket')
-    expect(undoStack()).toHaveLength(1)
-    const handle = useAssemblyStore.getState().instances[0].handle
+    await insertPart('Bracket')  // the first part is fixed, this one is free
+    expect(undoStack()).toHaveLength(2)
+    const handle = useAssemblyStore.getState().instances[1].handle
 
     // A body drag in flight: pointer down on the part, held and moved.
     act(() => {
@@ -275,16 +276,16 @@ describe('AssemblyEditor undo/redo', () => {
 
     // The drag is gone, the doc is untouched and no history moved.
     expect(useAssemblyStore.getState().manipulation).toBeNull()
-    expect(useAssemblyStore.getState().instances).toHaveLength(1)
-    expect(undoStack()).toHaveLength(1)
+    expect(useAssemblyStore.getState().instances).toHaveLength(2)
+    expect(undoStack()).toHaveLength(2)
     expect(redoStack()).toHaveLength(0)
 
     // Second press: nothing in flight, so it pops the entry as before.
     act(() => { executeCommand('undo') })
     await tick()
     await tick()
-    expect(useAssemblyStore.getState().instances).toHaveLength(0)
-    expect(undoStack()).toHaveLength(0)
+    expect(useAssemblyStore.getState().instances).toHaveLength(1)
+    expect(undoStack()).toHaveLength(1)
     expect(redoStack()).toHaveLength(1)
   })
 
@@ -296,7 +297,7 @@ describe('AssemblyEditor undo/redo', () => {
     renderEditor()
     await tick()
     await tick()
-    await insertPart('Bracket')
+    await insertFreePart('Bracket')
     const handle = useAssemblyStore.getState().instances[0].handle
 
     act(() => {
@@ -321,7 +322,7 @@ describe('AssemblyEditor undo/redo', () => {
     renderEditor()
     await tick()
     await tick()
-    await insertPart('Bracket')
+    await insertFreePart('Bracket')
     const handle = useAssemblyStore.getState().instances[0].handle
 
     act(() => {
@@ -338,21 +339,21 @@ describe('AssemblyEditor undo/redo', () => {
     expect(h.cancelGesture).not.toHaveBeenCalled()
     expect(useAssemblyStore.getState().manipulation).toBeNull()
     // The fallback still leaves history alone, same as the handled path.
-    expect(undoStack()).toHaveLength(1)
+    expect(undoStack().map(e => e.label)).toEqual(['Add part', 'Fix/unfix part'])
   })
 
   it('a fix toggle from the options menu records one undo step and undo reverts it', async () => {
     renderEditor()
     await tick()
     await tick()
-    await insertPart('Bracket')
-    expect(undoStack()).toHaveLength(1)
+    await insertFreePart('Bracket')
+    expect(undoStack()).toHaveLength(2)  // the insert and the unfix
 
     fireEvent.click(screen.getByLabelText('Part options'))
     fireEvent.click(screen.getByText('Fix'))
     await tick()
     expect(useAssemblyStore.getState().instances[0].fixed).toBe(true)
-    expect(undoStack()).toHaveLength(2)
+    expect(undoStack()).toHaveLength(3)
 
     act(() => { executeCommand('undo') })
     await tick()
@@ -369,30 +370,31 @@ describe('AssemblyEditor undo/redo', () => {
     await tick()
     await tick()
     await insertPart('Bracket')
-    expect(undoStack()).toHaveLength(1)
+    await insertPart('Bracket')  // the first part is fixed, this one is free
+    expect(undoStack()).toHaveLength(2)
 
-    fireEvent.click(screen.getByLabelText('Edit part instance'))
+    fireEvent.click(screen.getAllByLabelText('Edit part instance')[1])
     fireEvent.click(screen.getByRole('switch', { name: 'Fixed' }))
     await tick()
-    expect(useAssemblyStore.getState().instances[0].fixed).toBe(true)
+    expect(useAssemblyStore.getState().instances[1].fixed).toBe(true)
     // The toggle pinned a coalescing session but pushed nothing on its own.
-    expect(undoStack()).toHaveLength(1)
+    expect(undoStack()).toHaveLength(2)
 
     fireEvent.click(cardAction('Cancel'))
     await tick()
     await tick()
-    expect(useAssemblyStore.getState().instances[0].fixed).toBeFalsy()
+    expect(useAssemblyStore.getState().instances[1].fixed).toBeFalsy()
     // Cancel reverted the doc from its snapshot and dropped the session: no
     // step for the toggled flag, no redo branch either.
-    expect(undoStack()).toHaveLength(1)
+    expect(undoStack()).toHaveLength(2)
     expect(redoStack()).toHaveLength(0)
 
     // The surviving stack still works: undo removes the part itself.
     act(() => { executeCommand('undo') })
     await tick()
     await tick()
-    expect(useAssemblyStore.getState().instances).toHaveLength(0)
-    expect(undoStack()).toHaveLength(0)
+    expect(useAssemblyStore.getState().instances).toHaveLength(1)
+    expect(undoStack()).toHaveLength(1)
   })
 
   // Solve results that actually place the parts. The shared beforeEach answers
@@ -462,7 +464,7 @@ describe('AssemblyEditor undo/redo', () => {
     renderEditor()
     await tick()
     await tick()
-    await insertPart('Bracket')
+    await insertFreePart('Bracket')
     markSaved()
     const docBefore = useAssemblyStore.getState().doc
     const stackBefore = undoStack().length

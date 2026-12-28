@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { ASSEMBLY_OPERATIONS, runAssemblyOperation, type AssemblyOperationHost, type AssemblyOperationId, type AssemblyOperationInputs } from '@/utils/assemblyOperations'
+import { ASSEMBLY_OPERATIONS, fixFirstPart, runAssemblyOperation, type AssemblyOperationHost, type AssemblyOperationId, type AssemblyOperationInputs } from '@/utils/assemblyOperations'
 import { planAssemblyOperation } from '@/testing/assemblyPlanOracle'
 
 import {
@@ -607,5 +607,27 @@ describe('set_builtin_visible refuses the assembly origin', () => {
     )!
     expect(plan.changed).toBe(true)
     expect(plan.doc.features?.find(f => f.id === 'AssemblyTop')?.visible).toBe(true)
+  })
+})
+
+describe('fixFirstPart', () => {
+  const part = (docId: string, fixed?: boolean) => ({ docId, docRev: 1, ...(fixed !== undefined && { fixed }) })
+
+  it('fixes only the first part entering an empty assembly', () => {
+    expect(fixFirstPart(docWithInstances([]), [part('a'), part('b')])).toEqual([part('a', true), part('b')])
+  })
+
+  it('fixes nothing once the assembly holds a part, fixed or not', () => {
+    const parts = [part('a'), part('b')]
+    expect(fixFirstPart(docWithInstances(['left']), parts)).toEqual(parts)
+  })
+
+  it('keeps the value a part already states', () => {
+    const parts = [part('a', false), part('b')]
+    expect(fixFirstPart(docWithInstances([]), parts)).toEqual(parts)
+  })
+
+  it('leaves an empty list empty', () => {
+    expect(fixFirstPart(docWithInstances([]), [])).toEqual([])
   })
 })
