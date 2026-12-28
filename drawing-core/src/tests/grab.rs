@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 
 use crate::annotate::{DimensionStatus, GrabPoint, GrabShapes, GrabSlot, TextBox};
-use crate::doc::features::{Anchor, AnchorRole, DimKind, DimensionDef, NamedView};
+use crate::doc::features::{Anchor, AnchorRole, DimKind, DimensionDef, NamedView, Tolerance};
 use crate::frames::ViewFrame;
 use crate::layout::Placement;
 use crate::projection::Projection;
@@ -268,7 +268,7 @@ fn the_box_holds_the_number_and_turns_with_it() {
     assert!((angle - std::f64::consts::FRAC_PI_2).abs() <= 1e-9);
     let width = export_2d::text::width("21.96", style::TEXT_NORMAL_MM);
     assert!((size[0] - width).abs() <= 1e-9);
-    assert!(size[1] >= style::TEXT_NORMAL_MM);
+    assert!((size[1] - style::TEXT_NORMAL_MM).abs() <= 1e-9);
     let baseline = out
         .primitives
         .iter()
@@ -279,7 +279,132 @@ fn the_box_holds_the_number_and_turns_with_it() {
         .expect("the number");
     // Read upwards: half the width above the first letter, and left of it.
     assert!((centre[1] - (baseline[1] + width * 0.5)).abs() <= 1e-9);
-    assert!(centre[0] < baseline[0]);
+    assert!((centre[0] - (baseline[0] - style::TEXT_NORMAL_MM * 0.5)).abs() <= 1e-9);
+}
+
+/// One drawn text of a dimension: its baseline start, height and body.
+fn drawn_texts(primitives: &[export_2d::Primitive]) -> Vec<([f64; 2], f64, String)> {
+    primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            export_2d::Primitive::Text {
+                at, height, text, ..
+            } => Some((*at, *height, text.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The bottom and top of a level box.
+fn sides(text: &TextBox) -> [f64; 2] {
+    assert_eq!(text.angle, 0.0);
+    [-0.5, 0.5].map(|half| text.centre[1] + half * text.size[1])
+}
+
+fn assert_sides(text: &TextBox, want: [f64; 2]) {
+    let got = sides(text);
+    assert!(
+        (0..2).all(|side| (got[side] - want[side]).abs() <= 1e-9),
+        "{got:?} is not {want:?}"
+    );
+}
+
+/// A level length on the wedge's bottom.
+fn level_def() -> DimensionDef {
+    let mut level = def(DimKind::Linear, vertex("fbl"), Some(vertex("fbr")));
+    level.along = Some([1.0, 0.0, 0.0]);
+    level
+}
+
+#[test]
+fn a_plain_number_fills_its_box_from_the_baseline_to_the_capitals() {
+    let projection = wedge();
+    let placement = named(&projection, NamedView::Front);
+    // The angle's text is lifted off its arc, above and below the vertex.
+    let angle = |text_at| DimensionDef {
+        text_at,
+        ..def(DimKind::Angle, whole("bottom"), Some(whole("left")))
+    };
+    for def in [level_def(), angle([12.0, 12.0]), angle([-12.0, -12.0])] {
+        let out = measure(&projection, &placement, &def);
+        let (at, height, body) = drawn_texts(&out.primitives).remove(0);
+        let mut text = out.grab.expect("a box").text;
+        assert!((text.size[1] - height).abs() <= 1e-9, "{body}");
+        // The middle of the capitals, along the way the text is read.
+        let (sin, cos) = text.angle.sin_cos();
+        let half = [text.size[0] * 0.5, height * 0.5];
+        text.centre[0] -= at[0] + half[0] * cos - half[1] * sin;
+        text.centre[1] -= at[1] + half[0] * sin + half[1] * cos;
+        assert!(near(text.centre, [0.0, 0.0]), "{body}: {text:?}");
+    }
+}
+
+#[test]
+fn a_descending_letter_gives_a_dimension_the_same_room_on_both_sides() {
+    let projection = wedge();
+    let placement = named(&projection, NamedView::Front);
+    let mut typical = level_def();
+    typical.text = Some("<> typ".to_string());
+    let out = measure(&projection, &placement, &typical);
+    let (at, height, _) = drawn_texts(&out.primitives).remove(0);
+    let [bottom, top] = sides(&out.grab.expect("a box").text);
+    assert!(bottom < at[1] - height * 0.2);
+    assert!((at[1] - bottom - (top - at[1] - height)).abs() <= 1e-9);
+}
+
+#[test]
+fn a_stacked_pair_is_boxed_by_the_capitals_of_all_its_parts() {
+    let projection = wedge();
+    let placement = named(&projection, NamedView::Front);
+    let mut limits = level_def();
+    limits.tolerance = Some(Tolerance::Limits {
+        upper: 0.1,
+        lower: -0.1,
+    });
+    for text in [None, Some("<> typ".to_string())] {
+        let descends = text.is_some();
+        limits.text = text;
+        let out = measure(&projection, &placement, &limits);
+        let texts = drawn_texts(&out.primitives);
+        assert_eq!(texts.len(), 3, "{texts:?}");
+        let low = texts.iter().map(|(at, ..)| at[1]).fold(f64::MAX, f64::min);
+        let high = texts
+            .iter()
+            .map(|(at, height, _)| at[1] + height)
+            .fold(f64::MIN, f64::max);
+        let text = out.grab.expect("a box").text;
+        if descends {
+            let [bottom, top] = sides(&text);
+            assert!(bottom < low);
+            assert!((low - bottom - (top - high)).abs() <= 1e-9);
+        } else {
+            assert_sides(&text, [low, high]);
+        }
+    }
+}
+
+#[test]
+fn the_last_line_alone_decides_about_room_for_descenders() {
+    let height = style::TEXT_NORMAL_MM;
+    let line = height * export_2d::text::LINE_ADVANCE;
+    let box_of = |body: &str| crate::annotate::note_box([10.0, 20.0], body);
+    assert_sides(
+        &box_of("R10 \u{00d8}5 90\u{00b0} \u{00b1}1"),
+        [20.0, 20.0 + height],
+    );
+    assert_sides(&box_of("Edge\nROUND"), [20.0 - line, 20.0 + height]);
+    for (body, baseline) in [("Edge", 20.0), ("ROUND\nEdge", 20.0 - line)] {
+        let [bottom, top] = sides(&box_of(body));
+        assert!(bottom < baseline - height * 0.2, "{body}");
+        assert!(
+            (baseline - bottom - (top - 20.0 - height)).abs() <= 1e-9,
+            "{body}"
+        );
+    }
+    for descending in "gjpqyQ()[]{},;".chars() {
+        let [bottom, _] = sides(&box_of(&descending.to_string()));
+        assert!(bottom < 20.0, "{descending}");
+    }
 }
 
 fn shapes(deriver: &Deriver) -> GrabShapes {
@@ -504,7 +629,8 @@ fn notes_texts_and_view_names_have_a_box() {
     assert!(near(note.points[0].at, [origin[0] + 5.0, origin[1] + 6.0]));
     let width = export_2d::text::width("THREE", height);
     assert!((note.text.size[0] - width).abs() <= 1e-9);
-    assert!(note.text.size[1] > height * (1.0 + export_2d::text::LINE_ADVANCE));
+    let tall = height * (1.0 + export_2d::text::LINE_ADVANCE);
+    assert!((note.text.size[1] - tall).abs() <= 1e-9);
     assert!((note.text.centre[0] - (origin[0] + 30.0 + width * 0.5)).abs() <= 1e-9);
     // Two lines hang below the first baseline.
     assert!(note.text.centre[1] < origin[1] + 40.0 + height * 0.5);
@@ -519,8 +645,9 @@ fn notes_texts_and_view_names_have_a_box() {
     let at: [f64; 2] = serde_json::from_value(at).expect("a point");
     let TextBox { centre, size, .. } = name.text;
     assert_eq!(centre[0], at[0]);
-    // The letters stand on `at` by their middle, and the box adds descenders.
-    let top = centre[1] + size[1] * 0.5;
-    assert!((top - at[1] - style::TEXT_LARGE_MM * 0.5).abs() <= 1e-9);
+    // The letters stand on `at` by their middle, and the brackets of the scale
+    // take the same room above and below them.
+    assert!((centre[1] - at[1]).abs() <= 1e-9);
+    assert!(size[1] > style::TEXT_LARGE_MM * 1.2);
     assert!(model.grab_shapes("s1").is_none());
 }

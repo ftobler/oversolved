@@ -11,7 +11,7 @@ use export_2d::{Primitive, Style};
 use crate::style;
 
 use super::extension::visible_gap;
-use super::grab::TextBox;
+use super::grab::{descender_room, TextBox};
 use super::Label;
 
 /// The share of a text height kept below the baseline for descenders; the
@@ -127,28 +127,38 @@ impl LabelBox {
         }
     }
 
+    /// The box the editor outlines: around the capitals of every part, where
+    /// `bottom` and `top` keep lines clear of descenders that may not be there.
     pub(super) fn text_box(&self) -> TextBox {
-        let [low, _, high, _] = self.corners();
+        let (mut bottom, mut top, mut room) = (0.0_f64, style::TEXT_NORMAL_MM, 0.0_f64);
+        for text in &self.texts {
+            let [_, across] = self.local(text.at);
+            bottom = bottom.min(across);
+            top = top.max(across + text.height);
+            room = room.max(descender_room(&text.body, text.height));
+        }
         TextBox {
-            centre: [(low[0] + high[0]) * 0.5, (low[1] + high[1]) * 0.5],
-            size: [self.width, self.top - self.bottom],
+            centre: self.point(self.width * 0.5, (bottom + top) * 0.5),
+            size: [self.width, top - bottom + 2.0 * room],
             angle: self.angle,
         }
     }
 
+    /// The sheet point `along` and `across` the main value's baseline start.
+    fn point(&self, along: f64, across: f64) -> [f64; 2] {
+        [
+            self.baseline[0] + self.dir[0] * along + self.up[0] * across,
+            self.baseline[1] + self.dir[1] * along + self.up[1] * across,
+        ]
+    }
+
     /// The four corners of the rectangle the label covers.
     pub(crate) fn corners(&self) -> [[f64; 2]; 4] {
-        let point = |along: f64, across: f64| {
-            [
-                self.baseline[0] + self.dir[0] * along + self.up[0] * across,
-                self.baseline[1] + self.dir[1] * along + self.up[1] * across,
-            ]
-        };
         [
-            point(0.0, self.bottom),
-            point(self.width, self.bottom),
-            point(self.width, self.top),
-            point(0.0, self.top),
+            self.point(0.0, self.bottom),
+            self.point(self.width, self.bottom),
+            self.point(self.width, self.top),
+            self.point(0.0, self.top),
         ]
     }
 

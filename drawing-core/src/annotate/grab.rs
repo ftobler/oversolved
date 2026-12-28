@@ -13,8 +13,22 @@ use super::label::DESCENDER;
 /// Two sides nearer to each other than this are one spot to the pointer.
 const SAME_SPOT_MM: f64 = 1e-6;
 
+/// The characters that reach below the baseline.
+const DESCENDING: &str = "gjpqyQ()[]{}|,;_$§¶µμÇçýÿþ‚„";
+
+/// The room a line needs below its baseline: some when a character of it
+/// descends, none for plain numbers. A box adds the same above the capitals,
+/// so they stand in its middle and the outline looks even around them.
+pub(super) fn descender_room(line: &str, height: f64) -> f64 {
+    if line.contains(|character| DESCENDING.contains(character)) {
+        height * DESCENDER
+    } else {
+        0.0
+    }
+}
+
 /// The rectangle around an annotation's words, turned by `angle` about its
-/// centre.
+/// centre. It is centred on their capitals.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct TextBox {
     pub centre: [f64; 2],
@@ -27,7 +41,9 @@ impl TextBox {
     /// Level text whose first baseline starts at `at`.
     pub(crate) fn level(at: [f64; 2], body: &str, height: f64) -> Self {
         let below = body.matches('\n').count() as f64 * height * text::LINE_ADVANCE;
-        let (bottom, top) = (at[1] - below - height * DESCENDER, at[1] + height);
+        let last = body.rsplit('\n').next().unwrap_or_default();
+        let room = descender_room(last, height);
+        let (bottom, top) = (at[1] - below - room, at[1] + height + room);
         let width = text::width(body, height);
         Self {
             centre: [at[0] + width * 0.5, (bottom + top) * 0.5],
