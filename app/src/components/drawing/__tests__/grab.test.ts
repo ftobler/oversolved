@@ -81,10 +81,11 @@ describe('what a press would drag', () => {
     expect(press([0.5, 0.5], on, selection)).toEqual(expected)
   })
 
-  it('reaches 15 pixels at every zoom, and not further', () => {
+  it('reaches 20 pixels at every zoom, and not further', () => {
+    expect(GRAB_REACH_PX).toBe(20)
     for (const mmPerPx of [0.5, 0.02]) {
-      expect(press([15 * mmPerPx - 1e-6, 0], null, ['d1'], mmPerPx)).toEqual(side('d1', 0))
-      expect(press([15 * mmPerPx + 1e-6, 0], null, ['d1'], mmPerPx)).toBeNull()
+      expect(press([20 * mmPerPx - 1e-6, 0], null, ['d1'], mmPerPx)).toEqual(side('d1', 0))
+      expect(press([20 * mmPerPx + 1e-6, 0], null, ['d1'], mmPerPx)).toBeNull()
     }
   })
 
