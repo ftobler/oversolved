@@ -1,6 +1,7 @@
 import { expect, vi } from 'vitest'
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { executeCommand } from '@/hooks/commandRegistry'
+import { useAssemblyStore } from '@/stores/assemblyStore'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import AssemblyEditor from '@/pages/AssemblyEditor'
 import { ToastProvider } from '@/contexts/ToastContext'
@@ -60,6 +61,15 @@ export async function insertPart(name: string) {
   await waitFor(() => expect(pickerItem(name)).toBeTruthy())
   fireEvent.click(pickerItem(name)!)
   fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+  await tick()
+}
+
+// The first part of an assembly arrives fixed. A test about a lone free part, or
+// about fixing one, frees it again, as the user would.
+export async function insertFreePart(name: string) {
+  await insertPart(name)
+  const { handle } = useAssemblyStore.getState().instances.at(-1)!
+  act(() => { executeCommand('set_part_fixed_oneshot', { handle, fixed: false }) })
   await tick()
 }
 

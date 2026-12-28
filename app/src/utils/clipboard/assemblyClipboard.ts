@@ -12,7 +12,8 @@
 // uncopied part or to the assembly frame is dropped and counted, so the copy is
 // a free-floating group that keeps its internal joints. `fixed` and the part
 // style (name, colour) never ride along, the Duplicate rule: a second fixed
-// copy over-constrains, and a style is the source instance's own.
+// copy over-constrains, and a style is the source instance's own. The page fixes
+// the first part pasted into an empty assembly (`fixFirstPart`).
 
 import type { AssemblyDoc, MateFeature, MateFeatureDef, MateKind, MateRef, Transform3D } from '@/types/cad'
 import { MATE_KINDS } from '@/utils/mateKinds'

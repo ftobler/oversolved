@@ -37,7 +37,7 @@ import {
   mintFeatureId,
   mintInstanceHandle,
 } from '@/utils/assemblyMutations'
-import { runAssemblyOperation, type AddPartInput, type AssemblyOperationId, type AssemblyOperationInputs } from '@/utils/assemblyOperations'
+import { fixFirstPart, runAssemblyOperation, type AddPartInput, type AssemblyOperationId, type AssemblyOperationInputs } from '@/utils/assemblyOperations'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { interpretEntry } from '@/workspace/kinds'
 import { circularAssemblyRefusal, cyclePath } from '@/workspace/refs'
@@ -543,14 +543,15 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   }, [docRef, mutate, mutateOneShot, requestSolve, uuid, effectiveReferences, docNames])
 
   // Every way to insert ends here, and what it placed arrives selected so it can
-  // be dragged at once: the paste rule. The page names the handles up front, as
-  // the engine does not report the ones it would mint. A refused operation
-  // throws past the selection, which then stays as it was.
+  // be dragged at once: the paste rule. Only the first part of an assembly
+  // cannot, as it arrives fixed until the user unfixes it. The page names the
+  // handles up front, as the engine does not report the ones it would mint. A
+  // refused operation throws past the selection, which then stays as it was.
   const insertParts = useCallback((parts: readonly AddPartInput[]) => {
     const live = assemblyHistory.doc()
     if (live === null) return
     const handles = new Set<string>()
-    const placed = parts.map(part => {
+    const placed = fixFirstPart(live, parts).map(part => {
       const handle = mintInstanceHandle(live, handles)
       handles.add(handle)
       return { ...part, handle }
@@ -578,8 +579,10 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     // The pasted rows become the subject, so an open editor on another subject
     // commits and closes first, as opening any other editor does.
     paste: input => {
+      const live = assemblyHistory.doc()
+      if (live === null) return
       closeOpenEditor()
-      runOperation('paste_parts', input)
+      runOperation('paste_parts', { ...input, parts: fixFirstPart(live, input.parts) })
     },
     reject: toast.reject,
     info: toast.info,
