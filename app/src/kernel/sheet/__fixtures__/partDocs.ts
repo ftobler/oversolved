@@ -8,6 +8,7 @@
 import type { OccShape } from '../../occ/occTypes'
 import type { PartDoc, PartFeature } from '../../../types/cad'
 import type { BuildState, PartSolid } from '../../types3d'
+import { loadPartDoc } from '../../../persistence/docSchema'
 import { solveLocally, persistentTableForTest } from '../../solveLocally'
 import { flatSeed } from '../recognizeBody'
 import type { SheetSeed } from '../sheetTypes'
@@ -121,15 +122,21 @@ export function seedForDoc(part: DocPart, index: number, k = 0.44, thickness?: n
   }
 }
 
+function loadedFixture(raw: unknown): PartDoc {
+  const loaded = loadPartDoc(raw)
+  if (!loaded.ok) throw new Error(`fixture refused: ${loaded.error.field} ${loaded.error.message}`)
+  return loaded.doc
+}
+
 /** A reported part: a plate with a round top, two bent ears with round ends and
  *  a relief slot with a round end beside each bend, one ear and slot mirrored.
  *  Its outline arcs have axes to either side of the sheet. */
-export const ROUND_EARS_DOC = roundEarsDoc as unknown as PartDoc
-export const ROUND_EARS_BODY = 'body_2f_UzzoxN5PYVm7xLGEbZV40'
+export const ROUND_EARS_DOC: PartDoc = loadedFixture(roundEarsDoc)
+export const ROUND_EARS_PART = 'body_2f_UzzoxN5PYVm7xLGEbZV40'
 
 /** The round-ears part and the seeds that flatten it from either skin. */
 export async function buildRoundEars(): Promise<{ built: DocPart; top: SheetSeed; bottom: SheetSeed }> {
-  const built = await buildDocPart(ROUND_EARS_DOC, ROUND_EARS_BODY)
+  const built = await buildDocPart(ROUND_EARS_DOC, ROUND_EARS_PART)
   const sheet = built?.part.sheet
   if (built === null || sheet === undefined) throw new Error('the round ears part is not a sheet')
   const fixed = sheet.model.panels[sheet.model.fixed_panel]

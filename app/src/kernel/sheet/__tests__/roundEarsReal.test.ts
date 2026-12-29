@@ -19,7 +19,7 @@ import { buildFlatSolid } from '@/kernel/sheet/flatSolid'
 import { flatDxfBytes } from '@/kernel/sheet/flatDxf'
 import type { RecognizedSheetState } from '@/kernel/sheet/sheetState'
 import type { FlatCurve, SheetSeed, Vec2, Vec3 } from '@/kernel/sheet/sheetTypes'
-import { buildRoundEars, ROUND_EARS_BODY, ROUND_EARS_DOC } from '@/kernel/sheet/__fixtures__/partDocs'
+import { buildRoundEars, ROUND_EARS_PART, ROUND_EARS_DOC } from '@/kernel/sheet/__fixtures__/partDocs'
 import { parseDxfProfile } from '@/utils/dxfImport'
 
 const oc = occInstalled() ? await loadOcc() : null
@@ -123,8 +123,8 @@ describe.skipIf(!oc || !solveBytes)('a sheet with round ears (real OCC)', () => 
   it('draws a mesh as large as the flat', async () => {
     const solved = await solveLocally({ ...ROUND_EARS_DOC, id: 'round-ears' })
     try {
-      const mesh = await flatMeshLocally(ROUND_EARS_BODY)
-      const { flat } = solved!.sheets![ROUND_EARS_BODY]
+      const mesh = await flatMeshLocally(ROUND_EARS_PART)
+      const { flat } = solved!.sheets![ROUND_EARS_PART]
       // The fixed frame's first two rows are the flat's own axes in the body.
       const rot = flat.fixed_frame.rot
       for (const axis of [0, 1]) {

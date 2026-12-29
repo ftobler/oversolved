@@ -1062,7 +1062,7 @@ export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSo
     // The strip of a bend is cut only by holes that lie inside it, so a cut
     // that runs on into a panel makes pieces that do not fit together.
     if (isKernelTrap(e) || !cutCrossesBend(input.sheet)) throw e
-    throw new Error('the flat body could not be built: a cut crosses a bend; the DXF outline is complete')
+    throw new Error('the flat could not be built: a cut crosses a bend; the DXF outline is complete')
   }
 }
 
