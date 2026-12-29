@@ -26,7 +26,7 @@
 // its sequence: the source is only replaced when the recorded seed changes.
 
 import type { PartDoc, Mutation } from '@/types/cad'
-import type { Result } from '@/session/result'
+import type { OpenedResult, Result } from '@/session/result'
 import { setIdSource, getIdSource } from '@/utils/yamlMutations'
 import { DRIVE_ID_SEED, seededIdSource } from './seededIds'
 import { authoredHashOf, docHashOf } from './docHash'
@@ -75,6 +75,11 @@ export interface ReplaySession {
   /** Stops the settle's write-back from removing empty projections on its own:
    *  the journal holds an entry for each removal the recording made. */
   holdDerivedRemovals?(held: boolean): void
+  /** Transaction seams used to replay a recorded placement gesture through
+   *  the same open placement the live session had. A double may omit them;
+   *  placement entries then replay as plain applies. */
+  begin?(kind: 'placement', opts?: { adopt?: readonly string[] }): OpenedResult
+  commit?(id: string): Result
 }
 
 /** The drawing engine operations a replay needs. Structural, so the wasm
@@ -392,6 +397,43 @@ export async function replayJournal(
   let source = fallbackSource
   setIdSource(source)
   session.holdDerivedRemovals?.(true)
+  let openPlacement: string | null = null
+  let placementToken: string | undefined
+  const closePlacement = (): void => {
+    if (openPlacement !== null) {
+      session.commit?.(openPlacement)
+      openPlacement = null
+    }
+  }
+  const placementAdoptsFrom = (start: number, token: string): string[] => {
+    // Every entry of the gesture names its row on a value or property write;
+    // adopting them opens the gesture over rows an insert did not create.
+    const ids = new Set<string>()
+    for (let index = start; index < repro.journal.length; index++) {
+      const entry = repro.journal[index]
+      if (entry.placement !== token) break
+      const payloads = Array.isArray(entry.payload) ? entry.payload : [entry.payload]
+      for (const payload of payloads) {
+        if (typeof payload !== 'object' || payload === null) continue
+        const row = payload as { constraintId?: unknown; id?: unknown }
+        if (typeof row.constraintId === 'string') ids.add(row.constraintId)
+        if (typeof row.id === 'string' && (payload as { type?: unknown }).type === 'add_constraint') {
+          ids.add(row.id)
+        }
+      }
+    }
+    return [...ids]
+  }
+  const syncPlacement = (token: string | undefined, index: number): void => {
+    if (token === placementToken) return
+    closePlacement()
+    placementToken = token
+    if (token !== undefined && session.begin !== undefined) {
+      const adopt = placementAdoptsFrom(index, token)
+      const opened = session.begin('placement', adopt.length > 0 ? { adopt } : {})
+      if (opened.ok) openPlacement = opened.id
+    }
+  }
   try {
     const baselineHash = hashDoc()
     const steps: ReplayStepResult[] = []
@@ -507,6 +549,9 @@ export async function replayJournal(
         // apply; ids minted outside the session since the last entry are not
         // replayed and the seek steps over them.
         if (mintIndex !== undefined) source.seek(mintIndex)
+        // Consecutive entries recorded inside one placement reopen that same
+        // gesture: its opening snapshot is what a live value write resets to.
+        syncPlacement(entry.placement, index)
         let result: Result
         try {
           result = Array.isArray(entry.payload)
@@ -548,6 +593,7 @@ export async function replayJournal(
         }
         if (settle) await settle()
       }
+      closePlacement()
     }
     return {
       ok,
@@ -557,6 +603,7 @@ export async function replayJournal(
       finalHash: hashDoc(),
     }
   } finally {
+    closePlacement()
     session.holdDerivedRemovals?.(false)
     setIdSource(previousSource)
   }
