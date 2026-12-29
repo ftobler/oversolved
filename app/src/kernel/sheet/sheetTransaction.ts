@@ -28,7 +28,7 @@ import { DEFAULT_K_FACTOR } from './defaultKFactor'
 import { applySeedPatch, type SeedPatch } from './sheetFeature'
 import { SHEET_POLICY, sheetPolicyRefusal, type SheetRole } from './sheetPolicy'
 import { previousIdMap, type RipFaces, type SheetState } from './sheetState'
-import { noteText, refusalText } from './sheetMessages'
+import { noteForApp, noteText, plainLabels, refusalText } from './sheetMessages'
 import type { SheetRefusal, SheetSeed } from './sheetTypes'
 
 /** Owner tag of the transaction's temporary retains. Cannot collide with a
@@ -334,6 +334,7 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
   }
 
   const notes: string[] = []
+  const appNotes: string[] = []
   const nextStates: [string, SheetState][] = []
   // End converts the sheet back into an ordinary part: pick the B-rep the
   // body continues with, then remove the sheet state (K4). No recognition runs.
@@ -380,7 +381,8 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
       const recognition = recognizeBody(ctx.oc, ctx.scope, { solid: record, shape }, seed)
       if (!recognition.ok) {
         throw new SheetRefusalError(
-          refusalText(recognition.refusal),
+          // The hint names the faces and edges; the text is what the app shows.
+          refusalText(recognition.refusal, plainLabels),
           refusalHint(recognition.refusal, recognition.face_uuids, recognition.edge_uuids),
         )
       }
@@ -399,7 +401,10 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
         ...(ripFaces !== undefined && { rip_faces: ripFaces }),
       }
       nextStates.push([id, state])
-      for (const note of recognition.notes) notes.push(noteText(note))
+      for (const note of recognition.notes) {
+        notes.push(noteText(note))
+        appNotes.push(noteForApp(note, recognition.flat, recognition.edge_uuids))
+      }
       // The Convert form shows what leaving a field empty would deduce, from
       // this same solve: no second build and no number the form invents. A
       // leaf that reports the radius it actually used (the edge flange) keeps
@@ -414,19 +419,19 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
   }
 
   if (notes.length > 0) {
-    const text = notes.join('; ')
     const existing = typeof result.solver_note === 'string' && result.solver_note !== ''
       ? [result.solver_note]
       : []
     result.solver_note = [...existing, ...notes].join('; ')
     // The tree row reads its own field: a sheet note is a valid build with a
     // named workaround, so it gets the yellow mark while remaining informational
-    // in the drive reply (which reads `solver_note`). A leaf's own `sheet_note`
-    // is kept beside the recognition notes.
+    // in the drive reply (which reads `solver_note`, with the indices its other
+    // tools take). A leaf's own `sheet_note` is kept beside the recognition
+    // notes.
     const leafNote = typeof result.sheet_note === 'string' && result.sheet_note !== ''
       ? [result.sheet_note]
       : []
-    result.sheet_note = [...leafNote, text].join('; ')
+    result.sheet_note = [...leafNote, ...appNotes].join('; ')
   }
   table.releaseOwner(SHEET_TX_OWNER)
   return result as R

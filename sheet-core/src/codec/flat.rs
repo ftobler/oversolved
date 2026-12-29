@@ -118,7 +118,21 @@ mod tests {
                     b: [10.0, 0.0],
                     source_edge: Some(0),
                 }],
-                holes: Vec::new(),
+                holes: vec![vec![
+                    FlatCurve::Arc {
+                        centre: [5.0, 0.5],
+                        radius: 0.25,
+                        start_angle: 0.0,
+                        end_angle: 1.0,
+                        ccw: true,
+                        source_edge: Some(1),
+                    },
+                    FlatCurve::Spline {
+                        poles: vec![[5.0, 0.5], [6.0, 0.6], [7.0, 0.4], [8.0, 0.5]],
+                        knots: vec![0.0, 3.0],
+                        source_edge: Some(2),
+                    },
+                ]],
                 bend_lines: Vec::new(),
                 forms: Vec::new(),
                 bend_table: Vec::new(),
