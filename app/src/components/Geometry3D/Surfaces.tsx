@@ -49,7 +49,11 @@ export function surfaceFillStyle(
   if (state === 'hovered') return { color: COLOR_HOVER, opacity: 0.20 }
   if (mode === 'inactive') return { color: COLOR_INACTIVE, opacity: 0.10 }
   if (!buildable) return { color: COLOR_ERROR, opacity: 0.18 }
-  return { color: 'white', opacity: 0.10 }
+  // Deliberately faint: the viewport blends this against the background in
+  // linear light, so 0.10 white read as mid grey (93/255) on the near-black
+  // page. 0.03 lands near the old sRGB-composited look (42/255) and keeps the
+  // area well below the hover, selected and unbuildable states.
+  return { color: 'white', opacity: 0.03 }
 }
 
 export function SurfaceMesh({ shape, query, mode, buildable = true, editReferences }: SurfaceMeshProps) {

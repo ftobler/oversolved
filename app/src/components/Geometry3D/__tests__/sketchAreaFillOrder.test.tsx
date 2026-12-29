@@ -18,7 +18,7 @@ import { markColor } from '@/components/Viewport/markColor'
  * The fill and the lines must therefore both be in the sorted transparent pass
  * and the fill must sort below every line layer. Being opaque vs transparent is
  * not a stable order: three draws the whole opaque list before the transparent
- * one, so an opaque line can never escape a transparent fill's 10% white.
+ * one, so an opaque line can never escape a transparent fill's 3% white.
  *
  * "One Line2 per entity edge" is part of the probe: a second mount of the same
  * sketch would paint a clean copy over the fill, which is one explanation the
@@ -149,7 +149,7 @@ describe.each([
     // stubbed intrinsic, so it cannot be read back from the DOM here.
     expect(fill.getAttribute('renderorder')).toBe('-1')
     const material = fill.querySelector('meshbasicmaterial')
-    expect(material?.getAttribute('opacity')).toBe('0.1')
+    expect(material?.getAttribute('opacity')).toBe('0.03')
   })
 })
 

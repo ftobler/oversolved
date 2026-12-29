@@ -391,7 +391,7 @@ function addSketchMaterials(b: WarmupBuilder): void {
   b.mesh(b.hold(new THREE.MeshBasicMaterial({
     color: 'white',
     transparent: true,
-    opacity: 0.1,
+    opacity: 0.03,
     side: THREE.DoubleSide,
     depthTest: true,
     depthWrite: false,

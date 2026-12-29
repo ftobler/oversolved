@@ -308,7 +308,8 @@ describe('viewport background', () => {
 })
 
 describe('presentedEdge', () => {
-  // A white 0.10 sketch fill, premultiplied, beside a dark 1px line sample.
+  // A white 0.10 translucent fill sample (a blend probe, not the current sketch
+  // fill, which is fainter), premultiplied, beside a dark 1px line sample.
   const FILL: PremultipliedSample = { rgb: 0.1, alpha: 0.1 }
   const LINE: PremultipliedSample = { rgb: 0.02, alpha: 1 }
   const OPAQUE: PremultipliedSample = { rgb: VIEWPORT_BACKGROUND_LINEAR, alpha: 1 }
@@ -339,10 +340,11 @@ describe('presentedEdge', () => {
 
   it('pins the flat fill brightness shift as inherent to the linear composite', () => {
     // Not a fringe: a uniform fill has no edge to resolve. The opaque clear makes
-    // opacity blend in linear light, so 0.10 white over the near-black page reads
-    // about 93/255 encoded; the old transparent target tone-mapped the fill alone
-    // and let the browser composite it in sRGB at about 33/255. This jump is the
-    // price of fixing the multi-layer edge; lowering the opacity is a style call.
+    // opacity blend in linear light, so a 0.10 white sample over the near-black
+    // page reads about 93/255 encoded; the old transparent target tone-mapped the
+    // fill alone and let the browser composite it in sRGB at about 33/255. This
+    // jump is the price of fixing the multi-layer edge; the sketch fill's own
+    // 0.03 is the style answer, and this sample stays at 0.10 on purpose.
     const opaque = presentedEdge([FILL, FILL, FILL, FILL], OPAQUE) * 255
     const oldLook = presentedEdge([FILL, FILL, FILL, FILL], TRANSPARENT) * 255
 
