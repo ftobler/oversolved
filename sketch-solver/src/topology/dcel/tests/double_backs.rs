@@ -28,6 +28,74 @@ fn a_line_that_ties_an_island_to_the_outline_is_no_side_of_the_area() {
     assert!(!outer.face_entity_ids.contains(&"tie".to_string()));
 }
 
+/// A round outline whose bow is one arc, closed by a flat side, with a square in
+/// the top of the bow, tied to the corner or loose.
+#[test]
+fn an_island_under_the_bow_of_one_arc_is_a_hole() {
+    let a = crate::radians(30.0);
+    let (x, y) = (10.0 * a.cos(), 10.0 * a.sin());
+    let mut geometry = vec![
+        (
+            "bow".to_string(),
+            InputEntity {
+                center: Some([0.0, 0.0]),
+                radius: Some(10.0),
+                angle_start: Some(30.0),
+                angle_end: Some(330.0),
+                start: Some([x, y]),
+                end: Some([x, -y]),
+                ..Default::default()
+            },
+        ),
+        ("flat".to_string(), line([x, -y], [x, y])),
+    ];
+    geometry.extend(rect_lines("i", -1.0, 5.0, 1.0, 7.0));
+    for tied in [false, true] {
+        if tied {
+            geometry.push(("tie".into(), line([1.0, 5.0], [x, y])));
+        }
+        judged(&geometry);
+        let t = detect_topology(&geometry, &[]);
+        assert_eq!(t.surfaces.len(), 2, "tied {tied}");
+        let holes: Vec<usize> = t.surfaces.iter().map(|s| s.holes.len()).collect();
+        assert_eq!(holes.iter().sum::<usize>(), 1, "tied {tied}: {holes:?}");
+    }
+}
+
+/// The two copies lie on each other, so the areas beside them must not join
+/// through the seam: a circle drawn twice, with a line through it.
+#[test]
+fn a_circle_drawn_twice_and_cut_by_a_line_has_its_two_halves() {
+    for (size, turn) in [
+        (1.0, 0.0),
+        (1.0, 90.0),
+        (1.0, 41.0),
+        (2e3, 41.0),
+        (0.02, 77.0),
+    ] {
+        // Off the origin, so that the seam's own area is rounding, not zero.
+        let c = [3.7 * size, 12.0 * size];
+        let a = crate::radians(turn);
+        let (dx, dy) = (9.0 * size * a.cos(), 9.0 * size * a.sin());
+        let geometry = vec![
+            (
+                "cut".to_string(),
+                line([c[0] - dx, c[1] - dy], [c[0] + dx, c[1] + dy]),
+            ),
+            ("one".to_string(), circle(c, 3.0 * size)),
+            ("two".to_string(), circle(c, 3.0 * size)),
+        ];
+        let t = detect_topology(&geometry, &[]);
+        let half = 4.5 * std::f64::consts::PI * size * size;
+        assert_eq!(t.surfaces.len(), 2, "x{size} turned {turn}");
+        for s in &t.surfaces {
+            let area = loop_area_centroid(&s.boundary).0;
+            assert!((area - half).abs() < 1e-9 * half, "{area} for {half}");
+        }
+        assert!(t.unclear_areas.is_empty());
+    }
+}
+
 #[test]
 fn islands_strung_on_ties_are_holes_of_their_own() {
     let mut geometry = rect_lines("o", 0.0, 0.0, 30.0, 20.0);

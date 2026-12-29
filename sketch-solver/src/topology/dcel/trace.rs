@@ -1,133 +1,32 @@
 use std::collections::{HashMap, HashSet};
 
-use super::super::curve_split::{bezier_point, ellipse_point_at};
-use super::super::profile_loops::{subdivide_loops, BoundaryEdge, EdgeGeom, Vec2};
-use super::super::{
-    TOL_FACE_EXISTENCE_MIN_AREA, TOL_TOPOLOGY_EPS, TOL_TOPOLOGY_MERGE as MERGE, TWO_PI,
-};
-use super::build::{bend, depart, HalfEdge};
-use super::{dedup, EdgeOut, Split, SurfaceOut, TopoEntity, Verts};
-use crate::radians;
+use geom_core::loop_region::{exact_area, rough_length};
 
-/// Interior samples for a swept arc, one per 22.5 degrees. `face_area` only
-/// decides whether a traced cycle encloses anything, but a cycle's area must
-/// keep its sign however far the arc sweeps: a 310 degree side sampled at one
-/// midpoint reads as two chords and can come out negative.
-fn arc_sample_count(sweep: f64) -> usize {
-    let steps = (sweep.abs() / (std::f64::consts::PI / 8.0)).ceil();
-    (steps as usize).clamp(1, 64)
+use super::super::profile_loops::{subdivide_loops, BoundaryEdge, EdgeGeom};
+use super::super::{TOL_FACE_EXISTENCE_MIN_AREA, TOL_TOPOLOGY_EPS, TOL_TOPOLOGY_MERGE as MERGE};
+use super::build::{bend, depart, HalfEdge};
+use super::unclear::unclear_areas;
+use super::{dedup, EdgeOut, Split, SurfaceOut, TopoEntity, UnclearArea, Verts};
+
+/// Signed area of a walk, that of its curves: a thin face between two arcs has
+/// less area than a polygon through them is wrong by, and its sign decides
+/// whether it is a face at all.
+pub(super) fn face_area(cycle: &[usize], hes: &[HalfEdge], verts: &Verts) -> f64 {
+    let known = |i: &usize| verts.get(&hes[*i].0).is_some();
+    if !cycle.iter().all(known) {
+        return 0.0; // an edge naming an unknown vertex encloses nothing
+    }
+    exact_area(cycle.iter().map(|&i| &hes[i].2))
 }
 
-pub(super) fn face_area(cycle: &[usize], hes: &[HalfEdge], verts: &Verts) -> f64 {
-    let mut pts: Vec<Vec2> = Vec::new();
-    for &i in cycle {
-        let (vf, _, eg) = &hes[i];
-        let Some(p) = verts.get(vf) else {
-            return 0.0; // an edge naming an unknown vertex encloses nothing
-        };
-        pts.push(p);
-        match *eg {
-            EdgeGeom::Spline { start, c1, c2, end } => {
-                for k in 1..8 {
-                    pts.push(bezier_point(start, c1, c2, end, k as f64 / 8.0));
-                }
-            }
-            EdgeGeom::FitSpline {
-                ref poles,
-                ref knots,
-            } => {
-                // One mid sample per piece plus the shared joints is enough for
-                // the face-existence area; the fine sampling lives in
-                // `profile_loops::loop_pts`.
-                for k in 1..poles.len() {
-                    let u = knots[0]
-                        + (knots[knots.len() - 1] - knots[0]) * k as f64 / poles.len() as f64;
-                    pts.push(super::super::profile_loops::fit_chain_point(
-                        poles, knots, u,
-                    ));
-                }
-            }
-            EdgeGeom::Arc {
-                center,
-                radius,
-                angle_start_deg,
-                angle_end_deg,
-                ccw,
-                ..
-            } => {
-                let a0 = radians(angle_start_deg);
-                let a1 = radians(angle_end_deg);
-                // Follow the stored traversal direction, not the numeric order
-                // of the two angles: a CW side sweeps negative, and sampling it
-                // as if it went the other way reverses its contribution to the
-                // face's signed area.
-                let full_turn = (a1 - a0).abs() >= TWO_PI - 1e-9;
-                let sweep = if full_turn {
-                    if ccw {
-                        TWO_PI
-                    } else {
-                        -TWO_PI
-                    }
-                } else if ccw {
-                    (a1 - a0).rem_euclid(TWO_PI)
-                } else {
-                    -(a0 - a1).rem_euclid(TWO_PI)
-                };
-                // An arc can sweep most of a turn on one side of a face (the
-                // circle complement in the crossed-slot report is a 310 degree
-                // side). One midpoint then under-samples the sweep into two
-                // chords and can even flip the sign of the face's area, which
-                // is the existence gate's only input. Sample by sweep so the
-                // polygon follows the arc it stands for.
-                let n = arc_sample_count(sweep);
-                for k in 1..=n {
-                    let am = a0 + sweep * k as f64 / (n as f64 + 1.0);
-                    pts.push([center[0] + radius * am.cos(), center[1] + radius * am.sin()]);
-                }
-            }
-            EdgeGeom::EllipseArc {
-                center,
-                a,
-                b,
-                theta,
-                angle_start_deg,
-                angle_end_deg,
-                ccw,
-                ..
-            } => {
-                let p0 = radians(angle_start_deg);
-                let mut p1 = radians(angle_end_deg);
-                if ccw {
-                    if p1 < p0 {
-                        p1 += TWO_PI;
-                    }
-                } else if p1 > p0 {
-                    p1 -= TWO_PI;
-                }
-                let cr = (theta * std::f64::consts::PI / 180.0).cos();
-                let sr = (theta * std::f64::consts::PI / 180.0).sin();
-                let n = arc_sample_count(p1 - p0);
-                for k in 1..=n {
-                    pts.push(ellipse_point_at(
-                        [center[0], center[1]],
-                        a,
-                        b,
-                        cr,
-                        sr,
-                        p0 + (p1 - p0) * k as f64 / (n as f64 + 1.0),
-                    ));
-                }
-            }
-            EdgeGeom::Line { .. } | EdgeGeom::Ellipse { .. } => {}
-        }
-    }
-    let n = pts.len();
-    let mut sum = 0.0;
-    for i in 0..n {
-        let j = (i + 1) % n;
-        sum += pts[i][0] * pts[j][1] - pts[j][0] * pts[i][1];
-    }
-    sum / 2.0
+/// Whether a loop bounds an area at all. Between two copies of one curve there
+/// is none, and what the subtraction leaves there is rounding, which grows with
+/// the sketch: a fixed floor on the area lets it through in a large one. The mean
+/// width, twice the area over the length, does not grow like that.
+fn encloses(cycle: &[usize], hes: &[HalfEdge], verts: &Verts) -> bool {
+    let area = face_area(cycle, hes, verts);
+    let length = rough_length(cycle.iter().map(|&i| &hes[i].2));
+    area > TOL_FACE_EXISTENCE_MIN_AREA && 2.0 * area > TOL_TOPOLOGY_EPS * length
 }
 
 /// Departure angles within this many radians of each other are the same
@@ -147,11 +46,12 @@ fn angle_bucket(angle: f64) -> i64 {
 }
 
 /// Total order for one vertex's departure fan: quantised angle, then signed
-/// curvature, then the half-edge's own index. Quantising first is what makes
-/// the key a genuine total order: comparing raw angles inside an epsilon window
-/// is intransitive (a ~ b, b ~ c, but a not~ c), so the sorted fan depended on
-/// the input permutation and could misorder `next_he` at a cusp. The index is
-/// unique, so even identical (angle, curvature) pairs are fully determined.
+/// curvature, then the edge's own rank (see `edge_rank`). Quantising first is
+/// what makes the key a genuine total order: comparing raw angles inside an
+/// epsilon window is intransitive (a ~ b, b ~ c, but a not~ c), so the sorted fan
+/// depended on the input permutation and could misorder `next_he` at a cusp. The
+/// rank is unique at a vertex, so even identical (angle, curvature) pairs are
+/// fully determined.
 ///
 /// Accepted edge behaviour: buckets are equal only when both angles round to
 /// the same multiple of ANGLE_TIE, so a pair inside the window but straddling a
@@ -159,11 +59,24 @@ fn angle_bucket(angle: f64) -> i64 {
 /// ordered by raw angle and the curvature tie-break never runs, where the old
 /// epsilon-window comparator ordered it by curvature. Deterministic and
 /// intended; a bucket-edge change shows up in the straddle test.
-fn departure_order(a: &(f64, f64, usize), b: &(f64, f64, usize)) -> std::cmp::Ordering {
+fn departure_order(a: &(f64, f64, i64), b: &(f64, f64, i64)) -> std::cmp::Ordering {
     angle_bucket(a.0)
         .cmp(&angle_bucket(b.0))
         .then_with(|| a.1.total_cmp(&b.1))
         .then_with(|| a.2.cmp(&b.2))
+}
+
+/// The last word between two curves that leave a vertex as one: a curve drawn
+/// twice. The copies lie side by side, so whichever is left of the other seen
+/// from one end is right of it seen from the other end. Counting them the same
+/// way at both ends would cross them over and join the areas on their two sides.
+fn edge_rank(i: usize, hes: &[HalfEdge]) -> i64 {
+    let edge = (i / 2) as i64 + 1;
+    if hes[i].0 <= hes[i].1 {
+        edge
+    } else {
+        -edge
+    }
 }
 
 fn boundary_edge(eg: &EdgeGeom, id: &str, v0: &str, v1: &str) -> BoundaryEdge {
@@ -225,18 +138,10 @@ fn bounding_loops(cycle: &[usize], hes: &[HalfEdge], verts: &Verts) -> Vec<Vec<u
     loops
 }
 
-/// An edge at which a face could not be told from the way back out of it.
-pub(super) struct Unclear {
-    pub entity: String,
-    pub a: Vec2,
-    pub b: Vec2,
-}
-
 #[derive(Default)]
 pub(super) struct Traced {
     pub surfaces: Vec<SurfaceOut>,
-    /// One place for each face that has no outline of its own.
-    pub unclear: Vec<Unclear>,
+    pub unclear: Vec<UnclearArea>,
 }
 
 /// Every bounded face of the half-edge graph, in half-edge order.
@@ -246,7 +151,8 @@ pub(super) fn trace_face_cycles(hes: &[HalfEdge], he_eid: &[String], verts: &Ver
         return traced;
     }
 
-    let mut out_map: HashMap<String, Vec<(f64, f64, usize)>> = HashMap::new();
+    type Departure = ((f64, f64, i64), usize);
+    let mut out_map: HashMap<String, Vec<Departure>> = HashMap::new();
     for (i, (vf, _, eg)) in hes.iter().enumerate() {
         let angle = depart(eg);
         // Canonicalise the atan2 branch cut at the -x axis. A departure within
@@ -267,7 +173,7 @@ pub(super) fn trace_face_cycles(hes: &[HalfEdge], he_eid: &[String], verts: &Ver
         out_map
             .entry(vf.clone())
             .or_default()
-            .push((angle, bend(eg), i));
+            .push(((angle, bend(eg), edge_rank(i, hes)), i));
     }
     for outs in out_map.values_mut() {
         // Order CCW by departure angle. Two edges that leave along the same
@@ -277,7 +183,7 @@ pub(super) fn trace_face_cycles(hes: &[HalfEdge], he_eid: &[String], verts: &Ver
         // `departure_order` for why the angle is quantised first: a NaN angle
         // or curvature falls back to a deterministic position instead of an
         // unordered fan, which would be a lost face.
-        outs.sort_by(departure_order);
+        outs.sort_by(|(a, _), (b, _)| departure_order(a, b));
     }
 
     debug_assert!(
@@ -295,14 +201,15 @@ pub(super) fn trace_face_cycles(hes: &[HalfEdge], he_eid: &[String], verts: &Ver
             continue;
         }
         for pos in 0..k {
-            let i = outs[pos].2;
+            let i = outs[pos].1;
             let ti = i ^ 1;
             let prev = ((pos as i64 - 1).rem_euclid(k as i64)) as usize;
-            next_he.insert(ti, outs[prev].2);
+            next_he.insert(ti, outs[prev].1);
         }
     }
 
     let mut visited: HashSet<usize> = HashSet::new();
+    let mut walk_of: Vec<usize> = vec![0; hes.len()];
     for start in 0..hes.len() {
         if visited.contains(&start) || !next_he.contains_key(&start) {
             continue;
@@ -311,6 +218,7 @@ pub(super) fn trace_face_cycles(hes: &[HalfEdge], he_eid: &[String], verts: &Ver
         let mut cur = start;
         while !visited.contains(&cur) && next_he.contains_key(&cur) {
             visited.insert(cur);
+            walk_of[cur] = start;
             cycle.push(cur);
             cur = next_he[&cur];
             if cur == start {
@@ -318,30 +226,16 @@ pub(super) fn trace_face_cycles(hes: &[HalfEdge], he_eid: &[String], verts: &Ver
             }
         }
         if !cycle.is_empty() && cur == start {
-            let encloses =
-                |cycle: &[usize]| face_area(cycle, hes, verts) > TOL_FACE_EXISTENCE_MIN_AREA;
-            // The outer side of the whole drawing, or nothing but loose curves.
-            if !encloses(&cycle) {
-                continue;
-            }
+            // Each loop is judged alone, not the walk: where two curves lie on
+            // each other the walk crosses over, and one walk then holds an area
+            // and the outer side of the drawing, which cancel.
+            //
             // A single surviving side is a self-loop piece whose two ends are
             // the same vertex: a spline lobe between a self-crossing's
             // parameters. The area gate is what filters a degenerate one, not
             // the length.
             let mut loops = bounding_loops(&cycle, hes, verts);
-            loops.retain(|cycle| encloses(cycle));
-            if loops.is_empty() {
-                let twice = cycle.iter().find(|&&e| cycle.contains(&(e ^ 1)));
-                let place = twice.and_then(|&e| {
-                    let (from, to, _) = &hes[e];
-                    Some(Unclear {
-                        entity: he_eid[e].clone(),
-                        a: verts.get(from)?,
-                        b: verts.get(to)?,
-                    })
-                });
-                traced.unclear.extend(place);
-            }
+            loops.retain(|cycle| encloses(cycle, hes, verts));
             for cycle in loops {
                 let boundary: Vec<BoundaryEdge> = cycle
                     .iter()
@@ -358,6 +252,7 @@ pub(super) fn trace_face_cycles(hes: &[HalfEdge], he_eid: &[String], verts: &Ver
         }
     }
 
+    traced.unclear = unclear_areas(hes, he_eid, &walk_of, verts);
     traced
 }
 
@@ -532,7 +427,7 @@ pub(super) fn build_standalone_fit_splines(
         };
         // Standalone loops are published CCW like the circle pass, so the
         // oracle's signed-area check reads a positive face.
-        if crate::topology::profile_loops::loop_signed_area(std::slice::from_ref(&edge), 1) < 0.0 {
+        if exact_area([&edge.geom]) < 0.0 {
             edge.geom = super::build::rev(&edge.geom);
         }
         Some(vec![edge])
@@ -623,9 +518,9 @@ mod tests {
     /// the curvature tie-break actually runs. The old epsilon-window comparator
     /// is intransitive on such a set; the quantised key must produce one
     /// sequence for every input permutation.
-    fn cusp_cluster(state: &mut u64) -> Vec<(f64, f64, usize)> {
+    fn cusp_cluster(state: &mut u64) -> Vec<(f64, f64, i64)> {
         let base = unit(state) * 4.0 - 2.0;
-        let k = 3 + (prng(state) % 5) as usize;
+        let k = 3 + (prng(state) % 5) as i64;
         (0..k)
             .map(|i| {
                 let jitter = (unit(state) - 0.5) * 2.0e-7;
@@ -635,7 +530,7 @@ mod tests {
             .collect()
     }
 
-    fn index_order(v: &[(f64, f64, usize)]) -> Vec<usize> {
+    fn index_order(v: &[(f64, f64, i64)]) -> Vec<i64> {
         let mut c = v.to_vec();
         c.sort_by(departure_order);
         c.iter().map(|k| k.2).collect()

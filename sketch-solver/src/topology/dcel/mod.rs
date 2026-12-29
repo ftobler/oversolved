@@ -37,6 +37,7 @@ mod intersect;
 mod slid_corner;
 mod tangent_contact;
 mod trace;
+mod unclear;
 
 #[cfg(test)]
 mod tests;
@@ -345,6 +346,17 @@ pub struct TopologyOut {
     /// meant to close stays open; the downstream error names them instead of
     /// the anonymous "nearest open ends" pair.
     pub unmet_contacts: Vec<UnmetContact>,
+    /// Places where an area was lost although its outline is closed.
+    pub unclear_areas: Vec<UnclearArea>,
+}
+
+/// A place where curves run too close together to tell which area lies between
+/// which, so that an area went missing there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnclearArea {
+    /// The entities that meet there, in drawing order.
+    pub entities: Vec<String>,
+    pub at: Vec2,
 }
 
 // ─── small helpers ───
@@ -669,9 +681,6 @@ pub fn detect_topology(geometry: &[(String, InputEntity)], contacts: &[Contact])
     // arrangement never cut bounds its own standalone area (the unsliced
     // washer's bore), and the nesting pass wires the enclosure holes last.
     let traced = trace_face_cycles(&hes, &he_eid, &verts);
-    for place in traced.unclear {
-        contact_plan.record_unclear(contacts, &place);
-    }
     let mut faces = traced.surfaces;
     faces.extend(build_standalone_surfaces(&cls.circles, &splits));
     faces.extend(build_standalone_ellipses(&cls.ellipses, &splits));
@@ -700,5 +709,6 @@ pub fn detect_topology(geometry: &[(String, InputEntity)], contacts: &[Contact])
         edges,
         surfaces,
         unmet_contacts: contact_plan.unmet,
+        unclear_areas: traced.unclear,
     }
 }

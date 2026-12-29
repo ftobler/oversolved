@@ -33,7 +33,6 @@ use super::angle_in_arc;
 use super::intersect::Classified;
 use super::pymod;
 use super::slid_corner::{end_param, slid_apart};
-use super::trace::Unclear;
 use super::{Contact, ContactKind, ContactRef, InputEntity, TopoEntity, UnmetContact};
 use crate::tolerance::{sketch_scale_of, verdict_tol};
 
@@ -139,17 +138,6 @@ impl ContactPlan {
                 && corner.entities.contains(b)
                 && (point[0] - corner.at[0]).hypot(point[1] - corner.at[1]) <= corner.reach
         })
-    }
-
-    /// Name a place where the outline could not be followed, by a contact of the
-    /// curve that runs there when it has one.
-    pub(super) fn record_unclear(&mut self, contacts: &[Contact], place: &Unclear) {
-        let named = contacts
-            .iter()
-            .find(|c| c.a.entity == place.entity || c.b.entity == place.entity);
-        let id = named.map_or("", |c| &c.id);
-        let gap = (place.a[0] - place.b[0]).hypot(place.a[1] - place.b[1]);
-        self.record_unmet(id, place.a, place.b, gap);
     }
 
     pub(super) fn record_unmet(&mut self, id: &str, a: Vec2, b: Vec2, gap: f64) {
