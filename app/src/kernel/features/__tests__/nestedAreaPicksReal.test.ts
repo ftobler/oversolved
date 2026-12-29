@@ -260,8 +260,8 @@ describe.skipIf(!oc || !solveBytes)('picked areas that touch (real OCC + Rust so
     const halves = sketch('sk', TOP, { cb: [0, 0, 6], ln: [-6, 0, 6, 0] })
     const run = (profile: Dict, picks: string[]) => h.run({ features: [profile, path, sweep('sw', picks)] })
 
-    // Sum every swept-part body the feature split into.
-    function sweptBodies(result: BuildResponse): number[] {
+    // Sum every swept part the feature split into.
+    function sweptParts(result: BuildResponse): number[] {
       const res = h.res(result, 'sw')
       expect(res.exception, String(res.exception)).toBeUndefined()
       expect(res.status).toBe('ok')
@@ -279,7 +279,7 @@ describe.skipIf(!oc || !solveBytes)('picked areas that touch (real OCC + Rust so
 
     it('sweeps two separate r2 discs as 8 pi per unit length', () => {
       const two = sketch('sk', TOP, { c1: [-3, 0, 2], c2: [3, 0, 2] })
-      const vols = sweptBodies(run(two, ['@sk']))
+      const vols = sweptParts(run(two, ['@sk']))
       expect(vols).toHaveLength(2)
       for (const v of vols) expect(v).toBeCloseTo(4 * PI * pathLength, 3)
       expect(vols.reduce((a, b) => a + b, 0)).toBeCloseTo(8 * PI * pathLength, 3)
@@ -293,7 +293,7 @@ describe.skipIf(!oc || !solveBytes)('picked areas that touch (real OCC + Rust so
       const result = h.run({
         features: [ring, disc, path, sweep('sw', [ringArea, discArea])],
       })
-      const vols = sweptBodies(result)
+      const vols = sweptParts(result)
       expect(vols).toHaveLength(2)
       expect(vols.reduce((a, b) => a + b, 0)).toBeCloseTo((64 + 4) * PI * pathLength, 3)
       const store = result._build_state!.checkpoints.sw.body_store_snapshot
@@ -341,13 +341,13 @@ describe.skipIf(!oc || !solveBytes)('picked areas that touch (real OCC + Rust so
 
     it('sweeps a whole sketch with a disc inside its ring', () => {
       const profile = sketch('sk', TOP, { ca: [0, 0, 10], cb: [0, 0, 6], cc: [3, 0, 2] })
-      const vols = sweptBodies(run(profile, ['@sk']))
+      const vols = sweptParts(run(profile, ['@sk']))
       expect(vols.reduce((a, b) => a + b, 0)).toBeCloseTo((64 + 4) * PI * pathLength, 3)
     })
 
     it('sweeps a square whose corner circle cuts off the corner', () => {
       const profile = sketch('sk', TOP, { ...square(0, 20), h: [2, 2, 2] })
-      const vols = sweptBodies(run(profile, ['@sk']))
+      const vols = sweptParts(run(profile, ['@sk']))
       expect(vols.reduce((a, b) => a + b, 0)).toBeCloseTo((400 - 4 * PI) * pathLength, 3)
     })
 
@@ -362,7 +362,7 @@ describe.skipIf(!oc || !solveBytes)('picked areas that touch (real OCC + Rust so
       const result = h.run({
         features: [...profiles, path, sweep('sw', ['@k1', '@k2', '@k3'])],
       })
-      const vols = sweptBodies(result)
+      const vols = sweptParts(result)
       expect(vols).toHaveLength(3)
       // Two triangles of area 8 and a 3 x 3 square, each along the 5 mm path.
       expect(vols.reduce((a, b) => a + b, 0)).toBeCloseTo((8 + 8 + 9) * pathLength, 3)
