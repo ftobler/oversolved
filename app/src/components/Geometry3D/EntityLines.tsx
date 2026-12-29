@@ -7,7 +7,7 @@ import { sampleArc, sampleArcCCW, sampleEllipse, sampleBezier, ellipseAxisPoints
 import { DashedLine } from '@/components/Geometry3D/dimensions'
 import { fitSplinePolyline } from '@/utils/geometry/fitSpline'
 import { VertexDot } from '@/components/Geometry3D/VertexDots'
-import { COLOR_HOVER, COLOR_HINT, COLOR_CONSTRAINT_HOVER, entityRenderLayer, highlightState, SKETCH_POINT_DOT_RADIUS_PX } from '@/components/Geometry3D/constants'
+import { COLOR_HOVER, COLOR_HINT, COLOR_CONSTRAINT_HOVER, CONSTRUCTION_DASH_PX, entityRenderLayer, highlightState, SKETCH_POINT_DOT_RADIUS_PX } from '@/components/Geometry3D/constants'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { useMarkColor } from '@/components/Viewport/markColor'
 import { useHintedFeatureIds } from '@/hooks/useRelationHint'
@@ -68,7 +68,7 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
       {/* Picking is handled by the ID buffer (267.5). */}
       <group>
         {construction
-            ? <DashedLine points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
+            ? <DashedLine points={pts} color={color} lineWidth={lw} dashPx={CONSTRUCTION_DASH_PX} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
             : <Line points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />}
         </group>
         <VertexDot x={arc.start[0]} y={arc.start[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="start"  isEditing={isEditing} editReferences={editReferences} />
@@ -87,7 +87,7 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
         <group>
 
           {construction
-            ? <DashedLine points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
+            ? <DashedLine points={pts} color={color} lineWidth={lw} dashPx={CONSTRUCTION_DASH_PX} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
             : <Line points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />}
         </group>
         <VertexDot x={line.start[0]} y={line.start[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="start"  isEditing={isEditing} editReferences={editReferences} />
@@ -107,7 +107,7 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
       <>
         <group>
           {construction
-            ? <DashedLine points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
+            ? <DashedLine points={pts} color={color} lineWidth={lw} dashPx={CONSTRUCTION_DASH_PX} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
             : <Line points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />}
         </group>
         <VertexDot x={el.center[0]} y={el.center[1]} px={2.5} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="center"  isEditing={isEditing} editReferences={editReferences} />
@@ -124,13 +124,13 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
     const pts = flat.map(p => [p[0], p[1], 0] as [number, number, number])
     const handleLine = (from: [number, number], to: [number, number]) =>
       construction
-        ? <DashedLine points={[[from[0], from[1], 0], [to[0], to[1], 0]]} color={color} lineWidth={1} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
+        ? <DashedLine points={[[from[0], from[1], 0], [to[0], to[1], 0]]} color={color} lineWidth={1} dashPx={CONSTRUCTION_DASH_PX} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
         : <Line points={[[from[0], from[1], 0], [to[0], to[1], 0]]} color={color} lineWidth={1} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
     return (
       <>
         <group>
           {construction
-            ? <DashedLine points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
+            ? <DashedLine points={pts} color={color} lineWidth={lw} dashPx={CONSTRUCTION_DASH_PX} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
             : <Line points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />}
           {fs.handleStart ? handleLine(fs.points[0], fs.handleStart) : null}
           {fs.handleEnd ? handleLine(fs.points[fs.points.length - 1], fs.handleEnd) : null}
@@ -152,7 +152,7 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
       <>
         <group>
           {construction
-            ? <DashedLine points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
+            ? <DashedLine points={pts} color={color} lineWidth={lw} dashPx={CONSTRUCTION_DASH_PX} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
             : <Line points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />}
         </group>
         <VertexDot x={sp.p1[0]} y={sp.p1[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="start" isEditing={isEditing} editReferences={editReferences} />
@@ -170,7 +170,7 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
         <group>
 
           {construction
-            ? <DashedLine points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
+            ? <DashedLine points={pts} color={color} lineWidth={lw} dashPx={CONSTRUCTION_DASH_PX} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
             : <Line points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />}
         </group>
         <VertexDot x={circ.center[0]} y={circ.center[1]} px={2.5} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="center"  isEditing={isEditing} editReferences={editReferences} />
