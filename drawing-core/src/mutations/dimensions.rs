@@ -490,6 +490,13 @@ pub(crate) fn anchor_is_usable(
     if anchor.r#ref.is_empty() {
         return Err(Refusal::refused("an anchor needs a reference"));
     }
+    if let AnchorRole::SectionEdge(cut) = &anchor.role {
+        if cut.rank.is_some() && cut.extreme.is_none() {
+            return Err(Refusal::refused(
+                "a section edge's rank needs the extreme it is counted from",
+            ));
+        }
+    }
     if let Some(instance) = &anchor.instance {
         if instance.is_empty() {
             return Err(Refusal::refused("an anchor instance cannot be empty"));
