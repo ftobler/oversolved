@@ -8,7 +8,7 @@ import { sanitizePointerEvent } from '@/components/Geometry3D/pointerAbstraction
 import { projectCursorToSketchPlane } from '@/components/Geometry3D/dragMathPlane'
 import { Dot } from '@/components/Geometry3D/VertexDots'
 import { DashedLine } from '@/components/Geometry3D/dimensions'
-import { COLOR_PREVIEW } from '@/components/Geometry3D/constants'
+import { COLOR_PREVIEW, CONSTRUCTION_DASH_PX } from '@/components/Geometry3D/constants'
 import { useAlignmentSnapEffect, toolTakesAlignmentSnap } from '@/components/interaction/useAlignmentSnapEffect'
 import { failLoud } from '@/stores/stateInvariants'
 import type { Sketch } from '@/types/cad'
@@ -89,7 +89,7 @@ export function DrawPreview({ featureId, activeFeatureId, sketch, otherSketches 
         <Dot x={cursor[0]} y={cursor[1]} px={4} color={COLOR_PREVIEW} billboard transparent />
       )}
       {previewPts && (drawConstruction
-        ? <DashedLine points={previewPts} color={COLOR_PREVIEW} lineWidth={1} transparent />
+        ? <DashedLine points={previewPts} color={COLOR_PREVIEW} lineWidth={1} dashPx={CONSTRUCTION_DASH_PX} transparent />
         : <Line points={previewPts} color={COLOR_PREVIEW} lineWidth={1} transparent />)}
       {alignmentSnapPoint && endpoint && alignmentSnapKind && (
         <DashedLine
