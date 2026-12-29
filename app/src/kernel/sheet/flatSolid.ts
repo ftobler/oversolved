@@ -35,6 +35,7 @@ import { booleanWithHistoryMany, splitWithHistory } from '../occ/booleans'
 import { canonicalFaces, canonicalEdges } from '../occ/partNames'
 import { SubShapeMap, SubShapeIndexMap } from '../occ/subshapeIdentity'
 import { drainList } from '../occ/disposeScope'
+import { volumeOfDefault } from '../occ/volume'
 import type { RecognizedSheetState } from './sheetState'
 import type { FlatCurve, FlatLoop, Vec2, Vec3 } from './sheetTypes'
 
@@ -992,10 +993,34 @@ function uniqueFacePaths(
   return out
 }
 
+/** The volume read's own slack on a body with freeform-trimmed faces. */
+const VOLUME_SLACK = 1e-5
+
+/** Refuse a fused body that is not the whole flat. A fuse of crossing or
+ *  overlapping pieces can drop some of them without an error, and what is left
+ *  would be drawn and exported as if it were the part. */
+function requireWholeFlat(oc: OccModule, scope: DisposeScope, shape: OccShape, sheet: RecognizedSheetState): void {
+  const { thickness, tolerance } = sheet.model
+  const { area, outer, holes } = sheet.flat
+  const outline = [outer, ...holes].reduce((sum, loop) => sum + polygonLength(loopPolygon(loop)), 0)
+  const expected = area * thickness
+  const slack = expected * VOLUME_SLACK + 2 * tolerance * outline * thickness
+  if (Math.abs(volumeOfDefault(oc, scope, shape) - expected) > slack) {
+    throw new Error('the flat could not be built: its pieces do not add up to the whole sheet')
+  }
+}
+
+function polygonLength(points: readonly Vec2[]): number {
+  return points.reduce((sum, p, i) => {
+    const q = points[(i + 1) % points.length]
+    return sum + Math.hypot(q[0] - p[0], q[1] - p[1])
+  }, 0)
+}
+
 /**
  * Build the flat solid for one tracked body. Throws with a user-facing sentence
- * when the sheet cannot supply a flat (an unnamed model); the worker turns that
- * into the request's refusal.
+ * when the sheet cannot supply a flat (an unnamed model, a piece the fuse lost);
+ * the worker turns that into the request's refusal.
  */
 export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSolidInput): FlatSolid {
   const { sheet, foldedShape } = input
@@ -1103,6 +1128,7 @@ export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSo
   })
 
   const fused = fusePieces(oc, scope, pieces)
+  requireWholeFlat(oc, scope, fused.shape, sheet)
   const imprinted = imprintForms(
     oc, scope, fused.shape, fused.faceSource, fused.facePath, sheet, toWorld, normal, xAxis,
   )
