@@ -659,8 +659,10 @@ function insidePart(oc: OccModule, scope: DisposeScope, shape: OccShape, tool: O
   return Math.abs(commonVolume(oc, scope, shape, tool) - whole) <= 1e-6 * whole
 }
 
-/** Whether the edge is a whole circle curve. Circle rims never join a group
- *  (their shared cylinder is excluded), so measuring one is not needed. */
+/** Whether the edge's curve is a circle or a circular arc. Circular edges
+ *  never join a group (their shared cylinder is excluded), so measuring one
+ *  here is not needed; an arc is rejected later by cornerFit on the single
+ *  edge path. */
 function isCircleEdge(oc: OccModule, scope: DisposeScope, edge: OccShape): boolean {
   try {
     const curve = scope.track(new oc.BRepAdaptor_Curve_2(edge))
