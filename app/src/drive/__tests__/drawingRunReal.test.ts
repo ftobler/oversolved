@@ -100,9 +100,9 @@ describeReal('headless drawing run (real OCC + doc-wasm)', () => {
       for (const segment of decodeDvp(direct.projections[index]!).segments) {
         const add = counts(segment.cls)
         want.visible += add.visible
-        want.hidden += add.hidden
         want.thin += add.thin
       }
+      // Hidden lines are off by default, so the hidden pieces direct projection emits are left out.
       expect(row.segments, row.view).toEqual(want)
       expect(row.bbox_mm, row.view).not.toBeNull()
       expect(row.algo).toBe('exact')

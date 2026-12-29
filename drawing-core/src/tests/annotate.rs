@@ -8,14 +8,14 @@ use crate::annotate::{
     self, AnchorPredicate, AnchorSource, AxisOrientation, DimensionContext, DimensionStatus,
 };
 use crate::doc::features::{
-    Anchor, AnchorRole, BaseViewDef, DimKind, DimensionDef, DrawingFeature, Extreme, LengthUnit,
-    NamedView, SourceKind, SourceRef, Tolerance, ViewOrientation,
+    Anchor, AnchorRole, BaseViewDef, CentreMarkDef, DimKind, DimensionDef, DrawingFeature, Extreme,
+    LengthUnit, NamedView, SourceKind, SourceRef, Tolerance, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
 use crate::layout::{plan_views, Placement};
 use crate::projection::{decode, EdgeGeom, Projection};
-use crate::render::PickTarget;
+use crate::render::{projection_requests_with_store, Deriver, PickTarget, ProjectionStore};
 use crate::resolutions::{ResolutionRow, ResolutionStatus, ResolutionStore};
 
 const SOURCE: &str = "part-demo";
@@ -792,6 +792,87 @@ fn a_missing_answer_is_pending_and_an_unresolved_one_is_red() {
         ambiguous.message.as_deref(),
         Some("Dimension 1 in Front matches more than one element. Delete it and insert a new one.")
     );
+}
+
+#[test]
+fn hidden_edge_annotations_keep_their_value_and_place_by_default() {
+    let projection = fixture("box-hole-front");
+    let (mut doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    assert!(!placement.options.hidden_lines, "the view never chose");
+    let hidden_edge = minted(&projection, 1);
+    let hidden_circle = minted(&projection, 12);
+    doc.features.push(DrawingFeature::Dimension {
+        id: "d1".to_string(),
+        label: None,
+        visible: None,
+        dimension: DimensionDef {
+            view: Ref::new("v1"),
+            kind: DimKind::Linear,
+            along: Some([1.0, 0.0, 0.0]),
+            rays: None,
+            space: None,
+            a: anchor(&hidden_edge, AnchorRole::Whole),
+            b: None,
+            text_at: [0.0, -10.0],
+            text: None,
+            precision: None,
+            tolerance: None,
+            last: None,
+        },
+    });
+    doc.features.push(DrawingFeature::CentreMark {
+        id: "m1".to_string(),
+        label: None,
+        visible: None,
+        centre_mark: CentreMarkDef {
+            view: Ref::new("v1"),
+            anchor: anchor(&hidden_circle, AnchorRole::Center),
+            last: None,
+        },
+    });
+    let mut resolutions = ResolutionStore::default();
+    resolved(&mut resolutions, &hidden_edge);
+    resolved(&mut resolutions, &hidden_circle);
+    let mut projections = ProjectionStore::default();
+    let requests = projection_requests_with_store(&doc, &projections, &resolutions);
+    projections.note_requests(&requests);
+    let request = requests
+        .iter()
+        .find(|request| request.view == "v1")
+        .expect("the view requests a projection");
+    projections.insert_decoded("v1", &request.key, GENERATION, projection);
+    let mut deriver = Deriver::new();
+    deriver.update(&doc, &mut projections, &resolutions);
+    let model = deriver.model();
+    assert!(
+        model.views[0]
+            .geometry
+            .primitives
+            .iter()
+            .all(|primitive| primitive.style().id != crate::style::HIDDEN),
+        "the hidden lines are off"
+    );
+    let dimension = model
+        .dimension_reports
+        .iter()
+        .find(|report| report.id == "d1")
+        .expect("the dimension report");
+    assert_eq!(dimension.status, "ok", "{:?}", dimension.message);
+    close(dimension.value, 40.0);
+    let mark = model
+        .centre_mark_reports
+        .iter()
+        .find(|report| report.id == "m1")
+        .expect("the centre mark report");
+    assert_eq!(mark.status, "ok", "{:?}", mark.message);
+    let drawn_picks: Vec<&str> = model.views[0]
+        .dimensions
+        .primitives
+        .iter()
+        .filter_map(|primitive| primitive.style().pick.as_deref())
+        .collect();
+    assert!(drawn_picks.contains(&"d:d1"));
+    assert!(drawn_picks.contains(&"m:m1"));
 }
 
 #[test]

@@ -75,8 +75,12 @@ const projector: ProjectionProjector = async (job) => {
 }
 
 const hole = () => {
-  const circle = decodeDvp(fixture).edges.find(edge => 'radius' in edge.geom)
-  if (circle === undefined || !('center' in circle.geom)) throw new Error('the fixture has a hole')
+  const projection = decodeDvp(fixture)
+  const visible = new Set(projection.segments
+    .filter(segment => segment.sourceKind === 0 && (segment.cls & 1) !== 0)
+    .map(segment => segment.source))
+  const circle = projection.edges.find((edge, index) => 'radius' in edge.geom && visible.has(index))
+  if (circle === undefined || !('center' in circle.geom)) throw new Error('the fixture has a visible hole')
   return { query: circle.query, center: circle.geom.center }
 }
 

@@ -77,13 +77,21 @@ fn outline(face: &str, extreme: Extreme) -> Anchor {
 
 /// The drawing of `projection` seen from the front, with a detail of it.
 fn rendered(projection: &Projection) -> Deriver {
+    rendered_with_hidden_lines(projection, None)
+}
+
+fn rendered_with_hidden_lines(projection: &Projection, hidden_lines: Option<bool>) -> Deriver {
     let mut doc = DrawingDoc::new_default();
-    doc.features.push(base_view(
+    let mut view = base_view(
         "v1",
         ViewOrientation::Named {
             named: NamedView::Front,
         },
-    ));
+    );
+    if let DrawingFeature::BaseView { base_view, .. } = &mut view {
+        base_view.hidden_lines = hidden_lines;
+    }
+    doc.features.push(view);
     doc.features.push(DrawingFeature::DetailView {
         id: "v2".to_string(),
         label: None,
@@ -429,8 +437,9 @@ fn an_outline_spans_every_piece_of_its_ruling() {
             (0, VISIBLE_OUTLINE, line([-5.0, 2.0], [-5.0, 7.0])),
         ],
     );
+    let derived = rendered_with_hidden_lines(&projection, Some(true));
     for (piece, at) in [(0, [5.0, 1.0]), (2, [5.0, 14.0])] {
-        let hit = click(&projection, piece, at);
+        let hit = click_in(&derived, &projection, "v1", piece, at);
         assert_eq!(hit.anchor, outline("?wall", Extreme::XMax));
         let geometry = hit.geometry.expect("the ruling");
         spans(geometry.span, [[5.0, 0.0], [5.0, 15.0]]);
