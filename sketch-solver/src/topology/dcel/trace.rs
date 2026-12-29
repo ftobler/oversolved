@@ -183,7 +183,19 @@ pub(super) fn trace_face_cycles(hes: &[HalfEdge], he_eid: &[String], verts: &Ver
         // `departure_order` for why the angle is quantised first: a NaN angle
         // or curvature falls back to a deterministic position instead of an
         // unordered fan, which would be a lost face.
-        outs.sort_by(|(a, _), (b, _)| departure_order(a, b));
+        outs.sort_by(|(a, ia), (b, ib)| {
+            // Two near-parallel curves between the same pair of vertices are
+            // copies lying side by side (or the two sides of a thin lens), not a
+            // tangency cusp: order them by edge rank so the order is consistent
+            // at both ends even when the angle straddles a bucket boundary.
+            let same_twin = hes[*ia].1 == hes[*ib].1
+                && (a.0 - b.0).abs() <= ANGLE_TIE
+                && (a.1 - b.1).abs() <= 1e-5 * (1.0 + a.1.abs().max(b.1.abs()));
+            if same_twin {
+                return a.2.cmp(&b.2);
+            }
+            departure_order(a, b)
+        });
     }
 
     debug_assert!(

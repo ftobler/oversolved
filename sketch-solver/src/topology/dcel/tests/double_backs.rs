@@ -1,6 +1,6 @@
 //! A published area never runs along one edge in both directions.
 
-use super::helpers::{circle, line};
+use super::helpers::{circle, ellipse, line};
 use super::rect_lines;
 use crate::topology::dcel::{detect_topology, InputEntity};
 use crate::topology::oracle::{check_input, loop_area_centroid};
@@ -93,6 +93,43 @@ fn a_circle_drawn_twice_and_cut_by_a_line_has_its_two_halves() {
             assert!((area - half).abs() < 1e-9 * half, "{area} for {half}");
         }
         assert!(t.unclear_areas.is_empty());
+    }
+}
+
+#[test]
+fn two_nearly_coincident_ellipses_cut_by_a_line_keep_both_halves() {
+    // A jittered duplicate ellipse no longer shares its twin's exact geometry,
+    // but its crossings with the line still merge into the same vertices. The
+    // side-by-side arcs must stay ordered at both ends so the two large halves
+    // survive beside the thin lenses between the copies.
+    let (a, b) = (450.0, 50.0);
+    let shift = 6e-7;
+    let geometry = vec![
+        ("one".to_string(), ellipse([2300.0, 0.0], a, b, 90.0)),
+        (
+            "two".to_string(),
+            ellipse([2300.0 + shift, shift], a, b, 90.0),
+        ),
+        (
+            "cut".to_string(),
+            line(
+                [1764.4864953034162, -410.9139645808864],
+                [2835.513504696584, 410.9139645808864],
+            ),
+        ),
+    ];
+    let t = detect_topology(&geometry, &[]);
+    let half = std::f64::consts::PI * a * b / 2.0;
+    let mut halves: Vec<f64> = t
+        .surfaces
+        .iter()
+        .map(|s| loop_area_centroid(&s.boundary).0)
+        .filter(|area| *area > 0.9 * half)
+        .collect();
+    halves.sort_by(|x, y| x.total_cmp(y));
+    assert_eq!(halves.len(), 2, "both halves survive: {halves:?}");
+    for area in halves {
+        assert!((area - half).abs() < 1e-3 * half, "{area} vs {half}");
     }
 }
 
