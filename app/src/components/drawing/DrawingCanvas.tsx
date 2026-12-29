@@ -1415,7 +1415,13 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         </g>
       )}
       {cutBorderOverlays?.map(({ id, overlay }) => (
-        <SectionOverlay key={`cut-border:${id}`} overlay={overlay} paperHeight={paper[1]} markRadius={dotRadius} />
+        <SectionOverlay
+          key={`cut-border:${id}`}
+          overlay={overlay}
+          paperHeight={paper[1]}
+          markRadius={dotRadius}
+          mmPerPx={mmPerPx}
+        />
       ))}
       {sectionOverlay && (
         <SectionOverlay
