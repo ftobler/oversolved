@@ -50,7 +50,13 @@ import {
   type FilletCornerSide,
   type FilletGeometry,
 } from '@/utils/geometry/filletCorner'
-import { CONSTRAINT_REF_FIELDS, isVertexKeyRef, refMatchesEntity, round } from './helpers'
+import {
+  CONSTRAINT_REF_FIELDS,
+  isVertexKeyRef,
+  localEntityRef,
+  refMatchesEntity,
+  round,
+} from './helpers'
 import { applyPieceMutation } from './sketchSplit'
 
 export interface PlannedFilletCorner extends FilletGeometry {
@@ -437,13 +443,15 @@ function sideLineAt(
   lineB: LineInfo,
   corner: Point,
 ): LineInfo | null {
+  let fallback: LineInfo | null = null
   for (const line of lines) {
     if (line.id === lineA.id || line.id === lineB.id) continue
     if (Math.abs(cross(lineA.dir, line.dir)) <= PARALLEL_TOL) continue
     const end: Point = [line.params[2], line.params[3]]
     if (nearPoint(line.start, corner) || nearPoint(end, corner)) return line
+    fallback ??= line
   }
-  return null
+  return fallback
 }
 
 function findLine(lines: readonly LineInfo[], id: string): LineInfo | null {
@@ -1011,6 +1019,185 @@ export function planFilletCorners(
       const parsed = parseRef(value)
       return parsed !== null && deletedSides.has(parsed.id)
     })
+  const lineDistanceDeletedHandled = (c: PartConstraint): boolean => {
+    if (typeof c.sign !== 'number' || typeof c.value !== 'number') return false
+    if (!Number.isFinite(c.value)) return false
+    const parts = lineDistanceParts(feature, entityIds, c)
+    if (parts === null) return false
+    const line = lineById.get(parts.lineId)
+    if (line === undefined) return false
+    const lineDeleted = deletedSides.has(parts.lineId)
+    const pointDeleted = deletedSides.has(parts.point.entity)
+    if (!lineDeleted && !pointDeleted) return false
+    const pointOnLine = parts.pointOnLine !== null ? lineById.get(parts.pointOnLine) : undefined
+    const overall = pointOnLine !== undefined
+      && Math.abs(cross(pointOnLine.dir, line.dir)) <= PARALLEL_TOL
+    if (overall) {
+      const deletedSide = lineDeleted ? parts.lineId : parts.pointOnLine!
+      const survivingSide = lineDeleted ? parts.pointOnLine! : parts.lineId
+      if (deletedSides.has(survivingSide)) {
+        const axis = Math.abs(line.dir[0]) <= PARALLEL_TOL ? 0
+          : Math.abs(line.dir[1]) <= PARALLEL_TOL ? 1 : null
+        if (axis === null) return false
+        const first = planned.find(corner => corner.a === deletedSide || corner.b === deletedSide)
+        const second = planned.find(corner => corner.a === survivingSide || corner.b === survivingSide)
+        if (first === undefined || second === undefined) return false
+        const delta = Math.abs(second.center[axis] - first.center[axis])
+        return Math.abs(Math.abs(c.value) - (2 * radius + delta)) <= 1e-3
+      }
+      return planned.some(corner => corner.a === deletedSide || corner.b === deletedSide)
+    }
+    if (!lineDeleted || pointDeleted) return false
+    const axisAligned = Math.abs(line.dir[0]) <= PARALLEL_TOL
+      || Math.abs(line.dir[1]) <= PARALLEL_TOL
+    if (!axisAligned) return false
+    if (!planned.some(corner => corner.a === parts.lineId || corner.b === parts.lineId)) return false
+    return originalRefPoint(feature, parts.point) !== null
+  }
+  const consumedExistingArcIds = (): Set<string> => {
+    const existingOrder = new Map<string, number>()
+    const existingParams = new Map<string, readonly number[]>()
+    const existingConstruction = new Map<string, boolean>()
+    for (const entity of entities) {
+      if (entity.kind !== 'arc') continue
+      const params = initial[entity.id]
+      if (params === undefined || params.length < 5) continue
+      existingOrder.set(entity.id, existingOrder.size)
+      existingParams.set(entity.id, params)
+      existingConstruction.set(entity.id, entity.construction === true)
+    }
+    if (existingOrder.size === 0) return new Set()
+    const arcEndPoint = (id: string, end: 'start' | 'end'): Point | null => {
+      const params = existingParams.get(id)
+      if (params === undefined) return null
+      const deg = end === 'start' ? params[3] : params[4]
+      const rad = deg * Math.PI / 180
+      return [
+        params[0] + params[2] * Math.cos(rad),
+        params[1] + params[2] * Math.sin(rad),
+      ]
+    }
+    const nodes: Array<{ point: Point; arcs: Set<string>; corners: Set<number> }> = []
+    const attach = (point: Point, member: { arc?: string; corner?: number }): void => {
+      let node = nodes.find(existing => nearPoint(existing.point, point))
+      if (node === undefined) {
+        node = { point, arcs: new Set<string>(), corners: new Set<number>() }
+        nodes.push(node)
+      }
+      if (member.arc !== undefined) node.arcs.add(member.arc)
+      if (member.corner !== undefined) node.corners.add(member.corner)
+    }
+    const usedExisting = new Set<string>()
+    for (const sideId of deletedSides) {
+      const side = lineById.get(sideId)
+      if (side === undefined || side.params.length < 4) continue
+      const endpoints: Array<['start' | 'end', Point]> = [
+        ['start', [side.params[0], side.params[1]]],
+        ['end', [side.params[2], side.params[3]]],
+      ]
+      for (const [key, endpointPoint] of endpoints) {
+        const sref = localEntityRef(sideId, key)
+        const wholeSide = localEntityRef(sideId)
+        for (const c of constraints) {
+          const refs = constraintRefsOf(c).filter((ref): ref is string => typeof ref === 'string')
+          if (c.kind === 'coincident') {
+            if (!refs.includes(sref)) continue
+            for (const other of refs) {
+              if (other === sref) continue
+              const parsed = parseRef(other)
+              if (parsed === null || byId.get(parsed.id)?.kind !== 'arc') continue
+              attach(endpointPoint, { arc: parsed.id })
+              usedExisting.add(parsed.id)
+            }
+          } else if (c.kind === 'tangent') {
+            if (!refs.includes(wholeSide)) continue
+            for (const other of refs) {
+              if (other === wholeSide) continue
+              const parsed = parseRef(other)
+              if (parsed === null || byId.get(parsed.id)?.kind !== 'arc') continue
+              const start = arcEndPoint(parsed.id, 'start')
+              const end = arcEndPoint(parsed.id, 'end')
+              if (start === null || end === null) continue
+              const nearest = nearPoint(start, endpointPoint) ? start : end
+              if (Math.hypot(nearest[0] - endpointPoint[0], nearest[1] - endpointPoint[1])
+                > TOL_TOPOLOGY_MERGE) continue
+              attach(endpointPoint, { arc: parsed.id })
+              usedExisting.add(parsed.id)
+            }
+          }
+        }
+      }
+    }
+    for (const [index, corner] of planned.entries()) {
+      if (deletedSides.has(corner.a)) attach(corner.ta, { corner: index })
+      if (deletedSides.has(corner.b)) attach(corner.tb, { corner: index })
+    }
+    const usedIds = [...usedExisting].sort((a, b) => (existingOrder.get(a) ?? 0) - (existingOrder.get(b) ?? 0))
+    const pieceOfExisting = new Map(usedIds.map((id, index) => [id, index]))
+    const parent = Array.from({ length: usedIds.length + planned.length }, (_, i) => i)
+    const find = (index: number): number => {
+      let root = index
+      while (parent[root] !== root) root = parent[root]
+      while (parent[index] !== root) {
+        const next = parent[index]
+        parent[index] = root
+        index = next
+      }
+      return root
+    }
+    const union = (left: number, right: number): void => {
+      const a = find(left)
+      const b = find(right)
+      if (a !== b) parent[b] = a
+    }
+    const pieceCircle = (piece: number): { center: Point; radius: number; construction: boolean } => {
+      if (piece < usedIds.length) {
+        const id = usedIds[piece]
+        const params = existingParams.get(id)!
+        return {
+          center: [params[0], params[1]],
+          radius: params[2],
+          construction: existingConstruction.get(id) === true,
+        }
+      }
+      const corner = planned[piece - usedIds.length]
+      return { center: corner.center, radius: corner.radius, construction: corner.construction }
+    }
+    const sameCircle = (left: number, right: number): boolean => {
+      if (left === right) return false
+      const a = pieceCircle(left)
+      const b = pieceCircle(right)
+      return a.construction === b.construction
+        && Math.hypot(a.center[0] - b.center[0], a.center[1] - b.center[1]) <= TOL_TOPOLOGY_MERGE
+        && Math.abs(a.radius - b.radius) <= TOL_TOPOLOGY_MERGE
+    }
+    for (const node of nodes) {
+      const pieces: number[] = [
+        ...[...node.arcs].map(id => pieceOfExisting.get(id)).filter((piece): piece is number => piece !== undefined),
+        ...[...node.corners].map(corner => usedIds.length + corner),
+      ]
+      for (let i = 0; i < pieces.length; i++) {
+        for (let j = i + 1; j < pieces.length; j++) {
+          if (sameCircle(pieces[i], pieces[j])) union(pieces[i], pieces[j])
+        }
+      }
+    }
+    const components = new Map<number, string[]>()
+    for (const id of usedIds) {
+      const root = find(pieceOfExisting.get(id)!)
+      const list = components.get(root) ?? []
+      list.push(id)
+      components.set(root, list)
+    }
+    const consumed = new Set<string>()
+    for (const list of components.values()) {
+      if (list.length < 2) continue
+      list.sort((a, b) => (existingOrder.get(a) ?? 0) - (existingOrder.get(b) ?? 0))
+      for (const id of list.slice(1)) consumed.add(id)
+    }
+    return consumed
+  }
+  const consumedArcs = consumedExistingArcIds()
   const auditSkipIds = new Set<string>()
   for (const c of constraints) {
     const midpointTouches = midpointTouchesDeleted(c)
@@ -1036,13 +1223,14 @@ export function planFilletCorners(
         && members.every(id => deletedSides.has(id))
       const circleRef = typeof c.circle === 'string' ? parseRef(c.circle) : null
       const circleKind = circleRef !== null ? byId.get(circleRef.id)?.kind : undefined
+      const touchesMember = planned.some(corner =>
+        members.some(id => corner.a === id || corner.b === id))
       if (allDeleted && circleRef !== null
-        && (circleKind === 'circle' || circleKind === 'arc')) continue
+        && (circleKind === 'circle' || circleKind === 'arc')
+        && !consumedArcs.has(circleRef.id)
+        && touchesMember) continue
     }
-    if (c.kind === 'line_distance'
-      && typeof c.sign === 'number'
-      && typeof c.value === 'number'
-      && lineDistanceParts(feature, entityIds, c) !== null) continue
+    if (c.kind === 'line_distance' && lineDistanceDeletedHandled(c)) continue
     const side = [...deletedSides].sort().find(id => touchesEntity(c, id)) ?? ''
     return {
       code: 'invalid',
@@ -1050,7 +1238,7 @@ export function planFilletCorners(
         + 'remove or re-anchor it first',
     }
   }
-  const trimmedRefusal = auditTrimmedRows(feature, planned, lines, auditSkipIds)
+  const trimmedRefusal = auditTrimmedRows(feature, planned, survivingLines, auditSkipIds)
   if (trimmedRefusal !== null) return { code: 'invalid', reason: trimmedRefusal }
 
   const removeConstraintIds: string[] = []
@@ -1100,13 +1288,26 @@ export function planFilletCorners(
         removeConstraintIds.push(dimension.id)
         continue
       }
-      if (pair !== null) {
-        usedPairs.add([pair.line.id, pair.point.id].sort().join('|'))
+      const pairRedundantWithArc = pair !== null
+        && Math.abs(Math.abs(dimension.value) - 2 * radius) <= TOL_TOPOLOGY_MERGE
+        && entities.some(entity =>
+          entity.kind === 'arc'
+          && constraints.some(c => c.kind === 'tangent'
+            && touchesEntity(c, entity.id) && touchesEntity(c, pair.line.id))
+          && constraints.some(c => c.kind === 'tangent'
+            && touchesEntity(c, entity.id) && touchesEntity(c, pair.point.id)))
+      if (pairRedundantWithArc) {
+        removeConstraintIds.push(dimension.id)
+        continue
+      }
+      const survivingPair = pair
+      if (survivingPair !== null) {
+        usedPairs.add([survivingPair.line.id, survivingPair.point.id].sort().join('|'))
         addConstraints.push({
           kind: 'line_distance',
-          targets: [`entity:${feature.id}:${pair.line.id}`, `vertex:${feature.id}:${pair.point.id}:start`],
+          targets: [`entity:${feature.id}:${survivingPair.line.id}`, `vertex:${feature.id}:${survivingPair.point.id}:start`],
           value: round(Math.abs(dimension.value)),
-          sign: pair.sign,
+          sign: survivingPair.sign,
           ...(dimension.pos !== undefined ? { pos: [dimension.pos[0], dimension.pos[1]] as [number, number] } : {}),
         })
       } else {

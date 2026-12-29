@@ -21,6 +21,7 @@ import type { PartDoc, Mutation, SketchData } from '@/types/cad'
 import { createFakeSolveScheduler, type FakeSolveScheduler } from './fakeSolveScheduler'
 import { sketchAt } from '@/testing/featureAccess'
 import { PartSessionHandle } from '@/session/partSession'
+import { applyAddCenterRect } from '@/utils/yamlMutations'
 
 const baseDoc = (): PartDoc => ({
   version: 1,
@@ -537,6 +538,35 @@ describe('created ids of the sketch copy sugar', () => {
       corners: [{ a: 'r', aVertex: 'end', b: 't', bVertex: 'start' }],
     })
     expect(second).toMatchObject({ ok: true, createdIds: [arcId] })
+  })
+
+  it('fillet_corners does not pair a dropped length with a placement line_distance', () => {
+    const doc = makeDoc(makeSketch('sk1', { entities: [], initial: {}, constraints: [] }))
+    applyAddCenterRect(
+      doc, 'sk1', [0, 0], [10, 5], '@builtin_origin', null,
+      ['b', 'r', 't', 'l', 'c'], true,
+    )
+    const feature = sketchAt(doc)
+    feature.entities!.push({ id: 'q', kind: 'line' })
+    feature.initial!.q = [0, 0, 0, 1]
+    const midpoint = feature.constraints!.find(c => c.kind === 'midpoint')!
+    midpoint.point = '$qstart'
+    feature.constraints!.push({ id: 'len_l', kind: 'length', target: '$l', value: 10 })
+    const { session } = makeSession(doc)
+    const result = session.execute({
+      type: 'fillet_corners', featureId: 'sk1', radius: 5,
+      corners: [
+        { a: 't', aVertex: 'end', b: 'l', bVertex: 'start' },
+        { a: 'l', aVertex: 'end', b: 'b', bVertex: 'start' },
+      ],
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const from = (result.replacedConstraints ?? []).map(pair => pair.from)
+    expect(from).not.toContain('len_l')
+    const after = sketchAt(session.getDoc()!)
+    expect(after.constraints!.some(c =>
+      c.kind === 'line_distance' && c.b === '$qstart' && c.value === 10)).toBe(true)
   })
 
   it('fillet_corners does not pair a dropped length with a same-value radius', () => {

@@ -1278,16 +1278,21 @@ fn side_line_at<'a>(
     line_b: &LineInfo,
     corner: Point,
 ) -> Option<&'a LineInfo> {
-    lines.iter().find(|line| {
-        if line.id == line_a.id || line.id == line_b.id {
-            return false;
-        }
-        if cross(line_a.dir, line.dir).abs() <= PARALLEL_TOL {
-            return false;
-        }
-        let end = [line.params[2], line.params[3]];
-        near(line.start, corner) || near(end, corner)
-    })
+    let perpendicular = |line: &&LineInfo| {
+        line.id != line_a.id
+            && line.id != line_b.id
+            && cross(line_a.dir, line.dir).abs() > PARALLEL_TOL
+    };
+    lines
+        .iter()
+        .find(|line| {
+            if !perpendicular(line) {
+                return false;
+            }
+            let end = [line.params[2], line.params[3]];
+            near(line.start, corner) || near(end, corner)
+        })
+        .or_else(|| lines.iter().find(perpendicular))
 }
 
 fn refuse_trimmed_row(cid: &str, kind: &str, trigger: &(String, String, usize)) -> String {
@@ -1635,6 +1640,11 @@ fn audit_trimmed_rows(
         .iter()
         .flat_map(|corner| corner.remove_constraint_ids.iter().cloned())
         .collect();
+    let surviving_lines: Vec<LineInfo> = lines
+        .iter()
+        .filter(|line| !deleted_sides.contains(&line.id))
+        .cloned()
+        .collect();
     let mut rewrites = RowRewrites { remove_ids, add };
     for c in view.constraint_rows() {
         let cid = constraint_id(c);
@@ -1657,7 +1667,9 @@ fn audit_trimmed_rows(
             continue;
         }
         match kind {
-            "midpoint" => audit_midpoint_row(view, &known, c, &moves, lines, &mut rewrites)?,
+            "midpoint" => {
+                audit_midpoint_row(view, &known, c, &moves, &surviving_lines, &mut rewrites)?
+            }
             "horizontal" | "vertical" => {
                 audit_axis_pair_row(view, &known, c, kind, &moves)?;
             }
@@ -2491,6 +2503,23 @@ pub(crate) fn plan_fillet_corners(
                 push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
                 continue;
             }
+            let pair_redundant_with_arc = (value.abs() - 2.0 * radius).abs() <= TOL_TOPOLOGY_MERGE
+                && pair.as_ref().is_some_and(|(line, point, _)| {
+                    arc_ids.iter().any(|arc_id| {
+                        let tangent_to = |side_id: &str| {
+                            view.constraint_rows().any(|c| {
+                                kind_is(c, "tangent")
+                                    && touches_entity(c, arc_id)
+                                    && touches_entity(c, side_id)
+                            })
+                        };
+                        tangent_to(&line.id) && tangent_to(&point.id)
+                    })
+                });
+            if pair_redundant_with_arc {
+                push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                continue;
+            }
             if let Some((line, point, sign)) = pair {
                 used_pairs.insert(pair_key(&line.id, &point.id));
                 support_constraints.push(FilletConstraint {
@@ -2540,6 +2569,20 @@ pub(crate) fn plan_fillet_corners(
             }
         }
     }
+    let has_perpendicular_length = |pair_dir: Point| -> bool {
+        surviving_line_ids.iter().any(|side_id| {
+            let Some(side) = line_by_id(side_id) else {
+                return false;
+            };
+            dot(side.dir, pair_dir).abs() <= PARALLEL_TOL
+                && view.constraint_rows().any(|row| {
+                    kind_is(row, "length")
+                        && row.contains_key("value")
+                        && row.get("driven") != Some(&Value::Bool(true))
+                        && touches_entity(row, side_id)
+                })
+        })
+    };
     let mut broken_equal_ids = BTreeSet::new();
     let mut redundant_equal_ids = BTreeSet::new();
     let mut redundant_parallel_pairs: BTreeSet<(String, String)> = BTreeSet::new();
@@ -2585,7 +2628,11 @@ pub(crate) fn plan_fillet_corners(
         if shared_tangent || slender_pair {
             redundant_equal_ids.insert(constraint_id(c));
             if shared_tangent_count == 1 {
-                redundant_parallel_pairs.insert(pair_key_tuple(&left_id, &right_id));
+                let perpendicular_length =
+                    line_by_id(&left_id).is_some_and(|line| has_perpendicular_length(line.dir));
+                if !perpendicular_length {
+                    redundant_parallel_pairs.insert(pair_key_tuple(&left_id, &right_id));
+                }
             }
         }
     }
@@ -2674,7 +2721,30 @@ pub(crate) fn plan_fillet_corners(
         .map(|line| (line.id.clone(), line.dir))
         .collect();
     infer_equal_length_directions(&mut graph, &surviving_equal_pairs, &adjacency, &line_dirs);
-    for (left_id, right_id) in &redundant_parallel_pairs {
+    let mut shared_tangent_pairs: BTreeSet<(String, String)> = BTreeSet::new();
+    for (left_id, left_arcs) in &line_arc_tangents {
+        for (right_id, right_arcs) in &line_arc_tangents {
+            if left_id >= right_id {
+                continue;
+            }
+            let shared = left_arcs
+                .iter()
+                .filter(|arc| right_arcs.contains(arc))
+                .count();
+            if shared == 1
+                && line_by_id(left_id)
+                    .zip(line_by_id(right_id))
+                    .is_some_and(|(left, right)| cross(left.dir, right.dir).abs() <= PARALLEL_TOL)
+                && !has_perpendicular_length(line_by_id(left_id).expect("checked").dir)
+            {
+                shared_tangent_pairs.insert(pair_key_tuple(left_id, right_id));
+            }
+        }
+    }
+    for (left_id, right_id) in redundant_parallel_pairs
+        .iter()
+        .chain(shared_tangent_pairs.iter())
+    {
         if graph.related(left_id, right_id) {
             continue;
         }

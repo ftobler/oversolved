@@ -1491,6 +1491,79 @@ fn a_fillet_refuses_a_driving_dock_that_names_a_deleted_side() {
     assert!(reason.contains("dock"), "{reason}");
 }
 
+fn short_middle_line_doc(extra: Value) -> Value {
+    sketch(
+        json!([
+            { "id": "a", "kind": "line" },
+            { "id": "b", "kind": "line" },
+            { "id": "c", "kind": "line" },
+            { "id": "k", "kind": "circle" },
+        ]),
+        json!({
+            "a": [0, -5, 0, 0], "b": [0, 0, 2, 0], "c": [2, 0, 2, 5],
+            "k": [0, 0, 1],
+        }),
+        json!([
+            { "id": "j1", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            { "id": "j2", "kind": "coincident", "a": "$bend", "b": "$cstart" },
+            extra,
+        ]),
+    )
+}
+
+fn fillet_short_middle_line(doc: &mut Value) -> Value {
+    apply(
+        doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 1,
+            "corners": [
+                { "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" },
+                { "a": "b", "aVertex": "end", "b": "c", "bVertex": "start" },
+            ],
+        }),
+    )
+}
+
+#[test]
+fn a_fillet_drops_a_driving_angle_on_a_deleted_side() {
+    let mut doc = short_middle_line_doc(
+        json!({ "id": "ang", "kind": "angle", "a": "$a", "b": "$b", "value": 90 }),
+    );
+    let report = fillet_short_middle_line(&mut doc);
+    assert_eq!(report, json!({ "warnings": [] }));
+    assert!(!feature(&doc)["constraints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["id"] == "ang"));
+}
+
+#[test]
+fn a_fillet_refuses_driving_concentric_and_drops_a_driven_deleted_side_row() {
+    let mut driving =
+        short_middle_line_doc(json!({ "id": "conc", "kind": "concentric", "a": "$b", "b": "$k" }));
+    let before = driving.clone();
+    let report = fillet_short_middle_line(&mut driving);
+    assert_eq!(driving, before);
+    let reason = report["refused"].as_str().unwrap();
+    assert!(reason.contains("\"conc\""), "{reason}");
+    assert!(reason.contains("concentric"), "{reason}");
+
+    let mut driven = short_middle_line_doc(
+        json!({ "id": "dd", "kind": "line_distance", "a": "$b", "b": "$aend", "value": 1, "sign": 1, "driven": true }),
+    );
+    if let Some(constraints) = driven["features"][0]["constraints"].as_array_mut() {
+        constraints.push(
+            json!({ "id": "cd", "kind": "concentric", "a": "$b", "b": "$k", "driven": true }),
+        );
+    }
+    let report = fillet_short_middle_line(&mut driven);
+    assert_eq!(report, json!({ "warnings": [] }));
+    let constraints = feature(&driven)["constraints"].as_array().unwrap();
+    assert!(!constraints.iter().any(|row| row["id"] == "dd"));
+    assert!(!constraints.iter().any(|row| row["id"] == "cd"));
+}
+
 #[test]
 fn a_missing_sketch_warns_and_writes_nothing() {
     let mut doc = json!({ "features": [] });

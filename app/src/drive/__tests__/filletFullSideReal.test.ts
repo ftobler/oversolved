@@ -6,6 +6,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import type { FilletCorner, PartDoc, SketchFeature } from '@/types/cad'
+import { isVertexPointKey } from '@/types/vertexKeys'
 import { applyAddCenterRect, applyAddNgon, applyAddRect, applyFilletCorners } from '@/utils/yamlMutations'
 import { setSketchSolver, setSketchTopology, solveSketch } from '@/kernel/features/sketch'
 import { initGlobalRepo } from '@/kernel/query'
@@ -78,6 +79,32 @@ const superfluousIds = (out: ReturnType<typeof solve>): string[] =>
   Object.entries(out.constraints ?? {})
     .filter(([, verdict]) => verdict.superfluous === true)
     .map(([id]) => id)
+
+function danglingConstraintIds(doc: PartDoc): string[] {
+  const feature = featureOf(doc)
+  const ids = (feature.entities ?? []).map(entity => entity.id)
+  const known = new Set(ids)
+  const ordered = [...ids].sort((left, right) => right.length - left.length)
+  const dangling: string[] = []
+  for (const constraint of feature.constraints ?? []) {
+    const refs: unknown[] = [
+      constraint.target, constraint.a, constraint.b, constraint.line,
+      constraint.arc, constraint.point, constraint.point_a, constraint.point_b,
+      constraint.circle,
+      ...(Array.isArray(constraint.refs) ? constraint.refs : []),
+    ]
+    const bad = refs.some(ref => {
+      if (typeof ref !== 'string' || ref.startsWith('@')) return false
+      if (!ref.startsWith('$')) return false
+      const bare = ref.slice(1)
+      if (known.has(bare)) return false
+      return !ordered.some(id =>
+        bare.startsWith(id) && isVertexPointKey(bare.slice(id.length)))
+    })
+    if (bad) dangling.push(constraint.id)
+  }
+  return dangling
+}
 
 describe.skipIf(!solveBytes)('fillet_corners using a whole side up', () => {
   beforeAll(() => {
@@ -321,6 +348,50 @@ describe.skipIf(!solveBytes)('fillet_corners using a whole side up', () => {
       expect(out.status).toBe('fully_constrained')
       expect(out.dof).toBe(0)
       expect(superfluousIds(out)).toEqual([])
+    }
+  })
+
+  it('rounds the left pair of a centred wide rectangle with no dangling row', () => {
+    const tl = allCorners[2]
+    const bl = allCorners[3]
+    for (const schedule of [[[tl, bl]], [[tl], [bl]]]) {
+      const doc = centeredRect(20, 10)
+      for (const step of schedule) {
+        applyFilletCorners(doc, 'sk', 5, step)
+        const out = solve(doc)
+        expect(out.status, JSON.stringify(step)).toBe('fully_constrained')
+        expect(superfluousIds(out), JSON.stringify(step)).toEqual([])
+        expect(danglingConstraintIds(doc), JSON.stringify(step)).toEqual([])
+      }
+      const feature = featureOf(doc)
+      const lines = (feature.entities ?? []).filter(e => e.kind === 'line')
+      expect(lines).toHaveLength(3)
+      const arcs = (feature.entities ?? []).filter(e => e.kind === 'arc')
+      expect(arcs).toHaveLength(1)
+      const params = feature.initial![arcs[0].id]
+      expect(params[0]).toBeCloseTo(-5, 6)
+      expect(params[1]).toBeCloseTo(0, 6)
+      expect(params[2]).toBeCloseTo(5, 6)
+    }
+  })
+
+  it('rounds the left corners first and finishes as a fully constrained slot', () => {
+    const [br, tr, tl, bl] = allCorners
+    const schedules: FilletCorner[][][] = [
+      [[tl, bl], [tr, br]],
+      [[tl], [bl], [tr, br]],
+      [[tl], [bl], [tr], [br]],
+    ]
+    for (const schedule of schedules) {
+      const doc = centeredRect(20, 10)
+      for (const step of schedule) {
+        applyFilletCorners(doc, 'sk', 5, step)
+        const out = solve(doc)
+        expect(out.status, JSON.stringify(step)).toBe('fully_constrained')
+        expect(out.dof, JSON.stringify(step)).toBe(0)
+        expect(superfluousIds(out), JSON.stringify(step)).toEqual([])
+        expect(danglingConstraintIds(doc), JSON.stringify(step)).toEqual([])
+      }
     }
   })
 

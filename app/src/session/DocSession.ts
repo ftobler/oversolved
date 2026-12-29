@@ -1,5 +1,6 @@
 import { stringify as stringifyYaml } from 'yaml'
-import type { PartDoc, Mutation, PartFeature, SketchData } from '@/types/cad'
+import type { PartDoc, Mutation, PartConstraint, PartFeature, SketchData, SketchFeature } from '@/types/cad'
+import { isVertexPointKey } from '@/types/vertexKeys'
 import { mutationHandlers } from '@/hooks/mutationDispatch'
 import type { MutationContext } from '@/hooks/mutationDispatch'
 import {
@@ -11,7 +12,7 @@ import { describeMutation } from '@/utils/core/mutationDescriptions'
 import type { EmptyProjectionPolicy } from '@/utils/yamlMutations/emptyProjections'
 import { pruneSolveResults } from '@/utils/yamlMutations/solveResults'
 import { threePointArcVertexKeys } from '@/utils/yamlMutations/sketchSugar'
-import { getIdSource } from '@/utils/yamlMutations'
+import { getIdSource, planFilletCorners } from '@/utils/yamlMutations'
 import { warn, MutationRefusal } from '@/utils/yamlMutations/helpers'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import { isDimensionKind } from '@/registry/constraintRegistry'
@@ -393,7 +394,53 @@ function createdGroupId(before: PartDoc, after: PartDoc): string | undefined {
  * reply names both ids because the old one is gone from the document and the
  * caller may need to carry a label or a selection across the step.
  */
-function replacedDimensions(before: PartDoc, after: PartDoc): Array<{ from: string; to: string }> | undefined {
+function constraintRefKeys(
+  _featureId: string,
+  entities: readonly { id: string; kind: string }[],
+): { kinds: Map<string, string>; ids: string[] } {
+  return {
+    kinds: new Map(entities.map(entity => [entity.id, entity.kind])),
+    ids: entities.map(entity => entity.id).sort((left, right) => right.length - left.length),
+  }
+}
+
+function normalizeConstraintRef(
+  ref: unknown,
+  featureId: string,
+  entities: readonly { id: string; kind: string }[],
+): { id: string; key?: string } | null {
+  if (typeof ref !== 'string' || ref.length === 0) return null
+  const { kinds, ids } = constraintRefKeys(featureId, entities)
+  if (ref.startsWith('$')) {
+    const bare = ref.slice(1)
+    if (kinds.has(bare)) return { id: bare }
+    for (const id of ids) {
+      if (!bare.startsWith(id)) continue
+      const key = bare.slice(id.length)
+      if (isVertexPointKey(key)) return { id, key }
+    }
+    return null
+  }
+  if (ref.startsWith('entity:')) {
+    const parts = ref.split(':')
+    const id = parts.slice(2).join(':')
+    return id.length > 0 ? { id } : null
+  }
+  if (ref.startsWith('vertex:')) {
+    const parts = ref.split(':')
+    const id = parts[2]
+    if (id === undefined || id.length === 0) return null
+    return { id, key: parts[3] }
+  }
+  if (ref.startsWith('@')) return null
+  return kinds.has(ref) ? { id: ref } : null
+}
+
+function replacedDimensions(
+  before: PartDoc,
+  after: PartDoc,
+  mutations: readonly Mutation[],
+): Array<{ from: string; to: string }> | undefined {
   const pairs: Array<{ from: string; to: string }> = []
   for (const feature of after.features ?? []) {
     if (feature.kind !== 'sketch') continue
@@ -409,43 +456,88 @@ function replacedDimensions(before: PartDoc, after: PartDoc): Array<{ from: stri
     const added = afterConstraints.filter(
       c => isDimensionKind(c.kind) && typeof c.value === 'number' && !beforeIds.has(c.id),
     )
-    const entityKinds = new Map((feature.entities ?? []).map(entity => [entity.id, entity.kind]))
-    const wholeLineRef = (ref: unknown): boolean =>
-      typeof ref === 'string' && ref.startsWith('$')
-      && entityKinds.get(ref.slice(1)) === 'line'
-    const lineEndpointRef = (ref: unknown): boolean => {
-      if (typeof ref !== 'string' || !ref.startsWith('$')) return false
-      const bare = ref.slice(1)
-      const lineIds = [...entityKinds]
-        .filter(([, kind]) => kind === 'line')
-        .map(([id]) => id)
-        .sort((left, right) => right.length - left.length)
-      return lineIds.some(id => {
-        if (!bare.startsWith(id)) return false
-        const key = bare.slice(id.length)
-        return key === 'start' || key === 'end'
-      })
+    const entities = feature.entities ?? []
+    const kinds = new Map(entities.map(entity => [entity.id, entity.kind]))
+    const wholeLineRef = (ref: unknown): boolean => {
+      const normalized = normalizeConstraintRef(ref, feature.id, entities)
+      return normalized !== null && normalized.key === undefined
+        && kinds.get(normalized.id) === 'line'
     }
-    const overallLineDistance = (c: (typeof added)[number]): boolean =>
+    const lineEndpointRef = (ref: unknown): boolean => {
+      const normalized = normalizeConstraintRef(ref, feature.id, entities)
+      return normalized !== null && (normalized.key === 'start' || normalized.key === 'end')
+        && kinds.get(normalized.id) === 'line'
+    }
+    const overallLineDistance = (c: PartConstraint): boolean =>
       c.kind === 'line_distance' && typeof c.value === 'number'
       && ((wholeLineRef(c.a) && lineEndpointRef(c.b))
         || (wholeLineRef(c.b) && lineEndpointRef(c.a)))
+    const mutation = mutations.length === 1 && mutations[0].type === 'fillet_corners'
+      && mutations[0].featureId === feature.id ? mutations[0] : undefined
+    let plannedAdds: Array<{
+      kind: string
+      targets: string[]
+      value?: number
+      afterIndex?: number
+    }> | null = null
+    if (mutation !== undefined) {
+      const plan = planFilletCorners(beforeFeature as SketchFeature, mutation.radius, mutation.corners)
+      if ('corners' in plan) {
+        plannedAdds = plan.addConstraints.map(entry => ({ ...entry }))
+        for (const planned of plannedAdds) {
+          planned.afterIndex = added.findIndex((candidate, index) => {
+            if (plannedAdds!.some(other => other.afterIndex === index)) return false
+            if (candidate.kind !== planned.kind) return false
+            if (typeof candidate.value !== 'number' || typeof planned.value !== 'number') return false
+            if (Math.abs(candidate.value - planned.value) > 1e-9) return false
+            if (planned.kind === 'length') {
+              const expected = normalizeConstraintRef(
+                planned.targets[0], feature.id, entities)
+              const actual = normalizeConstraintRef(candidate.target, feature.id, entities)
+              return expected !== null && actual !== null && expected.id === actual.id
+            }
+            if (planned.kind === 'line_distance') {
+              const line = normalizeConstraintRef(planned.targets[0], feature.id, entities)
+              const point = normalizeConstraintRef(planned.targets[1], feature.id, entities)
+              const a = normalizeConstraintRef(candidate.a, feature.id, entities)
+              const b = normalizeConstraintRef(candidate.b, feature.id, entities)
+              return line !== null && point !== null && a !== null && b !== null
+                && a.id === line.id && a.key === undefined
+                && b.id === point.id && b.key === point.key
+            }
+            return false
+          })
+        }
+      }
+    }
     const used = new Set<number>()
     for (const old of removed) {
-      // The straight-run rewrite keeps the kind and the target side, changing
-      // only the value; the overall-size rewrite moves the value onto a
-      // line-to-endpoint line_distance. A deleted side's dimension with
-      // neither replacement goes, and a radius that happens to share the value
-      // is not a replacement.
-      const oldTarget = old.target
-      let index = oldTarget === undefined
-        ? -1
-        : added.findIndex((c, i) =>
-            !used.has(i) && c.kind === 'length' && c.target === oldTarget)
-      if (index < 0) {
-        index = added.findIndex((c, i) =>
-          !used.has(i) && overallLineDistance(c)
-          && Math.abs((c.value as number) - (old.value as number)) < 1e-9)
+      const oldNormalized = normalizeConstraintRef(old.target, feature.id, entities)
+      let index = -1
+      if (plannedAdds !== null) {
+        const candidates = plannedAdds.filter(entry => {
+          if (entry.afterIndex === undefined || used.has(entry.afterIndex)) return false
+          if (entry.kind === 'length') {
+            const target = normalizeConstraintRef(entry.targets[0], feature.id, entities)
+            return oldNormalized !== null && target !== null && target.id === oldNormalized.id
+          }
+          return entry.kind === 'line_distance' && typeof entry.value === 'number'
+            && Math.abs(entry.value - Math.abs(old.value as number)) < 1e-9
+        })
+        if (candidates[0]?.afterIndex !== undefined) index = candidates[0].afterIndex
+      } else {
+        if (oldNormalized !== null) {
+          index = added.findIndex((c, i) => {
+            if (used.has(i) || c.kind !== 'length') return false
+            const target = normalizeConstraintRef(c.target, feature.id, entities)
+            return target !== null && target.id === oldNormalized.id
+          })
+        }
+        if (index < 0) {
+          index = added.findIndex((c, i) =>
+            !used.has(i) && overallLineDistance(c)
+            && Math.abs((c.value as number) - (old.value as number)) < 1e-9)
+        }
       }
       if (index < 0) continue
       used.add(index)
@@ -995,7 +1087,12 @@ export class DocSession {
       && replyCreated !== null && replyCreated.length > 0
       ? replyCreated
       : ids
-    return withGroup(okResult(filletIds, entityIds.length - ids.length, undefined, replacedDimensions(before, after)))
+    return withGroup(okResult(
+      filletIds,
+      entityIds.length - ids.length,
+      undefined,
+      replacedDimensions(before, after, mutations),
+    ))
   }
 
   private solveAfterMutation(
