@@ -21,6 +21,7 @@ import {
   surfaceEntityIds,
   unbuildableAreaReasons,
   loopDiagReasons,
+  openJointHint,
   profileAreaReport,
   type PlaneLike,
   type ProfileLoopDiag,
@@ -447,6 +448,42 @@ describe('profileAreaReport', () => {
       [],
     )
     expect(report.reasons).toEqual(['joint too wide'])
+  })
+})
+
+describe('openJointHint', () => {
+  const sketch = {
+    id: 'sk',
+    entities: [{ id: 'ln', kind: 'line' }, { id: 'arc', kind: 'arc' }],
+  }
+
+  it('names the curves at an unclear area when the outline has no open ends', () => {
+    const square = [
+      { start: [0, 0], end: [1, 0] },
+      { start: [1, 0], end: [1, 1] },
+      { start: [1, 1], end: [0, 1] },
+      { start: [0, 1], end: [0, 0] },
+    ]
+    const hint = openJointHint(
+      square,
+      [],
+      [{ entities: ['ln', 'arc'], at: [1.25, 2.5] }],
+      sketch,
+    )
+    expect(hint).toBe(
+      'line 1 and arc 1 run too close together near (1.25, 2.5) to tell which area lies between them',
+    )
+  })
+
+  it('never prints a raw id when the sketch cannot name an entity', () => {
+    const hint = openJointHint(
+      [],
+      [],
+      [{ entities: ['unknown-id', 'ln'], at: [0, 0] }],
+      sketch,
+    )
+    expect(hint).toContain('a curve and line 1')
+    expect(hint).not.toContain('unknown-id')
   })
 })
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { decorateTopology, stampAreaBuildability } from "../topologyDecorate"
+import { decorateTopology, solveTopology, stampAreaBuildability } from "../topologyDecorate"
 import topologyFixture from "../occ/__fixtures__/topology.json"
 
 // A unit square traced CCW out of four line edges, centroid at (cx, cy).
@@ -117,6 +117,25 @@ describe("decorateTopology", () => {
 
     // the attached tokens are folded back into the surface query
     for (const tok of upper) expect(out.surfaces[0].query as string).toContain(tok)
+  })
+})
+
+describe("solveTopology carried failure details", () => {
+  const bytesOf = (payload: Record<string, unknown>) => (): Uint8Array =>
+    new TextEncoder().encode(JSON.stringify({
+      intersection_points: {},
+      vertices: {},
+      edges: [],
+      surfaces: [],
+      ...payload,
+    }))
+
+  it("carries unclear areas only when there are any", () => {
+    const plain = solveTopology({}, "sk", bytesOf({}))
+    expect(plain).not.toHaveProperty("unclear_areas")
+    const unclear = [{ entities: ["ln", "arc"], at: [1, 2] }]
+    const out = solveTopology({}, "sk", bytesOf({ unclear_areas: unclear }))
+    expect(out.unclear_areas).toEqual(unclear)
   })
 })
 

@@ -504,10 +504,13 @@ export function solveExtrude(
     )
     areaTotal += report.total
     areaBuilt += report.built
-    if (report.total === 0) {
+    const unclear = (topo.unclear_areas as Dict[]) ?? []
+    if (report.total === 0 || unclear.length > 0) {
       const hint = openJointHint(
         (topo.edges as Dict[]) ?? [],
         (topo.unmet_contacts as Dict[]) ?? [],
+        unclear,
+        featuresById[resolved.sketchId],
       )
       if (hint !== null && !unbuildableReasons.includes(hint)) unbuildableReasons.push(hint)
     }
