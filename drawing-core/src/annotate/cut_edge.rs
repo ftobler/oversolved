@@ -21,6 +21,7 @@ use super::anchor::{
 };
 use super::leader::nearest_on_curve;
 use super::model::{lift_at, line3_between, Circle3, Depth3, Model3};
+use super::tool::POINT_REACH_MM;
 
 /// Curves nearer to level than this, in sheet millimetres, are level: the tie
 /// rule of an outline's extreme.
@@ -28,10 +29,6 @@ const LEVEL_MM: f64 = 1e-6;
 
 /// Two lines this close, in sheet millimetres, are drawn on one place.
 const SAME_PLACE_MM: f64 = 1e-4;
-
-/// How far a click may be from a curve's end or middle and still name it, as on
-/// a normal edge.
-const POINT_REACH_MM: f64 = 2.0;
 
 /// One cut curve of a face.
 #[derive(Clone, Copy, Debug)]
@@ -46,7 +43,8 @@ struct CutPiece<'a> {
 #[derive(Clone, Copy, Debug)]
 struct CutEnd {
     at: [f64; 2],
-    /// Where the border of a local cut stops the curve, not the part.
+    /// Where the border of a local cut or an end of the section stops the
+    /// curve, not the part.
     on_border: bool,
 }
 
@@ -110,7 +108,8 @@ fn cut_pieces<'a>(
 }
 
 /// The ends of one curve of a region's loop. The curves next to it say which end
-/// lies on the border of a local cut: a piece of border has no source face.
+/// lies on the border of a local cut or at an end of the section: a piece of that
+/// border has no source face.
 fn ends_in(loop_: &RegionLoop, index: usize) -> Option<[CutEnd; 2]> {
     let own = curve_ends(&loop_.curves[index].curve)?;
     let count = loop_.curves.len();
@@ -137,11 +136,15 @@ fn ends_in(loop_: &RegionLoop, index: usize) -> Option<[CutEnd; 2]> {
     Some([end(0), end(1)])
 }
 
-/// A curve's two ends as [`CutPoint`] names them, or None when it is closed. The
-/// direction that parts left from right leans well off the ones parts are made
-/// of, upright and 45 degrees included, so no rounding can swap two ends.
+/// A curve's two ends as [`CutPoint`] names them, or None when it is closed.
+///
+/// Some direction has to part left from right, and an edge that lies square to
+/// it could have its ends swapped by rounding. This one is the golden ratio's
+/// (3 - sqrt 5) / 2: no other number is as far from every simple fraction, so no
+/// slope a part is drawn with lies square to it. An upright edge is far from it
+/// too, so a wall may lean a little either way and keep its lower end first.
 fn curve_ends(curve: &Curve2d) -> Option<[[f64; 2]; 2]> {
-    const STEEP: f64 = 0.4;
+    const STEEP: f64 = 0.381_966_011_250_105;
     let [a, b] = match curve {
         Curve2d::Line { p0, p1 } => [*p0, *p1],
         Curve2d::Arc {
@@ -363,6 +366,10 @@ pub(crate) fn section_edge(
     };
     let point = match role.at {
         None => whole_point(piece.curve, role.extreme),
+        Some(CutPoint::Center) => match piece.curve {
+            Curve2d::Arc { center, .. } => *center,
+            _ => return AnchorAnswer::unresolved("its cut edge is no longer round"),
+        },
         Some(at) => match piece.points().iter().find(|(name, _)| *name == at) {
             Some((_, point)) => *point,
             None if piece.ends.is_none() => {
@@ -374,14 +381,13 @@ pub(crate) fn section_edge(
     AnchorAnswer::resolved(piece_geometry(projection, frame, piece, point))
 }
 
-/// The point a whole cut curve stands on: the centre of a round, as for a round
-/// edge, and else its middle or the end on the side that names it.
+/// The point a whole cut curve stands on when the role does not say: the one on
+/// the side that names it, or its middle or centre.
 fn whole_point(curve: &Curve2d, extreme: Option<Extreme>) -> [f64; 2] {
     match (curve, extreme) {
-        (Curve2d::Arc { center, .. }, _) => *center,
         (_, Some(extreme)) => curve_extreme(curve, extreme),
         (Curve2d::Line { p0, p1 }, None) => midpoint(*p0, *p1),
-        (Curve2d::Ellipse { center, .. }, None) => *center,
+        (Curve2d::Arc { center, .. } | Curve2d::Ellipse { center, .. }, None) => *center,
         (Curve2d::Polyline { points }, None) => points.first().copied().unwrap_or([0.0, 0.0]),
     }
 }
@@ -438,8 +444,9 @@ fn piece_geometry(
         model: Model3 {
             point: lift(point),
             line: line.and(span3).and_then(|[p0, p1]| line3_between(p0, p1)),
-            // What the border of a local cut left of an edge is drawn with two
-            // ends, but its length is no size of the part.
+            // What the border of a local cut or an end of the section left of
+            // an edge is drawn with two ends, but its length is no size of the
+            // part.
             span: span3.filter(|_| !piece.trimmed()),
             circle: circle.map(|circle| Circle3 {
                 centre: lift(circle.centre),
@@ -456,7 +463,7 @@ fn piece_geometry(
 type Clicked = (Anchor, Option<AnchorGeometry>);
 
 /// The cut edge of a face nearest to a click, or the end or middle of it within
-/// reach. A round has a centre and a size instead, like a round edge.
+/// reach. A round has a size instead and stands on its centre, like a round edge.
 pub(super) fn clicked(
     placement: &Placement,
     projection: &Projection,
@@ -469,14 +476,17 @@ pub(super) fn clicked(
     let nearest = (0..pieces.len())
         .min_by(|a, b| pieces[*a].distance(at).total_cmp(&pieces[*b].distance(at)))?;
     let piece = &pieces[nearest];
-    let point = piece
-        .points()
-        .into_iter()
-        .filter(|_| !matches!(piece.curve, Curve2d::Arc { .. }))
-        .map(|(name, point)| (name, distance(point, at) * placement.scale))
-        .filter(|(_, away)| *away <= POINT_REACH_MM)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(name, _)| name);
+    let point = if matches!(piece.curve, Curve2d::Arc { .. }) {
+        Some(CutPoint::Center)
+    } else {
+        piece
+            .points()
+            .into_iter()
+            .map(|(name, point)| (name, distance(point, at) * placement.scale))
+            .filter(|(_, away)| *away <= POINT_REACH_MM)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(name, _)| name)
+    };
     let role = SectionEdgeRole {
         at: point,
         ..name_of(&pieces, nearest, placement.scale)
@@ -503,8 +513,13 @@ pub(super) fn clicked(
 /// The straight cut edge a click on a line of the part means, when that line
 /// runs behind it on the same place. A straight wall draws its far edge exactly
 /// over its cut edge, and the far edge can be longer: it goes on where the cut
-/// one ends. So the cut edge, which is in front, answers for its own ends and
-/// its own length. Where both would say the same the line keeps its anchor.
+/// one ends.
+///
+/// An end or middle within reach goes before a whole line, and the nearer of two
+/// goes first, whichever line it is on. The cut edge, which is in front, has the
+/// rest: two points equally near, and its length against that of the line. Where
+/// both name one place, or have the same ends, the line keeps its anchor, which
+/// no change of the cut can take away.
 pub(super) fn in_front_of(
     pick: &PickTarget,
     behind: &Clicked,
@@ -553,22 +568,27 @@ pub(super) fn in_front_of(
     )?;
     let geometry = front.1.as_ref()?;
     let same = |a: [f64; 2], b: [f64; 2]| distance(a, b) <= close;
-    let is_point = behind_anchor.role.names_point();
-    let keeps = if front.0.role.names_point() {
-        // Its end is within reach from beyond it too.
-        is_point && same(geometry.point, behind.point)
-    } else {
-        // One the border trims has no length to answer with.
-        let trimmed = geometry.model.span.is_none();
-        let same_ends = behind
-            .span
-            .zip(geometry.span)
-            .is_some_and(|([a, b], [c, d])| {
-                (same(a, c) && same(b, d)) || (same(a, d) && same(b, c))
-            });
-        away > close || trimmed || (!is_point && same_ends)
+    let points = [&behind_anchor.role, &front.0.role].map(AnchorRole::names_point);
+    let wins = match points {
+        [true, true] => {
+            !same(geometry.point, behind.point)
+                && distance(geometry.point, at) <= distance(behind.point, at) + close
+        }
+        [true, false] => false,
+        [false, true] => true,
+        [false, false] => {
+            // One the cut stops short has no length to answer with.
+            let has_length = geometry.model.span.is_some();
+            let same_ends = behind
+                .span
+                .zip(geometry.span)
+                .is_some_and(|([a, b], [c, d])| {
+                    (same(a, c) && same(b, d)) || (same(a, d) && same(b, c))
+                });
+            away <= close && has_length && !same_ends
+        }
     };
-    (!keeps).then_some(front)
+    wins.then_some(front)
 }
 
 fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {

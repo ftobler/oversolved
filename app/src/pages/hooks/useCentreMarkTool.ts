@@ -74,7 +74,9 @@ export function useCentreMarkTool(options: CentreMarkToolOptions): CentreMarkToo
       setAnchorHover(null)
       return
     }
-    setAnchorHover({ pick, result })
+    // A cut edge that answers for this line has a point of its own, but the mark
+    // goes on the line itself.
+    setAnchorHover({ pick, result: result.pick === undefined ? result : { ...result, point: undefined } })
   }, [session])
 
   const onAnchorPick = useCallback((pick: string | null, at: [number, number], options?: DrawingSnapOptions) => {

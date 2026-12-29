@@ -93,8 +93,8 @@ pub struct AnchorGeometry {
     /// counter-clockwise sweep end. Absent for a full circle.
     pub arc_span: Option<(f64, f64)>,
     /// A line's drawn ends. With a model span they are also a one-anchor
-    /// extent; a centre line and a cut edge that the border of a local cut
-    /// trims have only these.
+    /// extent; a centre line and a cut edge that the border of a local cut or
+    /// an end of the section stops have only these.
     pub span: Option<[[f64; 2]; 2]>,
     /// A circle or arc's 3D axis, kept even when off face on so the derive
     /// can name the face-on requirement.

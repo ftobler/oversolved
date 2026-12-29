@@ -13,6 +13,7 @@ import type {
   DrawingGrabPoint,
   DrawingGrabShapes,
 } from '@/drawing/engine'
+import { anchorHoverOf } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 import { cutEdgeRole, cutPointOf, dimensionPickOf, sameAnchor, sideTakes } from '@/drawing/dimensionPlacement'
 import { holdAngle } from '@/drawing/holdAngle'
@@ -134,7 +135,7 @@ export function useDimensionEndDrag(options: DimensionEndDragOptions): Dimension
         land(drag, result.anchor)
       }
     }
-    setAnchorHover(drag.txn === null ? null : { pick, result })
+    setAnchorHover(drag.txn === null ? null : anchorHoverOf(pick, result))
   }, [session, seedAnchors, springBack, land])
 
   const onDragEnd = useCallback((moved: boolean) => {

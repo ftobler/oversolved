@@ -278,7 +278,7 @@ export type ThreadPart = "major" | "major_b" | "end";
  * it was made. A curve that a local cut or an end of the section stops short has
  * no point there, and no middle.
  */
-export type CutPoint = "start" | "end" | "mid";
+export type CutPoint = "start" | "end" | "mid" | "center";
 
 /**
  * Which cut curve of a face a section edge anchor means, and which point of it.
@@ -297,7 +297,9 @@ extreme?: Extreme,
  */
 rank?: number, 
 /**
- * One point of the curve instead of the whole of it.
+ * One point of the curve instead of the whole of it, or `center` for a
+ * whole round measured from its centre. A round that `extreme` names without
+ * this is measured from its point on that side.
  */
 at?: CutPoint, };
 

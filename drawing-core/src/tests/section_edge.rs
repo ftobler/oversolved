@@ -248,7 +248,7 @@ fn a_cut_round_answers_as_a_circle_or_an_arc_with_its_centre() {
         // On an end of the arc: a round has no ends to pick, only its size.
         let at = [16.0, 10.0];
         let hit = answer(&projection, &pick(&projection, BORE), at);
-        assert_eq!(hit.anchor.role, cut(None, None, None));
+        assert_eq!(hit.anchor.role, cut(None, None, Some(CutPoint::Center)));
         let geometry = hit.geometry.expect("a place");
         assert_eq!(geometry.class.as_str(), shape);
         assert_eq!(geometry.circle.expect("a round").radius, 6.0);
@@ -267,10 +267,8 @@ fn a_cut_round_answers_as_a_circle_or_an_arc_with_its_centre() {
     }
 }
 
-/// Two rounds of one face, as a bore cut along its seam leaves them: the side
-/// says which, and either way the round stands on its centre.
-#[test]
-fn a_round_named_by_a_side_still_stands_on_its_centre() {
+/// Two rounds of one face side by side.
+fn two_rounds() -> Projection {
     let round = |x: f64| RegionCurve {
         curve: Curve2d::Arc {
             center: [x, 10.0],
@@ -280,12 +278,48 @@ fn a_round_named_by_a_side_still_stands_on_its_centre() {
         },
         face: Some(BORE),
     };
-    let projection = cut_into(vec![vec![round(5.0)], vec![round(25.0)]]);
+    cut_into(vec![vec![round(5.0)], vec![round(25.0)]])
+}
+
+fn between_rounds(at: Option<CutPoint>) -> Option<f64> {
+    let projection = two_rounds();
+    let across = def(
+        DimKind::Aligned,
+        on(&projection, BORE, cut(Some(Extreme::XMin), None, at)),
+        Some(on(&projection, BORE, cut(Some(Extreme::XMax), None, at))),
+    );
+    measure(&projection, &placement(&projection), &across).value
+}
+
+#[test]
+fn a_clicked_round_stores_that_it_stands_on_its_centre() {
+    let projection = two_rounds();
     for (x, side) in [(5.0, Extreme::XMin), (25.0, Extreme::XMax)] {
         let (role, point) = clicked(&projection, BORE, [x, 14.0]);
-        assert_eq!(role, cut(Some(side), None, None));
+        assert_eq!(role, cut(Some(side), None, Some(CutPoint::Center)));
         near(point.expect("a place"), [x, 10.0]);
     }
+    assert_eq!(between_rounds(Some(CutPoint::Center)), Some(20.0));
+}
+
+/// A stored value must not change on its own: before `at` there was only the
+/// point on the side that names the round.
+#[test]
+fn a_round_stored_with_only_a_side_keeps_its_value() {
+    assert_eq!(between_rounds(None), Some(28.0));
+}
+
+#[test]
+fn a_centre_on_a_straight_cut_edge_is_unresolved() {
+    let projection = fixture();
+    let low = cut(Some(Extreme::YMin), None, Some(CutPoint::Center));
+    let out = measure(
+        &projection,
+        &placement(&projection),
+        &def(DimKind::Radius, on(&projection, BORE, low), None),
+    );
+    let message = out.message.expect("a sentence");
+    assert!(message.contains("no longer round"), "{message}");
 }
 
 // ─── which piece ───
@@ -367,7 +401,7 @@ fn level_pieces_are_counted_along_the_other_axis() {
 }
 
 #[test]
-fn a_rank_follows_its_rib_and_never_falls_back_to_another() {
+fn a_rank_follows_a_growing_rib_and_is_unresolved_past_the_last_piece() {
     let second = cut(Some(Extreme::XMin), Some(1), None);
     let length = |projection: &Projection| {
         measure(
@@ -390,6 +424,30 @@ fn a_rank_follows_its_rib_and_never_falls_back_to_another() {
     assert!(out.lost);
     let message = out.message.expect("a sentence");
     assert!(message.contains("fewer pieces"), "{message}");
+}
+
+/// The accepted limit of an order, and of `extreme` before it: it counts the
+/// pieces that are there, so a new one before the named one takes its place.
+#[test]
+fn a_piece_added_before_a_ranked_one_hands_the_rank_to_its_neighbour() {
+    let blocks = |feet: &[[f64; 2]]| {
+        cut_into(
+            feet.iter()
+                .map(|[a, b]| outline(&[[*b, 30.0], [*a, 30.0], [*a, 0.0], [*b, 0.0]]))
+                .collect(),
+        )
+    };
+    let second = |projection: &Projection| {
+        let role = cut(Some(Extreme::XMin), Some(1), None);
+        let length = def(DimKind::Aligned, on(projection, FOOT, role), None);
+        measure(projection, &placement(projection), &length).value
+    };
+    let feet = [[0.0, 8.0], [20.0, 29.0], [40.0, 50.0]];
+    assert_eq!(second(&blocks(&feet)), Some(9.0));
+    let mut more = feet.to_vec();
+    more.push([12.0, 15.0]);
+    assert_eq!(second(&blocks(&more)), Some(3.0));
+    assert_eq!(second(&blocks(&feet[1..])), Some(10.0));
 }
 
 #[test]
@@ -458,6 +516,18 @@ fn an_end_keeps_its_name_when_the_edge_is_walked_the_other_way() {
         ([0.0, 0.0], [0.0, 20.0]),
         ([0.0, 20.0], [20.0, 0.0]),
         ([0.0, 0.0], [20.0, 20.0]),
+        // The slopes 5:2, 1:2, 4:3 and 3:4.
+        ([0.0, 25.0], [10.0, 0.0]),
+        ([0.0, 0.0], [10.0, 25.0]),
+        ([0.0, 10.0], [20.0, 0.0]),
+        ([0.0, 0.0], [20.0, 10.0]),
+        ([0.0, 20.0], [15.0, 0.0]),
+        ([0.0, 0.0], [15.0, 20.0]),
+        ([0.0, 15.0], [20.0, 0.0]),
+        // A wall that leans a little keeps its lower end first.
+        ([0.2, 0.0], [0.0, 20.0]),
+        ([0.0, 0.0], [0.2, 20.0]),
+        ([5.0, 0.0], [0.0, 13.2]),
     ] {
         for noise in [-1e-9, 0.0, 1e-9] {
             for (p0, p1) in [(a, b), (b, a)] {
@@ -559,6 +629,46 @@ fn an_edge_the_border_trims_has_one_end_and_no_length() {
     assert_eq!(measure(&projection, &placement, &height).value, Some(20.0));
 }
 
+#[test]
+fn a_trimmed_arc_keeps_its_radius_and_loses_its_middle() {
+    let projection = cut_into(vec![vec![
+        RegionCurve {
+            curve: Curve2d::Arc {
+                center: [10.0, 0.0],
+                radius: 8.0,
+                angle_start: 0.0,
+                angle_end: FRAC_PI_2,
+            },
+            face: Some(FOOT),
+        },
+        line([10.0, 8.0], [10.0, 0.0], None),
+        line([10.0, 0.0], [18.0, 0.0], Some(OTHER)),
+    ]]);
+    // On the end the border stops: a round offers its size there too.
+    let hit = answer(&projection, &pick(&projection, FOOT), [10.0, 8.0]);
+    assert!(!hit.trimmed, "a radius needs no whole arc");
+    let placement = placement(&projection);
+    let radius = def(DimKind::Radius, hit.anchor, None);
+    assert_eq!(measure(&projection, &placement, &radius).value, Some(8.0));
+    for (at, there) in [
+        (CutPoint::Start, false),
+        (CutPoint::Mid, false),
+        (CutPoint::End, true),
+    ] {
+        let to_corner = def(
+            DimKind::Aligned,
+            on(&projection, FOOT, cut(None, None, Some(at))),
+            Some(on(
+                &projection,
+                FOOT,
+                cut(None, None, Some(CutPoint::Center)),
+            )),
+        );
+        let out = measure(&projection, &placement, &to_corner);
+        assert_eq!(out.value, there.then_some(8.0), "{at:?}");
+    }
+}
+
 /// One piece of border can close the loop alone, and it may meet an arc at
 /// either of the arc's own ends.
 #[test]
@@ -657,6 +767,60 @@ fn a_cut_edge_answers_for_the_longer_line_behind_it() {
     });
     let hit = answer(&same, &far, [10.0, 0.0]);
     assert_eq!(hit.anchor.role, AnchorRole::Whole);
+}
+
+/// The role a click at `x` stores where far edges lie over cut edges, all of
+/// them on y 0.
+fn role_over(cuts: &[[f64; 2]], far: [f64; 2], x: f64) -> (AnchorRole, P) {
+    let mut projection = cut_into(
+        cuts.iter()
+            .map(|[a, b]| outline(&[[*b, 30.0], [*a, 30.0], [*a, 0.0], [*b, 0.0]]))
+            .collect(),
+    );
+    projection.strings.push("far".to_string());
+    projection.edges.push(EdgeRow {
+        body: 0,
+        query: projection.strings.len() as u32 - 1,
+        geom: EdgeGeom::Line {
+            start: [far[0], 0.0, -10.0],
+            end: [far[1], 0.0, -10.0],
+        },
+    });
+    let target = PickTarget::Edge {
+        view: "v1".to_string(),
+        minted: "far".to_string(),
+        instance: None,
+    };
+    let hit = answer(&projection, &target, [x, 0.0]);
+    (hit.anchor.role, hit.geometry.expect("a place").point)
+}
+
+#[test]
+fn the_nearer_point_wins_between_a_cut_edge_and_the_line_behind_it() {
+    // The two starts are 1.5 apart, both within reach of either click.
+    let starts = |x| role_over(&[[1.5, 40.0]], [0.0, 60.0], x);
+    assert_eq!(starts(0.0), (AnchorRole::Start, [0.0, 0.0]));
+    assert_eq!(starts(0.7).0, AnchorRole::Start);
+    let front = cut(None, None, Some(CutPoint::Start));
+    assert_eq!(starts(0.8), (front.clone(), [1.5, 0.0]));
+    assert_eq!(starts(1.5).0, front);
+    // Halfway between them the one in front has it.
+    assert_eq!(starts(0.75).0, front);
+    // The two middles are 1 apart.
+    let middles = |x| role_over(&[[0.0, 58.0]], [0.0, 60.0], x);
+    assert_eq!(middles(30.0), (AnchorRole::Mid, [30.0, 0.0]));
+    assert_eq!(middles(29.0).0, cut(None, None, Some(CutPoint::Mid)));
+}
+
+/// A notch in the back breaks the far edge under one long cut edge.
+#[test]
+fn a_corner_behind_a_whole_cut_edge_can_be_clicked() {
+    let on_far = |far, x| role_over(&[[0.0, 60.0]], far, x);
+    assert_eq!(on_far([0.0, 20.0], 20.0), (AnchorRole::End, [20.0, 0.0]));
+    assert_eq!(on_far([20.0, 40.0], 20.0), (AnchorRole::Start, [20.0, 0.0]));
+    // Away from every point the edge in front gives its length.
+    assert_eq!(on_far([0.0, 20.0], 5.0).0, cut(None, None, None));
+    assert_eq!(on_far([20.0, 40.0], 25.0).0, cut(None, None, None));
 }
 
 #[test]

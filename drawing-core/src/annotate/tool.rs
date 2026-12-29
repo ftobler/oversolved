@@ -21,6 +21,10 @@ use super::cut_edge;
 use super::outline::offered;
 use super::thread_anchor::{centre_mark_anchor, thread};
 
+/// How far a click may be from an element's end, middle or centre, in sheet
+/// millimetres, and still name that point.
+pub(super) const POINT_REACH_MM: f64 = 2.0;
+
 /// What a click anchors to, plus its projected geometry and, when it names a
 /// whole line, a straight outline or a drawn centre line, that line's two ends
 /// in sheet millimetres.
@@ -29,8 +33,8 @@ pub struct AnchorAt {
     pub anchor: Anchor,
     pub geometry: Option<AnchorGeometry>,
     pub span: Option<[[f64; 2]; 2]>,
-    /// The span is what the border of a local cut left of a cut edge, so it has
-    /// no length to dimension.
+    /// The span is what the border of a local cut or an end of the section left
+    /// of a cut edge, so it has no length to dimension.
     pub trimmed: bool,
 }
 
@@ -135,11 +139,11 @@ pub fn anchor_at_with_geometry(
                     let a = placement.model_to_sheet(project(placement.frame, *start));
                     let b = placement.model_to_sheet(project(placement.frame, *end));
                     let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
-                    if distance(a, click) <= 2.0 {
+                    if distance(a, click) <= POINT_REACH_MM {
                         AnchorRole::Start
-                    } else if distance(b, click) <= 2.0 {
+                    } else if distance(b, click) <= POINT_REACH_MM {
                         AnchorRole::End
-                    } else if distance(mid, click) <= 2.0 {
+                    } else if distance(mid, click) <= POINT_REACH_MM {
                         AnchorRole::Mid
                     } else {
                         AnchorRole::Whole
@@ -157,11 +161,11 @@ pub fn anchor_at_with_geometry(
                             let a = placement.model_to_sheet(a);
                             let b = placement.model_to_sheet(b);
                             let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
-                            if distance(a, click) <= 2.0 {
+                            if distance(a, click) <= POINT_REACH_MM {
                                 AnchorRole::Start
-                            } else if distance(b, click) <= 2.0 {
+                            } else if distance(b, click) <= POINT_REACH_MM {
                                 AnchorRole::End
-                            } else if distance(mid, click) <= 2.0 {
+                            } else if distance(mid, click) <= POINT_REACH_MM {
                                 AnchorRole::Mid
                             } else {
                                 AnchorRole::Whole
@@ -171,7 +175,7 @@ pub fn anchor_at_with_geometry(
                         }
                     } else {
                         let centre = placement.model_to_sheet(project(placement.frame, *center));
-                        if distance(centre, click) <= 2.0 {
+                        if distance(centre, click) <= POINT_REACH_MM {
                             AnchorRole::Center
                         } else {
                             AnchorRole::Whole

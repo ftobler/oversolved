@@ -5,7 +5,7 @@
 // infer a dimension the same way; only the mapping onto drawing kinds is here.
 
 import type { DrawingAnchorResult, DrawingAnchorShape } from '@/drawing/engine'
-import type { AlongInput, Anchor, AnchorRole, CutPoint, DimKind } from '@/types/generated/drawing'
+import type { AlongInput, Anchor, AnchorRole, CutPoint as CutPointName, DimKind } from '@/types/generated/drawing'
 import { dimensionTrigger } from '@/registry/constraintRegistry'
 import { circleDiameterAxisAt, pointDistanceKindAt } from '@/utils/geometry/dimensionPlacementRegion'
 
@@ -38,7 +38,8 @@ export interface DrawingDimensionPick {
   point?: [number, number]
   // A whole line's or a straight outline's or cut edge's two ends.
   span?: [[number, number], [number, number]]
-  // A cut edge the border of a local cut stops: a line without a length.
+  // A cut edge that the border of a local cut or an end of the section stops: a
+  // line without a length.
   trimmed?: boolean
   // A face-on circle's or a sphere outline's radius.
   radius?: number
@@ -49,10 +50,14 @@ export interface DrawingDimensionPick {
 /** Anchor roles that name one point of an element rather than the element. */
 const POINT_ROLES: ReadonlySet<string> = new Set(['start', 'end', 'mid', 'center', 'vertex'])
 
+/** A point of a cut edge. Its centre is none: a whole round stands on it. */
+type CutPoint = Exclude<CutPointName, 'center'>
+
 /** The point of a cut edge its anchor names; undefined for a whole one and for
  *  every other element. */
 export function cutPointOf(role: AnchorRole): CutPoint | undefined {
-  return typeof role === 'object' && 'section_edge' in role ? role.section_edge.at : undefined
+  const at = typeof role === 'object' && 'section_edge' in role ? role.section_edge.at : undefined
+  return at === 'center' ? undefined : at
 }
 
 /** A cut edge's role with another point of the same edge, or with none for the
@@ -227,7 +232,7 @@ function acrossOneCylinder(a: DrawingDimensionPick, b: DrawingDimensionPick): bo
  *
  * A centre mark counts as the point or the line it is drawn on. A centre line
  * has no length: alone it waits like a point, and twice it is refused. So does
- * a cut edge that the border of a local cut trims.
+ * a cut edge that the border of a local cut or an end of the section stops.
  */
 export function inferDrawingDimension(
   picks: readonly DrawingDimensionPick[],

@@ -394,6 +394,8 @@ describe('a cut edge pick', () => {
     expect(dimensionPickShape(answer({ shape: 'arc', radius: 3 }))).toBe('arc')
     expect(dimensionPickShape(answer({ shape: 'circle', radius: 3 }))).toBe('circle')
     expect(dimensionPickShape(answer({ anchor: role('f1', { rank: 1, extreme: 'x_min', at: 'mid' }) }))).toBe('point')
+    // A round on its centre is still the whole round.
+    expect(dimensionPickShape(answer({ shape: 'arc', radius: 3, anchor: role('f1', { at: 'center' }) }))).toBe('arc')
   })
 
   it('is nothing to measure when it is a whole curve that is no round', () => {

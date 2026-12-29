@@ -291,6 +291,14 @@ pub fn hatch(
     (out, open)
 }
 
+/// The pick id of a face's cut edges in a view.
+pub fn section_edge_pick(view: &str, instance: Option<&str>, query: &str) -> String {
+    match instance {
+        Some(path) => format!("s:{view}:{path}:{query}"),
+        None => format!("s:{view}:{query}"),
+    }
+}
+
 /// The region boundary pieces, drawn thin on the `THIN` layer and carry the
 /// `s:` pick that makes a cut curve a `SectionEdge` anchor. They sit under the
 /// hatcher and beside HLR's own visible edges, which draw the same boundary.
@@ -320,10 +328,7 @@ pub fn region_outlines(
                     .get(face.body as usize)
                     .and_then(|body| projection.body_instance_path(body))
                     .map(str::to_string);
-                let pick = match &instance {
-                    Some(path) => format!("s:{}:{}:{}", placement.id, path, query),
-                    None => format!("s:{}:{}", placement.id, query),
-                };
+                let pick = section_edge_pick(&placement.id, instance.as_deref(), query);
                 let style = Style::new(style::VISIBLE, style::LAYERS[style::VISIBLE as usize])
                     .with_pick(Some(pick.clone()));
                 if let Some(primitive) = curve_primitive(&curve.curve, placement, style) {

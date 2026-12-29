@@ -212,6 +212,9 @@ export type DrawingAnchorSelection = Anchor[] | { error: string } | null
 
 export interface DrawingAnchorResult {
   anchor: Anchor
+  // The drawn element the anchor is on, when it is not the one asked about: a
+  // cut edge answers for a line that runs on behind it.
+  pick?: string
   view: string
   source: string
   generation: string
@@ -225,8 +228,8 @@ export interface DrawingAnchorResult {
   // two ends in sheet millimetres. All but the centre line and a `trimmed` cut
   // edge are a one-anchor extent.
   span?: [[number, number], [number, number]]
-  // The span is only what the border of a local cut left of a cut edge: its
-  // direction is real and its length is not.
+  // The span is only what the border of a local cut or an end of the section left
+  // of a cut edge: its direction is real and its length is not.
   trimmed?: boolean
   // The centre-mark anchor this pick names, when it is a face-on circle edge or
   // a side-on cylinder or cone face.
@@ -276,6 +279,12 @@ export interface DrawingGrabShapes {
 export interface DrawingAnchorHover {
   pick: string
   result: DrawingAnchorResult
+}
+
+/** What to light for an answer: the element its anchor is on. Hover, click and
+ *  the picks a tool holds all read it here, so they light the same one. */
+export function anchorHoverOf(pick: string, result: DrawingAnchorResult): DrawingAnchorHover {
+  return { pick: result.pick ?? pick, result }
 }
 
 /** Pointer modifiers and sheet scale a text move carries for snapping. */

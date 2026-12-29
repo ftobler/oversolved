@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Dimensions clicked together on the cut edges of a ribbed box, through the
-// real kernel, the drawing engine and the tool: once in a section and once in a
-// local cut of the same place. The box is 60 x 30 x 20 with three pockets from
+// real kernel, the drawing engine and the tool: in a section, in a local cut of
+// the same place, and in that local cut with its hidden lines drawn. The box is 60 x 30 x 20 with three pockets from
 // below, so its bottom face is cut into four pieces: two walls and two ribs.
 
 import { createRequire } from 'node:module'
@@ -176,8 +176,9 @@ function place(session: DrawingSession, view: string, points: P[], text: P) {
   return row
 }
 
-/** The ribbed box as a section `cut` below its top view, and as a front view
- *  `open` with a local cut to the same depth over all but its right end. */
+/** The ribbed box as a section `cut` below its top view, and as the front views
+ *  `open` and `hidden` with a local cut to the same depth over all but its right
+ *  end. */
 async function setup() {
   const corner = await cornerEdge()
   let row: EntryMeta & { text: string }
@@ -203,13 +204,15 @@ async function setup() {
   }
   const source = { doc_id: 'ribbed', kind: 'part' }
   run({ type: 'add_base_view', id: 'open', sheet: '@s1', source, orientation: { named: 'front' }, at: [100, 220], scale: [2, 1] })
+  run({ type: 'add_base_view', id: 'hidden', sheet: '@s1', source, orientation: { named: 'front' }, at: [100, 100], scale: [2, 1] })
+  run({ type: 'set_view_field', target: '@hidden', field: 'hidden_lines', value: true })
   run({ type: 'add_base_view', id: 'top', sheet: '@s1', source, orientation: { named: 'top' }, at: [300, 220], scale: [2, 1] })
   run({
     type: 'add_section_view', id: 'cut', parent: '@top',
     line: { type: 'at', orientation: 'horizontal', position: 0 }, from: 'below', offset: 90,
   })
-  run({
-    type: 'add_local_cut', id: 'c1', view: '@open',
+  for (const view of ['open', 'hidden']) run({
+    type: 'add_local_cut', id: `c_${view}`, view: `@${view}`,
     boundary: { rect: [[-2, -2], [50, 32]] }, depth: { type: 'at', depth: 10 },
   })
   const host = createProjectionHost({ engine: session.handle, workspace, projector, occPinTag: OCC_PIN_TAG })
@@ -221,7 +224,7 @@ async function setup() {
   return { session, run, resize: async (rib: number) => { write(rib); await refresh() } }
 }
 
-describeReal.each(['cut', 'open'])('the cut edges of a ribbed box in the view %s (real OCC + doc-wasm)', (view) => {
+describeReal.each(['cut', 'open', 'hidden'])('the cut edges of a ribbed box in the view %s (real OCC + doc-wasm)', (view) => {
   let part: Awaited<ReturnType<typeof setup>>
   beforeAll(async () => {
     installDrawingWasm(docWasm)
@@ -261,6 +264,23 @@ describeReal.each(['cut', 'open'])('the cut edges of a ribbed box in the view %s
       const answer = part.session.handle.anchorAt(pickAt(point), ...sheet(point))
       expect(answer?.anchor.role).toEqual({ section_edge: { ...piece, at: names[index] } })
     })
+  })
+
+  // In the local cut the pointer is on the far edge, which is drawn later.
+  it('lights the cut edge its click will measure, hovered and held alike', () => {
+    const { sheet, pickAt } = viewOf(part.session, view)
+    const { result, unmount } = mount(part.session)
+    act(() => { result.current.start() })
+    const [corner, wall] = [[21.4, 0], [38.6, 0]] as [P, P]
+    act(() => result.current.onAnchorHover(pickAt(corner), sheet(corner)))
+    const lit = result.current.anchorHover!
+    expect(lit.pick).toMatch(new RegExp(`^s:${view}:`))
+    expect(part.session.handle.pickInfo(lit.pick)).toMatchObject({ kind: 'section_edge', face: lit.result.anchor.ref })
+    act(() => result.current.onAnchorPick(pickAt(corner), sheet(corner)))
+    act(() => result.current.onAnchorPick(pickAt(wall), sheet(wall)))
+    expect(result.current.armedPicks).toEqual([lit.pick, lit.pick])
+    act(() => { result.current.cancel() })
+    unmount()
   })
 
   it('measures the round of a fillet as a radius', () => {

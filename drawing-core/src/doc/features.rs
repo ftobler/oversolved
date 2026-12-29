@@ -710,7 +710,8 @@ impl AnchorRole {
     pub(crate) fn names_point(&self) -> bool {
         match self {
             Self::Start | Self::End | Self::Mid | Self::Center | Self::Vertex => true,
-            Self::SectionEdge(cut) => cut.at.is_some(),
+            // Its centre is what a whole round stands on.
+            Self::SectionEdge(cut) => cut.at.is_some_and(|at| at != CutPoint::Center),
             _ => false,
         }
     }
@@ -735,7 +736,9 @@ pub struct SectionEdgeRole {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "u32"))]
     pub rank: Option<u32>,
-    /// One point of the curve instead of the whole of it.
+    /// One point of the curve instead of the whole of it, or `center` for a
+    /// whole round measured from its centre. A round that `extreme` names without
+    /// this is measured from its point on that side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "CutPoint"))]
@@ -754,6 +757,8 @@ pub enum CutPoint {
     /// The other end.
     End,
     Mid,
+    /// The centre of a round.
+    Center,
 }
 
 /// Which line of a thread's representation an anchor names.

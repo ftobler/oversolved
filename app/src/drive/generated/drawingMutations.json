@@ -382,7 +382,7 @@
           "minimum": 0
         },
         "at": {
-          "description": "One point of the curve instead of the whole of it.",
+          "description": "One point of the curve instead of the whole of it, or `center` for a\nwhole round measured from its centre. A round that `extreme` names without\nthis is measured from its point on that side.",
           "$ref": "#/$defs/CutPoint"
         }
       },
@@ -406,6 +406,11 @@
           "description": "The other end.",
           "type": "string",
           "const": "end"
+        },
+        {
+          "description": "The centre of a round.",
+          "type": "string",
+          "const": "center"
         }
       ]
     },
