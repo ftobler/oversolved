@@ -12,6 +12,8 @@
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccPntValue, OccTrsf } from '../occ/occTypes'
+import type { FaceOrigin } from '../occ/booleans'
+import type { SubShapeMap } from '../occ/subshapeIdentity'
 import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
 import { isPieceOf } from '../constructionName'
@@ -39,6 +41,69 @@ export function sitesOnPart(
 /** The tapped bores a part of this build carries before the current feature. */
 export function threadSitesOfPart(repo: Repository, part: Pick<PartSolid, 'face_uuids'>): ThreadSiteData[] {
   return sitesOnPart(currentThreadSites(repo), part)
+}
+
+/** The face names of every tapped bore of the build before the current feature. */
+export function tappedBores(repo: Repository): string[] {
+  return currentThreadSites(repo).flatMap(site => site.bore_uuids)
+}
+
+/**
+ * The walls that took in a tool's tapped bores during one feature's booleans. A
+ * bore merged into an existing wall loses its name to it, so its thread has to
+ * go on under that wall's name. A leaf notes each boolean and then carries the
+ * sites it reports.
+ */
+export class FoldedWalls {
+  private readonly wallsOf = new Map<string, string[]>()
+  private readonly tapped: Set<string>
+
+  // `tapped` are the walls that already have a thread, which they keep.
+  constructor(tapped: Iterable<string> = []) {
+    this.tapped = new Set(tapped)
+  }
+
+  // `boreUuid` is the name the reported site uses for a tool face.
+  note(
+    faceOrigin: readonly FaceOrigin[],
+    toolFaceNames: SubShapeMap<string> | null,
+    faceNames: SubShapeMap<string>,
+    boreUuid: (uuid: string) => string = uuid => uuid,
+  ): void {
+    if (toolFaceNames === null) return
+    for (const { output, folded } of faceOrigin) {
+      if (folded === undefined) continue
+      const wall = faceNames.get(output)
+      if (wall === undefined) continue
+      for (const face of folded) {
+        const uuid = toolFaceNames.get(face)
+        if (uuid === undefined) continue
+        const bore = boreUuid(uuid)
+        this.wallsOf.set(bore, [...(this.wallsOf.get(bore) ?? []), wall])
+      }
+    }
+  }
+
+  // The sites, each also on the plain walls its bores were merged into. A bore
+  // keeps its own names beside them: a hole through two walls can join one and
+  // cut the other anew, and a name no face carries is dropped when the feature
+  // is settled.
+  carry(sites: readonly ThreadSiteData[]): ThreadSiteData[] {
+    for (const site of sites) for (const uuid of site.bore_uuids) this.tapped.add(uuid)
+    return sites.map(site => {
+      const plain = site.bore_uuids
+        .flatMap(uuid => this.wallsOf.get(uuid) ?? [])
+        .filter(wall => !this.isTapped(wall))
+      if (plain.length === 0) return site
+      const walls = [...new Set(plain)]
+      for (const wall of walls) this.tapped.add(wall)
+      return { ...site, bore_uuids: [...site.bore_uuids, ...walls] }
+    })
+  }
+
+  private isTapped(wall: string): boolean {
+    return this.tapped.has(wall) || [...this.tapped].some(uuid => isPieceOf(wall, uuid))
+  }
 }
 
 /** A copy's transform applied to one point. */

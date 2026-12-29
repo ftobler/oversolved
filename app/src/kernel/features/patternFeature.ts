@@ -47,7 +47,7 @@ import { extractErrorMessage, NeedsPickError, swallowUnlessTrap } from '../error
 import { stripRefSigil } from '@/utils/refSigil'
 import { solidCentroid, type Vec3 } from '../occ/primitives'
 import { arrayInstancePath, mintCopyUuid } from '../constructionName'
-import { carryThreadSites, threadResult, transformedPoint } from './threadCarry'
+import { carryThreadSites, FoldedWalls, tappedBores, threadResult, transformedPoint } from './threadCarry'
 import type { ThreadDisplayData } from '@/types/cad'
 import type { Dict, PatternCopy } from './pattern'
 import type { FeatureHandle } from './featureHandles'
@@ -334,6 +334,7 @@ function applyCopiesToTarget(
   sourceName: string,
   noun: string,
   opName: string,
+  foldedWalls: FoldedWalls,
 ): TargetCopyResult {
   const targetId = target.id
   const failures: string[] = []
@@ -403,6 +404,7 @@ function applyCopiesToTarget(
             opName,
             // A pattern copy is the same geometry as its source body.
             precision: target.precision ?? null,
+            foldedWalls,
           })
           copyApplied = true
           applied.push(inst)
@@ -493,6 +495,7 @@ function applyCopiesToTarget(
     toolCreatedBy: featureId,
     toolUuidScope: null,
   })
+  foldedWalls.note(batched.faceOrigin, toolNames.faceNames, names.faceNames)
   let preferredFirst: OccShape | null = null
   if (operation === 'add') {
     const targetFaces = batched.faceOrigin
@@ -786,6 +789,7 @@ export function solveFeaturePattern(
     const resultIds = new Set<string>()
     const coincident: string[] = []
     const appliedInstances: CopyInstance[] = []
+    const foldedWalls = new FoldedWalls(tappedBores(globalRepo))
     let appliedCopies = 0
     const totalCopies = copies.length * sources.length
     for (const plan of plans) {
@@ -858,7 +862,7 @@ export function solveFeaturePattern(
           oc, scope, table, featureId, target, sourceCopies,
           source.operation, partStore,
           sources.length > 1 ? featureDisplayName(source.feature, rows) : '',
-          noun, opName,
+          noun, opName, foldedWalls,
         )
         failures.push(...result.failures)
         notes.push(...result.notes)
@@ -900,10 +904,10 @@ export function solveFeaturePattern(
     // A threaded hole's copies shade their own walls. Only the copies that really
     // applied appear here: the source's own run stays on the source hole's
     // result, and a skipped or missed copy left no bore.
-    Object.assign(result, threadResult(appliedInstances.flatMap((copy) => carryThreadSites(
+    Object.assign(result, threadResult(foldedWalls.carry(appliedInstances.flatMap((copy) => carryThreadSites(
       oc, scope, copy.thread?.sites ?? [], copy.trsf,
       (uuid) => mintCopyUuid(uuid, (source) => arrayInstancePath(source, featureId, copy.nameKey)),
-    ))))
+    )))))
     if (failures.length > 0) {
       result.exception =
         `${noun}: ${appliedCopies}/${totalCopies} copies applied; ${summarizeCopyFailures(failures)}`

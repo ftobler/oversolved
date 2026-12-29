@@ -22,7 +22,7 @@ import { SubShapeDedup } from '../occ/primitives'
 import { transferBooleanNames } from './booleanLineage'
 import { registerSplitParts, resplitPart, solidHoldingFaces } from './partSplit'
 import { derivedFacePath, mintCopyUuid } from '../constructionName'
-import { carryThreadSites, sitesOnPart, threadResult } from './threadCarry'
+import { carryThreadSites, FoldedWalls, sitesOnPart, tappedBores, threadResult } from './threadCarry'
 import type { ThreadSiteData } from '@/types/cad'
 import { resolvePatternTargetPart } from './patternTarget'
 import { markFeatureStart } from '../featureProgress'
@@ -380,19 +380,20 @@ export function solveDerivePart(
     }
   }
 
+  // The unit factor in the transform is a change of unit, not of size, so the
+  // threads come along whatever it is. A subtracted bore leaves a post, which is
+  // no tapped hole.
+  const threads = operation === 'subtract' ? [] : specs.flatMap(spec => carryThreadSites(
+    oc, scope, spec.source.threads, spec.trsf,
+    uuid => mintCopyUuid(uuid, source => derivedFacePath(featureId, spec.key, source)),
+  ))
+
   const warnings = resolved.warnings
   const baseResult = {
     resolved_targets: resolved.targets.map(target => target.label),
     target_count: resolved.targets.length,
     orientation,
     operation,
-    // The unit factor in the transform is a change of unit, not of size, so the
-    // threads come along whatever it is. A subtracted bore leaves a post, which
-    // is no tapped hole.
-    ...threadResult(operation === 'subtract' ? [] : specs.flatMap(spec => carryThreadSites(
-      oc, scope, spec.source.threads, spec.trsf,
-      uuid => mintCopyUuid(uuid, source => derivedFacePath(featureId, spec.key, source)),
-    ))),
     ...(warnings.length > 0 && { solver_warning: warnings.join('; ') }),
   }
 
@@ -424,6 +425,7 @@ export function solveDerivePart(
       body_id: partIds[0] ?? '',
       body_ids: partIds,
       ...baseResult,
+      ...threadResult(threads),
     }
   }
 
@@ -442,6 +444,7 @@ export function solveDerivePart(
   let receiverFaces: OccShape[] = []
   const precision = maxPrecision(receiver.precision, sourcePartPrecision(sourcePartData))
   let lastDiff: BrepDiff | null = null
+  const foldedWalls = new FoldedWalls(tappedBores(globalRepo))
 
   for (let start = 0; start < specs.length; start += INSTANCE_FUSE_CHUNK) {
     // Covers building this chunk's copies and the fuse below.
@@ -482,6 +485,7 @@ export function solveDerivePart(
       toolCreatedBy: featureId,
       toolUuidScope: null,
     })
+    foldedWalls.note(r.faceOrigin, toolNames.faceNames, names.faceNames)
     fusedNames = names
     lastDiff = r.diff
     if (!firstUnion) scope.release(fused)
@@ -511,5 +515,6 @@ export function solveDerivePart(
     body_id: partIds[0],
     body_ids: partIds,
     ...baseResult,
+    ...threadResult(foldedWalls.carry(threads)),
   }
 }

@@ -5,7 +5,9 @@ import type { ThreadSiteData } from '@/types/cad'
 import type { PartSolid } from '../../types3d'
 import { initGlobalRepo } from '../../query'
 import { mintPieceUuid } from '../../constructionName'
-import { settleThreadSites, threadSitesOfPart } from '../threadCarry'
+import { FoldedWalls, settleThreadSites, threadSitesOfPart } from '../threadCarry'
+import { SubShapeMap } from '../../occ/subshapeIdentity'
+import type { OccSubShape } from '../../occ/occTypes'
 
 const site = (uuid: string, x = 0): ThreadSiteData => ({
   designation: 'M6x1', nominal: 6, pitch: 1,
@@ -54,5 +56,53 @@ describe('settleThreadSites', () => {
     repo.elements.clear()
     for (const [key, value] of snapshot) repo.elements.set(key, value)
     expect(threadSitesOfPart(repo, part('u_a'))).toEqual(held)
+  })
+})
+
+describe('FoldedWalls', () => {
+  const face = (): OccSubShape => {
+    const self = { IsSame: (other: unknown) => other === self }
+    return self as unknown as OccSubShape
+  }
+  // A boolean that merged the tool's bore `u_bore` into each of `walls`.
+  const merged = (walls: string[], tapped: string[] = []) => {
+    const bore = face()
+    const outputs = walls.map(() => face())
+    const toolNames = new SubShapeMap<string>()
+    toolNames.set(bore, 'u_bore')
+    const names = new SubShapeMap<string>()
+    outputs.forEach((output, i) => names.set(output, walls[i]))
+    const folded = new FoldedWalls(tapped)
+    folded.note(outputs.map((output) => ({ output, source: output, fromTool: false, folded: [bore] })), toolNames, names)
+    return folded
+  }
+
+  it('puts a site on every wall its bore went into, beside its own name', () => {
+    expect(merged(['u_a', 'u_b']).carry([site('u_bore')])[0].bore_uuids).toEqual(['u_bore', 'u_a', 'u_b'])
+  })
+
+  it('leaves a wall that is tapped already alone, a piece of one included', () => {
+    const piece = child('u_a', 0)
+    expect(merged(['u_a', 'u_b'], ['u_a']).carry([site('u_bore')])[0].bore_uuids).toEqual(['u_bore', 'u_b'])
+    const own = site('u_bore')
+    expect(merged([piece], ['u_a']).carry([own])[0]).toBe(own)
+  })
+
+  // Which bore gets there first is up to the order of the booleans, not to the
+  // order the tools were picked in.
+  it('gives a wall one thread when two tapped bores go into it', () => {
+    const names = (...entries: [OccSubShape, string][]) => {
+      const map = new SubShapeMap<string>()
+      for (const [shape, uuid] of entries) map.set(shape, uuid)
+      return map
+    }
+    const [upper, lower, wall] = [face(), face(), face()]
+    const folded = new FoldedWalls()
+    folded.note(
+      [{ output: wall, source: wall, fromTool: false, folded: [upper, lower] }],
+      names([upper, 'u_upper'], [lower, 'u_lower']), names([wall, 'u_wall']),
+    )
+    const carried = folded.carry([site('u_upper'), site('u_lower', 5)])
+    expect(carried.filter((s) => s.bore_uuids.includes('u_wall'))).toHaveLength(1)
   })
 })

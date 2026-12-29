@@ -39,7 +39,7 @@ import { offsetSolid, OffsetError } from '../occ/offsetShape'
 import { SubShapeMap } from '../occ/subshapeIdentity'
 import { materialSolids, resplitPart, solidHoldingFaces } from './partSplit'
 import { transferBooleanNames } from './booleanLineage'
-import { threadSitesOfPart } from './threadCarry'
+import { FoldedWalls, tappedBores, threadSitesOfPart } from './threadCarry'
 import { mintCopyUuid, toolCopyFacePath } from '../constructionName'
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import { featureDisplayName, featureRows } from '@/utils/core/displayNames'
@@ -384,8 +384,9 @@ export function solveBoolean(
 
   let resultShape: OccShape = table.get<OccShape>(targetPart.shape)
   const consumedKeys: string[] = []
-  const keptThreads: ThreadSiteData[] = []
+  const reportedThreads: ThreadSiteData[] = []
   const cutThreads: string[] = []
+  const foldedWalls = new FoldedWalls(tappedBores(globalRepo))
   let lastDiff: BrepDiff | null = null
   let foldedAny = false
   // The target's own faces the last cut carried over, for the resplit's
@@ -577,22 +578,24 @@ export function solveBoolean(
     foldedAny = true
     // A subtracted tool's bore leaves a post, which is no tapped hole. In a union
     // or an intersection the bore stays one: a consumed tool's under its own
-    // name, a kept tool's as a copy, because the tool still owns that name.
+    // name, a kept tool's as a copy, because the tool still owns that name. One
+    // that merged into a plain wall is a thread on that wall.
     const toolThreads = threadSitesOfPart(globalRepo, toolBody)
-    if (!keepTools) {
-      consumedKeys.push(toolBody.id)
-      if (op === 'cut') cutThreads.push(...toolThreads.flatMap((site) => site.bore_uuids))
-    } else if (op !== 'cut') {
-      for (const site of toolThreads) {
-        keptThreads.push({
-          ...site, bore_uuids: site.bore_uuids.map((uuid) => mintCopyUuid(uuid, (source) => toolCopyFacePath(source, featureId))),
-        })
-      }
+    if (!keepTools) consumedKeys.push(toolBody.id)
+    if (op !== 'cut') {
+      const boreUuid = (uuid: string): string =>
+        keepTools ? mintCopyUuid(uuid, (source) => toolCopyFacePath(source, featureId)) : uuid
+      foldedWalls.note(res.faceOrigin, toolNames.faceNames, faceNames, boreUuid)
+      const sites = toolThreads.map((site) => ({ ...site, bore_uuids: site.bore_uuids.map(boreUuid) }))
+      // A consumed tool's bore that kept its name is on record already.
+      reportedThreads.push(...foldedWalls.carry(sites).filter((site, i) => keepTools || site !== sites[i]))
+    } else if (!keepTools) {
+      cutThreads.push(...toolThreads.flatMap((site) => site.bore_uuids))
     }
   }
 
-  if (keptThreads.length > 0 || cutThreads.length > 0) {
-    result.thread = { sites: keptThreads, ...(cutThreads.length > 0 && { dropped: cutThreads }) }
+  if (reportedThreads.length > 0 || cutThreads.length > 0) {
+    result.thread = { sites: reportedThreads, ...(cutThreads.length > 0 && { dropped: cutThreads }) }
   }
   targetPart.modified_by.push(featureId)
   targetPart.brep_diff = lastDiff

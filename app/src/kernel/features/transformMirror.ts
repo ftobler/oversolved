@@ -29,7 +29,7 @@ import { pickPhrase } from '@/utils/query/pickName'
 import { quatFromEulerXyz, quatToAxisAngle } from '@/utils/transform3d'
 import { NeedsPickError } from '../errors'
 import { arrayInstancePath, mintCopyUuid } from '../constructionName'
-import { carryThreadSites, threadResult, threadSitesOfPart } from './threadCarry'
+import { carryThreadSites, FoldedWalls, tappedBores, threadResult, threadSitesOfPart } from './threadCarry'
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 
 type Dict = Record<string, unknown>
@@ -435,10 +435,10 @@ export function solveMirror(
     : rebuildNamesForTransformedCopy(oc, scope, mirrored, rows, featureId, 0, builder)
 
   // Read before the part changes below: the reflected bores, named like the faces.
-  const thread = threadResult(carryThreadSites(
+  const mirroredThreads = carryThreadSites(
     oc, scope, threadSitesOfPart(globalRepo, sourcePart), trsf,
     keepOriginal ? (uuid) => mintCopyUuid(uuid, (source) => arrayInstancePath(source, featureId, 0)) : (uuid) => uuid,
-  ))
+  )
 
   if (!keepOriginal) {
     const partIds = resplitPart(oc, scope, table, partStore, sourcePart, scope.track(mirrored), featureId, mirroredNames)
@@ -454,7 +454,7 @@ export function solveMirror(
       }
     }
     sourcePart.modified_by.push(featureId)
-    return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'replace', ...thread }
+    return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'replace', ...threadResult(mirroredThreads) }
   }
 
   if (merge) {
@@ -481,6 +481,8 @@ export function solveMirror(
       // The mirrored copy already carries per-instance UUIDs, so nothing collides.
       toolUuidScope: null,
     })
+    const foldedWalls = new FoldedWalls(tappedBores(globalRepo))
+    foldedWalls.note(res.faceOrigin, mirroredNames.faceNames, names.faceNames)
     // "merge" is a fuse, and a body mirrored across a plane it does not reach
     // fuses into two disjoint solids: two parts, not one merged part.
     const partIds = resplitPart(
@@ -506,7 +508,8 @@ export function solveMirror(
       body_ids: partIds,
       operation: 'merge',
       ...(ceiling !== null ? { solver_warning: ceiling } : {}),
-      ...thread,
+      // A mirrored bore can land on a plain wall of the source.
+      ...threadResult(foldedWalls.carry(mirroredThreads)),
     }
   }
 
@@ -515,5 +518,5 @@ export function solveMirror(
     id: newPartId, createdBy: featureId, sketchId: sourcePart.sketch_id,
     profileQueries: sourcePart.profile_queries, precision: sourcePart.precision, ...mirroredNames,
   })
-  return { status: 'ok', body_id: newIds[0], body_ids: newIds, operation: 'new', ...thread }
+  return { status: 'ok', body_id: newIds[0], body_ids: newIds, operation: 'new', ...threadResult(mirroredThreads) }
 }
