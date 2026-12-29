@@ -10,10 +10,12 @@ use self::helpers::*;
 mod construction;
 mod db9;
 mod declared_contacts;
+mod double_backs;
 mod enclosed;
 mod fit_spline;
 mod helpers;
 mod primitives;
+mod slid_corners;
 mod tangent_edge;
 mod tangent_hole;
 

@@ -14,18 +14,18 @@ use solver_core::sparse::SparseRow;
 /// (two point references on the same entity, say), and `finish` sums the
 /// repeats: `jtj_diag` squares sparse entries one by one, so a repeated column
 /// would read `a² + b²` where the true entry is `(a + b)²`.
-struct RowBuf(Vec<(usize, f64)>);
+pub(super) struct RowBuf(Vec<(usize, f64)>);
 
 impl RowBuf {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         RowBuf(Vec::new())
     }
 
-    fn add(&mut self, col: usize, v: f64) {
+    pub(super) fn add(&mut self, col: usize, v: f64) {
         self.0.push((col, v));
     }
 
-    fn finish(mut self) -> SparseRow {
+    pub(super) fn finish(mut self) -> SparseRow {
         self.0.sort_unstable_by_key(|&(col, _)| col);
         let mut out: SparseRow = Vec::with_capacity(self.0.len());
         for (col, v) in self.0 {
@@ -389,6 +389,10 @@ impl Problem<'_> {
         rows: &mut Vec<SparseRow>,
     ) {
         let Some(kind) = c.kind() else { return };
+        if let Some(tie) = self.end_ties.get(&wire) {
+            self.jac_end_tie(tie, x, rows);
+            return;
+        }
         // The fit-spline mid-chord reference is the one point `point()` can
         // resolve without a small analytic Jacobian, so the whole constraint
         // takes the finite-difference row. Checked before the dispatch because

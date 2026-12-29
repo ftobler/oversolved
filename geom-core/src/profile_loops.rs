@@ -9,10 +9,12 @@
 //! containment tie-breaks feed strings the TS decorator builds, and the
 //! `geom-core` golden fixture (generated from the TS implementation) pins the
 //! two sides together. The polygonising sample count is therefore an argument,
-//! not a constant: the coarse 1 is the area builder's historical pass, the
-//! fine 64 is what the profile dump and the even/odd classifier measure.
+//! not a constant: the coarse 1 is the profile dump's comparison pass, the
+//! fine 64 is what the dump and the even/odd classifier measure. The area
+//! builder's nesting samples nothing at all; it reads the curves (`loop_region`).
 
 use crate::curve_split::bezier_point;
+use crate::loop_region::loop_containers;
 use crate::{radians, TOL_NEAR_ZERO_AREA};
 
 pub use crate::Vec2;
@@ -146,6 +148,47 @@ impl ProfiledEdge for LoopEdge {
     }
 }
 
+/// Start angle and signed sweep of a stored arc, in radians.
+///
+/// The sweep follows the stored traversal direction: a CW side sweeps towards
+/// its end angle, so the point sequence stays on the edge's own arc. Swapping
+/// the angles instead, as this once did, sampled the complementary arc in
+/// reverse order and the loop polygon grew a chord across it.
+pub(crate) fn arc_sweep(angle_start_deg: f64, angle_end_deg: f64, ccw: bool) -> (f64, f64) {
+    let a0 = radians(angle_start_deg);
+    let a1 = radians(angle_end_deg);
+    let two_pi = 2.0 * std::f64::consts::PI;
+    // A stored 360-degree arc is a full turn, not a zero one: rem_euclid would
+    // collapse 2*pi to 0 and sample every point at the start.
+    let full_turn = (a1 - a0).abs() >= two_pi - 1e-9;
+    let sweep = if full_turn {
+        if ccw {
+            two_pi
+        } else {
+            -two_pi
+        }
+    } else if ccw {
+        (a1 - a0).rem_euclid(two_pi)
+    } else {
+        -(a0 - a1).rem_euclid(two_pi)
+    };
+    (a0, sweep)
+}
+
+/// Start parameter and signed sweep of a stored elliptical arc, in radians.
+pub(crate) fn ellipse_arc_sweep(start_deg: f64, end_deg: f64, ccw: bool) -> (f64, f64) {
+    let p0 = radians(start_deg);
+    let mut p1 = radians(end_deg);
+    if ccw {
+        if p1 < p0 {
+            p1 += 2.0 * std::f64::consts::PI;
+        }
+    } else if p1 > p0 {
+        p1 -= 2.0 * std::f64::consts::PI;
+    }
+    (p0, p1 - p0)
+}
+
 /// n interior points spread along an arc edge (n>=1); empty if not an arc.
 pub(crate) fn arc_sample_points(e: &EdgeGeom, n: usize) -> Vec<Vec2> {
     if let EdgeGeom::Arc {
@@ -159,28 +202,7 @@ pub(crate) fn arc_sample_points(e: &EdgeGeom, n: usize) -> Vec<Vec2> {
     {
         let cx = center[0];
         let cy = center[1];
-        let a0 = radians(angle_start_deg);
-        let a1 = radians(angle_end_deg);
-        // Samples follow the stored traversal direction: a CW side sweeps
-        // towards its end angle (the sign of the sweep keeps the turn), so the
-        // point sequence stays on the edge's own arc. Swapping the angles
-        // instead, as this once did, sampled the complementary arc in reverse
-        // order and the loop polygon grew a chord across it.
-        let two_pi = 2.0 * std::f64::consts::PI;
-        // A stored 360-degree arc is a full turn, not a zero one: rem_euclid
-        // would collapse 2*pi to 0 and sample every point at the start.
-        let full_turn = (a1 - a0).abs() >= two_pi - 1e-9;
-        let sweep = if full_turn {
-            if ccw {
-                two_pi
-            } else {
-                -two_pi
-            }
-        } else if ccw {
-            (a1 - a0).rem_euclid(two_pi)
-        } else {
-            -(a0 - a1).rem_euclid(two_pi)
-        };
+        let (a0, sweep) = arc_sweep(angle_start_deg, angle_end_deg, ccw);
         let mut out = Vec::with_capacity(n);
         for k in 0..n {
             let a = a0 + sweep * (k as f64 + 1.0) / (n as f64 + 1.0);
@@ -297,18 +319,10 @@ pub(crate) fn ellipse_arc_sample_points(e: &EdgeGeom, n: usize) -> Vec<Vec2> {
         let rot = radians(theta);
         let cr = rot.cos();
         let sr = rot.sin();
-        let p0 = radians(angle_start_deg);
-        let mut p1 = radians(angle_end_deg);
-        if ccw {
-            if p1 < p0 {
-                p1 += 2.0 * std::f64::consts::PI;
-            }
-        } else if p1 > p0 {
-            p1 -= 2.0 * std::f64::consts::PI;
-        }
+        let (p0, sweep) = ellipse_arc_sweep(angle_start_deg, angle_end_deg, ccw);
         let mut out = Vec::with_capacity(n);
         for k in 0..n {
-            let phi = p0 + (p1 - p0) * (k as f64 + 1.0) / (n as f64 + 1.0);
+            let phi = p0 + sweep * (k as f64 + 1.0) / (n as f64 + 1.0);
             let ax = a * phi.cos();
             let ay = b * phi.sin();
             out.push([center[0] + ax * cr - ay * sr, center[1] + ax * sr + ay * cr]);
@@ -599,9 +613,10 @@ fn loop_containment<E: ProfiledEdge>(
 /// depth and its immediate container (`None` for an outer loop).
 ///
 /// `arc_samples` is the polygon count the areas and point tests are measured
-/// on. The area builder's own `subdivide_loops` uses the coarse 1; the TS
-/// even/odd classifier passes `CENTROID_ARC_SAMPLES`, because a 1-sample chord
-/// polygon is a shape neither the user nor `loop_centroid` sees.
+/// on. The TS even/odd classifier passes `CENTROID_ARC_SAMPLES`, because a
+/// 1-sample chord polygon is a shape neither the user nor `loop_centroid` sees;
+/// the profile dump also asks for the coarse 1 to report where the two differ.
+/// The area builder samples nothing: `subdivide_loops` reads the curves.
 pub fn profile_loop_containment<E: ProfiledEdge>(
     loops: &[Vec<E>],
     arc_samples: usize,
@@ -621,7 +636,7 @@ pub fn subdivide_loops<E: ProfiledEdge>(loops: &[Vec<E>]) -> Vec<(usize, Vec<usi
         return vec![(0, vec![])];
     }
     let n = loops.len();
-    let (_depth, container) = loop_containment(loops, 1);
+    let container = loop_containers(loops);
     let mut result = Vec::with_capacity(n);
     for oi in 0..n {
         let holes: Vec<usize> = (0..n).filter(|&i| container[i] == Some(oi)).collect();

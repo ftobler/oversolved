@@ -28,6 +28,9 @@ export interface TopologyDict {
   /** Declared contacts the realised geometry did not meet, carried only when
    *  there is at least one so the frozen parity fixtures stay key-exact. */
   unmet_contacts?: UnmetContact[]
+  /** Places where a closed outline still lost its area, carried only when
+   *  there is at least one so the frozen parity fixtures stay key-exact. */
+  unclear_areas?: UnclearArea[]
 }
 
 /** A declared contact the builder refused to weld: its realised gap exceeded
@@ -37,6 +40,13 @@ export interface UnmetContact {
   a: number[]
   b: number[]
   gap: number
+}
+
+/** Curves that run too close together to tell which area lies between them,
+ *  so the face there was not published. `entities` are source entity ids. */
+export interface UnclearArea {
+  entities: string[]
+  at: number[]
 }
 
 /** One declared contact on the wire, as `declaredContacts` lowers it. */
@@ -60,6 +70,7 @@ interface StructuralTopology {
   edges: Record<string, unknown>[]
   surfaces: Record<string, unknown>[]
   unmet_contacts?: UnmetContact[]
+  unclear_areas?: UnclearArea[]
 }
 
 // ─── line-division classifiers (TS-side) ───
@@ -345,7 +356,11 @@ export function solveTopology(
   const structural = JSON.parse(new TextDecoder().decode(outBytes)) as StructuralTopology
   const decorated = decorateTopology(structural, featureId)
   // Conditional so the frozen Python-parity fixtures (key-exact) are unchanged
-  // for an ordinary sketch with no unmet declared contact.
+  // for an ordinary sketch with no unmet declared contact or lost area.
   const unmet = structural.unmet_contacts ?? []
-  return unmet.length ? { ...decorated, unmet_contacts: unmet } : decorated
+  const unclear = structural.unclear_areas ?? []
+  let out = decorated
+  if (unmet.length) out = { ...out, unmet_contacts: unmet }
+  if (unclear.length) out = { ...out, unclear_areas: unclear }
+  return out
 }
