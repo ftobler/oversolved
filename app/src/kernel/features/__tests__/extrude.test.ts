@@ -159,6 +159,38 @@ describe('solveExtrude guard paths', () => {
     expect(result.mesh_warning).toMatch(/no closed profile/)
   })
 
+  it('names the curves an unclear area lost instead of the anonymous no-profile failure', () => {
+    const repo = new Repository()
+    repo.register('_pt_sk', { origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1] })
+    repo.register('_topo_sk', {
+      surfaces: [],
+      edges: [],
+      unclear_areas: [{ entities: ['id_ln_0001', 'id_arc_0002'], at: [1.25, 2.5] }],
+    })
+    const featuresById = {
+      sk: {
+        id: 'sk', kind: 'sketch', label: 'Sketch',
+        entities: [{ id: 'id_ln_0001', kind: 'line' }, { id: 'id_arc_0002', kind: 'arc' }],
+        constraints: [],
+      },
+    }
+    const result = solveExtrude(
+      oc,
+      scope,
+      table,
+      { id: 'f1', extrude: { sketch: '$sk', distance: 3 } },
+      repo,
+      {},
+      featuresById,
+    )
+    expect(result.status).toBe('error')
+    expect(result.exception).toContain(
+      'line 1 and arc 1 run too close together near (1.25, 2.5) to tell which area lies between them',
+    )
+    expect(result.exception).not.toContain('id_ln_0001')
+    expect(result.exception).not.toContain('id_arc_0002')
+  })
+
   it('does not read a face normal on a sketch-profile solve', () => {
     // L2 fence: profileNormal is a lazy memo, and the three sites that read it
     // are all inside face-profile guards. An eager hoist would index cqFaces[0]

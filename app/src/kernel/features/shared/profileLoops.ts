@@ -3,6 +3,7 @@
 // "no closed profile found" companions.
 
 import { TOL_LOOP_CLOSURE, TOL_TOPOLOGY_MERGE } from '../../solverConstants'
+import { entityDisplayName, type SketchNamingSource } from '@/utils/core/displayNames'
 import {
   ANCHORED_KINDS,
   CENTROID_ARC_SAMPLES,
@@ -480,10 +481,37 @@ export function profileAreaReport(
  * constraint id is named, which is the sentence the user can act on ("the
  * coincident I made is not actually met").
  *
- * Returns null when every endpoint pairs up or there are fewer than two free
- * ends.
+ * `unclear` is the topology's `unclear_areas` list: places where a closed
+ * outline still lost its area because curves ran too close to tell which area
+ * lay between them. Those have no open ends, so the hint names the curves
+ * there instead (by kind and per-kind ordinal, never the raw id).
+ *
+ * Returns null when every endpoint pairs up, there are fewer than two free
+ * ends, and no area is unclear.
  */
-export function openJointHint(edges: Dict[], unmet: Dict[] = []): string | null {
+export function openJointHint(
+  edges: Dict[],
+  unmet: Dict[] = [],
+  unclear: Dict[] = [],
+  sketch?: SketchNamingSource,
+): string | null {
+  const f = (p: number[]): string => `(${+p[0].toFixed(6)}, ${+p[1].toFixed(6)})`
+  const list = (names: string[]): string =>
+    names.length <= 1 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  const reasons: string[] = []
+  for (const u of unclear) {
+    const ids = Array.isArray(u.entities) ? (u.entities as unknown[]).filter((x): x is string => typeof x === 'string') : []
+    if (ids.length === 0) continue
+    const names = ids.map((id) => entityDisplayName(sketch, id) ?? 'a curve')
+    const at = Array.isArray(u.at) ? (u.at as number[]) : null
+    const where = at && typeof at[0] === 'number' && typeof at[1] === 'number' ? ` near ${f(at)}` : ''
+    const subject = list(names)
+    reasons.push(
+      names.length === 1
+        ? `${subject} crosses itself${where}, so the area there could not be told apart`
+        : `${subject} run too close together${where} to tell which area lies between them`,
+    )
+  }
   const ends: number[][] = []
   for (const e of edges) {
     const s = e.start as number[] | undefined
@@ -500,19 +528,20 @@ export function openJointHint(edges: Dict[], unmet: Dict[] = []): string | null 
       if (best === null || gap < best.gap) best = { gap, a: free[i], b: free[j] }
     }
   }
-  if (best === null) return null
-  const f = (p: number[]): string => `(${+p[0].toFixed(6)}, ${+p[1].toFixed(6)})`
-  let hint =
-    `the sketch has no closed area; its nearest open ends ${f(best.a)} and ${f(best.b)} ` +
-    `are ${+best.gap.toPrecision(3)} apart and join only within ${TOL_TOPOLOGY_MERGE}`
-  const near = (p: unknown, q: number[]): boolean =>
-    Array.isArray(p) && Math.hypot(p[0] - q[0], p[1] - q[1]) <= TOL_TOPOLOGY_MERGE
-  for (const c of unmet) {
-    if (near(c.a, best.a) || near(c.a, best.b) || near(c.b, best.a) || near(c.b, best.b)) {
-      const gap = typeof c.gap === 'number' ? +c.gap.toPrecision(3) : '?'
-      hint += `; declared contact ${String(c.id)} is not met: gap ${gap}`
-      break
+  if (best !== null) {
+    let hint =
+      `the sketch has no closed area; its nearest open ends ${f(best.a)} and ${f(best.b)} ` +
+      `are ${+best.gap.toPrecision(3)} apart and join only within ${TOL_TOPOLOGY_MERGE}`
+    const near = (p: unknown, q: number[]): boolean =>
+      Array.isArray(p) && Math.hypot(p[0] - q[0], p[1] - q[1]) <= TOL_TOPOLOGY_MERGE
+    for (const c of unmet) {
+      if (near(c.a, best.a) || near(c.a, best.b) || near(c.b, best.a) || near(c.b, best.b)) {
+        const gap = typeof c.gap === 'number' ? +c.gap.toPrecision(3) : '?'
+        hint += `; declared contact ${String(c.id)} is not met: gap ${gap}`
+        break
+      }
     }
+    reasons.push(hint)
   }
-  return hint
+  return reasons.length ? reasons.join('; ') : null
 }

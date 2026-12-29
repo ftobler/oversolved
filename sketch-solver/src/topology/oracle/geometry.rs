@@ -640,19 +640,40 @@ fn bezier_integrals(p0: Vec2, c1: Vec2, c2: Vec2, p3: Vec2) -> (f64, f64, f64) {
     })
 }
 
+/// The three Green's-theorem integrals of one straight step in its traversal
+/// direction: `(integral x dy, integral x^2 dy, integral y^2 dx)`. Used for a
+/// line edge and for the closing step between two edges' endpoints that a
+/// vertex merge put a hair apart.
+fn line_integrals(start: Vec2, end: Vec2) -> (f64, f64, f64) {
+    // `dp` is the derivative with respect to the unit parameter `t`.
+    let integrand = |p: Vec2, dp: Vec2| (p[0] * dp[1], p[0] * p[0] * dp[1], p[1] * p[1] * dp[0]);
+    let dp = [end[0] - start[0], end[1] - start[1]];
+    gl01_3(|t| {
+        let p = [start[0] + t * dp[0], start[1] + t * dp[1]];
+        integrand(p, dp)
+    })
+}
+
+/// Both endpoints of an edge's geometry, or `None` for a closed ellipse. The
+/// loop's closing steps run from each edge's end to the next one's start.
+fn edge_ends(eg: &EdgeGeom) -> Option<(Vec2, Vec2)> {
+    match eg {
+        EdgeGeom::Line { start, end }
+        | EdgeGeom::Arc { start, end, .. }
+        | EdgeGeom::EllipseArc { start, end, .. }
+        | EdgeGeom::Spline { start, end, .. } => Some((*start, *end)),
+        EdgeGeom::FitSpline { poles, .. } => Some((*poles.first()?, *poles.last()?)),
+        EdgeGeom::Ellipse { .. } => None,
+    }
+}
+
 /// The three Green's-theorem integrals of one boundary edge in its traversal
 /// direction: `(integral x dy, integral x^2 dy, integral y^2 dx)`.
 fn edge_integrals(eg: &EdgeGeom) -> (f64, f64, f64) {
     // `dp` is the derivative with respect to the unit parameter `t`.
     let integrand = |p: Vec2, dp: Vec2| (p[0] * dp[1], p[0] * p[0] * dp[1], p[1] * p[1] * dp[0]);
     match *eg {
-        EdgeGeom::Line { start, end } => {
-            let dp = [end[0] - start[0], end[1] - start[1]];
-            gl01_3(|t| {
-                let p = [start[0] + t * dp[0], start[1] + t * dp[1]];
-                integrand(p, dp)
-            })
-        }
+        EdgeGeom::Line { start, end } => line_integrals(start, end),
         EdgeGeom::Arc {
             center,
             radius,
@@ -742,14 +763,28 @@ fn edge_integrals(eg: &EdgeGeom) -> (f64, f64, f64) {
 }
 
 /// Exact signed area and area-weighted centroid of one loop, in the loop's
-/// stored traversal direction (CCW faces are positive).
+/// stored traversal direction (CCW faces are positive). A vertex merge joins
+/// edge endpoints that sit a hair apart, so the loop is closed with a straight
+/// step between each edge's end and the next edge's start, as `geom-core` does
+/// when it reads the same loop.
 pub(crate) fn loop_area_centroid(loop_edges: &[BoundaryEdge]) -> (f64, Vec2) {
     let mut integrals = (0.0, 0.0, 0.0);
-    for be in loop_edges {
+    for (i, be) in loop_edges.iter().enumerate() {
         let (a, b, c) = edge_integrals(&be.geom);
         integrals.0 += a;
         integrals.1 += b;
         integrals.2 += c;
+        if let (Some((_, end)), Some(next)) = (
+            edge_ends(&be.geom),
+            loop_edges.get((i + 1) % loop_edges.len()),
+        ) {
+            if let Some((start, _)) = edge_ends(&next.geom) {
+                let (a, b, c) = line_integrals(end, start);
+                integrals.0 += a;
+                integrals.1 += b;
+                integrals.2 += c;
+            }
+        }
     }
     let area = integrals.0;
     if area.abs() < TOL_NEAR_ZERO_AREA {

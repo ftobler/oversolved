@@ -450,6 +450,37 @@ fn oracle_accepts_hand_fixtures() {
 }
 
 #[test]
+fn loop_area_and_centroid_close_the_gap_a_vertex_merge_leaves() {
+    use crate::topology::profile_loops::{BoundaryEdge, EdgeGeom};
+    let edge = |start: Vec2, end: Vec2| BoundaryEdge {
+        geom: EdgeGeom::Line { start, end },
+        id: None,
+        start_vertex: None,
+        end_vertex: None,
+    };
+    // The last edge stops short of the first one's start: a vertex merge closes
+    // that gap, and the area has to include the closing chord.
+    let edges = vec![
+        edge([0.0, 0.0], [10.0, 0.0]),
+        edge([10.0, 0.0], [0.0, 10.0]),
+        edge([0.0, 10.0], [0.1, 0.1]),
+    ];
+    let pts = [[0.0, 0.0], [10.0, 0.0], [0.0, 10.0], [0.1, 0.1]];
+    let twice: f64 = (0..pts.len())
+        .map(|i| {
+            let (p, q) = (pts[i], pts[(i + 1) % pts.len()]);
+            p[0] * q[1] - p[1] * q[0]
+        })
+        .sum();
+    let (area, _) = loop_area_centroid(&edges);
+    assert!(
+        (area - twice / 2.0).abs() < 1e-9,
+        "{area} vs {}",
+        twice / 2.0
+    );
+}
+
+#[test]
 fn a_failed_match_names_the_field() {
     // 252-order's areas matched and its hole list differed, yet the old
     // message just said "has no match". Both fields that can be the culprit

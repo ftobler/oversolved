@@ -51,7 +51,7 @@ fn options(doc: &DrawingDoc, view: &str) -> LineOptions {
 }
 
 #[test]
-fn a_view_that_never_chose_draws_its_tangent_edges_thin() {
+fn a_view_that_never_chose_draws_its_tangent_edges_thin_and_leaves_hidden_lines_off() {
     let session = views();
     for view in ["v1", "v2", "v3"] {
         let options = options(session.doc(), view);
@@ -62,7 +62,14 @@ fn a_view_that_never_chose_draws_its_tangent_edges_thin() {
             Some(style::THIN),
             "{view}"
         );
+        assert!(!options.hidden_lines, "{view}");
     }
+}
+
+#[test]
+fn a_base_view_turned_on_is_followed_by_its_projected_view_but_not_its_section() {
+    let mut session = views();
+    set(&mut session, "v1", "hidden_lines", json!(true));
     assert!(options(session.doc(), "v1").hidden_lines);
     assert!(options(session.doc(), "v2").hidden_lines);
     assert!(!options(session.doc(), "v3").hidden_lines, "a cut view");

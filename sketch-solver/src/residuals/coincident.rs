@@ -47,6 +47,9 @@ impl Problem<'_> {
     /// The operands of a coincident that joins two points, or a point and a whole
     /// circle or arc. A point entity reads the same with or without its selector.
     pub fn joint(&self, ci: usize) -> Option<[Ref; 2]> {
+        if let Some(tie) = self.end_ties.get(&self.constraint_wire_indices[ci]) {
+            return Some(tie.ends);
+        }
         let c = self.constraints[ci];
         if c.kind() != Some(ConstraintKind::Coincident) {
             return None;

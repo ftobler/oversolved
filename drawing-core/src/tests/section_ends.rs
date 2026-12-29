@@ -294,6 +294,63 @@ fn the_wave_is_a_millimetre_high_on_the_sheet_at_any_scale() {
     }
 }
 
+#[test]
+fn the_wave_is_a_regular_sine_with_two_mirrored_pieces() {
+    let doc = drawing("above", json!({"ends": {"start": 0}}));
+    let ends = Case::new(&doc)
+        .section_request(&doc)
+        .section
+        .and_then(|section| section.ends)
+        .expect("ends");
+    let wave = ends.wave;
+    assert_eq!(wave.len(), 2);
+    let [first, second] = [&wave[0], &wave[1]];
+    let length = |piece: &[[f64; 2]; 4]| piece[3][0] - piece[0][0];
+    let height = |piece: &[[f64; 2]; 4]| {
+        let (low, high) = piece
+            .iter()
+            .map(|pole| pole[1])
+            .fold((f64::MAX, f64::MIN), |(low, high), out| {
+                (low.min(out), high.max(out))
+            });
+        high - low
+    };
+    assert!(near(length(first), 3.5));
+    assert!(near(length(second), 3.5));
+    assert!(near(height(first), 1.0));
+    assert!(near(height(second), 1.0));
+    for index in 0..4 {
+        let [x, y] = first[index];
+        let [mirrored_x, mirrored_y] = second[3 - index];
+        assert!(near(mirrored_x, 7.0 - x), "mirrored along: {mirrored_x}");
+        assert!(near(mirrored_y, y), "mirrored out: {mirrored_y}");
+    }
+    let bezier = |piece: &[[f64; 2]; 4], t: f64| -> [f64; 2] {
+        let u = 1.0 - t;
+        let weight = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+        [0, 1].map(|axis| (0..4).map(|index| weight[index] * piece[index][axis]).sum())
+    };
+    let mut furthest = 0.0_f64;
+    for piece in [first, second] {
+        for step in 0..=1000 {
+            let [along, out] = bezier(piece, step as f64 / 1000.0);
+            let sine = 0.5 * (std::f64::consts::TAU * along / 7.0).cos();
+            furthest = furthest.max((out - sine).abs());
+        }
+    }
+    assert!(furthest < 0.02, "furthest from 0.5 cos: {furthest}");
+}
+
+#[test]
+fn the_request_carries_the_wave() {
+    let doc = drawing("right", json!({"ends": {"start": 10}}));
+    let request = serde_json::to_value(Case::new(&doc).section_request(&doc)).expect("JSON");
+    let wave = &request["section"]["ends"]["wave"];
+    assert_eq!(wave.as_array().map(Vec::len), Some(2));
+    assert_eq!(wave[0][0], json!([0.0, 0.5]));
+    assert_eq!(wave[1][3], json!([7.0, 0.5]));
+}
+
 // ─── The line in the parent ───
 
 #[test]

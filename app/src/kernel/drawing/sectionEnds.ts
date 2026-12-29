@@ -68,8 +68,8 @@ export function sectionEndCuts(
   const { axis } = ends
   const wall = 1 - axis
   const depth = near - clear
-  // A part left whole ends at the freehand line like any other, so the list is
-  // not passed on.
+  // A part left whole ends at the wavy line like any other, so the list is not
+  // passed on.
   const behind = section.origin.map((value, i) => value + depth * section.normal[i]) as Vec3
   const beyond = (place: number, side: -1 | 1): LocalCutFrame => {
     const at = (along: number, out: number): Point => (axis === 0 ? [out, along] : [along, out])

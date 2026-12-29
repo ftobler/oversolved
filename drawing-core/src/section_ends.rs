@@ -1,9 +1,9 @@
 //! Where a section stops along its cut line.
 //!
 //! An end is a wall along the section's viewing direction, gently wavy, so the
-//! section shows a freehand line there. The Worker cuts the solid along it, and
-//! the wave comes from here: a thread is drawn from its table and not from the
-//! solid, so it has to be cut along the very same line in Rust.
+//! section shows a wave there. The Worker cuts the solid along it, and the wave
+//! comes from here: a thread is drawn from its table and not from the solid, so
+//! it has to be cut along the very same line in Rust.
 
 use serde::Serialize;
 
@@ -17,17 +17,9 @@ use crate::section_tool::{preview_svg, section_line_at};
 pub(crate) const NOTHING_LEFT: &str = "Nothing is left between the ends of the section line.";
 
 /// One period of the wave on the sheet, millimetres: how far along the end each
-/// crest is, and how far it swings out. The crests are uneven, as a hand draws
-/// them, and a millimetre apart from the highest to the lowest.
-const CRESTS: [[f64; 2]; 7] = [
-    [0.0, 0.5],
-    [3.5, -0.35],
-    [6.0, 0.4],
-    [10.5, -0.5],
-    [13.0, 0.3],
-    [17.5, -0.45],
-    [21.0, 0.5],
-];
+/// crest and trough is, and how far it swings out. It is a regular wave seven
+/// millimetres long and a millimetre high from crest to trough.
+const CRESTS: [[f64; 2]; 3] = [[0.0, 0.5], [3.5, -0.5], [7.0, 0.5]];
 
 /// One end-to-end piece of the wave, a cubic Bezier over (along, out).
 type WavePiece = [[f64; 2]; 4];
