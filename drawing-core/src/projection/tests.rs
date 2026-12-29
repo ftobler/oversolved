@@ -87,6 +87,8 @@ struct Twin {
     // Only a tapped part's twin carries threads.
     #[serde(default)]
     threads: Vec<TwinThread>,
+    depth_near: f64,
+    depth_far: f64,
     hlr_ms: f64,
 }
 
@@ -363,6 +365,11 @@ fn assert_matches_twin(stem: &str, decoded: &Projection, twin: &Twin) {
     assert_eq!(decoded.frame.dir, twin.frame.dir, "{stem}: frame dir");
     assert_eq!(decoded.frame.x_dir, twin.frame.x_dir, "{stem}: frame x_dir");
     assert_eq!(decoded.strings, twin.strings, "{stem}: string table");
+    assert_eq!(
+        decoded.depth_extent.map(|extent| (extent.near, extent.far)),
+        Some((twin.depth_near, twin.depth_far)),
+        "{stem}: depth extent"
+    );
     assert_eq!(decoded.hlr_ms, twin.hlr_ms, "{stem}: hlr_ms");
 
     assert_eq!(decoded.bodies.len(), twin.bodies.len(), "{stem}: bodies");
@@ -548,6 +555,8 @@ impl Default for TestSegment {
 #[derive(Clone)]
 struct TestProjection {
     unit_to_mm: f64,
+    depth_near: f64,
+    depth_far: f64,
     strings: Vec<Vec<u8>>,
     bodies: Vec<(u32, u32)>,
     edges: Vec<TestEdge>,
@@ -560,6 +569,8 @@ impl Default for TestProjection {
     fn default() -> Self {
         TestProjection {
             unit_to_mm: 1.0,
+            depth_near: 0.0,
+            depth_far: 0.0,
             strings: vec![b"q".to_vec()],
             bodies: vec![(0, u32::MAX)],
             edges: vec![TestEdge::default()],
@@ -632,6 +643,8 @@ impl TestProjection {
         // writes a section-less view with no threads.
         out.extend_from_slice(&0u32.to_le_bytes());
         out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&self.depth_near.to_le_bytes());
+        out.extend_from_slice(&self.depth_far.to_le_bytes());
         out.extend_from_slice(&0.0f64.to_le_bytes());
         out
     }
@@ -766,10 +779,10 @@ fn a_version_two_region_table_decodes() {
         params: vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
     });
     let mut bytes = wire.encode();
-    // Replace the empty region and thread tables and the trailing hlr_ms with
-    // one region and no threads.
-    let tail = bytes.split_off(bytes.len() - 16);
-    let hlr = &tail[8..];
+    // Replace the empty region and thread tables and the trailing depth extent
+    // with one region, no threads and no depth.
+    let hlr = bytes.split_off(bytes.len() - 8);
+    let _ = bytes.split_off(bytes.len() - 24);
     bytes.extend_from_slice(&1u32.to_le_bytes()); // one region
     bytes.extend_from_slice(&0u32.to_le_bytes()); // body 0
     bytes.extend_from_slice(&1u32.to_le_bytes()); // one loop
@@ -782,7 +795,9 @@ fn a_version_two_region_table_decodes() {
     }
     bytes.extend_from_slice(&0u32.to_le_bytes()); // face row 0
     bytes.extend_from_slice(&0u32.to_le_bytes()); // no threads
-    bytes.extend_from_slice(hlr);
+    bytes.extend_from_slice(&0.0f64.to_le_bytes());
+    bytes.extend_from_slice(&0.0f64.to_le_bytes());
+    bytes.extend_from_slice(&hlr);
     let decoded = decode(&bytes).expect("a region table decodes");
     assert_eq!(decoded.version, super::types::DVP_VERSION);
     assert_eq!(decoded.regions.len(), 1);
@@ -805,7 +820,7 @@ fn a_version_one_buffer_still_decodes_without_regions() {
     // exactly the version 1 layout, and it must keep decoding.
     let bytes = std::fs::read(fixture_dir().join("box-front.dvp")).expect("the fixture reads");
     assert_eq!(bytes[4], super::types::DVP_VERSION);
-    let mut v1 = bytes[..bytes.len() - 16].to_vec();
+    let mut v1 = bytes[..bytes.len() - 32].to_vec();
     v1[4] = 1;
     v1.extend_from_slice(&bytes[bytes.len() - 8..]);
     let decoded = decode(&v1).expect("a version 1 buffer decodes");
@@ -816,9 +831,10 @@ fn a_version_one_buffer_still_decodes_without_regions() {
 
 #[test]
 fn a_version_two_buffer_still_decodes_without_threads() {
-    // Strip only the (empty) thread table: the version 2 layout.
+    // Strip the empty thread table and the depth extent: the version 2
+    // layout.
     let bytes = std::fs::read(fixture_dir().join("box-front.dvp")).expect("the fixture reads");
-    let mut v2 = bytes[..bytes.len() - 12].to_vec();
+    let mut v2 = bytes[..bytes.len() - 28].to_vec();
     v2[4] = 2;
     v2.extend_from_slice(&bytes[bytes.len() - 8..]);
     let decoded = decode(&v2).expect("a version 2 buffer decodes");
@@ -840,16 +856,17 @@ fn bytes_with_thread(face: u32, designation: u32) -> Vec<u8> {
         params: vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.5],
     });
     let mut bytes = wire.encode();
-    let tail = bytes.split_off(bytes.len() - 8);
-    let regions = bytes.split_off(bytes.len() - 8);
-    bytes.extend_from_slice(&regions[..4]);
+    let hlr = bytes.split_off(bytes.len() - 8);
+    let depth = bytes.split_off(bytes.len() - 16);
+    let _ = bytes.split_off(bytes.len() - 4);
     bytes.extend_from_slice(&1u32.to_le_bytes());
     bytes.extend_from_slice(&face.to_le_bytes());
     for value in [1.0f64, 2.0, 3.0, 0.0, 0.0, 1.0, 8.0, 1.5, 2.0] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     bytes.extend_from_slice(&designation.to_le_bytes());
-    bytes.extend_from_slice(&tail);
+    bytes.extend_from_slice(&depth);
+    bytes.extend_from_slice(&hlr);
     bytes
 }
 
@@ -879,7 +896,7 @@ fn a_thread_table_decodes_with_its_designation() {
 fn a_thread_table_older_than_the_designation_still_decodes() {
     // The designation is the row's last four bytes, right before `hlr_ms`.
     let bytes = bytes_with_thread(0, 1);
-    let mut older = bytes[..bytes.len() - 12].to_vec();
+    let mut older = bytes[..bytes.len() - 28].to_vec();
     older.extend_from_slice(&bytes[bytes.len() - 8..]);
     for version in [3, 4] {
         older[4] = version;
@@ -948,6 +965,22 @@ fn truncated_buffers_refuse_by_name() {
             Err(DecodeError::Truncated { .. }) => {}
             other => panic!("prefix {len} did not refuse: {other:?}"),
         }
+    }
+}
+
+#[test]
+fn a_bad_depth_extent_refuses_by_name() {
+    for (near, far) in [(0.0, 1.0), (f64::NAN, 0.0), (1.0, f64::INFINITY)] {
+        let wire = TestProjection {
+            depth_near: near,
+            depth_far: far,
+            ..Default::default()
+        };
+        expect_error(
+            &wire,
+            |e| *e == DecodeError::BadDepthExtent,
+            "BadDepthExtent",
+        );
     }
 }
 

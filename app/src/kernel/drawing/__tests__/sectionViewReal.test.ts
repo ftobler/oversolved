@@ -188,6 +188,8 @@ function checkFixture(stem: string, decoded: DvpProjection): void {
     })),
     regions: normalised.regions ?? [],
     threads: normalised.threads ?? [],
+    depth_near: normalised.depthNear,
+    depth_far: normalised.depthFar,
     hlr_ms: normalised.hlrMs,
   }, null, 2)}\n`
   if (UPDATE) {

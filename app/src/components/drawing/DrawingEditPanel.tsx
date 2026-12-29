@@ -16,6 +16,7 @@ import type { DrawingPartChoice } from '@/session/drawingCommandSpecs'
 import { annotationStatusRefs, rollUpViewStatus, statusMark, type DrawingViewStatus } from '@/drawing/status'
 import {
   anchorElementLabel,
+  bareRef,
   featureById,
   featureLabel,
   setTextItemField,
@@ -62,15 +63,13 @@ export interface DrawingEditPanelProps {
   onCommit: () => void
   onCancel: () => void
   // The field to focus and select: a note's or text's 'text' (freshly placed
-  // or double-clicked), or a title-block field named by a double-clicked
-  // title cell. `seq` changes on every request, so a repeat still refocuses.
+  // or double-clicked), a new local cut's 'depth', or a title-block field named
+  // by a double-clicked title cell. `seq` changes on every request, so a
+  // repeat still refocuses.
   focus?: { field: string; seq: number } | null
   // The page's half of the Not cut field of a section or a local cut; without it
   // the field is absent.
   uncutParts?: UncutParts
-  // The page's half of a local cut's Depth chip: whether the next click on the
-  // sheet sets the depth.
-  localCutDepth?: { picking: boolean; onTogglePick: () => void }
 }
 
 export interface UncutParts {
@@ -276,20 +275,23 @@ function TextItemTextarea({ value, onChange, focusKey }: {
 // An undefined value is an unset field: the box is empty and `placeholder` says
 // what applies instead. `onClear` unsets it when the box is emptied; without it
 // an emptied box is only a pause in the typing.
-function NumberField({ label, value, onChange, placeholder, onClear }: {
+function NumberField({ label, value, onChange, placeholder, onClear, focusKey = null }: {
   label: string
   value: number | undefined
   onChange: (value: number) => void
   placeholder?: string
   onClear?: () => void
+  focusKey?: number | null
 }) {
   const external = value === undefined ? '' : String(value)
   const [text, setText] = useState(external)
   useEffect(() => { setText(external) }, [external])
+  const ref = useFocusRequest<HTMLInputElement>(focusKey)
   return (
     <label className="feature-field-row">
       <span className="feature-field-label">{label}</span>
       <input
+        ref={ref}
         type="number"
         step="any"
         className="feature-field-input"
@@ -369,7 +371,6 @@ export function DrawingEditPanel({
   onCancel,
   focus,
   uncutParts,
-  localCutDepth,
 }: DrawingEditPanelProps) {
   if (!doc || !editingId || !session) return null
   const feature = featureById(doc, editingId)
@@ -637,22 +638,21 @@ export function DrawingEditPanel({
 
   if (feature.kind === 'local_cut') {
     const cut = feature.local_cut
-    const depth = cut.depth.type === 'through' ? anchorElementLabel(cut.depth.anchor) : 'Fixed'
+    const scale = session.handle.localCutUnitScale(bareRef(cut.view)) ?? 1
+    const size = scale > 0 ? Number((cut.depth / scale).toPrecision(12)) : cut.depth
     return header(
       <div className="plane-editor">
-        <div className="feature-field-row feature-field-row--stacked">
-          <span className="feature-field-label">Depth</span>
-          <PickChipView
-            values={[depth]}
-            labels={null}
-            isPicking={localCutDepth?.picking ?? false}
-            removable={false}
-            // The one thing a local cut loses is what sets its depth.
-            unresolvedValues={new Set(mark.level === 'error' ? [depth] : [])}
-            onActivate={localCutDepth?.onTogglePick ?? noRemove}
-            onRemove={noRemove}
-          />
-        </div>
+        <NumberField
+          label="Depth"
+          value={size}
+          focusKey={focus?.field === 'depth' ? focus.seq : null}
+          onChange={value => execute({
+            type: 'set_local_cut_field',
+            target,
+            field: 'depth',
+            value: value * scale,
+          })}
+        />
         {uncutParts && (
           <UncutField
             uncut={cut.uncut ?? []}

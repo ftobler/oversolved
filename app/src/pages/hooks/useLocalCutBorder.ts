@@ -81,10 +81,17 @@ export function useLocalCutBorder(options: LocalCutBorderOptions): LocalCutBorde
         if (feature?.kind !== 'local_cut' || grab === null) return
         dragRef.current = { cut: cutId, view: bareRef(feature.local_cut.view), from: stored, grab, now: null }
       },
-      onMove: at => {
+      onMove: (at, { mmPerPx }) => {
         const drag = dragRef.current
         if (drag === null) return
-        drag.now = session.handle.localCutDrag(drag.view, drag.from.sheet, drag.grab, at[0], at[1])
+        drag.now = session.handle.localCutDrag(
+          drag.view,
+          drag.from.sheet,
+          drag.grab,
+          at[0],
+          at[1],
+          mmPerPx,
+        )
         setDragged(drag.now)
       },
       onEnd: end,

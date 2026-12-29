@@ -15,7 +15,7 @@ mod tests {
 
     use crate::annotate::{Line2, Measurement};
     use crate::doc::features::*;
-    use crate::doc::local_cut::{CutBoundary, CutDepth, LocalCutDef};
+    use crate::doc::local_cut::LocalCutDef;
     use crate::doc::refs::Ref;
     use crate::doc::DrawingDoc;
     use crate::mutations::{
@@ -112,8 +112,6 @@ mod tests {
             ThreadPart,
             AnchorRole,
             Anchor,
-            CutBoundary,
-            CutDepth,
             LocalCutDef,
             Tolerance,
             Line2,
@@ -292,8 +290,8 @@ mod tests {
                     "type": "add_local_cut",
                     "id": "c1",
                     "view": "@v1",
-                    "boundary": {"points": [[-12, -8], [14, -10], [16, 9], [-10, 11]]},
-                    "depth": {"type": "at", "depth": 0}
+                    "boundary": [[-12, -8], [14, -10], [16, 9], [-10, 11]],
+                    "depth": 2.5
                 }),
             ),
             (
@@ -302,7 +300,7 @@ mod tests {
                     "type": "set_local_cut_field",
                     "target": "@c1",
                     "field": "boundary",
-                    "value": {"rect": [[-12, -8], [16, 11]]}
+                    "value": [[-12, -8], [16, -8], [16, 11], [-12, 11]]
                 }),
             ),
             (

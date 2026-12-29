@@ -34,6 +34,8 @@ function projectionFor(job: ProjectionJob, frameIndex: number): Uint8Array {
       { cls: 0x04, sourceKind: 0, source: 0, curve: 0, params: [0, 1, 1, 1] },
       { cls: 0x03, sourceKind: 0, source: 0, curve: 0, params: [0, 2, 1, 2] },
     ],
+    depthNear: 0,
+    depthFar: 0,
     hlrMs: 0,
   }
   return encodeDvp(projection)

@@ -1,22 +1,18 @@
 //! The local cut tool's questions: the picture of a border while it is drawn or
-//! reshaped, what a drag of it holds, and the depth a click names.
+//! reshaped, what a drag of it holds, and the view's thickness for a new cut.
 
 use serde::Serialize;
 
-use drawing_core::doc::features::DrawingFeature;
-use drawing_core::doc::local_cut::{CutBoundary, CutDepth};
+use drawing_core::doc::features::{DrawingFeature, LengthUnit};
 use drawing_core::local_cut::{
-    border_dragged, border_grab, border_picture, boundary_on_sheet, depth_anchor, BorderGrab,
-    NoDepth,
+    border_dragged, border_grab, border_picture, boundary_on_sheet, BorderGrab,
 };
 
 use super::DrawingEngine;
 
-/// How near a press has to be, in screen pixels, to hold a border.
+/// How near a press has to be, in screen pixels, to hold a border corner or
+/// drop one on its neighbour.
 const GRAB_PX: f64 = 8.0;
-
-const VARIES: &str =
-    "This line has no single depth. Click a hole, a cylinder, a straight edge or a corner.";
 
 fn json<T: Serialize>(answer: &T) -> String {
     serde_json::to_string(answer).expect("the answer serialises")
@@ -50,7 +46,7 @@ impl DrawingEngine {
         self.border(&view, sheet)
     }
 
-    fn border(&self, view: &str, sheet: CutBoundary) -> String {
+    fn border(&self, view: &str, sheet: Vec<[f64; 2]>) -> String {
         let picture = self
             .placed_view(view)
             .filter(|_| self.takes_border(view))
@@ -67,10 +63,10 @@ impl DrawingEngine {
         cuttable && self.projections.latest(view).is_some()
     }
 
-    /// The view on `sheet` a rectangle between two sheet points is meant for:
-    /// of those that take a border the one it covers most of, else the nearest.
-    /// `touches` says whether it reaches the view at all. A click is a rectangle
-    /// of no size. Null when no view of the sheet takes a border.
+    /// The view on `sheet` a point or the span between two sheet points is meant
+    /// for: of those that take a border the one it covers most of, else the
+    /// nearest. `touches` says whether it reaches the view at all. A click is a
+    /// span of no size. Null when no view of the sheet takes a border.
     pub fn local_cut_view(
         &mut self,
         sheet: &str,
@@ -105,7 +101,7 @@ impl DrawingEngine {
     }
 
     /// What a press at a sheet point holds of `boundary` (sheet millimetres):
-    /// a point before the line, or null.
+    /// a corner before the line, or null.
     pub fn local_cut_grab(
         &self,
         boundary: &str,
@@ -113,7 +109,7 @@ impl DrawingEngine {
         sheet_y: f64,
         mm_per_pixel: f64,
     ) -> String {
-        let grab = serde_json::from_str::<CutBoundary>(boundary)
+        let grab = serde_json::from_str::<Vec<[f64; 2]>>(boundary)
             .ok()
             .and_then(|sheet| border_grab(&sheet, [sheet_x, sheet_y], GRAB_PX * mm_per_pixel));
         json(&grab)
@@ -128,56 +124,57 @@ impl DrawingEngine {
         grab: &str,
         sheet_x: f64,
         sheet_y: f64,
+        mm_per_pixel: f64,
     ) -> String {
         self.update_deriver();
         let (Ok(sheet), Ok(grab)) = (
-            serde_json::from_str::<CutBoundary>(boundary),
+            serde_json::from_str::<Vec<[f64; 2]>>(boundary),
             serde_json::from_str::<BorderGrab>(grab),
         ) else {
             return "null".to_string();
         };
-        self.border(view, border_dragged(&sheet, grab, [sheet_x, sheet_y]))
+        self.border(
+            view,
+            border_dragged(&sheet, grab, [sheet_x, sheet_y], GRAB_PX * mm_per_pixel),
+        )
     }
 
-    /// The depth a click on `pick` in `view` names. Null for a pick that is no
-    /// line, `{type: "none", problem}` for a line that names none. The anchor is
-    /// minted from the current projection, so the cut is made without a Worker
-    /// trip to resolve it.
-    pub fn local_cut_depth(
-        &mut self,
-        view: &str,
-        pick: &str,
-        sheet_x: f64,
-        sheet_y: f64,
-    ) -> String {
-        self.update_deriver();
-        let answer = (|| {
-            let target = self.deriver.model().picks.get(pick)?;
-            if super::pick_view(target).as_deref() != Some(view) {
-                return None;
-            }
-            let placement = &self.placed_view(view)?.placement;
-            let (source, generation, projection) = self.current_projection(view)?;
-            let anchor = depth_anchor(target, placement, &projection, [sheet_x, sheet_y]);
-            Some((source, generation, anchor))
-        })();
-        match answer {
-            Some((source, generation, Ok(anchor))) => {
-                self.seed_minted(&source, &generation, &anchor);
-                json(&CutDepth::Through { anchor })
-            }
-            Some((_, _, Err(NoDepth::Varies))) => {
-                json(&serde_json::json!({ "type": "none", "problem": VARIES }))
-            }
-            Some((_, _, Err(NoDepth::NoLine))) | None => "null".to_string(),
-        }
+    /// The view's uncut thickness along its normal, in the drawing's unit, or
+    /// null while the view has no projection or its projection was made before
+    /// the depth extent existed.
+    pub fn local_cut_thickness(&self, view: &str) -> String {
+        let Some((thickness, _)) = self.cut_metrics(view) else {
+            return "null".to_string();
+        };
+        json(&thickness)
     }
 
-    /// Draw the hidden lines of `view` although its options leave them out;
-    /// empty ends it. No edit, and no new projection.
-    pub fn reveal_hidden(&mut self, view: &str) {
-        self.deriver
-            .reveal_hidden((!view.is_empty()).then(|| view.to_string()));
+    /// How many model units one drawing unit is in this view, for the card's
+    /// Depth field. Null only while the view has no projection.
+    pub fn local_cut_unit_scale(&self, view: &str) -> String {
+        let Some(scale) = self.cut_scale(view) else {
+            return "null".to_string();
+        };
+        json(&scale)
+    }
+
+    /// Model units per drawing unit for a view's source.
+    fn cut_scale(&self, view: &str) -> Option<f64> {
+        let projection = &self.projections.latest(view)?.projection;
+        let drawing_mm = match self.session.doc().length_unit.unwrap_or(LengthUnit::Mm) {
+            LengthUnit::Mm => 1.0,
+            LengthUnit::Inch => 25.4,
+        };
+        Some(drawing_mm / projection.unit_to_mm)
+    }
+
+    /// (thickness in the drawing's unit, model units per drawing unit).
+    fn cut_metrics(&self, view: &str) -> Option<(f64, f64)> {
+        let scale = self.cut_scale(view)?;
+        let projection = &self.projections.latest(view)?.projection;
+        let extent = projection.depth_extent?;
+        let thickness = (extent.near - extent.far) / scale;
+        (thickness.is_finite() && thickness > 0.0).then_some((thickness, scale))
     }
 }
 
@@ -185,7 +182,6 @@ impl DrawingEngine {
 mod tests {
     use serde_json::{json, Value};
 
-    use drawing_core::projection::EdgeGeom;
     use drawing_core::render::PickTarget;
 
     use super::super::DrawingEngine;
@@ -241,32 +237,34 @@ mod tests {
     }
 
     #[test]
-    fn a_drawn_border_and_a_clicked_depth_cut_at_once() {
+    fn a_drawn_border_and_a_typed_depth_cut_at_once() {
         let mut engine = engine("box-hole-front.dvp");
-        let drawn = json!({"points": [[130, 140], [165, 140], [165, 165], [130, 165]]});
+        let drawn = json!([[130, 140], [165, 140], [165, 165], [130, 165]]);
         let border = read(&engine.local_cut_border("v1", &drawn.to_string()));
+        let expected = json!([
+            [130.0, 140.0],
+            [165.0, 140.0],
+            [165.0, 165.0],
+            [130.0, 165.0]
+        ]);
+        assert_eq!(border["sheet"], expected);
         assert_eq!(
-            border["sheet"],
-            json!({"points": [[130.0, 140.0], [165.0, 140.0], [165.0, 165.0], [130.0, 165.0]]})
+            border["boundary"],
+            json!([[0.0, 5.0], [35.0, 5.0], [35.0, 30.0], [0.0, 30.0]])
         );
         assert!(border.get("problem").is_none());
-        // The rim of the hole, by its middle: every other edge is straight.
-        let rim = pick_of(
-            &mut engine,
-            |_, target| matches!(target, PickTarget::Edge { minted, .. } if minted.contains("@skHole/hole")),
-        );
-        let depth = read(&engine.local_cut_depth("v1", &rim, 150.0, 150.0));
-        assert_eq!(depth["type"], "through");
-        assert_eq!(depth["anchor"]["role"], "center");
+        assert_eq!(read(&engine.local_cut_thickness("v1")), json!(10.0));
+        assert_eq!(read(&engine.local_cut_unit_scale("v1")), json!(1.0));
         execute(
             &mut engine,
             json!({
                 "type": "add_local_cut", "id": "c1", "view": "@v1",
-                "boundary": border["boundary"], "depth": depth
+                "boundary": border["boundary"], "depth": 4.0
             }),
         );
         let asked = requests(&mut engine);
         assert_eq!(asked[0]["cuts"].as_array().map(Vec::len), Some(1));
+        assert_eq!(asked[0]["cuts"][0]["depth_origin"], json!([0.0, 0.0, 6.0]));
         // The border read back is the one that was drawn.
         let back = read(&engine.local_cut_border_of("c1"));
         for (got, want) in back["handles"].as_array().expect("points").iter().zip([
@@ -283,15 +281,39 @@ mod tests {
     }
 
     #[test]
-    fn a_dragged_point_moves_and_the_rest_stays() {
+    fn a_dragged_point_moves_and_a_line_gets_a_new_corner() {
         let mut engine = engine("box-hole-front.dvp");
-        let drawn = json!({"rect": [[130, 140], [165, 165]]}).to_string();
+        let drawn = json!([[130, 140], [165, 140], [165, 165], [130, 165]]).to_string();
         let grab = engine.local_cut_grab(&drawn, 165.3, 164.8, 0.1);
         assert_eq!(read(&grab), json!({"point": 2}));
-        let border = read(&engine.local_cut_drag("v1", &drawn, &grab, 170.0, 160.0));
+        let border = read(&engine.local_cut_drag("v1", &drawn, &grab, 170.0, 160.0, 0.1));
         assert_eq!(
             border["sheet"],
-            json!({"rect": [[130.0, 140.0], [170.0, 160.0]]})
+            json!([
+                [130.0, 140.0],
+                [165.0, 140.0],
+                [170.0, 160.0],
+                [130.0, 165.0]
+            ])
+        );
+        let line = engine.local_cut_grab(&drawn, 150.0, 140.0, 0.1);
+        assert_eq!(read(&line), json!({"side": 0}));
+        let with_point = read(&engine.local_cut_drag("v1", &drawn, &line, 150.0, 135.0, 0.1));
+        assert_eq!(
+            with_point["sheet"],
+            json!([
+                [130.0, 140.0],
+                [150.0, 135.0],
+                [165.0, 140.0],
+                [165.0, 165.0],
+                [130.0, 165.0]
+            ])
+        );
+        // Dropped on its neighbour: the dragged corner goes.
+        let dropped = read(&engine.local_cut_drag("v1", &drawn, &grab, 165.2, 140.3, 0.1));
+        assert_eq!(
+            dropped["sheet"],
+            json!([[130.0, 140.0], [165.0, 140.0], [130.0, 165.0]])
         );
         assert_eq!(
             read(&engine.local_cut_grab(&drawn, 150.0, 150.0, 0.1)),
@@ -309,7 +331,7 @@ mod tests {
                 "radius": 10, "scale": [2, 1], "sheet": "@s1", "at": [300, 100]
             }),
         );
-        let drawn = json!({"rect": [[130, 140], [165, 165]]}).to_string();
+        let drawn = json!([[130, 140], [165, 140], [165, 165], [130, 165]]).to_string();
         assert_ne!(read(&engine.local_cut_border("v1", &drawn)), Value::Null);
         for view in ["v3", "missing"] {
             assert_eq!(read(&engine.local_cut_border(view, &drawn)), Value::Null);
@@ -322,6 +344,7 @@ mod tests {
             json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "left", "offset": 100}),
         );
         assert_eq!(read(&engine.local_cut_border("v2", &drawn)), Value::Null);
+        assert_eq!(read(&engine.local_cut_thickness("v2")), Value::Null);
     }
 
     #[test]
@@ -360,58 +383,36 @@ mod tests {
     }
 
     #[test]
-    fn a_line_without_one_depth_says_so() {
-        let mut engine = engine("spline-block-front.dvp");
-        let curves: Vec<String> = {
-            let (_, _, projection) = engine.current_projection("v1").expect("drawn");
-            projection
-                .edges
-                .iter()
-                .filter(|edge| {
-                    matches!(
-                        edge.geom,
-                        EdgeGeom::Ellipse { .. } | EdgeGeom::Spline { .. }
-                    )
-                })
-                .map(|edge| projection.edge_query(edge).expect("named").to_string())
-                .collect()
-        };
-        let pick = pick_of(
-            &mut engine,
-            |_, target| matches!(target, PickTarget::Edge { minted, .. } if curves.contains(minted)),
-        );
-        let answer = read(&engine.local_cut_depth("v1", &pick, 150.0, 150.0));
-        assert_eq!(answer["type"], "none");
-        assert!(answer["problem"]
-            .as_str()
-            .expect("a reason")
-            .contains("no single depth"));
-        // A pick that is no line has nothing to say.
-        assert_eq!(
-            read(&engine.local_cut_depth("v1", "v:v1", 150.0, 150.0)),
-            Value::Null
-        );
-    }
-
-    #[test]
-    fn hidden_lines_shown_for_picking_never_export() {
-        let mut engine = engine("box-hole-right.dvp");
+    fn thickness_and_scale_follow_the_drawing_unit() {
+        let mut engine = engine("box-hole-front.dvp");
+        assert_eq!(read(&engine.local_cut_thickness("v1")), json!(10.0));
+        assert_eq!(read(&engine.local_cut_unit_scale("v1")), json!(1.0));
         execute(
             &mut engine,
-            json!({"type": "set_view_field", "target": "@v1", "field": "hidden_lines", "value": false}),
+            json!({"type": "set_drawing_field", "field": "length_unit", "value": "inch"}),
         );
-        let plain = engine.export_svg("s1").expect("the sheet");
-        let shown = |engine: &mut DrawingEngine| {
-            engine.update_deriver();
-            engine.deriver.model().views[0].geometry.primitives.len()
-        };
-        let before = shown(&mut engine);
-        engine.reveal_hidden("v1");
-        let revealed = shown(&mut engine);
-        assert!(revealed > before, "{revealed} lines, {before} before");
-        assert_eq!(engine.export_svg("s1").expect("the sheet"), plain);
-        // The export leaves the tool's lines on the screen.
-        assert_eq!(shown(&mut engine), revealed);
+        let thickness = read(&engine.local_cut_thickness("v1"))
+            .as_f64()
+            .expect("a number");
+        assert!((thickness - 10.0 / 25.4).abs() < 1e-12);
+        assert_eq!(read(&engine.local_cut_unit_scale("v1")), json!(25.4));
+        // An inch source in an inch drawing keeps its modelled number.
+        let mut inches = DrawingEngine::new_default(11);
+        execute(
+            &mut inches,
+            json!({
+                "type": "add_base_view", "id": "v1", "sheet": "@s1",
+                "source": {"doc_id": "part-inch", "kind": "part"},
+                "orientation": {"named": "front"}, "at": [150, 150]
+            }),
+        );
+        execute(
+            &mut inches,
+            json!({"type": "set_drawing_field", "field": "length_unit", "value": "inch"}),
+        );
+        answer(&mut inches, "inch-plate-front.dvp");
+        assert_eq!(read(&inches.local_cut_thickness("v1")), json!(0.5));
+        assert_eq!(read(&inches.local_cut_unit_scale("v1")), json!(1.0));
     }
 
     #[test]
@@ -421,7 +422,7 @@ mod tests {
             &mut engine,
             json!({
                 "type": "add_local_cut", "id": "c1", "view": "@v1",
-                "boundary": {"rect": [[-5, -5], [5, 5]]}, "depth": {"type": "at", "depth": 0}
+                "boundary": [[-5, -5], [5, -5], [5, 5], [-5, 5]], "depth": 1.0
             }),
         );
         let thread = pick_of(&mut engine, |pick, target| {

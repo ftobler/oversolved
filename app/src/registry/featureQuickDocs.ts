@@ -684,16 +684,16 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     category: 'drawing',
     summary: 'An area of a view cut open to show what is inside; the rest of the view stays as it is.',
     steps: [
-      'Start Local Cut (L) and click points around the area in a base or projected view, or drag a rectangle.',
-      'Click the first point again or press Enter to close the border.',
-      'Click how deep to cut: a hole or cylinder cuts to its middle, an edge or corner to its own depth.',
+      'Start Local Cut (L) and click the corners of the area in a base or projected view; three or more.',
+      'Click the first corner again or press Enter to close the border.',
+      'Type the Depth in the card: how far behind the front of the part the cut goes.',
     ],
     notes: [
-      'Hidden lines show while the depth is clicked, so an inner hole can be picked in any view.',
-      'The depth follows what was clicked; click Depth in the card to choose something else.',
-      'Drag a point of the border, or the line between two, to reshape the selected cut.',
+      'The border is made of straight lines between the corners, drawn thin where it crosses material and with no label.',
+      'Closing the border makes the cut at once, half way through the part, and opens its card with Depth ready to type over.',
+      'Drag a corner to move it, or a line to add a corner. Drop a corner on its neighbour to remove it.',
+      'Escape backs out one corner at a time while drawing the border.',
       'Not cut lists parts drawn whole, such as bolts and shafts: click the field, then an edge of the part in the view.',
-      'The border is drawn thin where it crosses material and has no label.',
     ],
   },
   detail_view: {

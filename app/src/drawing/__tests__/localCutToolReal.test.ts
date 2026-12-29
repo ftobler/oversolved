@@ -1,8 +1,8 @@
 // @vitest-environment node
 //
-// The Local Cut tool's own engine calls against the real kernel: a block is cut
-// open to the middle of a bore that only shows as hidden lines, and the cut
-// follows the bore when it moves, without asking the kernel over and over.
+// The Local Cut tool's own engine calls against the real kernel: the engine
+// answers a view's thickness, and a typed cut depth stays the same distance
+// behind the front when the part grows towards the viewer.
 
 import { beforeAll, describe, expect, it } from 'vitest'
 import 'fake-indexeddb/auto'
@@ -17,43 +17,41 @@ import { OCC_PIN_TAG } from '../occPin'
 import { resetProjectionCacheConnection } from '../projectionCache'
 import { projectViews } from '@/kernel/drawing/projectViews'
 import { decodeDvp, type DvpProjection } from '@/kernel/drawing/dvpCodec'
-import {
-  circleSketch,
-  extrude,
-  installProjectionKernel,
-  oc,
-  rectSketch,
-  solveBytes,
-} from '@/kernel/drawing/__tests__/projectTestUtils'
-import type { CutDepth } from '@/types/generated/drawing'
+import { installProjectionKernel, oc, solveBytes } from '@/kernel/drawing/__tests__/projectTestUtils'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 
 const docWasm = loadDocWasmNode()
 const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 const VIEW_AT: [number, number] = [140, 180]
-const BORE_X = 20
-const BORE_TOP = 20
 
-/** A 40 x 30 x 20 block with a blind bore of 8 mm along y, its axis `height`
- *  above the back, which the front view only shows as hidden lines. */
-function block(height: number): Record<string, unknown> {
-  const sketch = circleSketch('sk2', BORE_X, -height, 8, '@builtin_plane_top')
+function block(thickness: number): Record<string, unknown> {
   return {
     features: [
-      rectSketch('sk1', 40, 30),
-      extrude('sk1', 'ex1', 20),
       {
-        ...sketch,
+        id: 'sk1', kind: 'sketch', label: 'Rectangle', plane: '@builtin_plane_front',
+        entities: [
+          { id: 'bottom', kind: 'line' }, { id: 'right', kind: 'line' },
+          { id: 'top', kind: 'line' }, { id: 'left', kind: 'line' },
+        ],
+        initial: {
+          bottom: [0, 0, 40, 0], right: [40, 0, 40, 30],
+          top: [40, 30, 0, 30], left: [0, 30, 0, 0],
+        },
         constraints: [
-          ...(sketch.constraints as unknown[]),
-          { id: 'at', kind: 'fixed', target: { entity: 'c1', point: 'center' } },
+          { id: 'c1', kind: 'coincident', a: { entity: 'bottom', point: 'end' }, b: { entity: 'right', point: 'start' } },
+          { id: 'c2', kind: 'coincident', a: { entity: 'right', point: 'end' }, b: { entity: 'top', point: 'start' } },
+          { id: 'c3', kind: 'coincident', a: { entity: 'top', point: 'end' }, b: { entity: 'left', point: 'start' } },
+          { id: 'c4', kind: 'coincident', a: { entity: 'left', point: 'end' }, b: { entity: 'bottom', point: 'start' } },
+          { id: 'c5', kind: 'horizontal', target: { entity: 'bottom' } },
+          { id: 'c6', kind: 'horizontal', target: { entity: 'top' } },
+          { id: 'c7', kind: 'vertical', target: { entity: 'right' } },
+          { id: 'c8', kind: 'vertical', target: { entity: 'left' } },
+          { id: 'c9', kind: 'length', target: { entity: 'bottom' }, value: 40 },
+          { id: 'c10', kind: 'length', target: { entity: 'left' }, value: 30 },
         ],
       },
-      {
-        id: 'ex2', kind: 'extrude',
-        extrude: { sketch: '$sk2', distance: BORE_TOP, direction: 'normal', operation: 'cut', target: '@body_ex1' },
-      },
+      { id: 'ex1', kind: 'extrude', extrude: { sketch: '$sk1', distance: thickness, direction: 'normal', operation: 'new' } },
     ],
   }
 }
@@ -89,18 +87,6 @@ function run(session: DrawingSession, mutation: unknown): void {
   if (!result.ok) throw new Error(result.message)
 }
 
-/** The depth a click on a hidden side of the bore names. */
-function clickBore(session: DrawingSession): CutDepth {
-  const [ox, oy] = session.handle.viewOrigin('v1')!
-  const at: [number, number] = [ox + BORE_X + 4, oy + 10]
-  const svg = session.handle.render('interactive').map(group => group.svg).join('')
-  for (const [, pick] of svg.matchAll(/data-pick="(o:[^"]+)"/g)) {
-    const depth = session.handle.localCutDepth('v1', pick, at[0], at[1])
-    if (depth !== null && depth.type !== 'none') return depth
-  }
-  throw new Error('no side of the bore can be clicked')
-}
-
 describeReal('the local cut tool (real OCC + doc-wasm)', () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
@@ -109,9 +95,9 @@ describeReal('the local cut tool (real OCC + doc-wasm)', () => {
     resetProjectionCacheConnection()
   })
 
-  it('cuts to the middle of a hidden bore and follows it, one cut per change', async () => {
+  it('answers the thickness, cuts half way and keeps the depth behind the front', async () => {
     const workspace = new Workspace()
-    workspace.set(block(10))
+    workspace.set(block(20))
     const opened = newDrawingSession({ seed: 7 })
     if (!opened.ok) throw new Error(opened.message)
     const { session } = opened
@@ -119,7 +105,6 @@ describeReal('the local cut tool (real OCC + doc-wasm)', () => {
       type: 'add_base_view', id: 'v1', sheet: '@s1', source: { doc_id: 'block', kind: 'part' },
       orientation: { named: 'front' }, at: VIEW_AT,
     })
-    run(session, { type: 'set_view_field', target: '@v1', field: 'hidden_lines', value: false })
     const jobs: ProjectionJob[] = []
     const host: ProjectionHost = createProjectionHost({
       engine: session.handle, workspace, occPinTag: OCC_PIN_TAG,
@@ -135,33 +120,34 @@ describeReal('the local cut tool (real OCC + doc-wasm)', () => {
       expect([...host.state().errors.entries()]).toEqual([])
       return decodeDvp(host.viewProjections().get('v1')!)
     }
-    const depthsAsked = () => jobs.flatMap(job => job.frames).flatMap(frame => frame.cuts ?? []).map(cut => cut.origin[2])
+    const depthsAsked = () => jobs
+      .flatMap(job => job.frames)
+      .flatMap(frame => frame.cuts ?? [])
+      .map(cut => cut.origin[2])
 
-    expect((await refresh()).regions ?? []).toEqual([])
-    // This view leaves hidden lines out, so they are shown for the click.
-    expect(() => clickBore(session)).toThrow('no side')
-    session.handle.revealHidden('v1')
-    const depth = clickBore(session)
-    session.handle.revealHidden(null)
-    expect(depth).toMatchObject({ type: 'through', anchor: { role: 'axis' } })
+    const whole = await refresh()
+    expect(whole.depthNear).toBe(20)
+    expect(whole.depthFar).toBe(0)
+    expect(session.handle.localCutThickness('v1')).toBe(20)
+    expect(session.handle.localCutUnitScale('v1')).toBe(1)
 
     const [ox, oy] = session.handle.viewOrigin('v1')!
-    const drawn = session.handle.localCutBorder('v1', { rect: [[ox + 10, oy + 5], [ox + 30, oy + 25]] })!
+    const drawn = session.handle.localCutBorder('v1', [
+      [ox + 10, oy + 5], [ox + 30, oy + 5], [ox + 30, oy + 25], [ox + 10, oy + 25],
+    ])!
     expect(drawn.problem).toBeUndefined()
-    if (depth.type === 'through') host.seedAnchors('v1', [{ query: depth.anchor.ref }])
-    run(session, { type: 'add_local_cut', id: 'c1', view: '@v1', boundary: drawn.boundary, depth })
+    const half = session.handle.localCutThickness('v1')! / 2
+    run(session, { type: 'add_local_cut', id: 'c1', view: '@v1', boundary: drawn.boundary, depth: half })
 
     const cut = await refresh()
-    // The hatched material goes round the bore, which is open to its middle.
     expect(cut.regions).toHaveLength(1)
     expect(depthsAsked()).toEqual([expect.closeTo(10, 6)])
 
-    workspace.set(block(13))
+    workspace.set(block(25))
     const moved = await refresh()
+    expect(moved.depthNear).toBe(25)
     expect(moved.regions).toHaveLength(1)
-    expect(depthsAsked().at(-1)).toBeCloseTo(13, 6)
-    // The new depth is read off the uncut view once; no request keeps coming.
-    expect(jobs.length).toBeLessThanOrEqual(3)
+    expect(depthsAsked().at(-1)).toBeCloseTo(15, 6)
     expect(session.handle.derive().every(row => row.status === 'ok')).toBe(true)
     await refresh()
     expect(jobs).toEqual([])

@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "unit_to_mm": 1,
   "frame": {
     "origin": [
@@ -669,5 +669,7 @@
       "designation": "M6x1"
     }
   ],
+  "depth_near": 0,
+  "depth_far": -20,
   "hlr_ms": 0
 }

@@ -26,10 +26,10 @@ import {
   front,
   isBreak,
   lengthOf,
-  loop,
   openAt,
   pieceAt,
   pointsOf,
+  polygon,
   project,
   rect,
   regionArea,
@@ -57,7 +57,7 @@ describe.skipIf(!ready)('the border of a local cut', () => {
 
   it.each([
     ['rectangle', rect([10, 5], [30, 25])],
-    ['freehand', loop(wavy([20, 15], 9, 7))],
+    ['jagged', polygon(wavy([20, 15], 9, 7))],
   ])('is drawn once where the cut goes right through, %s', async (_name, boundary) => {
     const { view, notes } = await front(boxDoc(40, 30, 20), openAt(-1, boundary))
     expect(notes).toEqual([])
@@ -89,16 +89,14 @@ describe.skipIf(!ready)('the border of a local cut', () => {
   }, 60_000)
 
   it.each<[string, P[]]>([
-    // Each side of a zigzag is an S whose inflection is exactly in its middle,
-    // where the line sampler looks: it took the whole piece for its chord.
-    ['a regular wave', [
+    ['a regular zigzag', [
       [15, 40], [25, 45], [35, 40], [45, 45], [55, 40], [65, 45], [75, 40], [85, 45], [85, 85], [15, 85],
     ]],
     ['a hand-drawn one', [
       [14, 38], [23, 46.5], [36.2, 39.1], [44, 47.3], [57.5, 41], [63.1, 48.2], [77, 37.4], [88, 46], [82, 83], [19, 87],
     ]],
-  ])('follows its curve through every bend, %s', async (_name, points) => {
-    const boundary = loop(points)
+  ])('follows every straight corner, %s', async (_name, points) => {
+    const boundary = polygon(points)
     const { view, notes } = await front(boxDoc(100, 100, 20), openAt(10, boundary))
     expect(notes).toEqual([])
     const lines = view.segments.filter(isBreak)
@@ -108,11 +106,13 @@ describe.skipIf(!ready)('the border of a local cut', () => {
     for (const { curve, params } of lines) {
       for (const point of pointsOf(curve, params)) expect(distanceTo(exact, point)).toBeLessThan(0.02)
     }
+    // Every drawn piece is straight: a break line lies on one border side.
+    for (const { curve } of lines) expect(curve).toBe(0)
   }, 60_000)
 
   it('is as fine on an inch part as on a millimetre one, and its hatching meets it', async () => {
     const mm = 1 / 25.4
-    const boundary = loop(wavy([2, 1.5], 0.9, 7))
+    const boundary = polygon(wavy([2, 1.5], 0.9, 7))
     const cut = openAt(0.25, boundary)
     const spec = { length_unit: 'inch', ...boxDoc(4, 3, 0.5) }
     const { view, notes } = await project(spec, FRAMES.front, [cut], 25.4)

@@ -40,14 +40,12 @@ import { projectViewsViaWorker } from '@/kernel/worker/solverClient'
 import { OCC_PIN_TAG } from '@/drawing/occPin'
 import { drawingStatuses } from '@/drawing/status'
 import {
-  bareRef,
   effectiveProjection,
   featureById,
   featureKindName,
   featureLabel,
   groupsForSheet,
   isView,
-  localCutsOf,
   paperOf,
   PROJECTED_VIEW_PICK_PROMPT,
   projectionParent,
@@ -194,9 +192,9 @@ export default function DrawingEditor({
   const [selection, setSelection] = useState<DrawingSelection>([])
   const [activeSheetId, setActiveSheetId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
-  // The card field focused when its card opens: a note's text ('text') or the
-  // title-block field a double-clicked cell names.
-  // `seq` numbers each request so a repeated one still refocuses.
+  // The card field focused when its card opens: a note's text ('text'), a new
+  // local cut's Depth ('depth') or the title-block field a double-clicked cell
+  // names. `seq` numbers each request so a repeated one still refocuses.
   const [openFocus, setOpenFocus] = useState<{ id: string; field: string; seq: number } | null>(null)
   const focusSeqRef = useRef(0)
   const [sheetMenu, setSheetMenu] = useState<{ id: string; position: [number, number] } | null>(null)
@@ -412,9 +410,6 @@ export default function DrawingEditor({
     [doc],
   )
 
-  // The view whose hidden lines a tool shows for picking, whatever its options.
-  const [revealedView, setRevealedView] = useState<string | null>(null)
-
   // Derive during render so a preview move and the groups that show it land in
   // one commit, instead of an effect painting the previous frame first. The
   // engine only mutates its own derived caches here, never the document.
@@ -423,13 +418,12 @@ export default function DrawingEditor({
     engineStatuses: DrawingEngineStatus[]
   }>(() => {
     if (!session || !doc) return { groups: [], engineStatuses: [] }
-    session.handle.revealHidden(revealedView)
     const statuses = session.handle.derive()
     return { groups: session.handle.render('interactive'), engineStatuses: statuses }
     // version and hostState.revision are reactivity keys for the handle's
     // state, not arguments the callback reads itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- engine state identities invalidate the derived result
-  }, [session, version, hostState.revision, doc, revealedView])
+  }, [session, version, hostState.revision, doc])
 
   const visibleGroups = useMemo(
     () => doc ? groupsForSheet(doc, groups, sheetId) : [],
@@ -463,16 +457,14 @@ export default function DrawingEditor({
   const nameOf = useCallback((docId: string) => entries.find(entry => entry.id === docId)?.name, [entries])
 
   // The views whose picture is no longer true, drawn red: the source is missing,
-  // a rule the host owns, or a section's cut line or a local cut's depth lost its
-  // target.
+  // a rule the host owns, or a section's cut line lost its target.
   const failedViewIds = useMemo(() => {
     const lost = new Set(engineStatuses.filter(row => row.status === 'error').map(row => row.id))
     return new Set([
       ...hostState.missing.keys(),
       ...engineStatuses.filter(row => row.kind === 'section_view' && lost.has(row.id)).map(row => row.id),
-      ...(doc ? localCutsOf(doc) : []).filter(cut => lost.has(cut.id)).map(cut => bareRef(cut.local_cut.view)),
     ])
-  }, [hostState.missing, engineStatuses, doc])
+  }, [hostState.missing, engineStatuses])
 
   const labelOf = useCallback((id: string) => {
     const feature = doc ? featureById(doc, id) : undefined
@@ -564,7 +556,8 @@ export default function DrawingEditor({
   }, [doc, sheetId, selectFeature])
 
   // `selectText` readies a note's text for typing; `focusField` focuses a
-  // named card field (a title-block field from its double-clicked cell).
+  // named card field (a new local cut's depth, or a title-block field from its
+  // double-clicked cell).
   const beginEdit = useCallback((id: string, options?: { selectText?: boolean; focusField?: string }) => {
     if (!session) return
     // Read from the session: a tool opens the card of what it just placed,
@@ -663,13 +656,10 @@ export default function DrawingEditor({
   const localCutTool = useLocalCutTool({
     session,
     sheetId,
-    editingId,
     viewUnder,
-    seedAnchors: seedNoteAnchor,
     beginEdit,
     reject,
   })
-  useEffect(() => { setRevealedView(localCutTool.revealed) }, [localCutTool.revealed])
   const sectionCancel = sectionTool.cancel
   const sectionEscape = sectionTool.escape
   const detailCancel = detailTool.cancel
@@ -1091,19 +1081,6 @@ export default function DrawingEditor({
     uncutPick.toggle()
   }, [dimensionCancel, noteTool, centreMarkTool, sectionCancel, detailCancel, localCutCancel, uncutPick])
 
-  // A local cut card's Depth chip, by the same rule.
-  const toggleDepthPick = useCallback(() => {
-    if (editingId === null) return
-    dimensionCancel()
-    noteTool.cancel()
-    centreMarkTool.cancel()
-    sectionCancel()
-    detailCancel()
-    uncutCancel()
-    setPlacement(null)
-    localCutTool.toggleDepth(editingId)
-  }, [editingId, dimensionCancel, noteTool, centreMarkTool, sectionCancel, detailCancel, uncutCancel, localCutTool])
-
   const partNameOf = useCallback((cut: string, path: string, paths: readonly string[]) => {
     const source = doc === null ? null : sourceOfView(doc, cut)
     return source === null ? undefined : hostRef.current?.partName(source, path, paths)
@@ -1424,16 +1401,16 @@ export default function DrawingEditor({
     const editing = editingId === null
       ? null
       : { id: editingId, label: doc && edited ? featureLabel(doc, edited) : MISSING_FEATURE_LABEL }
-    // Two chips of the open card take their value from the sheet. They are pick
-    // fields to the reader, not tools.
-    const armedChip = localCutTool.depthOf !== null ? 'depth' : uncutPick.armed ? 'not cut' : null
+    // The open card's Not cut chip takes its value from the sheet. It is a pick
+    // field to the reader, not a tool.
+    const armedChip = uncutPick.armed ? 'not cut' : null
     const tools: [boolean, string][] = [
       [noteTool.armed || noteTool.placing, noteTool.prompt === TEXT_TOOL_PROMPT ? 'text' : 'note'],
       [centreMarkTool.armed, 'centre mark'],
       [dimensionTool.active, 'dimension'],
       [sectionTool.armed, 'section view'],
       [detailTool.armed || detailTool.placing, 'detail view'],
-      [localCutTool.armed && localCutTool.depthOf === null, 'local cut'],
+      [localCutTool.armed, 'local cut'],
       [placement?.kind === 'base', 'base view'],
       [placement !== null, 'projected view'],
     ]
@@ -1537,7 +1514,7 @@ export default function DrawingEditor({
                 ref={canvasRef}
                 groups={visibleGroups}
                 paper={paper}
-                hovered={anchorMode ? uncutPick.hovered ?? localCutTool.hovered : hoveredPick}
+                hovered={anchorMode ? uncutPick.hovered : hoveredPick}
                 anchorHover={anchorMode ? activeAnchorTool?.anchorHover ?? null : noteDrag.anchorHover ?? dimensionEndDrag.anchorHover}
                 armedPicks={dimensionTool.armedPicks}
                 passThroughPicks={passThroughPicks}
@@ -1562,7 +1539,7 @@ export default function DrawingEditor({
                 onSectionLineDragStart={sectionLineDrag.onDragStart}
                 onSectionLineDragMove={sectionLineDrag.onDragMove}
                 onSectionLineDragEnd={sectionLineDrag.onDragEnd}
-                sheetDrag={localCutTool.sheetDrag ?? localCutBorder.sheetDrag ?? sectionLineDrag.sheetDrag}
+                sheetDrag={localCutBorder.sheetDrag ?? sectionLineDrag.sheetDrag}
                 sectionOverlay={sectionTool.overlay ?? sectionLineDrag.overlay
                   ?? localCutTool.overlay ?? localCutBorder.overlay}
                 onDetailCircleDragStart={detailCircleDrag.onDragStart}
@@ -1649,7 +1626,6 @@ export default function DrawingEditor({
                     onCommit={() => closeEdit(true)}
                     onCancel={() => closeEdit(false)}
                     uncutParts={{ picking: uncutPick.armed, onTogglePick: toggleUncutPick, nameOf: partNameOf }}
-                    localCutDepth={{ picking: localCutTool.depthOf !== null, onTogglePick: toggleDepthPick }}
                     focus={openFocus !== null && openFocus.id === shownEditingId ? openFocus : null}
                   />
                 </div>

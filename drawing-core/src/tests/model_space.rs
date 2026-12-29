@@ -171,6 +171,7 @@ pub(super) fn wedge() -> Projection {
         segments: Vec::new(),
         regions: Vec::new(),
         threads: Vec::new(),
+        depth_extent: None,
         hlr_ms: 0.0,
     }
 }

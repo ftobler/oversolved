@@ -1043,17 +1043,29 @@
       ]
     },
     "LocalCutDef": {
-      "description": "A local cut: an area of a base or projected view that is cut open down to a\ndepth, while the rest of the view stays the normal projection.",
+      "description": "A local cut: an area of a base or projected view cut open down to a depth\nbehind the part's nearest point to the viewer, while the rest of the view\nstays the normal projection.",
       "type": "object",
       "properties": {
         "view": {
           "$ref": "#/$defs/Ref"
         },
         "boundary": {
-          "$ref": "#/$defs/CutBoundary"
+          "description": "The corners of the border, in the view's own axes: model units, x right\nand y up, from the projected model origin. A change of scale leaves them\nalone.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
         },
         "depth": {
-          "$ref": "#/$defs/CutDepth"
+          "description": "How far behind the front of the part the cut goes, in model units,\ngreater than zero and finite.",
+          "type": "number",
+          "format": "double"
         },
         "uncut": {
           "description": "The bodies left whole where the cut passes through them, as in a section\nview: body ids of a part source, instance paths of an assembly's.",
@@ -1061,11 +1073,6 @@
           "items": {
             "type": "string"
           }
-        },
-        "last": {
-          "description": "Where a `through` depth last was, written when the drawing is saved, so a\ncut that lost its target stays there. Derived, never authored.",
-          "type": "number",
-          "format": "double"
         }
       },
       "additionalProperties": false,
@@ -1073,97 +1080,6 @@
         "view",
         "boundary",
         "depth"
-      ]
-    },
-    "CutBoundary": {
-      "description": "The area a local cut opens, in the view's own axes: model units, x right and\ny up, from the projected model origin. A change of scale leaves it alone.",
-      "oneOf": [
-        {
-          "description": "A smooth closed line through these points; the first is not repeated.",
-          "type": "object",
-          "properties": {
-            "points": {
-              "type": "array",
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "number",
-                  "format": "double"
-                },
-                "minItems": 2,
-                "maxItems": 2
-              }
-            }
-          },
-          "required": [
-            "points"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "description": "Two opposite corners.",
-          "type": "object",
-          "properties": {
-            "rect": {
-              "type": "array",
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "number",
-                  "format": "double"
-                },
-                "minItems": 2,
-                "maxItems": 2
-              },
-              "minItems": 2,
-              "maxItems": 2
-            }
-          },
-          "required": [
-            "rect"
-          ],
-          "additionalProperties": false
-        }
-      ]
-    },
-    "CutDepth": {
-      "description": "How deep a local cut goes. `Through` keeps a query identity and follows what\nit names; `At` is a fixed place along the view's normal, in model units from\nthe model origin, larger towards the viewer.",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "through"
-            },
-            "anchor": {
-              "$ref": "#/$defs/Anchor"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "anchor"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "at"
-            },
-            "depth": {
-              "type": "number",
-              "format": "double"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "depth"
-          ]
-        }
       ]
     },
     "NoteDef": {

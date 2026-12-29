@@ -20,7 +20,7 @@ import {
   solveBytes,
   triangleProfile,
 } from './projectTestUtils'
-import { cutIn, distanceTo, front, isBreak, loop, openAt, pointsOf, project, rect, type P, type Picture } from './localCutTestUtils'
+import { cutIn, distanceTo, front, isBreak, openAt, pointsOf, polygon, project, rect, type P, type Picture } from './localCutTestUtils'
 
 const SPHERE = { features: [halfCircleProfile('skp'), axisSketch('skax'), revolve('skp', 'skax', 'rv1')] }
 const CONE = { features: [triangleProfile('skp'), axisSketch('skax'), revolve('skp', 'skax', 'rv1')] }
@@ -90,18 +90,31 @@ describe.skipIf(!ready)('a local cut of a round part', () => {
     }
   }, 120_000)
 
-  it('draws a part whole and says so when the kernel cannot cut it', async () => {
-    // Found by chance: a border over the pole, with the depth on the seam. The
-    // failed boolean leaves the sphere itself unfit for the line removal.
-    const border = loop([
+  it('cuts a jagged concave border on a round part with straight break lines', async () => {
+    const points: P[] = [[-3, -3], [3, -3], [3, 0], [0, 1], [-2, 2], [-3, 2]]
+    const cut = await front(SPHERE, openAt(0, polygon(points)))
+    expect(cut.notes).toEqual([])
+    const lines = cut.view.segments.filter(isBreak)
+    expect(lines.length).toBeGreaterThan(0)
+    for (const line of lines) expect(line.curve).toBe(0)
+    expect(cut.view.regions?.length ?? 0).toBeGreaterThan(0)
+  }, 60_000)
+
+  it('cuts the jagged border over the pole that the smooth one failed on', async () => {
+    // The smooth border over the pole failed in the boolean; with straight
+    // sides the same corners cut cleanly.
+    const border = polygon([
       [3.957, 2.131], [1.007, 4.859], [-1, 7.507], [-5.411, 7.769], [-6.034, 3.901],
       [-6.508, 2.03], [-4.006, 0.232], [-0.941, -0.525], [2.217, 0.316],
     ])
     const whole = await project(SPHERE, FRAMES.right, [])
     await yieldToEventLoop()
     const cut = await project(SPHERE, FRAMES.right, [cutIn(FRAMES.right, 0, border)])
-    expect(cut.notes.map(note => note.code)).toEqual(['body-not-cut'])
-    expect(cut.view.segments).toEqual(whole.view.segments)
+    expect(cut.notes).toEqual([])
+    const lines = cut.view.segments.filter(isBreak)
+    expect(lines.length).toBeGreaterThan(0)
+    for (const line of lines) expect(line.curve).toBe(0)
+
     // Told to leave the sphere whole, the same border passes it by, and the
     // view's other cut is still made.
     await yieldToEventLoop()
@@ -114,10 +127,10 @@ describe.skipIf(!ready)('a local cut of a round part', () => {
     // The other views of the same job read the same sphere.
     await yieldToEventLoop()
     const next: ViewFrame = { ...FRAMES.right, cuts: [cutIn(FRAMES.right, 0, rect([-6, -1], [1, 6]))] }
-    const failing: ViewFrame = { ...FRAMES.right, cuts: [cutIn(FRAMES.right, 0, border)] }
-    const job = await projectViews(SPHERE, undefined, [failing, FRAMES.right, next], [], 1)
+    const first: ViewFrame = { ...FRAMES.right, cuts: [cutIn(FRAMES.right, 0, border)] }
+    const job = await projectViews(SPHERE, undefined, [first, FRAMES.right, next], [], 1)
     const views = job!.projections.map(bytes => decodeDvp(bytes))
-    expect(job!.notes.map(note => [note.frame, note.code])).toEqual([[0, 'body-not-cut']])
+    expect(job!.notes).toEqual([])
     expect(views[1].segments).toEqual(whole.view.segments)
     expect(views[2].segments.some(isBreak)).toBe(true)
   }, 60_000)

@@ -15,7 +15,7 @@ use crate::context::DrawingContext;
 use crate::doc::features::{
     Anchor, AnchorRole, DimKind, DrawingFeature, NoteAttach, SheetSize, SourceKind, ViewOrientation,
 };
-use crate::doc::local_cut::{CutDepth, LocalCutDef};
+use crate::doc::local_cut::{border_edges, LocalCutDef};
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
 
@@ -598,29 +598,22 @@ fn validate_local_cut(
         }
         Some(_) => {}
     }
-    if let Err(problem) = cut.boundary.curves() {
+    if let Err(problem) = border_edges(&cut.boundary) {
         diagnostics.push(Diagnostic::new(
             "bad-border",
             format!("{label} has a border that cannot be used: {problem}"),
         ));
     }
-    match &cut.depth {
-        CutDepth::Through { anchor } => {
-            if anchor.r#ref.is_empty() {
-                diagnostics.push(Diagnostic::new(
-                    "empty-anchor",
-                    format!("{label} has a depth with no reference"),
-                ));
-            }
-        }
-        CutDepth::At { depth } => {
-            if !depth.is_finite() {
-                diagnostics.push(Diagnostic::new(
-                    "not-finite",
-                    format!("{label} has a depth that is not finite"),
-                ));
-            }
-        }
+    if !cut.depth.is_finite() {
+        diagnostics.push(Diagnostic::new(
+            "not-finite",
+            format!("{label} has a depth that is not finite"),
+        ));
+    } else if cut.depth <= 0.0 {
+        diagnostics.push(Diagnostic::new(
+            "bad-depth",
+            format!("{label} has a depth that is not greater than zero"),
+        ));
     }
 }
 

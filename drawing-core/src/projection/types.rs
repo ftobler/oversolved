@@ -14,9 +14,19 @@ pub type Vec3 = [f64; 3];
 /// what a section says: region loops are in walking order, and the body table
 /// has a row for a body the cut removed. Version 5 ends a thread row with its
 /// designation. Version 6 adds what a local cut draws: break segments, and
-/// region curves that belong to no face. Any layout or meaning change bumps it
+/// region curves that belong to no face. Version 7 adds the depth extent of
+/// the uncut bodies along the view normal. Any layout or meaning change bumps it
 /// again (architecture R12).
-pub const DVP_VERSION: u8 = 6;
+pub const DVP_VERSION: u8 = 7;
+
+/// How far the uncut bodies reach along the view normal, in model units from
+/// the model origin. `near` is the point nearest the viewer (the front),
+/// `far` the farthest.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DepthExtent {
+    pub near: f64,
+    pub far: f64,
+}
 
 /// Magic bytes at offset 0.
 pub const DVP_MAGIC: [u8; 4] = *b"DVP1";
@@ -244,6 +254,8 @@ pub struct Projection {
     pub regions: Vec<Region>,
     /// Cosmetic threads; empty for a view with none and for versions 1 and 2.
     pub threads: Vec<ThreadRow>,
+    /// The uncut bodies' extent along the view normal; absent before version 7.
+    pub depth_extent: Option<DepthExtent>,
     pub hlr_ms: f64,
 }
 

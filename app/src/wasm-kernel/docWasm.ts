@@ -62,10 +62,10 @@ export interface DrawingWasmEngine {
   local_cut_border(view: string, boundaryJson: string): string
   local_cut_border_of(cut: string): string
   local_cut_grab(boundaryJson: string, sheetX: number, sheetY: number, mmPerPixel: number): string
-  local_cut_drag(view: string, boundaryJson: string, grabJson: string, sheetX: number, sheetY: number): string
+  local_cut_drag(view: string, boundaryJson: string, grabJson: string, sheetX: number, sheetY: number, mmPerPixel: number): string
   local_cut_view(sheet: string, fromX: number, fromY: number, toX: number, toY: number): string
-  local_cut_depth(view: string, pick: string, sheetX: number, sheetY: number): string
-  reveal_hidden(view: string): void
+  local_cut_thickness(view: string): string
+  local_cut_unit_scale(view: string): string
   view_at(sheet: string, sheetX: number, sheetY: number): string
   select_anchors(view: string, predicateJson: string): string
   view_origin(view: string): string

@@ -316,33 +316,27 @@ export type AnchorRole = "whole" | "start" | "end" | "mid" | "center" | "vertex"
 export type Anchor = { ref: string, role: AnchorRole, instance?: string, };
 
 /**
- * The area a local cut opens, in the view's own axes: model units, x right and
- * y up, from the projected model origin. A change of scale leaves it alone.
+ * A local cut: an area of a base or projected view cut open down to a depth
+ * behind the part's nearest point to the viewer, while the rest of the view
+ * stays the normal projection.
  */
-export type CutBoundary = { "points": Array<[number, number]> } | { "rect": [[number, number], [number, number]] };
-
+export type LocalCutDef = { view: Ref, 
 /**
- * How deep a local cut goes. `Through` keeps a query identity and follows what
- * it names; `At` is a fixed place along the view's normal, in model units from
- * the model origin, larger towards the viewer.
+ * The corners of the border, in the view's own axes: model units, x right
+ * and y up, from the projected model origin. A change of scale leaves them
+ * alone.
  */
-export type CutDepth = { "type": "through", anchor: Anchor, } | { "type": "at", depth: number, };
-
+boundary: Array<[number, number]>, 
 /**
- * A local cut: an area of a base or projected view that is cut open down to a
- * depth, while the rest of the view stays the normal projection.
+ * How far behind the front of the part the cut goes, in model units,
+ * greater than zero and finite.
  */
-export type LocalCutDef = { view: Ref, boundary: CutBoundary, depth: CutDepth, 
+depth: number, 
 /**
  * The bodies left whole where the cut passes through them, as in a section
  * view: body ids of a part source, instance paths of an assembly's.
  */
-uncut?: Array<string>, 
-/**
- * Where a `through` depth last was, written when the drawing is saved, so a
- * cut that lost its target stays there. Derived, never authored.
- */
-last?: number, };
+uncut?: Array<string>, };
 
 /**
  * A dimension's tolerance. A tolerance is authored data, so every value is
@@ -529,7 +523,7 @@ export type DetailFieldValue = { parent: string, } | { sheet: string, } | { lett
  */
 export type LocalCutField = "boundary" | "depth" | "uncut";
 
-export type LocalCutFieldValue = CutBoundary | CutDepth | { uncut: Array<string>, };
+export type LocalCutFieldValue = Array<[number, number]> | number | { uncut: Array<string>, };
 
 export type NoteField = "text" | "at" | "leader" | "leader_style" | "attach";
 
@@ -585,7 +579,7 @@ label?: string, orientation: ViewOrientation, scale?: Ratio, at: [number, number
 /**
  * Assembly instance handle paths to narrow this view to.
  */
-instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: ProjectedSide, offset?: number, shift?: [number, number], } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "add_local_cut", id?: string, view: string, boundary: CutBoundary, depth: CutDepth, uncut?: Array<string>, } | { "type": "set_local_cut_field", target: string, field: LocalCutField, value: LocalCutFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, leader: NoteLeader, leader_style?: LeaderStyle, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "add_text", id?: string, attach: NoteAttach, at: [number, number], text: string, } | { "type": "set_text_field", target: string, field: TextField, value: TextFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, 
+instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: ProjectedSide, offset?: number, shift?: [number, number], } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "add_local_cut", id?: string, view: string, boundary: Array<[number, number]>, depth: number, uncut?: Array<string>, } | { "type": "set_local_cut_field", target: string, field: LocalCutField, value: LocalCutFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, leader: NoteLeader, leader_style?: LeaderStyle, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "add_text", id?: string, attach: NoteAttach, at: [number, number], text: string, } | { "type": "set_text_field", target: string, field: TextField, value: TextFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, 
 /**
  * A linear dimension's model direction; required for `linear`,
  * optional on a one-anchor `diameter` (a linear diameter across the

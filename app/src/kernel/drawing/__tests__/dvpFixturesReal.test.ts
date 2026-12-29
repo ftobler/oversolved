@@ -57,6 +57,8 @@ function twinJson(projection: DvpProjection): string {
       length: thread.length, minor: thread.minor, major: thread.major,
       designation: thread.designation,
     })),
+    depth_near: projection.depthNear,
+    depth_far: projection.depthFar,
     hlr_ms: projection.hlrMs,
   }
   return `${JSON.stringify(view, null, 2)}\n`

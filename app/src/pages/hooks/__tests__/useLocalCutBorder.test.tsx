@@ -29,7 +29,7 @@ function newSession(): DrawingSession {
   for (const id of ['c1', 'c2']) {
     session.execute({
       type: 'add_local_cut', id, view: '@v1',
-      boundary: { rect: [[-5, -5], [5, 5]] }, depth: { type: 'at', depth: 1 },
+      boundary: [[-5, -5], [5, -5], [5, 5], [-5, 5]], depth: 1,
     })
   }
   for (const request of session.handle.projectionRequests()) session.handle.setProjection(request.key, 'g1', fixture)

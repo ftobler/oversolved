@@ -7,16 +7,10 @@ import { FRAMES } from './projectTestUtils'
 
 export type P = [number, number]
 
-/** A smooth closed line through the points, one Bezier piece between two. */
-export function loop(points: P[]): LocalCutFrame['boundary'] {
+/** The closed straight border through the corners in order. */
+export function polygon(points: P[]): LocalCutFrame['boundary'] {
   const n = points.length
-  const at = (i: number) => points[(i + n) % n]
-  const third = (i: number): P => [(at(i + 1)[0] - at(i - 1)[0]) / 6, (at(i + 1)[1] - at(i - 1)[1]) / 6]
-  return points.map((a, i) => {
-    const b = at(i + 1)
-    const [ta, tb] = [third(i), third(i + 1)]
-    return [a, [a[0] + ta[0], a[1] + ta[1]], [b[0] - tb[0], b[1] - tb[1]], b]
-  })
+  return points.map((a, i) => [a, points[(i + 1) % n]])
 }
 
 /** The point of a border piece at `t`, from 0 at its start to 1 at its end. */

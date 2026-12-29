@@ -335,9 +335,10 @@ impl DrawingEngine {
         grab: &str,
         sheet_x: f64,
         sheet_y: f64,
+        mm_per_pixel: f64,
     ) -> String {
         self.inner
-            .local_cut_drag(view, boundary, grab, sheet_x, sheet_y)
+            .local_cut_drag(view, boundary, grab, sheet_x, sheet_y, mm_per_pixel)
     }
 
     #[wasm_bindgen(js_name = local_cut_view)]
@@ -352,20 +353,14 @@ impl DrawingEngine {
         self.inner.local_cut_view(sheet, from_x, from_y, to_x, to_y)
     }
 
-    #[wasm_bindgen(js_name = local_cut_depth)]
-    pub fn local_cut_depth(
-        &mut self,
-        view: &str,
-        pick: &str,
-        sheet_x: f64,
-        sheet_y: f64,
-    ) -> String {
-        self.inner.local_cut_depth(view, pick, sheet_x, sheet_y)
+    #[wasm_bindgen(js_name = local_cut_thickness)]
+    pub fn local_cut_thickness(&self, view: &str) -> String {
+        self.inner.local_cut_thickness(view)
     }
 
-    #[wasm_bindgen(js_name = reveal_hidden)]
-    pub fn reveal_hidden(&mut self, view: &str) {
-        self.inner.reveal_hidden(view)
+    #[wasm_bindgen(js_name = local_cut_unit_scale)]
+    pub fn local_cut_unit_scale(&self, view: &str) -> String {
+        self.inner.local_cut_unit_scale(view)
     }
 
     #[wasm_bindgen(js_name = grab_shapes)]
