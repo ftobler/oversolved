@@ -176,7 +176,7 @@ describe.skipIf(!oc)('hole counterbore and countersink (real OCC)', () => {
   it('keeps the cosmetic thread on the bore below the widened mouth', () => {
     const { result } = runHole({
       diameter: 4, depth: 8, style: 'counterbore', cb_diameter: 8, cb_depth: 3,
-      thread: { designation: 'M4x0.7', nominal: 4, pitch: 0.7 },
+      thread: { nominal: 4, pitch: 0.7 },
     }, pointSite, pointEntity)
     const thread = result.thread as { sites: Array<{ radius: number; length: number; center: number[] }> }
     expect(thread.sites).toHaveLength(1)
@@ -294,7 +294,7 @@ describe.skipIf(!oc)('hole drill-point tip (real OCC)', () => {
 
   it('keeps the cosmetic thread on the full-diameter depth', () => {
     const { result } = runHole({
-      diameter: 4, depth: 8, tip: 'drill_point', thread: { designation: 'M4x0.7', nominal: 4, pitch: 0.7 },
+      diameter: 4, depth: 8, tip: 'drill_point', thread: { nominal: 4, pitch: 0.7 },
     }, pointSite, pointEntity)
     const thread = result.thread as { sites: Array<{ length: number }> }
     expect(thread.sites[0].length).toBeCloseTo(8)

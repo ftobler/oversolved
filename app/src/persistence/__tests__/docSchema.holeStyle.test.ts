@@ -52,7 +52,7 @@ describe('hole style document validation', () => {
 
   it('accepts a tapped thread_depth as a number or an expression', () => {
     for (const thread_depth of [15, 'depth_var * 0.75']) {
-      const result = loadPartDoc(doc({ thread: { designation: 'M6x1', nominal: 6, pitch: 1 }, thread_depth }))
+      const result = loadPartDoc(doc({ thread: { nominal: 6, pitch: 1 }, thread_depth }))
       expect(result.ok).toBe(true)
       if (!result.ok) return
       expect(holeOf(result.doc)).toMatchObject({ thread_depth })

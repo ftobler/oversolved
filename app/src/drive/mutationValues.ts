@@ -2803,6 +2803,16 @@ function addHole(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   return sketchProblem === null ? null : invalid(sketchProblem)
 }
 
+function addSurfaceMark(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  if (raw.faces !== undefined) {
+    const problem = pickListProblem(raw.faces, 'add_surface_mark field "faces"', 'face')
+    if (problem !== null) return invalid(problem)
+  }
+  return inlineFeatureFieldsProblem(
+    raw, ctx, 'surface_mark', 'set_surface_mark_field', ['faces'],
+  )
+}
+
 // Adding one location ref is held to the same schema and site rules as
 // add_hole/set_hole_field sketch, including the one-sketch rule against the
 // hole's existing locations. A ref already listed is toggled out, so it adds
@@ -3375,6 +3385,10 @@ export const MUTATION_VALUE_RULES = {
   set_hole_field: setHoleField,
   add_hole_location: addHoleLocation,
   remove_hole_location: indexField('index'),
+  add_surface_mark: addSurfaceMark,
+  set_surface_mark_field: fieldValue,
+  add_surface_mark_face: queryField('faceQuery'),
+  remove_surface_mark_face: indexField('index'),
   add_transform: addTransform,
   set_transform_field: fieldValue,
   add_transform_body: queryField('bodyQuery'),

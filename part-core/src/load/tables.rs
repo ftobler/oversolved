@@ -384,39 +384,6 @@ pub(crate) fn is_face_projection_source(source: &str) -> bool {
     }
 }
 
-/// One standard thread's table row.
-pub(crate) struct ThreadRow {
-    pub nominal: f64,
-    pub pitch: f64,
-}
-
-/// The entries the loader cross-checks a cosmetic thread against. Unknown
-/// designations load; a known one must agree with the table.
-pub(crate) fn thread_entry(designation: &str) -> Option<ThreadRow> {
-    let row = match designation {
-        "M2x0.4" => (2.0, 0.4),
-        "M2.5x0.45" => (2.5, 0.45),
-        "M3x0.5" => (3.0, 0.5),
-        "M4x0.7" => (4.0, 0.7),
-        "M5x0.8" => (5.0, 0.8),
-        "M6x1" => (6.0, 1.0),
-        "M8x1.25" => (8.0, 1.25),
-        "M10x1.5" => (10.0, 1.5),
-        "M12x1.75" => (12.0, 1.75),
-        "1/4-20 UNC" => (6.35, 1.27),
-        "5/16-18 UNC" => (7.9375, 1.4111),
-        "3/8-16 UNC" => (9.525, 1.5875),
-        "1/4-28 UNF" => (6.35, 0.9071),
-        "5/16-24 UNF" => (7.9375, 1.0583),
-        "3/8-24 UNF" => (9.525, 1.0583),
-        _ => return None,
-    };
-    Some(ThreadRow {
-        nominal: row.0,
-        pitch: row.1,
-    })
-}
-
 /// Fold an authored rotating limit into the solver's signed (-180, 180] roll
 /// coordinate. A non-finite input yields 0 so a malformed value never lands in
 /// the document as NaN.
@@ -450,6 +417,7 @@ pub(crate) fn feature_def_subkey(kind: &str) -> Option<&'static str> {
         "derive_part" => "derive_part",
         "delete_body" => "delete_body",
         "hole" => "hole",
+        "surface_mark" => "surface_mark",
         "transform" => "transform",
         "mirror" => "mirror",
         "split" => "split",

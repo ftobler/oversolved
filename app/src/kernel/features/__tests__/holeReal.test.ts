@@ -398,7 +398,7 @@ describe.skipIf(!oc)('solveHole (real OCC)', () => {
           id: 'hole1',
           hole: {
             sketch: '@sk', diameter: 10, depth: 5, target: 'body_t',
-            thread: { designation: 'M6x1', nominal: 6, pitch: 1 },
+            thread: { nominal: 6, pitch: 1 },
           },
         }, repo, partStore, {
           sk: { entities: [{ id: 'c1', kind: 'circle' }, { id: 'p1', kind: 'point' }, { id: 'c2', kind: 'circle' }] },

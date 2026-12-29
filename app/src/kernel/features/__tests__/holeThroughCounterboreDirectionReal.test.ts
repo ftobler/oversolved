@@ -155,7 +155,7 @@ describe.skipIf(!oc)('a through counterbore widens on the material side (real OC
 
   it('keeps the cosmetic thread on the bore below a raised mouth', () => {
     const { result } = drill(PLATE_Z + 1, 0, {
-      ...COUNTERBORE, direction: 'normal', thread: { designation: 'M4x0.7', nominal: 4, pitch: 0.7 },
+      ...COUNTERBORE, direction: 'normal', thread: { nominal: 4, pitch: 0.7 },
     })
     const thread = result.thread as { sites: Array<{ center: number[] }> }
     // The step is 4 mm into the plate, so the thread starts at z=9: measuring

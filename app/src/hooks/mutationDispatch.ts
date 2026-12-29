@@ -159,6 +159,7 @@ const DEFS_MUTATION_TYPES = [
   'add_pattern', 'add_pattern_source', 'remove_pattern_source',
   'add_delete_body', 'add_delete_body_ref', 'remove_delete_body_ref',
   'add_hole', 'set_hole_field', 'add_hole_location', 'remove_hole_location',
+  'add_surface_mark', 'set_surface_mark_field', 'add_surface_mark_face', 'remove_surface_mark_face',
   'add_transform', 'set_transform_field', 'add_transform_body', 'remove_transform_body',
   'add_mirror', 'set_mirror_field', 'add_mirror_source', 'remove_mirror_source',
   'add_split', 'set_split_field', 'add_split_body', 'remove_split_body',
@@ -197,6 +198,7 @@ export function resolvedDefsMutation(m: DefsMutation): DefsMutation {
     case 'add_shell':
     case 'add_move_face':
     case 'add_delete_face':
+    case 'add_surface_mark':
       return { ...m, faces: resolvedQueries(m.faces ?? undefined) }
     case 'add_fillet_edge':
     case 'add_chamfer_edge':
@@ -205,6 +207,7 @@ export function resolvedDefsMutation(m: DefsMutation): DefsMutation {
     case 'add_shell_face':
     case 'add_move_face_ref':
     case 'add_delete_face_ref':
+    case 'add_surface_mark_face':
       return { ...m, faceQuery: resolvedPick(m.faceQuery) }
     case 'add_instance_pattern_target':
       return { ...m, targetQuery: resolvedPick(m.targetQuery) }
@@ -255,6 +258,7 @@ export function resolvedDefsMutation(m: DefsMutation): DefsMutation {
     case 'set_mirror_field':
     case 'set_split_field':
     case 'set_helix_field':
+    case 'set_surface_mark_field':
     case 'set_sheet_metal_start_field':
     case 'set_sheet_edge_flange_field':
     case 'set_sheet_bend_field':

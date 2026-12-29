@@ -1,11 +1,12 @@
 import type { Mutation } from '@/types/cad'
 import { ExpressionInput } from './ExpressionInput'
 import { ReverseButton } from './ReverseButton'
+import { commitFieldWrites } from './commitFieldWrites'
 import type { NumberFieldWidgetProps } from './fieldTypes'
 import { validateNumberFieldValue } from './numberFieldValidate'
 
 export function NumberFieldWidget({
-  field, value, data, arrayData, fid, onMutation, mutationType, lengthUnit = 'mm',
+  field, value, data, arrayData, fid, onMutation, onMutationBatch, mutationType, lengthUnit = 'mm',
   variables, laterVariables, unitHint, deduced,
 }: NumberFieldWidgetProps) {
   // A field whose value is deduced when unset shows an empty box with the
@@ -16,6 +17,25 @@ export function NumberFieldWidget({
   const dv = showsPlaceholder ? '' : field.default ?? 0
   const emptyValue = deduced !== undefined && Number.isFinite(deduced) ? deduced : undefined
   const isArraySplice = field.arrayField != null && field.arrayIndex != null
+  const write = (next: number | string | null): void => {
+    if (field.getMutation && next !== null) {
+      commitFieldWrites(
+        field.getMutation(next, data ?? {}, { lengthUnit, variables }),
+        mutationType,
+        { fid, onMutation, onMutationBatch },
+      )
+      return
+    }
+    if (next === null) {
+      onMutation({ type: mutationType, featureId: fid, field: field.key, value: null } as Mutation)
+    } else if (isArraySplice && arrayData) {
+      const arr = [...arrayData]
+      arr[field.arrayIndex!] = next
+      onMutation({ type: mutationType, featureId: fid, field: field.arrayField!, value: arr } as Mutation)
+    } else {
+      onMutation({ type: mutationType, featureId: fid, field: field.key, value: next } as Mutation)
+    }
+  }
   // A shortcut to the Direction row, not a second state. A symmetric length has
   // no direction to swap, so it offers no button.
   const direction = field.directionField ? data?.[field.directionField] ?? 'normal' : undefined
@@ -44,19 +64,7 @@ export function NumberFieldWidget({
         deduced={isDeduced}
         action={reverseAction}
         validate={(v) => validateNumberFieldValue(field, v, data)}
-        onChange={(v) => {
-          if (v === null) {
-            // Deduced fields are scalar overrides (the schema guard pins them
-            // off array cells), so clearing removes the field key itself.
-            onMutation({ type: mutationType, featureId: fid, field: field.key, value: null } as Mutation)
-          } else if (isArraySplice && arrayData) {
-            const arr = [...arrayData]
-            arr[field.arrayIndex!] = v
-            onMutation({ type: mutationType, featureId: fid, field: field.arrayField!, value: arr } as Mutation)
-          } else {
-            onMutation({ type: mutationType, featureId: fid, field: field.key, value: v } as Mutation)
-          }
-        }}
+        onChange={write}
       />
     </div>
   )

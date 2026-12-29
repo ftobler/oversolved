@@ -11,11 +11,11 @@ import {
 import { buildPartGeometry } from '../partGeometry'
 
 const solved = { solved: true } as unknown as SketchData
-const holeResult = (sites: object[], pitch = 1): SketchData =>
-  ({ ...solved, thread: { sites: sites.map(site => ({ pitch, ...site })) } }) as unknown as SketchData
+const holeResult = (sites: object[]): SketchData =>
+  ({ ...solved, thread: { sites } }) as unknown as SketchData
 const boreSite = (uuid: string | string[], over: Record<string, unknown> = {}) => ({
-  designation: 'M6x1', nominal: 6, center: [0, 0, 10], axis: [0, 0, -1], radius: 2.5, length: 6,
-  bore_uuids: Array.isArray(uuid) ? uuid : [uuid], ...over,
+  mark: { type: 'thread', nominal: 6, pitch: 1 }, center: [0, 0, 10], axis: [0, 0, -1], radius: 2.5,
+  length: 6, external: false, wall_uuids: Array.isArray(uuid) ? uuid : [uuid], ...over,
 })
 
 /** A face query naming one construction uuid plus the drill entity, the shape
@@ -86,14 +86,18 @@ describe('collectThreadSites', () => {
   })
 
   it('gives each bore of one feature its own thread size', () => {
-    const block = holeResult([boreSite('u_a'), boreSite('u_b', { designation: 'M4x0.7', nominal: 4, pitch: 0.7 })])
+    const block = holeResult([boreSite('u_a'), boreSite('u_b', { mark: { type: 'thread', nominal: 4, pitch: 0.7 } })])
     const sites = collectThreadSites([{ id: 'm1', kind: 'mirror' }], { m1: block }, 'mm')!
     expect(sites.get('u_a')).toMatchObject({ major: 3, pitch: 1 })
     expect(sites.get('u_b')).toMatchObject({ major: 2, pitch: 0.7 })
   })
 
   it('scales the millimetre pitch to an inch document', () => {
-    const sites = collectThreadSites([{ id: 'h1', kind: 'hole' }], { h1: holeResult([boreSite('u_a')], 1.27) }, 'inch')
+    const sites = collectThreadSites(
+      [{ id: 'h1', kind: 'hole' }],
+      { h1: holeResult([boreSite('u_a', { mark: { type: 'thread', nominal: 6.35, pitch: 1.27 } })]) },
+      'inch',
+    )
     expect(sites!.get('u_a')!.pitch).toBeCloseTo(0.05, 12)
   })
 
@@ -102,7 +106,7 @@ describe('collectThreadSites', () => {
     // The viewport filters hidden and rolled-back features out before the call.
     expect(collectThreadSites([], { h1: holeResult([boreSite('u_a')]) }, 'mm')).toBeNull()
     // A result cached by an older build carried `helices`, not `sites`.
-    const legacy = { ...solved, thread: { designation: 'M6x1', nominal: 6, pitch: 1, helices: [] } } as unknown as SketchData
+    const legacy = { ...solved, thread: { mark: { type: 'thread', nominal: 6, pitch: 1 }, helices: [] } } as unknown as SketchData
     expect(collectThreadSites([{ id: 'h1', kind: 'hole' }], { h1: legacy }, 'mm')).toBeNull()
     expect(collectThreadSites([{ id: 'h1', kind: 'hole' }], undefined, 'mm')).toBeNull()
   })
@@ -116,7 +120,7 @@ const faceMesh = (faces: Array<{ data: FaceData; query: string }>): Mesh3D => ({
 })
 
 describe('tappedFaces', () => {
-  const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1, minor: 2.5, major: 3, designation: 'M6x1' }]])
+  const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1, wall: 2.5, minor: 2.5, major: 3, name: 'M6x1', mark: { type: 'thread', nominal: 6, pitch: 1 }, external: false }]])
 
   it('shades the cylinder carrying the bore uuid and nothing that only looks like it', () => {
     const perFace = tappedFaces(faceMesh([
@@ -153,7 +157,7 @@ describe('tappedFaces', () => {
 
 describe('buildThreadAttributes', () => {
   // Bore of radius 2.5 down the -Z axis from z=10, tapped 6 deep at pitch 1.
-  const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1, minor: 2.5, major: 3, designation: 'M6x1' }]])
+  const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1, wall: 2.5, minor: 2.5, major: 3, name: 'M6x1', mark: { type: 'thread', nominal: 6, pitch: 1 }, external: false }]])
   // Face 0: one bore triangle straddling the +X direction (where a seam would
   // sit), face 1: one triangle of the top plane.
   const mesh: Mesh3D = {

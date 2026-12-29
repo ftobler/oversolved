@@ -83,7 +83,7 @@ const ZERO_BBOX = [0, 0, 0, 0, 0, 0]
 
 // A feature that only authors reference geometry. Everything else puts a body
 // in the checkpoint or changes one, and a touched one is worth reporting.
-const NON_SOLID_KINDS: ReadonlySet<string> = new Set<string>(['origin', 'sketch', 'plane', 'variable', 'helix'])
+const NON_SOLID_KINDS: ReadonlySet<string> = new Set<string>(['origin', 'sketch', 'plane', 'variable', 'helix', 'surface_mark'])
 
 // The non-solid kinds a touched row answers for: a sketch carries its
 // remaining dof and a plane its solve verdict, so a step that touched one

@@ -18,7 +18,8 @@ mod tests {
 
     use crate::assembly::*;
     use crate::doc::features::derive::DerivePartDef;
-    use crate::doc::features::hole::{HoleFeatureDef, ThreadSpec};
+    use crate::doc::features::hole::HoleFeatureDef;
+    use crate::doc::features::mark::{MarkSpec, SurfaceMarkFeatureDef, ThreadSpec};
     use crate::doc::features::patterns::{
         CircularPatternDef, CurvePatternDef, InstancePatternDef, LinearPatternDef, PatternSourceDef,
     };
@@ -155,6 +156,7 @@ mod tests {
             DerivePartFeatureKind,
             DeletePartFeatureKind,
             HoleFeatureKind,
+            SurfaceMarkFeatureKind,
             TransformFeatureKind,
             MirrorFeatureKind,
             SplitFeatureKind,
@@ -191,7 +193,9 @@ mod tests {
             BooleanFeatureDef,
             DeletePartFeatureDef,
             ThreadSpec,
+            MarkSpec,
             HoleFeatureDef,
+            SurfaceMarkFeatureDef,
             TransformFeatureDef,
             MirrorFeatureDef,
             SplitFeatureDef,
@@ -228,6 +232,7 @@ mod tests {
             DerivePartFeature,
             DeletePartFeature,
             HoleFeature,
+            SurfaceMarkFeature,
             TransformFeature,
             MirrorFeature,
             SplitFeature,
@@ -484,7 +489,7 @@ mod tests {
             .pointer("/$defs/PartFeature/oneOf")
             .and_then(Value::as_array)
             .expect("the feature union is exactly-one");
-        assert_eq!(branches.len(), 30, "one branch per feature kind");
+        assert_eq!(branches.len(), 31, "one branch per feature kind");
         let kinds: Vec<&str> = branches
             .iter()
             .filter_map(|branch| {
@@ -508,6 +513,7 @@ mod tests {
             "extrude",
             "linear_pattern",
             "hole",
+            "surface_mark",
             "derive_part",
             "import_step",
             "sheet_bend",

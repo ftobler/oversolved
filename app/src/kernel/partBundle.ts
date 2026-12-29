@@ -8,7 +8,7 @@ import type {
   EdgeData, PartResult, PartStyleEntry, PartLook, FaceData, MateAnchorDescriptor, Mesh3D, LengthUnit, SketchData,
 } from '../types/cad'
 import type { PartSolid } from './types3d'
-import { collectThreadSites, tappedFaces, type ThreadSiteIndex } from './threadSites'
+import { collectMarkSites, markedFaces, type ThreadSiteIndex } from './markSites'
 import type { BendTableRow, FlatCurve, FlatLoop, FlatPattern } from './sheet/sheetTypes'
 import type { SheetResult } from './sheet/sheetState'
 import { sha256Hex } from './sha256'
@@ -673,7 +673,7 @@ export function toPartBundle(
   // reference overlay, and the assembly shows the part as built.
   const threadSites = featureResults === undefined
     ? null
-    : collectThreadSites(
+    : collectMarkSites(
       Object.keys(featureResults).map(id => ({ id })),
       featureResults,
       lengthUnit,
@@ -728,7 +728,7 @@ export function toPartBundle(
 function bundleThreadFaces(part: PartResult, sites: ThreadSiteIndex | null): BundleThreadFace[] | undefined {
   const mesh = part.mesh
   if (!mesh) return undefined
-  const perFace = tappedFaces(mesh, sites)
+  const perFace = markedFaces(mesh, sites)
   if (perFace === null) return undefined
   const out: BundleThreadFace[] = []
   perFace.forEach((site, face) => {

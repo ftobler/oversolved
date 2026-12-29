@@ -430,7 +430,7 @@ describe('replayJournal', () => {
     // pattern.step_angle); the replay validator must accept it or real repros
     // fail with invalid-mutation.
     const doc = makeDoc(
-      { id: 'h1', kind: 'hole', hole: { thread: { designation: 'M6x1' } } } as never,
+      { id: 'h1', kind: 'hole', hole: { thread: { nominal: 6, pitch: 1 } } } as never,
       { id: 'ca1', kind: 'circular_pattern', circular_pattern: { subject: 'body', count: 4, angle: 45, equal_spacing: false } } as never,
     )
     const journal = new CommandJournal()

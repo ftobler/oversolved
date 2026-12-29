@@ -1,31 +1,29 @@
 // The hole editor's cosmetic-thread controls: the checkbox writes (and clears)
-// the whole spec, the select writes the table entry it names, and neither ever
-// writes a field of its own into the document. Both set the diameter to the
-// thread's tap drill, so a picked thread has a bore it can show on.
+// the whole spec, the shared size controls edit its numbers and optional name,
+// and picking a table entry also sets the bore to its tap drill.
 import { describe, it, expect } from 'vitest'
 import { HOLE_SCHEMA } from '@/components/editors/featureEditorSchemas'
 import type {
-  CheckboxFieldDef, FieldWrite, SelectFieldDef, WriteContext,
+  CheckboxFieldDef, FieldWrite, NumberFieldDef, SelectFieldDef, TextFieldDef, WriteContext,
 } from '@/components/editors/widgets/fieldTypes'
 
 const MM: WriteContext = { lengthUnit: 'mm' }
 
-const threadCheckbox = (): CheckboxFieldDef => {
-  const field = HOLE_SCHEMA.fields.find((f) => f.type === 'checkbox' && f.key === '_threaded')
-  if (!field || field.type !== 'checkbox') throw new Error('no thread checkbox')
-  return field
+const field = <T extends { key: string }>(key: string): T => {
+  const found = HOLE_SCHEMA.fields.find((entry) => entry.key === key)
+  if (found === undefined) throw new Error(`no field ${key}`)
+  return found as unknown as T
 }
-
-const threadSelect = (): SelectFieldDef => {
-  const field = HOLE_SCHEMA.fields.find((f) => f.type === 'select' && f.key === '_thread_designation')
-  if (!field || field.type !== 'select') throw new Error('no thread designation select')
-  return field
-}
+const threadCheckbox = (): CheckboxFieldDef => field<CheckboxFieldDef>('_threaded')
+const threadSelect = (): SelectFieldDef => field<SelectFieldDef>('_thread_size')
+const threadDiameter = (): NumberFieldDef => field<NumberFieldDef>('_thread_diameter')
+const threadPitch = (): NumberFieldDef => field<NumberFieldDef>('_thread_pitch')
+const threadName = (): TextFieldDef => field<TextFieldDef>('_thread_name')
 
 describe('the hole schema thread controls', () => {
   it('checks the box from the stored spec, never from its own key', () => {
     const box = threadCheckbox()
-    expect(box.isChecked!({ thread: { designation: 'M6x1', nominal: 6, pitch: 1 } })).toBe(true)
+    expect(box.isChecked!({ thread: { nominal: 6, pitch: 1 } })).toBe(true)
     expect(box.isChecked!({})).toBe(false)
     expect(box.isChecked!({ _threaded: true })).toBe(false)
   })
@@ -33,51 +31,78 @@ describe('the hole schema thread controls', () => {
   it('writes the table spec and its tap drill when checked, and clears only the spec when not', () => {
     const box = threadCheckbox()
     expect(box.getMutation!(true, { diameter: 6.8 }, MM)).toEqual([
-      { field: 'thread', value: { designation: 'M8x1.25', nominal: 8, pitch: 1.25 } },
+      { field: 'thread', value: { nominal: 8, pitch: 1.25 } },
       { field: 'diameter', value: 6.8 },
     ])
     expect(box.getMutation!(false, { diameter: 6.8 }, MM)).toEqual({ field: 'thread', value: null })
   })
 
   it.each([
-    // A tap drill wins over the same number as a nominal: 5 is M6's drill and M5.
-    { diameter: 5, designation: 'M6x1' },
-    { diameter: 6, designation: 'M6x1' },
-    { diameter: 10, designation: 'M10x1.5' },
-    { diameter: 100, designation: 'M12x1.75' },
-    { diameter: 'drill * 2', designation: 'M6x1' },
-    // The schema's own default when the hole stores none.
-    { diameter: undefined, designation: 'M10x1.5' },
-    // An expression that does not evaluate names no size.
-    { diameter: 'nothing', designation: 'M2x0.4' },
-  ])('offers $designation for a bore of $diameter', ({ diameter, designation }) => {
-    const [thread] = threadCheckbox().getMutation!(true, { diameter }, { ...MM, variables: { drill: 2.5 } }) as FieldWrite[]
-    expect(thread.value).toMatchObject({ designation })
+    { diameter: 5, thread: 'M6x1' },
+    { diameter: 6, thread: 'M6x1' },
+    { diameter: 10, thread: 'M10x1.5' },
+    { diameter: 100, thread: 'M24x3' },
+    { diameter: 'drill * 2', thread: 'M6x1' },
+    { diameter: undefined, thread: 'M10x1.5' },
+    { diameter: 'nothing', thread: 'M2x0.4' },
+  ])('offers $thread for a bore of $diameter', ({ diameter, thread }) => {
+    const [spec] = threadCheckbox().getMutation!(true, { diameter }, { ...MM, variables: { drill: 2.5 } }) as FieldWrite[]
+    expect(spec.value).toMatchObject({ nominal: Number(thread.slice(1).split('x')[0]) })
   })
 
   it('reads and writes the diameter in the document unit', () => {
     const inch: WriteContext = { lengthUnit: 'inch' }
     const [thread, bore] = threadCheckbox().getMutation!(true, { diameter: 5 / 25.4 }, inch) as FieldWrite[]
-    expect(thread.value).toMatchObject({ designation: 'M6x1', nominal: 6 })
+    expect(thread.value).toMatchObject({ nominal: 6, pitch: 1 })
     expect(bore.value).toBeCloseTo(5 / 25.4, 12)
     const [quarter] = threadCheckbox().getMutation!(true, { diameter: 0.25 }, inch) as FieldWrite[]
-    expect(quarter.value).toMatchObject({ designation: '1/4-20 UNC' })
+    expect(quarter.value).toMatchObject({ nominal: 6.35, name: '1/4-20 UNC' })
   })
 
-  it('offers every table designation, labelled with its drill', () => {
+  it('offers every table size, labels it with its drill, and ends with Own size and Own name', () => {
     const select = threadSelect()
     expect(select.options.map((o) => o.value)).toContain('M6x1')
     expect(select.options.find((o) => o.value === 'M6x1')!.label).toBe('M6x1 (drill 5)')
+    expect(select.options.map((o) => o.value)).toContain('own_size')
+    expect(select.options.at(-1)).toEqual({ value: 'own_name', label: 'Own name' })
   })
 
-  it('shows the stored designation and writes the selected one', () => {
+  it('shows the stored size and writes the selected entry with its drill', () => {
     const select = threadSelect()
-    expect(select.valueFrom!({ thread: { designation: 'M10x1.5', nominal: 10, pitch: 1.5 } })).toBe('M10x1.5')
-    expect(select.valueFrom!({})).toBe('M2x0.4')
-    // M6 on a 6 mm hole: the bore follows, or the thread would lie on it.
-    expect(select.getMutation!('M6x1', { diameter: 6 }, MM)).toEqual([
-      { field: 'thread', value: { designation: 'M6x1', nominal: 6, pitch: 1 } },
+    expect(select.valueFrom!({ thread: { nominal: 10, pitch: 1.5 } })).toBe('M10x1.5')
+    expect(select.valueFrom!({ thread: { nominal: 7, pitch: 1 } })).toBe('own_size')
+    expect(select.valueFrom!({ thread: { nominal: 7, pitch: 1, name: 'G 1/4' } })).toBe('own_name')
+    expect(select.valueFrom!({ thread: { nominal: 6.35, pitch: 1.27, name: '1/4-20 UNC' } })).toBe('1/4-20 UNC')
+    expect(select.getMutation!('M6x1', { diameter: 6, thread: { nominal: 6, pitch: 1 } }, MM)).toEqual([
+      { field: 'thread', value: { nominal: 6, pitch: 1 } },
       { field: 'diameter', value: 5 },
     ])
+  })
+
+  it('edits the thread numbers, dropping a list name and keeping a typed one', () => {
+    const dia = threadDiameter()
+    const pitch = threadPitch()
+    expect(dia.getMutation!(7, { thread: { nominal: 6.35, pitch: 1.27, name: '1/4-20 UNC' } }, MM))
+      .toEqual({ field: 'thread', value: { nominal: 7, pitch: 1.27 } })
+    expect(pitch.getMutation!(2, { thread: { nominal: 7, pitch: 1, name: 'G 1/4' } }, MM))
+      .toEqual({ field: 'thread', value: { nominal: 7, pitch: 2, name: 'G 1/4' } })
+  })
+
+  it('shows the name only when one is stored and removes it when emptied', () => {
+    const name = threadName()
+    expect(name.showWhen!({ thread: { nominal: 7, pitch: 1 } })).toBe(false)
+    expect(name.showWhen!({ thread: { nominal: 7, pitch: 1, name: 'G 1/4' } })).toBe(true)
+    expect(name.getMutation!('', { thread: { nominal: 7, pitch: 1, name: 'G 1/4' } }, MM))
+      .toEqual({ field: 'thread', value: { nominal: 7, pitch: 1 } })
+    expect(name.getMutation!('G 1/4', { thread: { nominal: 7, pitch: 1 } }, MM))
+      .toEqual({ field: 'thread', value: { nominal: 7, pitch: 1, name: 'G 1/4' } })
+  })
+
+  it('offers Own name and Own size as selectable mutations', () => {
+    const select = threadSelect()
+    expect(select.getMutation!('own_name', { thread: { nominal: 7, pitch: 1 } }, MM))
+      .toEqual({ field: 'thread', value: { nominal: 7, pitch: 1, name: 'M7x1' } })
+    expect(select.getMutation!('own_size', { thread: { nominal: 7, pitch: 1, name: 'G 1/4' } }, MM))
+      .toEqual({ field: 'thread', value: { nominal: 7, pitch: 1 } })
   })
 })

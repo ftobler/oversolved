@@ -220,6 +220,14 @@ export function describeMutation(m: Mutation): string {
       return `add hole location ${m.locationQuery}`
     case 'remove_hole_location':
       return `remove hole location at index ${m.index}`
+    case 'add_surface_mark':
+      return `add surface mark ${m.label ?? m.featureId}`
+    case 'set_surface_mark_field':
+      return `set surface mark ${m.field} to ${m.value}`
+    case 'add_surface_mark_face':
+      return `add surface mark face ${m.faceQuery}`
+    case 'remove_surface_mark_face':
+      return `remove surface mark face at index ${m.index}`
     case 'add_transform':
       return `add transform ${m.label ?? m.featureId}`
     case 'set_transform_field':

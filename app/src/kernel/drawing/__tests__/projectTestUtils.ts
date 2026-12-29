@@ -270,7 +270,7 @@ export function threadedPlate(opts: { slot?: boolean; inch?: boolean } = {}): Re
       id: 'h1', kind: 'hole',
       hole: {
         sketch: '@skHole', diameter: 5 * k, depth_mode: 'blind', depth: 12 * k, direction: 'reverse',
-        target: '@body_ex1', thread: { designation: 'M6x1', nominal: 6, pitch: 1 }, thread_depth: 8 * k,
+        target: '@body_ex1', thread: { nominal: 6, pitch: 1 }, thread_depth: 8 * k,
       },
     },
   )

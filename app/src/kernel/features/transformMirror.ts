@@ -29,7 +29,8 @@ import { pickPhrase } from '@/utils/query/pickName'
 import { quatFromEulerXyz, quatToAxisAngle } from '@/utils/transform3d'
 import { NeedsPickError } from '../errors'
 import { arrayInstancePath, mintCopyUuid } from '../constructionName'
-import { carryThreadSites, FoldedWalls, tappedBores, threadResult, threadSitesOfPart } from './threadCarry'
+import { carryMarkSites, FoldedWalls, markedWalls, markResult, markSitesOfPart } from './markCarry'
+import { threadName } from '../threadTable'
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 
 type Dict = Record<string, unknown>
@@ -246,9 +247,9 @@ export function solveTransform(
   const carried: ThreadSiteData[] = []
   const scaledAway: ThreadSiteData[] = []
   const carryThreads = (part: PartSolid, boreUuid: (uuid: string) => string): void => {
-    const sites = threadSitesOfPart(globalRepo, part)
+    const sites = markSitesOfPart(globalRepo, part)
     if (scale !== 1.0) scaledAway.push(...sites)
-    else carried.push(...carryThreadSites(oc, scope, sites, combined, boreUuid))
+    else carried.push(...carryMarkSites(oc, scope, sites, combined, boreUuid))
   }
   let consumedReplace: string | null = null  // a source the replace resplit deleted (defensive)
   sources.forEach(({ body: sourceBody, shape: sourceHandle }, index) => {
@@ -308,13 +309,15 @@ export function solveTransform(
     body_id: partIds[0],
     body_ids: partIds,
     operation: operation === 'replace' ? 'replace' : 'new',
-    ...threadResult(carried),
+    ...markResult(carried),
   }
   if (scaledAway.length > 0) {
     if (operation === 'replace') {
-      result.thread = { sites: [], dropped: scaledAway.flatMap((site) => site.bore_uuids) }
+      result.thread = { sites: [], dropped: scaledAway.flatMap((site) => site.wall_uuids) }
     }
-    const sizes = [...new Set(scaledAway.map((site) => site.designation))].join(', ')
+    const sizes = [...new Set(scaledAway.map((site) =>
+      site.mark.type === 'thread' ? threadName(site.mark) : site.mark.type,
+    ))].join(', ')
     result.solver_warning = `transform: the scaled part has no thread any more; a scaled ${sizes} is not a standard size`
   }
   return result
@@ -435,8 +438,8 @@ export function solveMirror(
     : rebuildNamesForTransformedCopy(oc, scope, mirrored, rows, featureId, 0, builder)
 
   // Read before the part changes below: the reflected bores, named like the faces.
-  const mirroredThreads = carryThreadSites(
-    oc, scope, threadSitesOfPart(globalRepo, sourcePart), trsf,
+  const mirroredThreads = carryMarkSites(
+    oc, scope, markSitesOfPart(globalRepo, sourcePart), trsf,
     keepOriginal ? (uuid) => mintCopyUuid(uuid, (source) => arrayInstancePath(source, featureId, 0)) : (uuid) => uuid,
   )
 
@@ -454,7 +457,7 @@ export function solveMirror(
       }
     }
     sourcePart.modified_by.push(featureId)
-    return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'replace', ...threadResult(mirroredThreads) }
+    return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'replace', ...markResult(mirroredThreads) }
   }
 
   if (merge) {
@@ -481,7 +484,7 @@ export function solveMirror(
       // The mirrored copy already carries per-instance UUIDs, so nothing collides.
       toolUuidScope: null,
     })
-    const foldedWalls = new FoldedWalls(tappedBores(globalRepo))
+    const foldedWalls = new FoldedWalls(markedWalls(globalRepo))
     foldedWalls.note(res.faceOrigin, mirroredNames.faceNames, names.faceNames)
     // "merge" is a fuse, and a body mirrored across a plane it does not reach
     // fuses into two disjoint solids: two parts, not one merged part.
@@ -509,7 +512,7 @@ export function solveMirror(
       operation: 'merge',
       ...(ceiling !== null ? { solver_warning: ceiling } : {}),
       // A mirrored bore can land on a plain wall of the source.
-      ...threadResult(foldedWalls.carry(mirroredThreads)),
+      ...markResult(foldedWalls.carry(mirroredThreads)),
     }
   }
 
@@ -518,5 +521,5 @@ export function solveMirror(
     id: newPartId, createdBy: featureId, sketchId: sourcePart.sketch_id,
     profileQueries: sourcePart.profile_queries, precision: sourcePart.precision, ...mirroredNames,
   })
-  return { status: 'ok', body_id: newIds[0], body_ids: newIds, operation: 'new', ...threadResult(mirroredThreads) }
+  return { status: 'ok', body_id: newIds[0], body_ids: newIds, operation: 'new', ...markResult(mirroredThreads) }
 }

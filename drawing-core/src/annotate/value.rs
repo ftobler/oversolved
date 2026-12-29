@@ -857,8 +857,14 @@ fn radial(
             _ => "Diameter needs a circle or two outline extremes".to_string(),
         });
     };
+    // A shaft's thin thread arc sits at the minor radius, but its diameter callout
+    // is the thread's major diameter, as the side view already reports.
     let value = if diameter {
-        circle3.radius * 2.0
+        a.view
+            .thread
+            .as_ref()
+            .map_or(circle3.radius, |thread| thread.radius)
+            * 2.0
     } else {
         circle3.radius
     };

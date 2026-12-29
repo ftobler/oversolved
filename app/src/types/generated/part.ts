@@ -210,6 +210,8 @@ export type DeletePartFeatureKind = "delete_body";
 
 export type HoleFeatureKind = "hole";
 
+export type SurfaceMarkFeatureKind = "surface_mark";
+
 export type TransformFeatureKind = "transform";
 
 export type MirrorFeatureKind = "mirror";
@@ -537,14 +539,29 @@ export type DeletePartFeatureDef = {
 bodies: Array<Ref>, };
 
 /**
- * The thread table metadata, copied at pick time so a later table edit cannot
- * silently re-describe an old document.
+ * A thread's two numbers and, only when the numbers do not say it, its name.
  */
 export type ThreadSpec = {
 /**
- * The table entry's designation, such as `M6x1`.
+ * The major diameter in millimetres (the M number), whatever the document
+ * unit is.
  */
-designation: string, nominal: number, pitch: number, };
+nominal: number,
+/**
+ * The pitch in millimetres per turn.
+ */
+pitch: number,
+/**
+ * A non-M thread's name, such as `1/4-20 UNC` or `G 1/4`. Absent for an M
+ * thread, whose text is derived from the two numbers.
+ */
+name?: string, };
+
+/**
+ * What a surface mark declares, tagged so a second mark type needs no format
+ * change.
+ */
+export type MarkSpec = { "type": "thread" } & ThreadSpec;
 
 export type HoleFeatureDef = {
 /**
@@ -591,6 +608,32 @@ thread?: ThreadSpec,
  * How deep the thread is tapped, in document length units.
  */
 thread_depth?: NumberOrExpr, };
+
+/**
+ * A cosmetic mark on one or more cylinder faces. It never changes geometry.
+ */
+export type SurfaceMarkFeatureDef = {
+/**
+ * The cylinder faces the mark declares.
+ */
+faces: Array<Ref>,
+/**
+ * Mark the whole face and follow it as later features reshape it. Absent
+ * means true; false counts `length` from one end.
+ */
+full_length?: boolean,
+/**
+ * The run length from one end of the face when not full length.
+ */
+length?: NumberOrExpr,
+/**
+ * Count the length from the other end of the face.
+ */
+reverse?: boolean,
+/**
+ * The mark itself, currently only a thread.
+ */
+mark: MarkSpec, };
 
 export type TransformFeatureDef = {
 /**
@@ -903,6 +946,8 @@ export type DeletePartFeature = { id: string, label?: string, visible?: boolean,
 
 export type HoleFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: HoleFeatureKind, hole: HoleFeatureDef, };
 
+export type SurfaceMarkFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: SurfaceMarkFeatureKind, surface_mark: SurfaceMarkFeatureDef, };
+
 export type TransformFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: TransformFeatureKind, transform: TransformFeatureDef, };
 
 export type MirrorFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: MirrorFeatureKind, mirror: MirrorFeatureDef, };
@@ -945,7 +990,7 @@ export type SheetMetalEndFeature = { id: string, label?: string, visible?: boole
  * Deserialisation dispatches on `kind` by hand so an unknown field names the
  * feature kind instead of collapsing into serde's untagged "no variant" error.
  */
-export type PartFeature = OriginFeature | SketchFeature | PlaneFeature | ExtrudeFeature | RevolveFeature | SweepFeature | WrapFeature | FilletFeature | ChamferFeature | ShellFeature | MoveFaceFeature | DeleteFaceFeature | BooleanFeature | LinearPatternFeature | CircularPatternFeature | CurvePatternFeature | InstancePatternFeature | DerivePartFeature | DeletePartFeature | HoleFeature | TransformFeature | MirrorFeature | SplitFeature | VariableFeature | HelixFeature | ImportStepFeature | SheetMetalStartFeature | SheetEdgeFlangeFeature | SheetBendFeature | SheetMetalEndFeature;
+export type PartFeature = OriginFeature | SketchFeature | PlaneFeature | ExtrudeFeature | RevolveFeature | SweepFeature | WrapFeature | FilletFeature | ChamferFeature | ShellFeature | MoveFaceFeature | DeleteFaceFeature | BooleanFeature | LinearPatternFeature | CircularPatternFeature | CurvePatternFeature | InstancePatternFeature | DerivePartFeature | DeletePartFeature | HoleFeature | SurfaceMarkFeature | TransformFeature | MirrorFeature | SplitFeature | VariableFeature | HelixFeature | ImportStepFeature | SheetMetalStartFeature | SheetEdgeFlangeFeature | SheetBendFeature | SheetMetalEndFeature;
 
 /**
  * The part document. The loader's migration ladder settles the format number;

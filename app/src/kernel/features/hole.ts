@@ -64,8 +64,8 @@ import { transferBooleanNames } from './booleanLineage'
 import {
   canonicalFaces, carryFaceNames, emptyShapeNames, namesToArray, readPartNames, type ShapeNames,
 } from '../occ/partNames'
-import { boreFamily, FoldedWalls, tappedBores, threadResult } from './threadCarry'
-import { DRILL_POINT_ANGLE, threadEntry } from '../threadTable'
+import { FoldedWalls, markResult, markedWalls, wallFamily } from './markCarry'
+import { DRILL_POINT_ANGLE, tapDrill, threadName } from '../threadTable'
 import { MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
 import { DOC_GRID, round } from '@/utils/yamlMutations/helpers'
 import type { LengthUnit, ThreadDisplayData, ThreadSiteData, ThreadSpec } from '@/types/cad'
@@ -146,40 +146,42 @@ function roundForMessage(value: number): number {
 
 /**
  * The cosmetic thread a hole's `thread` field names, or null. The doc schema
- * already checked the pair against the thread table at the boundary, so this
- * only refuses a spec a hand-built solve would otherwise carry into the result:
- * a missing designation, or a non-positive nominal or pitch.
+ * already checked the shape at the boundary, so this only refuses a spec a
+ * hand-built solve would otherwise carry into the result: a retired
+ * designation, a non-positive nominal or pitch, or a pitch not below nominal.
  */
 function readThreadSpec(raw: unknown): ThreadSpec | null {
   if (raw === null || raw === undefined) return null
   const spec = raw as Dict
-  const designation = typeof spec.designation === 'string' ? spec.designation : ''
+  if ('designation' in spec) {
+    throw new Error('hole: a thread is its nominal and pitch, with an optional name; designation is gone')
+  }
   const nominal = Number(spec.nominal ?? 0)
   const pitch = Number(spec.pitch ?? 0)
-  if (designation === '') throw new Error('hole: a cosmetic thread needs a designation')
   if (!Number.isFinite(nominal) || nominal <= 0) throw new Error('hole: the thread nominal must be positive')
   if (!Number.isFinite(pitch) || pitch <= 0) throw new Error('hole: the thread pitch must be positive')
-  return { designation, nominal, pitch }
+  if (pitch >= nominal) throw new Error('hole: the thread pitch must be smaller than its nominal')
+  const name = typeof spec.name === 'string' && spec.name !== '' ? spec.name : undefined
+  return name === undefined ? { nominal, pitch } : { nominal, pitch, name }
 }
 
 /**
  * Why a bore does not fit its thread, or null from the tap drill to the nominal,
- * both included. A designation the table does not know has no tap drill, so only
- * its nominal limits it. The document stores the bore on `DOC_GRID` while an
- * inch limit falls between two steps, so a difference within one step is no
- * difference, and the message names the tap drill on that grid so it can be typed
- * back in. A warning only: the hole is the size the document asks for.
+ * both included. The tap drill is the table's published value or nominal minus
+ * pitch. The document stores the bore on `DOC_GRID` while an inch limit falls
+ * between two steps, so a difference within one step is no difference, and the
+ * message names the tap drill on that grid so it can be typed back in. A warning
+ * only: the hole is the size the document asks for.
  */
 export function boreRangeNote(thread: ThreadSpec, diameter: number, unit: LengthUnit): string | null {
-  const entry = threadEntry(thread.designation)
   const nominal = thread.nominal / MM_PER_LENGTH_UNIT[unit]
-  const tapDrill = entry === null ? null : entry.tapDrill / MM_PER_LENGTH_UNIT[unit]
-  if (tapDrill !== null && diameter < tapDrill - DOC_GRID) {
-    return `hole: the bore is narrower than the tap drill of ${thread.designation}, which is ${round(tapDrill)}`
+  const drill = tapDrill(thread) / MM_PER_LENGTH_UNIT[unit]
+  const label = threadName(thread)
+  if (diameter < drill - DOC_GRID) {
+    return `hole: the bore is narrower than the tap drill of ${label}, which is ${round(drill)}`
   }
   if (diameter > nominal + DOC_GRID) {
-    const drill = tapDrill === null ? '' : `; its tap drill is ${round(tapDrill)}`
-    return `hole: the bore is wider than ${thread.designation}${drill}`
+    return `hole: the bore is wider than ${label}; its tap drill is ${round(drill)}`
   }
   return null
 }
@@ -1278,7 +1280,7 @@ export function solveHole(
       clamped,
       untapped,
       run: {
-        ...thread,
+        mark: { type: 'thread', ...thread },
         center: [
           center3d[0] + drillAxis[0] * threadStart,
           center3d[1] + drillAxis[1] * threadStart,
@@ -1287,9 +1289,10 @@ export function solveHole(
         axis: [drillAxis[0], drillAxis[1], drillAxis[2]],
         radius,
         length: threadLength,
+        external: false,
         // The name cutterNames gave this site's bore face; widened to its
-        // split pieces once every site has cut (boreFamily below).
-        bore_uuids: [mintFaceUuid(holeFacePath(feature.id as string, `${sketchId}/${eid}`, 'bore'))],
+        // split pieces once every site has cut (wallFamily below).
+        wall_uuids: [mintFaceUuid(holeFacePath(feature.id as string, `${sketchId}/${eid}`, 'bore'))],
       },
     }
   }
@@ -1339,7 +1342,7 @@ export function solveHole(
       // only witness that a site cut: each site mints its own role UUIDs before
       // the cut, so any role that survives on the body (the bore, or a
       // counterbore's wall when the bore was already open) marks the site as
-      // cut; `boreFamily` widens a role to the pieces a later cut may have
+      // cut; `wallFamily` widens a role to the pieces a later cut may have
       // split it into. A swallowed or missed site leaves no role.
       const present = new Set(readPartNames(oc, scope, currentShape, targetPart).faceNames.values())
       for (let i = 0; i < sites.length; i++) {
@@ -1351,7 +1354,7 @@ export function solveHole(
         )
         const names = cutterNames(featureId, sketchId, site.entityId, site.eid, cutter.roles)
         const cut = [...names.faceNames.values()].some(
-          (uuid) => present.has(uuid) || boreFamily(uuid, present).length > 0,
+          (uuid) => present.has(uuid) || wallFamily(uuid, present).length > 0,
         )
         if (!cut) {
           scope.release(cutter.shape)
@@ -1437,7 +1440,7 @@ export function solveHole(
       direction: side,
       drill_axis: drillAxis,
     }
-    return { ...result, ...threadResult(toolThread) }
+    return { ...result, ...markResult(toolThread) }
   }
 
   // The tapped bores the viewport shades: one entry per site that actually cut,
@@ -1463,7 +1466,7 @@ export function solveHole(
   // The sites that cut, with the exact placement and tapped run, for the
   // pattern leaf's later tool build.
   const drillRecordSites: HoleDrillRecord['sites'] = []
-  const foldedWalls = new FoldedWalls(tappedBores(globalRepo))
+  const foldedWalls = new FoldedWalls(markedWalls(globalRepo))
   let cutAny = false
   // Set when a missed blind site would cut with the opposite direction, so the
   // all-missed warning can point at `direction` instead of only reporting.
@@ -1604,7 +1607,7 @@ export function solveHole(
   // stands on the final shape.
   if (names !== null) {
     const present = new Set(names.faceNames.values())
-    for (const site of threadSites) site.bore_uuids = site.bore_uuids.flatMap((uuid) => boreFamily(uuid, present))
+    for (const site of threadSites) site.wall_uuids = site.wall_uuids.flatMap((uuid) => wallFamily(uuid, present))
   }
 
   let partIds = [targetPart.id]
@@ -1638,7 +1641,7 @@ export function solveHole(
     body_ids: partIds,
     hole_count: placed - missedSites.length - swallowedSites.length,
     direction: side,
-    ...threadResult(threadSites),
+    ...markResult(threadSites),
   }
   // Both messages are facts about this solve: the skipped sites were never
   // placed and the missed ones were placed but removed nothing. Reporting one

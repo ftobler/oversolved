@@ -47,6 +47,10 @@ export interface NumberFieldDef extends BaseFieldDef {
   arrayIndex?: number
   min?: number
   max?: number
+  // The mutation the value writes when it is not the plain
+  // `{ field: key, value }` write (a nested spec field such as the surface
+  // mark's thread numbers).
+  getMutation?: (value: number | string, data: SchemaData, context: WriteContext) => FieldWrite | FieldWrite[]
 }
 
 /** One stored field a control writes. */
@@ -182,6 +186,9 @@ export interface TextFieldDef extends BaseFieldDef {
   // One-line grammar/help shown as the input's tooltip, built next to the
   // parser so the wording cannot drift from the refusal messages.
   title?: string
+  // The mutation the text writes when it is not the plain
+  // `{ field: key, value }` write (the surface mark's own thread name).
+  getMutation?: (value: string, data: SchemaData, context: WriteContext) => FieldWrite | FieldWrite[]
 }
 
 /** The document context a field hint may read beside the form's own values. */
@@ -239,6 +246,8 @@ export interface NumberFieldWidgetProps extends WidgetBaseProps {
   variables?: Record<string, number>
   // The variables defined after it, so a forward reference says "below".
   laterVariables?: Record<string, number>
+  // The group seam a multi-write field uses so one gesture is one undo step.
+  onMutationBatch?: (mutations: Mutation[]) => void
   // A document-carried unit word shown beside a quantity that has no unit.
   unitHint?: string
   // The value the field deduces when left empty, from the feature's last
@@ -271,6 +280,8 @@ export interface TextFieldWidgetProps extends WidgetBaseProps {
   data?: SchemaData
   features?: readonly import('@/types/cad').PartFeature[]
   mutationType: string
+  writeContext?: WriteContext
+  onMutationBatch?: (mutations: Mutation[]) => void
 }
 
 export interface SourceFieldWidgetProps extends WidgetBaseProps {

@@ -18,7 +18,7 @@ import type {
   DerivePartDef, ExtrudeFeatureDef, FilletFeatureDef, HelixFeatureDef, HoleFeatureDef,
   ImportStepFeature, LinearPatternDef, PlaneDef, RevolveFeatureDef, SheetBendFeatureDef,
   SheetEdgeFlangeFeatureDef, SheetMetalStartFeatureDef, ShellFeatureDef, VariableFeatureDef,
-  WrapFeatureDef, TransformFeatureDef, MoveFaceFeatureDef,
+  WrapFeatureDef, TransformFeatureDef, MoveFaceFeatureDef, SurfaceMarkFeatureDef,
 } from '@/types/cad'
 
 const math = create(all, {})
@@ -60,6 +60,7 @@ interface ExprPayloads {
   shell: ShellFeatureDef
   move_face: MoveFaceFeatureDef
   hole: HoleFeatureDef
+  surface_mark: SurfaceMarkFeatureDef
   linear_pattern: LinearPatternDef
   circular_pattern: CircularPatternDef
   curve_pattern: CurvePatternDef
@@ -103,6 +104,7 @@ export const EXPR_FIELDS_BY_KIND: { [K in ExprFieldKind]: readonly ExprFieldPath
   shell: ['thickness'],
   move_face: ['distance'],
   hole: ['diameter', 'depth', 'cb_diameter', 'cb_depth', 'cs_angle', 'tip_angle', 'thread_depth'],
+  surface_mark: ['length'],
   linear_pattern: ['count', 'pitch', 'count_2', 'pitch_2', 'direction', 'direction_2'],
   circular_pattern: ['count', 'angle'],
   curve_pattern: ['count', 'distance'],

@@ -16,6 +16,7 @@ export const COMMAND_NAMES = [
   'view_home',
   'add_extrude',
   'add_hole',
+  'add_surface_mark',
   'add_transform',
   'add_shell',
   'add_move_face',

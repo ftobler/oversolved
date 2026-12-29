@@ -13,7 +13,7 @@ import type {
   PartDoc, Mutation, NumberOrExpr, ExtrudeFeatureDef, RevolveFeatureDef, SweepFeatureDef,
   WrapFeatureDef, FilletFeatureDef, ChamferFeatureDef, ShellFeatureDef, ShellDirection, ShellJoin,
   MoveFaceFeatureDef, BooleanFeatureDef, LinearPatternDef, CircularPatternDef, CurvePatternDef,
-  InstancePatternDef, LegacyPatternDef, HoleFeatureDef, TransformFeatureDef, MirrorFeatureDef,
+  InstancePatternDef, LegacyPatternDef, HoleFeatureDef, SurfaceMarkFeatureDef, TransformFeatureDef, MirrorFeatureDef,
   SplitFeatureDef, SplitKeep, VariableFeatureDef, HelixFeatureDef, SheetMetalStartFeatureDef,
   SheetEdgeFlangeFeatureDef, SheetBendFeatureDef, SheetMetalEndFeatureDef, SheetView,
 } from '@/types/cad'
@@ -406,6 +406,32 @@ export function applyAddHoleLocation(doc: PartDoc, featureId: string, locationQu
 
 export function applyRemoveHoleLocation(doc: PartDoc, featureId: string, index: number): void {
   apply(doc, { type: 'remove_hole_location', featureId, index })
+}
+
+export function applyAddSurfaceMark(
+  doc: PartDoc,
+  featureId: string,
+  label?: string,
+  inline: Partial<SurfaceMarkFeatureDef> = {},
+): void {
+  apply(doc, { type: 'add_surface_mark', featureId, label, ...inline })
+}
+
+export function applySetSurfaceMarkField(
+  doc: PartDoc,
+  featureId: string,
+  field: keyof SurfaceMarkFeatureDef,
+  value: unknown,
+): void {
+  apply(doc, { type: 'set_surface_mark_field', featureId, field, value })
+}
+
+export function applyAddSurfaceMarkFace(doc: PartDoc, featureId: string, faceQuery: string): void {
+  apply(doc, { type: 'add_surface_mark_face', featureId, faceQuery })
+}
+
+export function applyRemoveSurfaceMarkFace(doc: PartDoc, featureId: string, index: number): void {
+  apply(doc, { type: 'remove_surface_mark_face', featureId, index })
 }
 
 export function applyAddTransform(

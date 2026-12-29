@@ -457,6 +457,16 @@ def feature_hole(ctx):
         ctx.restore()
 
 
+@icon("app/src/assets/icons/feature-surface-mark.svg")
+def feature_surface_mark(ctx):
+    """Icon for Surface mark: a shaft end with its cosmetic thread's thin
+    three-quarter inner arc, the drawing's own end-view mark."""
+    ctx.arc(0.5, 0.5, 0.32, 0, 2 * math.pi)
+    stroke(ctx, 1.5)
+    ctx.arc(0.5, 0.5, 0.23, math.pi / 2, 2 * math.pi)
+    stroke(ctx, 1.0)
+
+
 @icon("app/src/assets/icons/feature-mirror.svg")
 def feature_mirror(ctx):
     """Icon for Mirror: a solid source bracket, a dash-dot mirror axis and the

@@ -168,6 +168,14 @@ const holeDoc = (): PartDoc => makeDoc({
   hole: { sketch: ['@sk1'], diameter: 10, depth_mode: 'blind', depth: 20, direction: 'normal' },
 })
 
+const surfaceMarkDoc = (): PartDoc => makeDoc({
+  id: 'sm1', kind: 'surface_mark', label: 'Surface mark',
+  surface_mark: {
+    faces: ['?f1'], full_length: true,
+    mark: { type: 'thread', nominal: 6, pitch: 1 },
+  },
+})
+
 const transformDoc = (): PartDoc => makeDoc({
   id: 't1', kind: 'transform', label: 'Transform',
   transform: { bodies: ['@b1', '@b2'], operation: 'new', translation: [0, 0, 0], rotation_angle: 0, scale: 1 },
@@ -761,6 +769,24 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
   remove_hole_location: {
     makeDoc: holeDoc,
     mutation: { type: 'remove_hole_location', featureId: 'h1', index: 0 },
+  },
+
+  // surface mark
+  add_surface_mark: {
+    makeDoc: emptyDoc,
+    mutation: { type: 'add_surface_mark', featureId: 'sm1', label: 'Surface mark' },
+  },
+  set_surface_mark_field: {
+    makeDoc: surfaceMarkDoc,
+    mutation: { type: 'set_surface_mark_field', featureId: 'sm1', field: 'length', value: 5 },
+  },
+  add_surface_mark_face: {
+    makeDoc: surfaceMarkDoc,
+    mutation: { type: 'add_surface_mark_face', featureId: 'sm1', faceQuery: '?f2' },
+  },
+  remove_surface_mark_face: {
+    makeDoc: surfaceMarkDoc,
+    mutation: { type: 'remove_surface_mark_face', featureId: 'sm1', index: 0 },
   },
 
   // transform

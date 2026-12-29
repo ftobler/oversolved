@@ -12,14 +12,15 @@
 
 import type { Mesh3D } from '@/types/cad'
 import type { BundleThreadFace } from '@/kernel/partBundle'
-import { collectThreadSites, tappedFaces, type ThreadSite, type ThreadSiteIndex } from '@/kernel/threadSites'
+import { markedFaces, type ThreadSite, type ThreadSiteIndex } from '@/kernel/markSites'
 import { buildPartGeometry } from './partGeometry'
 
 type Vec3 = [number, number, number]
 
 // The site records live in the kernel (the drawing projection and the bundle
 // builder read the same ones); the shading keeps its names for them.
-export { collectThreadSites, tappedFaces }
+export { collectMarkSites, markedFaces, tappedFaces } from '@/kernel/markSites'
+export { collectMarkSites as collectThreadSites } from '@/kernel/markSites'
 export type { ThreadSiteIndex }
 export type ShadedThreadSite = ThreadSite
 // The part of a site the shader reads. The assembly bundle carries only this
@@ -83,7 +84,7 @@ function crossFrame(axis: Vec3): [Vec3, Vec3] {
  * across it. The program takes atan2 of the interpolated (u, v) per fragment.
  */
 export function buildThreadAttributes(mesh: Mesh3D, sites: ThreadSiteIndex | null): ThreadAttributes | null {
-  const perFace = tappedFaces(mesh, sites)
+  const perFace = markedFaces(mesh, sites)
   const triToFace = mesh.triangle_to_face
   if (perFace === null || !triToFace) return null
   const { positions, indices } = buildPartGeometry(mesh)

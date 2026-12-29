@@ -63,7 +63,7 @@ import type { OccHandle } from './occ/handleTable'
 import type { OccModule, OccShape, OccTrsf } from './occ/occTypes'
 import type { PartSolid, BuildState } from './types3d'
 import type { PartResult, LengthUnit, SketchData, ThreadSiteData, Transform3D } from '../types/cad'
-import { threadSitesAfter } from './threadSites'
+import { markSitesAfter } from './markSites'
 import type { Vec3 } from '@/utils/vec3'
 import type { DerivedSourceLookup, DerivedSourceRequest, ResolvedDerivedSource } from './derivedSourceTypes'
 import { featuresWithDeriveSourceKeys, lookupOfSources } from './derivedSourceTypes'
@@ -1421,7 +1421,7 @@ export async function resolveDerivedSources(
     const sourceSpec = request.spec
     const lookup = lookupOfSources(resolved)
     const cacheKey = derivedCacheKey(request.key)
-    let outcome: { failure: string } | { solids: Record<string, PartSolid>; threads: ThreadSiteData[] } | null = null
+    let outcome: { failure: string } | { solids: Record<string, PartSolid>; marks: ThreadSiteData[] } | null = null
     try {
       outcome = await runEphemeralBuild(sourceSpec, files, (built) => {
         const failure = sourceFailure(sourceSpec, built.response)
@@ -1446,7 +1446,7 @@ export async function resolveDerivedSources(
           throw error
         }
         const results = built.response.result as Record<string, SketchData>
-        return { solids, threads: threadSitesAfter(Object.keys(results).map(id => ({ id })), results) }
+        return { solids, marks: markSitesAfter(Object.keys(results).map(id => ({ id })), results) }
       }, { derivedSources: lookup, lengthUnit })
     } catch (e) {
       if (e instanceof KernelFault) throw e
@@ -1476,7 +1476,7 @@ export async function resolveDerivedSources(
       })
       continue
     }
-    const stored = derivedCachePut(request.key, request.docId, lengthUnit, outcome.solids, outcome.threads, pinned)
+    const stored = derivedCachePut(request.key, request.docId, lengthUnit, outcome.solids, outcome.marks, pinned)
     resolved.set(request.docId, { ...stored, name })
   }
   return resolved

@@ -37,7 +37,7 @@ const PART_STEPS: ScriptStep[] = [
   step({ type: 'add_entity', featureId: 'sk_hole', kind: 'point', params: [20, 20] }),
   step({
     type: 'add_hole', featureId: 'ho1', sketch: '@sk_hole', diameter: 5, depth_mode: 'blind', depth: 20,
-    direction: 'normal', thread: { designation: 'M6x1', nominal: 6, pitch: 1 }, thread_depth: 15,
+    direction: 'normal', thread: { nominal: 6, pitch: 1 }, thread_depth: 15,
   }),
 ]
 

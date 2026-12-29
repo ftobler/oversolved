@@ -13,7 +13,7 @@ import { FRAMES, extrude, installProjectionKernel, oc, rectSketch, solveBytes, t
 import { resolveDerivedSources, runEphemeralBuild } from '../../solveLocally'
 import { SharedHarness } from '../../occ/sharedHarness'
 import { lookupOfSources } from '../../derivedSourceTypes'
-import { collectThreadSites, tappedFaces } from '../../threadSites'
+import { collectMarkSites as collectThreadSites, tappedFaces } from '../../markSites'
 import { toPartBundle } from '../../partBundle'
 import type { PartResult, SketchData } from '@/types/cad'
 
@@ -52,7 +52,7 @@ const secondHole: Dict[] = [
     id: 'h2', kind: 'hole',
     hole: {
       sketch: '@skHole2', diameter: 3.3, depth_mode: 'blind', depth: 10, direction: 'reverse',
-      target: '@body_ex1', thread: { designation: 'M4x0.7', nominal: 4, pitch: 0.7 },
+      target: '@body_ex1', thread: { nominal: 4, pitch: 0.7 },
     },
   },
 ]
@@ -331,8 +331,8 @@ describe.skipIf(!oc || !solveBytes)('cosmetic threads on copied and moved bores 
       mirror('m1', { body: '@body_ex1', plane: '@builtin_plane_right', keep_original: true, merge: false }),
     )
     const results = await resultsOf(spec)
-    expect(results.h1.thread!.sites[0].bore_uuids).toHaveLength(1)
-    expect(results.ex2.thread!.sites[0].bore_uuids).toHaveLength(2)
+    expect(results.h1.thread!.sites[0].wall_uuids).toHaveLength(1)
+    expect(results.ex2.thread!.sites[0].wall_uuids).toHaveLength(2)
     const dvp = await project(spec)
     expect(centres(dvp)).toEqual([[-20, 15, 0], HOME])
     expectOnBores(dvp)

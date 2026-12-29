@@ -27,6 +27,7 @@ import { solveRevolve } from './features/revolve'
 import { solveWrap } from './features/wrap'
 import { solveSweep } from './features/sweep'
 import { solveHole } from './features/hole'
+import { solveSurfaceMark } from './features/surfaceMark'
 import { solveBoolean } from './features/boolean'
 import { solveFillet, solveChamfer } from './features/filletChamfer'
 import { solveShell } from './features/shell'
@@ -47,7 +48,7 @@ import { solveHelix } from './features/helix'
 import { solveVariable } from './features/variable'
 import { solveSheetMetalStart } from './features/sheetMetalStart'
 import { solveDerivePart } from './features/derivePart'
-import { settleThreadSites } from './features/threadCarry'
+import { settleMarkSites } from './features/markCarry'
 import { solveSheetEdgeFlange } from './features/sheetEdgeFlange'
 import { solveSheetBend } from './features/sheetBend'
 import { solveSheetMetalEnd } from './features/sheetMetalEnd'
@@ -121,6 +122,7 @@ const KIND_SOLVER: SolverTable = {
   sweep: solveSweep,
   wrap: solveWrap,
   hole: solveHole,
+  surface_mark: solveSurfaceMark,
   boolean: solveBoolean,
   fillet: solveFillet,
   chamfer: solveChamfer,
@@ -287,8 +289,8 @@ export function createFeatureSolver(
       },
       dispatch,
     )
-    // After the transaction, so a rolled-back leaf leaves no thread behind.
-    settleThreadSites(globalRepo, partStore, result)
+    // After the transaction, so a rolled-back leaf leaves no mark behind.
+    settleMarkSites(globalRepo, partStore, result, oc, scope, table)
     return result
   }
 }

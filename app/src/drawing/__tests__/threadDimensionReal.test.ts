@@ -27,8 +27,8 @@ const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 type Dict = Record<string, unknown>
 
-const M6 = { designation: 'M6x1', nominal: 6, pitch: 1 }
-const M8 = { designation: 'M8x1.25', nominal: 8, pitch: 1.25 }
+const M6 = { nominal: 6, pitch: 1 }
+const M8 = { nominal: 8, pitch: 1.25 }
 
 /** The reported flange: M10x1.5 on an 8.5 tap drill, blind, below a 15
  *  counterbore. Its hole is drilled at (20, 15) of a 40 x 30 x 30 plate. */
@@ -42,7 +42,7 @@ function flange(): Dict[] {
       hole: {
         sketch: '@skHole', diameter: 8.5, depth_mode: 'blind', depth: 24, direction: 'reverse', target: '@body_ex1',
         style: 'counterbore', cb_diameter: 15, cb_depth: 6,
-        thread: { designation: 'M10x1.5', nominal: 10, pitch: 1.5 }, thread_depth: 20,
+        thread: { nominal: 10, pitch: 1.5 }, thread_depth: 20,
       },
     },
   ]

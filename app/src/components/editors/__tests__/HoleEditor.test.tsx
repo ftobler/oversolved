@@ -304,13 +304,13 @@ describe('HoleEditor (via FeatureEditor)', () => {
     expect(onMutation).not.toHaveBeenCalled()
     expect(onMutationBatch).toHaveBeenCalledTimes(1)
     expect(onMutationBatch).toHaveBeenCalledWith([
-      { type: 'set_hole_field', featureId: 'h1', field: 'thread', value: { designation: 'M6x1', nominal: 6, pitch: 1 } },
+      { type: 'set_hole_field', featureId: 'h1', field: 'thread', value: { nominal: 6, pitch: 1 } },
       { type: 'set_hole_field', featureId: 'h1', field: 'diameter', value: 5 / 25.4 },
     ])
   })
 
   describe('thread depth', () => {
-    const M6 = { designation: 'M6x1', nominal: 6, pitch: 1 }
+    const M6 = { nominal: 6, pitch: 1 }
     const tapFull = () => screen.queryByRole('switch', { name: 'Full depth' })
 
     it('shows nothing about the tapped depth without a thread', () => {

@@ -73,8 +73,8 @@ describe('DVP1 depth extent', () => {
 
 describe('DVP1 cosmetic threads', () => {
   const threads: DvpThread[] = [
-    { face: 0, center: [1, 2, 3], axis: [0, 0, 1], length: 8, minor: 2.5, major: 3, designation: 'M6x1' },
-    { face: 0, center: [10, 2, 3], axis: [1, 0, 0], length: 4.5, minor: 1.25, major: 1.5, designation: 'M3x0.5' },
+    { face: 0, center: [1, 2, 3], axis: [0, 0, 1], length: 8, wall: 2.5, minor: 2.5, major: 3, external: false, mark: { type: 'thread', nominal: 6, pitch: 1 } },
+    { face: 0, center: [10, 2, 3], axis: [1, 0, 0], length: 4.5, wall: 1.5, minor: 1.25, major: 1.5, external: true, mark: { type: 'thread', nominal: 3, pitch: 0.5, name: 'G 1/8' } },
   ]
 
   it('round-trips a thread table with two rows', () => {
@@ -84,13 +84,34 @@ describe('DVP1 cosmetic threads', () => {
   })
 
   it('decodes a version 4 thread row, which has no designation', () => {
-    const bytes = encodeDvp({ ...projection(), threads: threads.slice(0, 1) })
-    // Strip the designation index, depth extent and hlr tail is kept.
-    const v4 = new Uint8Array(bytes.length - 20)
-    v4.set(bytes.subarray(0, bytes.length - 28))
-    v4[4] = 4
-    v4.set(bytes.subarray(bytes.length - 8), bytes.length - 28)
-    expect(decodeDvp(v4).threads).toEqual([{ ...threads[0], designation: '' }])
+    const thread = { face: 0, center: [1, 2, 3] as [number, number, number], axis: [0, 0, 1] as [number, number, number], length: 8, minor: 2.5, major: 3 }
+    const strings = ['body', 'face']
+    const text = new TextEncoder()
+    const parts: number[] = []
+    const u32 = (v: number): void => { parts.push(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff) }
+    const f64 = (v: number): void => {
+      const b = new Uint8Array(8)
+      new DataView(b.buffer).setFloat64(0, v, true)
+      parts.push(...b)
+    }
+    parts.push(...new TextEncoder().encode('DVP1'), 4, 0, 0, 0)
+    f64(1)
+    for (const v of [0, 0, 0, 0, 0, -1, 1, 0, 0]) f64(v)
+    u32(strings.length)
+    for (const s of strings) { const b = text.encode(s); u32(b.length); parts.push(...b) }
+    u32(1); u32(0); u32(0xffffffff)  // body
+    u32(0) // edges
+    u32(0) // vertices
+    u32(1); u32(0); u32(1); parts.push(1); f64(0); f64(0); f64(0); f64(0); f64(0); f64(1); f64(1.5)  // one cylinder face
+    u32(0) // segments
+    u32(0) // regions
+    u32(1) // threads
+    u32(thread.face); for (const v of [...thread.center, ...thread.axis, thread.length, thread.minor, thread.major]) f64(v)
+    f64(0)  // hlr_ms
+    expect(decodeDvp(new Uint8Array(parts)).threads).toEqual([{
+      ...thread, wall: thread.minor, external: false,
+      mark: { type: 'thread', nominal: 0, pitch: 0 },
+    }])
   })
 
   it('decodes a version 2 buffer with an empty thread table', () => {

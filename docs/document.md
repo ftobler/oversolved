@@ -28,10 +28,9 @@ round would otherwise heal a non-integer into a legal one), the write refuses it
 instead of saving a document that cannot reopen. Three spellings stay outside
 the boundary: an expression string is stored as written and evaluated by the
 solver (a feature field, or a sketch dimension's `value` through
-`resolveSketchConstraintValues`), a cosmetic thread's `nominal` and `pitch` are
-thread-table lookups the loader checks against that table, and an assembly
-document's mate params and part poses are written by
-`utils/assemblyMutations.ts`, not by the part-document writers.
+`resolveSketchConstraintValues`), and an assembly document's mate params and
+part poses are written by `utils/assemblyMutations.ts`, not by the
+part-document writers.
 
 The same document is the target for every author: the GUI, the drive surface
 (the dev bridge and the headless operations in `app/src/drive`; the CLI
@@ -60,9 +59,9 @@ stores `import_step.scale: 1 / 25.4` on the feature (the import button does it;
 a script authors the same field), because the leaf solver never sees the
 document unit. Assembly documents keep the millimetre frame, so an inch part
 placed in an assembly is placed by its authored numbers in that frame, and an
-assembly export does not scale it. The cosmetic thread table stays metric
-(`nominal` and `pitch` are mm lookups) whatever the document unit says; the
-viewport converts the pitch to the document unit when it shades the bore.
+assembly export does not scale it. A cosmetic thread's `nominal` and `pitch`
+stay millimetres whatever the document unit says; the viewport converts the
+pitch and radii to the document unit when it shades the wall and draws it.
 
 The assembly document (parts, instances, mates) is a separate format. Its
 contract is the JSON Schema in `persistence/assemblyDocSchema.ts`, served over
@@ -700,9 +699,9 @@ body and is not expanded.
     tip: drill_point             # optional, blind only: flat (default) | drill_point
     tip_angle: 118.0             # the drill point's included angle, degrees (default 118)
     thread:                      # optional, cosmetic only (no geometry change)
-      designation: M6x1          # a thread-table entry
-      nominal: 6.0               # the thread's major diameter, mm (the table is metric whatever the document unit)
-      pitch: 1.0                 # mm per turn
+      nominal: 6.0               # the thread's major diameter, mm (millimetres whatever the document unit)
+      pitch: 1.0                 # mm per turn; must be smaller than nominal
+      name: "1/4-20 UNC"         # optional: only for a non-M thread; an M thread derives its text
     thread_depth: 15.0           # optional: how deep the thread is tapped (absent: the whole bore)
 ```
 
@@ -741,9 +740,11 @@ has no bottom and ignores both fields.
 A cosmetic thread adds no geometry: the bore keeps its drilled size (the
 authored `diameter`) and the solve
 reports the thread's metadata plus one tapped run per drilled bore, which the
-viewport shades as helical ridges on the bore wall below the widened mouth. The
-pair is checked against the thread table at load time when the table carries
-the designation.
+viewport shades as helical ridges on the bore wall below the widened mouth. A
+thread is its two millimetre numbers and an optional name; the table is only a
+list of proposals, and the tap drill is the table's published value when the
+numbers match an entry or nominal minus pitch otherwise. A retired
+`designation` field is refused by name on load.
 
 `thread_depth` is how deep the thread is tapped when that is less than the
 drilled bore (drill 20, tap 15). It is measured from the same origin as
@@ -754,6 +755,35 @@ is clamped there with a warning, and one that ends inside a counterbore or
 countersink taps nothing, also with a warning: neither fails the hole, whose
 cut is unaffected. A hole without `thread` ignores the field, so switching the
 thread off and on again keeps the depth.
+
+### surface_mark
+
+```yaml
+- id: sm1
+  kind: surface_mark
+  surface_mark:
+    faces: ["?f1"]               # one or more cylinder face queries; a shaft outside or a bore wall
+    full_length: true            # optional, default true: follow the face as later features trim it
+    length: 12.0                 # optional, used when full_length is false: run length from one end
+    reverse: false               # optional: count the length from the other end
+    mark:                        # tagged mark, currently only a thread
+      type: thread
+      nominal: 10.0              # the thread's major diameter, mm
+      pitch: 1.5                 # mm per turn; must be smaller than nominal
+      name: "G 1/4"              # optional: only for a non-M thread
+```
+
+A surface mark declares a cosmetic thread on existing cylinder faces and changes
+no geometry: the body, its volume and its mesh stay exactly what they were. Each
+face decides internal or external by itself: material inside the cylinder is a
+shaft, material outside is a bore; one feature may mark a mix. A full-length mark
+re-reads its face's extent after later features, so a chamfer added after the
+mark shortens the run. Marking a face that already has a thread replaces it;
+deleting the mark brings an earlier one back. A diameter outside the range from
+the tap drill to the nominal (both included) warns without changing the geometry
+and never writes the diameter. Any positive nominal and pitch are accepted, with
+the pitch below the nominal; both stay millimetres in an inch document. The first
+pick proposes the nearest bore or shaft size from the face diameter.
 
 ### transform
 

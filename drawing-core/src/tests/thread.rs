@@ -264,9 +264,41 @@ fn an_inch_drawing_keeps_the_designation_and_measures_in_inches() {
 }
 
 #[test]
+fn a_diameter_on_a_shaft_thread_reads_the_sizes_or_name_across_the_major_diameter() {
+    for orientation in ["front", "top"] {
+        let mut case = Case::new(orientation);
+        {
+            let row = &mut case.projection.threads[0];
+            row.external = true;
+            row.wall = 5.0;
+            row.major = 5.0;
+            row.minor = 4.25;
+            row.mark = crate::projection::ThreadMark::Thread {
+                nominal: 10.0,
+                pitch: 1.5,
+                name: None,
+            };
+        }
+        let out = case.measure("diameter", case.on(MAJOR), None, json!({}));
+        reads(&out, 10.0, "M10x1.5");
+
+        {
+            let row = &mut case.projection.threads[0];
+            row.mark = crate::projection::ThreadMark::Thread {
+                nominal: 10.0,
+                pitch: 1.5,
+                name: Some("G 1/2".to_string()),
+            };
+        }
+        let out = case.measure("diameter", case.on(MAJOR), None, json!({}));
+        reads(&out, 10.0, "G 1/2");
+    }
+}
+
+#[test]
 fn a_thread_without_a_designation_reads_its_diameter() {
     let mut case = Case::new("front");
-    case.projection.threads[0].designation = None;
+    case.projection.threads[0].mark = crate::projection::ThreadMark::Legacy { designation: None };
     let out = case.measure("diameter", case.on(MAJOR), None, json!({"precision": 2}));
     reads(&out, 6.0, "\u{00d8}6.00");
 }

@@ -65,6 +65,7 @@ export const SHEET_POLICY: Record<FeatureKind, SheetPolicy> = {
   plane: 'checked',
   variable: 'checked',
   helix: 'checked',
+  surface_mark: 'checked',
   import_step: 'checked',
   // A cut is a sheet edit the recognizer re-checks; add and new grow material
   // the fixed thickness and the unroll cannot absorb.

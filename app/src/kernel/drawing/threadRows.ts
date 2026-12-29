@@ -15,7 +15,7 @@
 
 import type { Transform3D } from '../../types/cad'
 import { rotateVector, transformQuat, transformTranslation } from '../../utils/transform3d'
-import { queryUuids, type ThreadSite, type ThreadSiteIndex } from '../threadSites'
+import { queryUuids, type ThreadSite, type ThreadSiteIndex } from '../markSites'
 import type { DvpThread } from './dvpCodec'
 import type { BodySourceTable } from './sourceTables'
 
@@ -40,9 +40,12 @@ export function poseSites(index: ThreadSiteIndex | null, transform: Transform3D,
         axis: rotateVector(q, site.axis),
         length: site.length * scale,
         pitch: site.pitch * scale,
+        wall: site.wall * scale,
         minor: site.minor * scale,
         major: site.major * scale,
-        designation: site.designation,
+        name: site.name,
+        mark: site.mark,
+        external: site.external,
       }
       posed.set(site, moved)
     }
@@ -84,9 +87,11 @@ export function threadRowsForTable(
           center: site.center,
           axis: site.axis,
           length: site.length,
+          wall: site.wall,
           minor: site.minor,
           major: site.major,
-          designation: site.designation,
+          external: site.external,
+          mark: site.mark,
         })
       }
       break

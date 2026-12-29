@@ -200,6 +200,55 @@ describe('FeatureEditor segmented field across features', () => {
   })
 })
 
+// ─── first-pick proposal ───
+
+describe('FeatureEditor first-pick proposal', () => {
+  const schema: FeatureEditorSchema = {
+    mutationPrefix: 'set_test', subKey: 'test', defaults: { picks: [] },
+    fields: [],
+    proposeOnFirstPick: {
+      pickKey: 'picks',
+      mutation: (featureId, _data, solved) => solved === null ? null : ({
+        type: 'set_test_field', featureId, field: 'mode', value: 'proposed',
+      } as unknown as Mutation),
+    },
+  }
+
+  it('writes the proposal once when a pick fills from empty and the solve reports', () => {
+    const onMutation = vi.fn()
+    const props = (picks: string[], solved: unknown) => ({
+      feature: makeFeature('test', 'test', { picks }),
+      onMutation,
+      schema,
+      solved,
+    })
+    const { rerender } = render(<FeatureEditor {...props([], null)} />)
+    expect(onMutation).not.toHaveBeenCalled()
+    rerender(<FeatureEditor {...props(['?a'], null)} />)
+    expect(onMutation).not.toHaveBeenCalled()
+    rerender(<FeatureEditor {...props(['?a'], { ready: true })} />)
+    expect(onMutation).toHaveBeenCalledTimes(1)
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_test_field', featureId: 'f1', field: 'mode', value: 'proposed',
+    })
+    rerender(<FeatureEditor {...props(['?a'], { ready: true, solved: 2 })} />)
+    expect(onMutation).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not propose when the editor opens with a pick already stored', () => {
+    const onMutation = vi.fn()
+    render(
+      <FeatureEditor
+        feature={makeFeature('test', 'test', { picks: ['?a'] })}
+        onMutation={onMutation}
+        schema={schema}
+        solved={{ ready: true }}
+      />,
+    )
+    expect(onMutation).not.toHaveBeenCalled()
+  })
+})
+
 // ─── checkbox fields ───
 
 describe('FeatureEditor checkbox field', () => {

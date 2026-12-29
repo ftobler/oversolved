@@ -5,13 +5,13 @@ import type { ThreadSiteData } from '@/types/cad'
 import type { PartSolid } from '../../types3d'
 import { initGlobalRepo } from '../../query'
 import { mintPieceUuid } from '../../constructionName'
-import { FoldedWalls, settleThreadSites, threadSitesOfPart } from '../threadCarry'
+import { FoldedWalls, markSitesOfPart as threadSitesOfPart, settleMarkSites as settleThreadSites } from '../markCarry'
 import { SubShapeMap } from '../../occ/subshapeIdentity'
 import type { OccSubShape } from '../../occ/occTypes'
 
 const site = (uuid: string, x = 0): ThreadSiteData => ({
-  designation: 'M6x1', nominal: 6, pitch: 1,
-  center: [x, 0, 0], axis: [0, 0, 1], radius: 2.5, length: 8, bore_uuids: [uuid],
+  mark: { type: 'thread', nominal: 6, pitch: 1 },
+  center: [x, 0, 0], axis: [0, 0, 1], radius: 2.5, length: 8, external: false, wall_uuids: [uuid],
 })
 const part = (...uuids: string[]) => ({ face_uuids: uuids }) as unknown as PartSolid
 const child = (uuid: string, i: number) => mintPieceUuid(uuid, `u_${i}`)
@@ -30,7 +30,7 @@ describe('settleThreadSites', () => {
     const pieces = [child('u_a', 0), child('u_a', 1)]
     const cut: { thread?: unknown } = {}
     settleThreadSites(repo, { a: part(...pieces) }, cut)
-    expect(cut.thread).toEqual({ sites: [{ ...site('u_a'), bore_uuids: pieces }] })
+    expect(cut.thread).toEqual({ sites: [{ ...site('u_a'), wall_uuids: pieces }] })
     // The next feature touches no bore and says nothing.
     const later: { thread?: unknown } = {}
     settleThreadSites(repo, { a: part(...pieces) }, later)
@@ -78,12 +78,12 @@ describe('FoldedWalls', () => {
   }
 
   it('puts a site on every wall its bore went into, beside its own name', () => {
-    expect(merged(['u_a', 'u_b']).carry([site('u_bore')])[0].bore_uuids).toEqual(['u_bore', 'u_a', 'u_b'])
+    expect(merged(['u_a', 'u_b']).carry([site('u_bore')])[0].wall_uuids).toEqual(['u_bore', 'u_a', 'u_b'])
   })
 
   it('leaves a wall that is tapped already alone, a piece of one included', () => {
     const piece = child('u_a', 0)
-    expect(merged(['u_a', 'u_b'], ['u_a']).carry([site('u_bore')])[0].bore_uuids).toEqual(['u_bore', 'u_b'])
+    expect(merged(['u_a', 'u_b'], ['u_a']).carry([site('u_bore')])[0].wall_uuids).toEqual(['u_bore', 'u_b'])
     const own = site('u_bore')
     expect(merged([piece], ['u_a']).carry([own])[0]).toBe(own)
   })
@@ -103,6 +103,6 @@ describe('FoldedWalls', () => {
       names([upper, 'u_upper'], [lower, 'u_lower']), names([wall, 'u_wall']),
     )
     const carried = folded.carry([site('u_upper'), site('u_lower', 5)])
-    expect(carried.filter((s) => s.bore_uuids.includes('u_wall'))).toHaveLength(1)
+    expect(carried.filter((s) => s.wall_uuids.includes('u_wall'))).toHaveLength(1)
   })
 })

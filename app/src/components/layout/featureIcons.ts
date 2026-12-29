@@ -23,6 +23,7 @@ import featureMirrorIcon from '@/assets/icons/feature-mirror.svg'
 import featureSplitIcon from '@/assets/icons/feature-split.svg'
 import featureVariableIcon from '@/assets/icons/feature-variable.svg'
 import featureHelixIcon from '@/assets/icons/feature-helix.svg'
+import featureSurfaceMarkIcon from '@/assets/icons/feature-surface-mark.svg'
 import featureSheetMetalIcon from '@/assets/icons/feature-sheet-metal.svg'
 import featureEdgeFlangeIcon from '@/assets/icons/feature-edge-flange.svg'
 import featureSheetBendIcon from '@/assets/icons/feature-sheet-bend.svg'
@@ -53,6 +54,7 @@ export function getFeatureIcon(kind: string | undefined): string {
     case 'delete_body':     return featureDeleteBodyIcon
     case 'derive_part':     return featureDerivePartIcon
     case 'hole':            return featureHoleIcon
+    case 'surface_mark':    return featureSurfaceMarkIcon
     case 'transform':       return featureTransformIcon
     case 'mirror':          return featureMirrorIcon
     case 'split':           return featureSplitIcon

@@ -19,6 +19,7 @@ import type {
   LinearAxis,
   LinearPatternDef,
   MirrorFeatureDef,
+  MarkSpec,
   MoveFaceFeatureDef,
   NumberOrExpr,
   PartConstraint,
@@ -40,6 +41,7 @@ import type {
   ShellJoin,
   SplitFeatureDef,
   SplitKeep,
+  SurfaceMarkFeatureDef,
   SweepFeatureDef,
   TransformFeatureDef,
   VariableFeatureDef,
@@ -112,6 +114,7 @@ export type {
   LinearDirectionMode,
   LinearPatternDef,
   LinearPatternFeature,
+  MarkSpec,
   MateAnchorDescriptor,
   MateFeature,
   MateFeatureDef,
@@ -161,6 +164,9 @@ export type {
   SplitFeature,
   SplitFeatureDef,
   SplitKeep,
+  SurfaceMarkFeature,
+  SurfaceMarkFeatureDef,
+  SurfaceMarkFeatureKind,
   SweepFeature,
   SweepFeatureDef,
   ThreadSpec,
@@ -242,32 +248,58 @@ export type LegacyPatternDef = PatternSourceDef & {
   invert_axis?: boolean
 }
 
-/** One bore's tapped run, in document length units, with the thread it carries:
- *  a part can hold several sizes, and a copy keeps each bore's own. */
-export interface ThreadSiteData extends ThreadSpec {
-  // Where the tapped run starts (below any widened mouth), on the bore axis,
-  // and the drill direction it runs along.
+/** One marked wall's run, in document length units: the shared part of every
+ *  surface mark plus the mark itself (a thread today). A part can hold several
+ *  sizes, and a copy keeps each face's own. */
+export interface MarkSiteData {
+  // Where the run starts, on the wall axis, and the direction it runs along.
   center: [number, number, number]
   axis: [number, number, number]
-  // The bore's radius: the wall the shading rides on, not the thread's nominal.
+  // The wall's radius: the bore wall or the shaft's outside, the radius the
+  // shading and the drawing's wall match ride on, not the thread's nominal.
   radius: number
-  // The tapped length after the `thread_depth` clamp.
+  // The run length after any clamp or face extent.
   length: number
-  // The UUIDs this site's bore face carries on its body: the one the hole (or
-  // a copy of it) minted, or its split pieces where the bore crossed a gap. The
-  // viewport shades the faces whose query carries one: identity, never a
-  // geometry match. Empty when no piece of the bore survived.
-  bore_uuids: string[]
+  // True on a shaft (material inside the cylinder), false in a bore.
+  external: boolean
+  // The UUIDs this site's wall face carries on its body: the one the feature
+  // (or a copy of it) minted, or its split pieces where the wall crossed a gap.
+  // The viewport shades the faces whose query carries one: identity, never a
+  // geometry match. Empty when no piece of the wall survived.
+  wall_uuids: string[]
+  // The declared mark.
+  mark: MarkSpec
+  // A full-length mark reads its face's extent again after later features trim
+  // it, so a chamfer added after the mark shortens the run.
+  full_length?: boolean
 }
 
-/** What a solve reports about cosmetic threads: the bores this feature tapped,
+/** One marked belly's shared site; kept as the name older callers import. */
+export type ThreadSiteData = MarkSiteData
+
+/** What a solve reports about surface marks: the walls this feature marked,
  *  copied, moved or split. A site replaces whatever an earlier feature said
- *  about the same bore face (`foldThreadSites`). */
+ *  about the same wall face (`foldMarkSites`). */
 export interface ThreadDisplayData {
-  sites: ThreadSiteData[]
-  // Bore faces that keep their UUID but are no longer threaded: a part scaled
+  sites: MarkSiteData[]
+  // Wall faces that keep their UUID but carry no mark any more: a part scaled
   // in place, whose bore fits no standard thread any more.
   dropped?: string[]
+}
+
+/** One picked face's detected side and proposed size, for the surface mark
+ *  card. The diameter is millimetres; the proposal is the table entry nearest
+ *  the face's diameter (by tap drill or nominal for a bore, by nominal for a
+ *  shaft). */
+export interface SurfaceMarkFaceReport {
+  external: boolean
+  diameter: number
+  proposed: ThreadSpec
+}
+
+/** What a surface mark's solve reports besides its thread sites. */
+export interface SurfaceMarkReportData {
+  faces: SurfaceMarkFaceReport[]
 }
 
 
@@ -556,6 +588,8 @@ export interface SketchData {
   curve?: EdgeDataSpline
   // The cosmetic threads this feature tapped, copied or moved.
   thread?: ThreadDisplayData
+  // A surface mark's detected face side and proposal per picked face.
+  surface_mark?: SurfaceMarkReportData
   // An edge flange's picked-edge start vertices under the panel outline rule,
   // drawn by the editor preview and dropped when the editor closes.
   edge_starts?: [number, number, number][]
@@ -1006,6 +1040,8 @@ export interface SketchData {
   curve?: EdgeDataSpline
   // The cosmetic threads this feature tapped, copied or moved.
   thread?: ThreadDisplayData
+  // A surface mark's detected face side and proposal per picked face.
+  surface_mark?: SurfaceMarkReportData
   // An edge flange's picked-edge start vertices under the panel outline rule,
   // drawn by the editor preview and dropped when the editor closes.
   edge_starts?: [number, number, number][]
@@ -1289,6 +1325,12 @@ export type Mutation =
   | { type: 'set_hole_field'; featureId: string; field: keyof HoleFeatureDef; value: unknown }
   | { type: 'add_hole_location'; featureId: string; locationQuery: string }
   | { type: 'remove_hole_location'; featureId: string; index: number }
+  | ({
+      type: 'add_surface_mark'; featureId: string; label?: string
+    } & Omit<Partial<SurfaceMarkFeatureDef>, 'faces'> & { faces?: (string | SelectorRef)[] } & FeatureInsertion)
+  | { type: 'set_surface_mark_field'; featureId: string; field: keyof SurfaceMarkFeatureDef; value: unknown }
+  | { type: 'add_surface_mark_face'; featureId: string; faceQuery: string | SelectorRef }
+  | { type: 'remove_surface_mark_face'; featureId: string; index: number }
   | ({ type: 'add_transform'; featureId: string; label?: string } & Omit<Partial<TransformFeatureDef>, 'rotation_axis' | 'translation_from' | 'translation_to' | 'scale_center_from'> & {
     rotation_axis?: PickInput
     translation_from?: PickInput

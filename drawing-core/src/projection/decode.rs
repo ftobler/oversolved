@@ -10,7 +10,7 @@ use std::fmt;
 use super::bytes::{Eof, Reader};
 use super::types::{
     Body, Curve2d, DepthExtent, EdgeGeom, EdgeRow, FaceRow, Frame, Projection, Region, RegionCurve,
-    RegionLoop, Segment, SurfaceFacts, ThreadRow, Vec3, VertexRow, DVP_MAGIC, DVP_VERSION,
+    RegionLoop, Segment, SurfaceFacts, ThreadMark, ThreadRow, Vec3, VertexRow, DVP_MAGIC, DVP_VERSION,
 };
 
 /// Why a `DVP1` buffer was refused.
@@ -34,6 +34,8 @@ pub enum DecodeError {
     BadSegmentClass(u8),
     /// A segment curve kind byte is outside 0..=3.
     BadCurveKind(u8),
+    /// A mark kind byte names a mark this layout does not define.
+    BadMarkKind(u8),
     /// A source kind byte is not 0 or 1.
     BadSourceKind(u8),
     /// A curve's parameter block does not match its kind.
@@ -72,6 +74,7 @@ impl fmt::Display for DecodeError {
                 write!(f, "DVP1: segment class {c:#x} sets undefined bits")
             }
             DecodeError::BadCurveKind(k) => write!(f, "DVP1: unknown segment curve kind {k}"),
+            DecodeError::BadMarkKind(k) => write!(f, "DVP1: unknown mark kind {k}"),
             DecodeError::BadSourceKind(k) => write!(f, "DVP1: unknown segment source kind {k}"),
             DecodeError::BadCurveLength {
                 segment,
@@ -278,8 +281,9 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
     // Version 1 is the section-less layout; version 2 appends the region table
     // and version 3 the thread table before `hlr_ms`; version 5 names each
     // thread; version 6 allows break segments and region curves of no face;
-    // version 7 adds the depth extent along the view normal. All decode, so an
-    // older cached projection keeps drawing.
+    // version 8 writes the wall radius, external flag and tagged mark on each
+    // thread row and adds the depth extent along the view normal. All decode,
+    // so an older cached projection keeps drawing.
     if !(1..=DVP_VERSION).contains(&version) {
         return Err(DecodeError::UnknownVersion(version));
     }
@@ -403,19 +407,75 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
 
     let thread_count = if version >= 3 { r.u32()? as usize } else { 0 };
     let mut threads = Vec::with_capacity(r.capacity_for(thread_count, 76));
+    // One optional string-table index per row: the name of a v7 thread mark, or
+    // the designation of an older buffer. Resolved after all rows are read.
+    let mut thread_refs: Vec<Option<u32>> = Vec::with_capacity(thread_count);
     for _ in 0..thread_count {
-        threads.push(ThreadRow {
-            face: r.u32()?,
-            center: read3(&mut r)?,
-            axis: read3(&mut r)?,
-            length: r.f64()?,
-            minor: r.f64()?,
-            major: r.f64()?,
-            designation: if version >= 5 { Some(r.u32()?) } else { None },
-        });
+        let face = r.u32()?;
+        let center = read3(&mut r)?;
+        let axis = read3(&mut r)?;
+        let length = r.f64()?;
+        if version >= 8 {
+            let wall = r.f64()?;
+            let minor = r.f64()?;
+            let major = r.f64()?;
+            let external = r.u8()? != 0;
+            let mark_kind = r.u8()?;
+            let mark = match mark_kind {
+                0 => {
+                    let nominal = r.f64()?;
+                    let pitch = r.f64()?;
+                    let index = r.u32()?;
+                    thread_refs.push((index != u32::MAX).then_some(index));
+                    ThreadMark::Thread {
+                        nominal,
+                        pitch,
+                        name: None,
+                    }
+                }
+                other => return Err(DecodeError::BadMarkKind(other)),
+            };
+            threads.push(ThreadRow {
+                face,
+                center,
+                axis,
+                length,
+                wall,
+                minor,
+                major,
+                external,
+                mark,
+            });
+        } else {
+            let minor = r.f64()?;
+            let major = r.f64()?;
+            let index = if version >= 5 { Some(r.u32()?) } else { None };
+            thread_refs.push(index);
+            threads.push(ThreadRow {
+                face,
+                center,
+                axis,
+                length,
+                wall: minor,
+                minor,
+                major,
+                external: false,
+                mark: ThreadMark::Legacy { designation: None },
+            });
+        }
+    }
+    for (row, index) in thread_refs.iter().enumerate() {
+        let Some(index) = *index else { continue };
+        let Some(text) = strings.get(index as usize).cloned() else {
+            return Err(DecodeError::BadStringRef { row, index });
+        };
+        match &mut threads[row].mark {
+            ThreadMark::Thread { name, .. } => *name = Some(text),
+            ThreadMark::Legacy { designation } => *designation = Some(text),
+        }
     }
 
-    let depth_extent = if version >= 7 {
+    let depth_extent = if version >= 8 {
         let near = r.f64()?;
         let far = r.f64()?;
         if !near.is_finite() || !far.is_finite() || near < far {
@@ -534,9 +594,7 @@ fn validate(p: &Projection) -> Result<(), DecodeError> {
                 index: thread.face,
             });
         }
-        if let Some(index) = thread.designation.filter(|index| *index >= strings) {
-            return Err(DecodeError::BadStringRef { row, index });
-        }
+        let _ = strings;
     }
     for (row, region) in p.regions.iter().enumerate() {
         if region.body >= bodies {

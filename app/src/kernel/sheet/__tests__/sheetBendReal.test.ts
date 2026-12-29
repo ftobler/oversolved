@@ -606,7 +606,7 @@ describe.skipIf(!ready)('the sheet bend (real OCC)', () => {
       {
         id, kind: 'hole', hole: {
           sketch: `@sk${id}`, diameter: 2.5, depth_mode: 'through_all', target: '@body_ex1',
-          thread: { designation: 'M3x0.5', nominal: 3, pitch: 0.5 },
+          thread: { nominal: 3, pitch: 0.5 },
         },
       },
     ]
@@ -619,12 +619,12 @@ describe.skipIf(!ready)('the sheet bend (real OCC)', () => {
       const before = (row(h, response, 'hMoving') as unknown as SketchData).thread!.sites[0]
       const moved = (row(h, response, 'sb1') as unknown as SketchData).thread!.sites
       expect(moved).toHaveLength(1)
-      expect(moved[0].bore_uuids).toEqual(before.bore_uuids)
+      expect(moved[0].wall_uuids).toEqual(before.wall_uuids)
       // A square bend turns the axis from the plate's normal into its plane.
       expect(Math.abs(before.axis[2])).toBeCloseTo(1, 9)
       expect(Math.abs(moved[0].axis[0])).toBeCloseTo(1, 9)
       const mesh = (response.bodies as unknown as Record<string, PartResult>).body_ex1.mesh!
-      const bore = mesh.face_queries!.findIndex(query => query.includes(constructionUuidToken(before.bore_uuids[0])))
+      const bore = mesh.face_queries!.findIndex(query => query.includes(constructionUuidToken(before.wall_uuids[0])))
       const wall = mesh.face_data![bore].centroid
       expect(moved[0].center[1]).toBeCloseTo(10, 6)
       expect(moved[0].center[2]).toBeCloseTo(wall[2], 3)

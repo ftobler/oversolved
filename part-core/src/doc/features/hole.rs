@@ -1,21 +1,11 @@
-//! The hole payload and its cosmetic thread metadata.
+//! The hole payload and its cosmetic thread option.
 
 use serde::{Deserialize, Serialize};
 
 use crate::kinds::{HoleDepthMode, HoleDirection, HoleStyle, HoleTip};
 use crate::shared::{NumberOrExpr, Ref, RefOrList};
 
-/// The thread table metadata, copied at pick time so a later table edit cannot
-/// silently re-describe an old document.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct ThreadSpec {
-    /// The table entry's designation, such as `M6x1`.
-    pub designation: String,
-    pub nominal: f64,
-    pub pitch: f64,
-}
+use super::mark::ThreadSpec;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]

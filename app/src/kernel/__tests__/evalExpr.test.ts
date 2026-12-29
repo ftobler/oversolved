@@ -259,7 +259,7 @@ describe('hole thread_depth through the solve-time resolver', () => {
   it('resolves an expression on a stored hole feature before the leaf sees it', async () => {
     const { resolveFeatureExpressions } = await import('../featureExpressions')
     const feature = { id: 'h1', kind: 'hole', hole: { sketch: '@s', diameter: 5, depth_mode: 'blind', depth: 20,
-      thread: { designation: 'M6x1', nominal: 6, pitch: 1 }, thread_depth: 'tap' } }
+      thread: { nominal: 6, pitch: 1 }, thread_depth: 'tap' } }
     const out = resolveFeatureExpressions(feature, { tap: 15 })
     expect('feature' in out && (out.feature.hole as Record<string, unknown>).thread_depth).toBe(15)
     // The document keeps the authored expression.

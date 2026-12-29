@@ -25,7 +25,7 @@ interface CachedSource {
   docId: string
   lengthUnit: LengthUnit
   solids: Record<string, PartSolid>
-  threads: readonly ThreadSiteData[]
+  marks: readonly ThreadSiteData[]
   size: number
   lastUsed: number
 }
@@ -58,7 +58,7 @@ function resolvedOf(entry: CachedSource, docId: string, name: string): ResolvedD
     lengthUnit: entry.lengthUnit,
     solids: entry.solids,
     table: derivedSourceTable(),
-    threads: entry.threads,
+    marks: entry.marks,
   }
 }
 
@@ -101,7 +101,7 @@ export function derivedCachePut(
   docId: string,
   lengthUnit: LengthUnit,
   solids: Record<string, PartSolid>,
-  threads: readonly ThreadSiteData[],
+  marks: readonly ThreadSiteData[],
   pinned: Iterable<string>,
 ): ResolvedDerivedSource {
   const cacheKey = derivedCacheKey(sourceKey)
@@ -116,7 +116,7 @@ export function derivedCachePut(
     docId,
     lengthUnit,
     solids,
-    threads,
+    marks,
     size: estimatePayloadBytes(solids),
     lastUsed: nextClock(),
   }

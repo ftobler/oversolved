@@ -22,7 +22,7 @@ import { SubShapeDedup } from '../occ/primitives'
 import { transferBooleanNames } from './booleanLineage'
 import { registerSplitParts, resplitPart, solidHoldingFaces } from './partSplit'
 import { derivedFacePath, mintCopyUuid } from '../constructionName'
-import { carryThreadSites, FoldedWalls, sitesOnPart, tappedBores, threadResult } from './threadCarry'
+import { carryMarkSites, FoldedWalls, markedWalls, markResult, sitesOnPart } from './markCarry'
 import type { ThreadSiteData } from '@/types/cad'
 import { resolvePatternTargetPart } from './patternTarget'
 import { markFeatureStart } from '../featureProgress'
@@ -229,8 +229,8 @@ interface SourcePartCopyData {
   part: PartSolid
   shape: OccShape
   rows: SourceFaceRow[]
-  // The tapped bores on this part, in the source's own unit and place.
-  threads: ThreadSiteData[]
+  // The marked walls on this part, in the source's own unit and place.
+  marks: ThreadSiteData[]
 }
 
 interface CopySpec {
@@ -276,7 +276,7 @@ export function resolveDeriveSource(
     lengthUnit: entry.lengthUnit,
     solids: entry.solids,
     table: entry.table,
-    threads: entry.threads ?? [],
+    marks: entry.marks ?? [],
   }
 }
 
@@ -286,7 +286,7 @@ interface ResolvedSourceForLeaf {
   lengthUnit: DerivedSourceUnits
   solids: Record<string, PartSolid>
   table: HandleTable
-  threads: readonly ThreadSiteData[]
+  marks: readonly ThreadSiteData[]
 }
 
 type DerivedSourceUnits = 'mm' | 'inch'
@@ -306,7 +306,7 @@ function sourceParts(
     const rows = readSourceFaceRows(
       oc, scope, shape, names.faceNames, names.faceAncestry, names.capAncestry, names.faceOwner,
     )
-    parts.push({ partId, part, shape, rows, threads: sitesOnPart(source.threads, part) })
+    parts.push({ partId, part, shape, rows, marks: sitesOnPart(source.marks ?? [], part) })
   }
   if (parts.length === 0) {
     throw new Error(`${source.name} has no solid parts to derive`)
@@ -383,8 +383,8 @@ export function solveDerivePart(
   // The unit factor in the transform is a change of unit, not of size, so the
   // threads come along whatever it is. A subtracted bore leaves a post, which is
   // no tapped hole.
-  const threads = operation === 'subtract' ? [] : specs.flatMap(spec => carryThreadSites(
-    oc, scope, spec.source.threads, spec.trsf,
+  const threads = operation === 'subtract' ? [] : specs.flatMap(spec => carryMarkSites(
+    oc, scope, spec.source.marks, spec.trsf,
     uuid => mintCopyUuid(uuid, source => derivedFacePath(featureId, spec.key, source)),
   ))
 
@@ -425,7 +425,7 @@ export function solveDerivePart(
       body_id: partIds[0] ?? '',
       body_ids: partIds,
       ...baseResult,
-      ...threadResult(threads),
+      ...markResult(threads),
     }
   }
 
@@ -444,7 +444,7 @@ export function solveDerivePart(
   let receiverFaces: OccShape[] = []
   const precision = maxPrecision(receiver.precision, sourcePartPrecision(sourcePartData))
   let lastDiff: BrepDiff | null = null
-  const foldedWalls = new FoldedWalls(tappedBores(globalRepo))
+  const foldedWalls = new FoldedWalls(markedWalls(globalRepo))
 
   for (let start = 0; start < specs.length; start += INSTANCE_FUSE_CHUNK) {
     // Covers building this chunk's copies and the fuse below.
@@ -515,6 +515,6 @@ export function solveDerivePart(
     body_id: partIds[0],
     body_ids: partIds,
     ...baseResult,
-    ...threadResult(foldedWalls.carry(threads)),
+    ...markResult(foldedWalls.carry(threads)),
   }
 }

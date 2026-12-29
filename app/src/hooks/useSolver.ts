@@ -232,6 +232,7 @@ export function useSolver(
       helix?: Record<string, number>
       curve?: import('@/types/cad').EdgeDataSpline
       thread?: import('@/types/cad').ThreadDisplayData
+      surface_mark?: import('@/types/cad').SurfaceMarkReportData
       edge_starts?: [number, number, number][]
       solve_ms?: number
       projection_errors?: string[]
@@ -427,6 +428,7 @@ export function useSolver(
           // The cosmetic threads this feature tapped, copied or moved (the bores
           // the viewport shades).
           ...(feature.thread !== undefined && { thread: feature.thread }),
+          ...(feature.surface_mark !== undefined && { surface_mark: feature.surface_mark }),
           // An edge flange's picked-edge start markers for the open editor.
           ...(feature.edge_starts !== undefined && { edge_starts: feature.edge_starts }),
           ...(feature.plane_transform && { plane_transform: feature.plane_transform }),

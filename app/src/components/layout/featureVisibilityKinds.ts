@@ -51,6 +51,10 @@ export const FEATURE_VISIBILITY_BY_KIND = {
   derive_part: { toggle: false, reason: PART_REASON },
   delete_body: { toggle: false, reason: PART_REASON },
   hole: { toggle: false, reason: PART_REASON },
+  surface_mark: {
+    toggle: false,
+    reason: 'a surface mark changes no geometry; its mark shades the faces it names and the body keeps its own eye',
+  },
   transform: { toggle: false, reason: PART_REASON },
   mirror: { toggle: false, reason: PART_REASON },
   split: { toggle: false, reason: PART_REASON },

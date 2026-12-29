@@ -8,11 +8,13 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { projectViews } from '../projectViews'
 import { decodeDvp, type DvpProjection } from '../dvpCodec'
-import { FOUR_VIEWS, FRAMES, installProjectionKernel, oc, solveBytes, threadedPlate } from './projectTestUtils'
-import { queryUuids } from '../../threadSites'
+import {
+  FOUR_VIEWS, FRAMES, circleSketch, extrude, installProjectionKernel, oc, solveBytes, threadedPlate,
+} from './projectTestUtils'
+import { queryUuids } from '../../markSites'
 import { makeTransform, rotateVector, quatFromAxisAngle } from '@/utils/transform3d'
 import { runEphemeralBuild } from '../../solveLocally'
-import type { SketchData } from '@/types/cad'
+import type { PartResult, SketchData } from '@/types/cad'
 
 async function project(spec: Record<string, unknown>, unitToMm = 1): Promise<DvpProjection[]> {
   const result = await projectViews(spec, undefined, FOUR_VIEWS, [], unitToMm)
@@ -29,7 +31,7 @@ describe.skipIf(!oc || !solveBytes)('cosmetic thread rows in the projection (rea
     const spec = threadedPlate()
     const boreUuids = await runEphemeralBuild(spec, undefined, (built) => {
       const results = built.response.result as Record<string, SketchData>
-      return results.h1.thread!.sites[0].bore_uuids
+      return results.h1.thread!.sites[0].wall_uuids
     })
     expect(boreUuids).toHaveLength(1)
     const views = await project(spec)
@@ -42,7 +44,9 @@ describe.skipIf(!oc || !solveBytes)('cosmetic thread rows in the projection (rea
       expect(row.major).toBeCloseTo(3, 9)
       expect(row.minor).toBeCloseTo(2.5, 9)
       expect(row.length).toBeCloseTo(8, 9)
-      expect(row.designation).toBe('M6x1')
+      expect(row.mark).toEqual({ type: 'thread', nominal: 6, pitch: 1 })
+      expect(row.wall).toBeCloseTo(2.5, 9)
+      expect(row.external).toBe(false)
       expect(row.center[0]).toBeCloseTo(20, 9)
       expect(row.center[1]).toBeCloseTo(15, 9)
       expect(Math.abs(row.axis[2])).toBeCloseTo(1, 9)
@@ -63,7 +67,7 @@ describe.skipIf(!oc || !solveBytes)('cosmetic thread rows in the projection (rea
     const spec = threadedPlate({ slot: true })
     const pieces = await runEphemeralBuild(spec, undefined, (built) => {
       const results = built.response.result as Record<string, SketchData>
-      return results.h1.thread!.sites[0].bore_uuids.length
+      return results.h1.thread!.sites[0].wall_uuids.length
     })
     expect(pieces, 'the slot must split the bore for this test to mean anything').toBeGreaterThan(1)
     const [front] = await project(spec)
@@ -71,6 +75,46 @@ describe.skipIf(!oc || !solveBytes)('cosmetic thread rows in the projection (rea
     // Both pieces are bore faces of the view, yet only the first is a row.
     const bore = front.faces.filter(face => face.surface === 'cylinderface' && queryUuids(face.query).length > 0)
     expect(bore.length).toBeGreaterThan(1)
+  })
+
+  it('emits an external row for a marked shaft in every view', async () => {
+    const base = { features: [circleSketch('sk1', 0, 0, 10), extrude('sk1', 'ex1', 20)] }
+    const skin = await runEphemeralBuild(base, undefined, (built) => {
+      const part = (built.response.bodies as Record<string, PartResult>).body_ex1
+      const mesh = part.mesh as { face_data: Array<{ surface_type?: string }>; face_queries: string[] }
+      const at = mesh.face_data.findIndex(face => face.surface_type === 'cylinderface')
+      return at < 0 ? '' : mesh.face_queries[at]
+    })
+    expect(skin).toBeTruthy()
+    const spec = {
+      ...base,
+      features: [
+        ...(base.features as Record<string, unknown>[]),
+        {
+          id: 'sm1', kind: 'surface_mark',
+          surface_mark: { faces: [skin], mark: { type: 'thread', nominal: 10, pitch: 1.5 } },
+        },
+      ],
+    }
+    const wallUuid = await runEphemeralBuild(spec, undefined, (built) => {
+      const results = built.response.result as Record<string, SketchData>
+      return results.sm1.thread!.sites[0].wall_uuids[0]
+    })
+    expect(wallUuid).toBeTruthy()
+    const views = await project(spec)
+    for (const [index, dvp] of views.entries()) {
+      expect(dvp.threads, `view ${index}`).toHaveLength(1)
+      const row = dvp.threads![0]
+      const face = dvp.faces[row.face]
+      expect(face.surface).toBe('cylinderface')
+      expect(queryUuids(face.query)).toContain(wallUuid!)
+      expect(row.external).toBe(true)
+      expect(row.wall).toBeCloseTo(5, 9)
+      expect(row.major).toBeCloseTo(5, 9)
+      expect(row.minor).toBeCloseTo(4.25, 9)
+      expect(row.length).toBeCloseTo(20, 9)
+      expect(row.mark).toEqual({ type: 'thread', nominal: 10, pitch: 1.5 })
+    }
   })
 
   it('emits nothing for a part with no thread', async () => {
@@ -101,6 +145,6 @@ describe.skipIf(!oc || !solveBytes)('cosmetic thread rows in the projection (rea
     const axis = rotateVector(rotation, [0, 0, 1])
     for (let i = 0; i < 3; i++) expect(Math.abs(row.axis[i])).toBeCloseTo(Math.abs(axis[i]), 9)
     expect(row.length).toBeCloseTo(8, 9)
-    expect(row.designation).toBe('M6x1')
+    expect(row.mark).toEqual({ type: 'thread', nominal: 6, pitch: 1 })
   })
 })

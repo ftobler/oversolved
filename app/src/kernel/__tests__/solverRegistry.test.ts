@@ -16,13 +16,13 @@ import { Repository } from '../query'
 // ─── Ported-kind set completeness ───
 
 describe('PORTED_FEATURE_KINDS', () => {
-  it('contains all 28 ported feature kinds', () => {
+  it('contains all 30 ported feature kinds', () => {
     const expected = [
       'sketch',
       'plane',
       'extrude', 'revolve', 'sweep', 'wrap',
       'fillet', 'chamfer',
-      'boolean', 'hole',
+      'boolean', 'hole', 'surface_mark',
       'linear_pattern', 'circular_pattern', 'curve_pattern', 'instance_pattern',
       'derive_part',
       'transform', 'mirror', 'split',

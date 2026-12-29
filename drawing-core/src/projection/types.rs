@@ -14,10 +14,12 @@ pub type Vec3 = [f64; 3];
 /// what a section says: region loops are in walking order, and the body table
 /// has a row for a body the cut removed. Version 5 ends a thread row with its
 /// designation. Version 6 adds what a local cut draws: break segments, and
-/// region curves that belong to no face. Version 7 adds the depth extent of
-/// the uncut bodies along the view normal. Any layout or meaning change bumps it
-/// again (architecture R12).
-pub const DVP_VERSION: u8 = 7;
+/// region curves that belong to no face. Version 8 carries a tagged mark and
+/// the wall radius on every thread row, with a bool telling an external shaft
+/// from an internal bore, and adds the depth extent of the uncut bodies along
+/// the view normal. Any layout or meaning change bumps it again
+/// (architecture R12).
+pub const DVP_VERSION: u8 = 8;
 
 /// How far the uncut bodies reach along the view normal, in model units from
 /// the model origin. `near` is the point nearest the viewer (the front),
@@ -215,26 +217,46 @@ pub struct Region {
     pub loops: Vec<RegionLoop>,
 }
 
-/// One tapped bore (a cosmetic thread), in the frame the HLR ran in. The drawing
-/// derives the thread representation from it: hidden-line removal draws only the
-/// bore (the minor diameter), never the thread's major diameter or its end.
+/// The tagged mark a thread row carries. Version 7 writes a `Thread` mark;
+/// older buffers carried only a designation string and decode as `Legacy`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ThreadMark {
+    Thread {
+        /// The major diameter in millimetres, whatever the model unit is.
+        nominal: f64,
+        /// The pitch in millimetres per turn.
+        pitch: f64,
+        /// Only a non-M thread's name; an M thread derives its text.
+        name: Option<String>,
+    },
+    Legacy {
+        designation: Option<String>,
+    },
+}
+
+/// One marked wall (a cosmetic thread), in the frame the HLR ran in. The
+/// drawing derives the thread representation from it: hidden-line removal
+/// draws only the real wall, never the thread's other diameter or its end.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ThreadRow {
-    /// The face row of the bore wall (its first piece when a gap split it).
+    /// The face row of the wall (its first piece when a gap split it).
     pub face: u32,
-    /// Where the tapped run starts, on the bore axis.
+    /// Where the run starts, on the wall axis.
     pub center: Vec3,
-    /// The drill direction the run follows.
+    /// The direction the run follows.
     pub axis: Vec3,
-    /// The tapped length from `center` along `axis`.
+    /// The run length from `center` along `axis`.
     pub length: f64,
-    /// The bore radius.
+    /// The real face's radius: the bore wall or the shaft's outside.
+    pub wall: f64,
+    /// The thread's minor radius (the tap drill's radius).
     pub minor: f64,
-    /// The thread's nominal radius.
+    /// The thread's nominal radius (the major diameter).
     pub major: f64,
-    /// The string-table index of the thread's name as the part states it
-    /// (`M6x1`). Absent in a buffer older than version 5.
-    pub designation: Option<u32>,
+    /// True on a shaft (material inside the cylinder), false in a bore.
+    pub external: bool,
+    /// The mark this run carries.
+    pub mark: ThreadMark,
 }
 
 /// One decoded `DVP1` buffer.
@@ -297,11 +319,40 @@ impl Projection {
         self.strings.get(face.query as usize).map(String::as_str)
     }
 
-    /// Resolve a thread row's designation, when its buffer carried one.
-    pub fn thread_designation(&self, thread: &ThreadRow) -> Option<&str> {
-        thread
-            .designation
-            .and_then(|index| self.strings.get(index as usize))
-            .map(String::as_str)
+    /// The thread's text as the part states it: its own name when it has one,
+    /// else `M<nominal>x<pitch>`. `None` only for an old buffer that carried
+    /// no designation.
+    pub fn thread_name(&self, thread: &ThreadRow) -> Option<String> {
+        match &thread.mark {
+            ThreadMark::Thread {
+                nominal,
+                pitch,
+                name,
+            } => Some(
+                name.clone()
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| {
+                        format!("M{}x{}", format_number(*nominal), format_number(*pitch))
+                    }),
+            ),
+            ThreadMark::Legacy { designation } => designation
+                .clone()
+                .filter(|designation| !designation.is_empty()),
+        }
+    }
+
+    /// The older spelling of [`Self::thread_name`], kept for callers of the
+    /// designation-era API.
+    pub fn thread_designation(&self, thread: &ThreadRow) -> Option<String> {
+        self.thread_name(thread)
+    }
+}
+
+/// A number as the M text spells it: no trailing `.0`.
+fn format_number(value: f64) -> String {
+    if value.fract() == 0.0 && value.is_finite() {
+        format!("{}", value as i64)
+    } else {
+        format!("{value}")
     }
 }

@@ -107,6 +107,10 @@ fn is_add(kind: &str) -> bool {
             | "add_pattern"
             | "add_delete_body"
             | "add_hole"
+            | "add_surface_mark"
+            | "add_surface_mark_face"
+            | "remove_surface_mark_face"
+            | "set_surface_mark_field"
             | "add_transform"
             | "add_mirror"
             | "add_split"
@@ -140,6 +144,9 @@ fn feature_word(kind: &str) -> &'static str {
         "add_pattern" => "deprecated pattern",
         "add_delete_body" => "delete part",
         "add_hole" | "set_hole_field" => "hole",
+        "add_surface_mark" | "set_surface_mark_field" => "surface mark",
+        "add_surface_mark_face" => "surface mark face",
+        "remove_surface_mark_face" => "surface mark face",
         "add_transform" | "set_transform_field" => "transform",
         "add_mirror" | "set_mirror_field" => "mirror",
         "add_split" | "set_split_field" => "split",

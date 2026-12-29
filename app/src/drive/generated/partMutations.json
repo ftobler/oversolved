@@ -3054,6 +3054,137 @@
       }
     },
     {
+      "type": "add_surface_mark",
+      "description": "Add a surface mark feature, declaring a cosmetic mark on picked faces.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "faces": {
+            "$ref": "#/$defs/Given"
+          },
+          "full_length": {
+            "$ref": "#/$defs/Given"
+          },
+          "length": {
+            "$ref": "#/$defs/Given"
+          },
+          "reverse": {
+            "$ref": "#/$defs/Given"
+          },
+          "mark": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_surface_mark",
+        "featureId": "sm2",
+        "label": "Thread",
+        "faces": [
+          "?f1"
+        ],
+        "full_length": true,
+        "mark": {
+          "type": "thread",
+          "nominal": 8,
+          "pitch": 1.25
+        }
+      }
+    },
+    {
+      "type": "set_surface_mark_field",
+      "description": "Set one surface mark field, e.g. length or mark.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_surface_mark_field",
+        "featureId": "sm1",
+        "field": "length",
+        "value": 8
+      }
+    },
+    {
+      "type": "add_surface_mark_face",
+      "description": "Add one face to a surface mark (toggles an already-listed face out).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "faceQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "faceQuery"
+        ]
+      },
+      "example": {
+        "type": "add_surface_mark_face",
+        "featureId": "sm1",
+        "faceQuery": "?f2"
+      }
+    },
+    {
+      "type": "remove_surface_mark_face",
+      "description": "Remove a surface mark face pick by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_surface_mark_face",
+        "featureId": "sm1",
+        "index": 0
+      }
+    },
+    {
       "type": "add_transform",
       "description": "Add a transform feature, optionally with its parts, operation, translation, rotation and scale in the same call.",
       "schema": {
