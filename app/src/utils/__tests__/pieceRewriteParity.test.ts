@@ -171,6 +171,75 @@ describe('extend_entity names a held end by the same constraint category', () =>
   }
 })
 
+describe('piece rewrite parity: midpoint rewrite on non-parallel corner lines', () => {
+  it('refuses the same midpoint row in both planners', () => {
+    const doc = makeDoc(makeSketch('sk', {
+      entities: [
+        { id: 'a', kind: 'line' },
+        { id: 'b', kind: 'line' },
+        { id: 'c', kind: 'line' },
+        { id: 'p', kind: 'point' },
+      ],
+      initial: {
+        a: [0, 0, 10, 0], b: [10, 0, 10, 10], c: [10, 0, 10, -5], p: [10, 5],
+      },
+      constraints: [
+        { id: 'j', kind: 'coincident', a: '$aend', b: '$bstart' },
+        { id: 'mid', kind: 'midpoint', point_a: '$aend', point_b: '$bend', point: '$pxy' },
+      ],
+    }))
+    const corners = [{
+      a: 'a', aVertex: 'end' as const, b: 'b', bVertex: 'start' as const, side: 'convex' as const,
+    }]
+    const step: Mutation = {
+      type: 'fillet_corners', featureId: 'sk', radius: 2, corners,
+    }
+    const plan = planFilletCorners(featureOf(doc), 2, corners)
+    expect('reason' in plan).toBe(true)
+    if (!('reason' in plan)) return
+    expect(plan.reason).toContain('constraint "mid" (midpoint)')
+    const before = structuredClone(doc)
+    const report = applyPortedMutationReport(doc, step) as { refused?: string }
+    expect(report.refused).toBe(plan.reason)
+    expect(doc).toEqual(before)
+  })
+
+  it('names the same trimmed endpoint when a line midpoint loses both ends', () => {
+    const doc = makeDoc(makeSketch('sk', {
+      entities: [
+        { id: 'a', kind: 'line' },
+        { id: 'b', kind: 'line' },
+        { id: 'c', kind: 'line' },
+        { id: 'p', kind: 'point' },
+      ],
+      initial: {
+        a: [0, 0, 10, 0], b: [0, 0, 1, Math.sqrt(3)], c: [10, 0, 10, 5], p: [5, 0],
+      },
+      constraints: [
+        { id: 'j1', kind: 'coincident', a: '$astart', b: '$bstart' },
+        { id: 'j2', kind: 'coincident', a: '$aend', b: '$cstart' },
+        { id: 'mid', kind: 'midpoint', line: '$a', point: '$pxy' },
+      ],
+    }))
+    const corners = [
+      { a: 'a', aVertex: 'start' as const, b: 'b', bVertex: 'start' as const, side: 'convex' as const },
+      { a: 'a', aVertex: 'end' as const, b: 'c', bVertex: 'start' as const, side: 'convex' as const },
+    ]
+    const step: Mutation = {
+      type: 'fillet_corners', featureId: 'sk', radius: 1, corners,
+    }
+    const plan = planFilletCorners(featureOf(doc), 1, corners)
+    expect('reason' in plan).toBe(true)
+    if (!('reason' in plan)) return
+    expect(plan.reason).toContain('constraint "mid" (midpoint)')
+    expect(plan.reason).toContain('"a:end"')
+    const before = structuredClone(doc)
+    const report = applyPortedMutationReport(doc, step) as { refused?: string }
+    expect(report.refused).toBe(plan.reason)
+    expect(doc).toEqual(before)
+  })
+})
+
 describe('piece rewrite parity: the Rust reducer and the TypeScript planner', () => {
   for (const step of STEPS) {
     it(`${step.type} ${JSON.stringify(step).slice(0, 160)}`, () => {
