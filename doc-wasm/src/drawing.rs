@@ -92,6 +92,10 @@ struct MergedOut {
 #[derive(Serialize)]
 struct AnchorAtOut<'a> {
     anchor: &'a Anchor,
+    /// The drawn element the anchor is on, when it is not the one asked about: a
+    /// cut edge answers for a line that runs on behind it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pick: Option<String>,
     view: &'a str,
     source: &'a str,
     generation: &'a str,
@@ -103,10 +107,15 @@ struct AnchorAtOut<'a> {
     /// judge the cursor against the circle's box; `point` is then its centre.
     #[serde(skip_serializing_if = "Option::is_none")]
     radius: Option<f64>,
-    /// A whole line's, a straight outline's or a drawn centre line's two ends
-    /// in sheet millimetres. All but the centre line are a one-anchor extent.
+    /// A whole line's, a straight outline's or cut edge's or a drawn centre
+    /// line's two ends in sheet millimetres. All but the centre line and a
+    /// `trimmed` cut edge are a one-anchor extent.
     #[serde(skip_serializing_if = "Option::is_none")]
     span: Option<[[f64; 2]; 2]>,
+    /// True when `span` is only what the border of a local cut or an end of the
+    /// section left of a cut edge: its direction is real and its length is not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    trimmed: bool,
     /// The anchor a centre-mark tool would store for this click, when the pick
     /// is a face-on circle edge or a side-on cylinder or cone face.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -605,12 +614,23 @@ impl DrawingEngine {
             .as_ref()
             .and_then(|geometry| geometry.circle)
             .map(|circle| circle.radius * placement.scale);
+        let drawn_on = match (target, &anchor.role) {
+            (PickTarget::Edge { .. } | PickTarget::Outline { .. }, AnchorRole::SectionEdge(_)) => {
+                Some(drawing_core::section::section_edge_pick(
+                    &element.view,
+                    anchor.instance.as_deref(),
+                    &anchor.r#ref,
+                ))
+            }
+            _ => None,
+        };
         // An axis is a line and names no point of its own.
         let point = geometry
             .filter(|_| anchor.role != AnchorRole::Axis)
             .map(|geometry| placement.model_to_sheet(geometry.point));
         serde_json::to_string(&AnchorAtOut {
             anchor: &anchor,
+            pick: drawn_on,
             view: &element.view,
             source: &element.source_doc_id,
             generation: &element.generation,
@@ -618,6 +638,7 @@ impl DrawingEngine {
             point,
             radius,
             span: picked.span,
+            trimmed: picked.trimmed,
             centre_mark,
             space_default: annotate::view_space(placement.frame).as_str(),
             origin: placement.origin_on_sheet,

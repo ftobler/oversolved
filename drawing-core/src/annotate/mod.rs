@@ -15,6 +15,7 @@
 //! for the MCP measure rows.
 
 pub(crate) mod anchor;
+pub(crate) mod cut_edge;
 mod draw;
 mod extension;
 mod grab;

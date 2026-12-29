@@ -118,11 +118,12 @@ describeReal('a section with ends (real OCC + doc-wasm)', () => {
   it('stays put and keeps the thickness of its web while an end moves', async () => {
     const { session, host, ends } = await cut(BED, 0)
     const origin = session.handle.viewOrigin('v2')!
-    // The two faces of the web in the cut, z = 0 and z = 4, well above the lug.
+    // The two faces of the web in the cut, z = 0 and z = 4, above the lug and out
+    // of reach of their ends and middles, which an end of the section can take away.
     const wall = (z: number): Anchor => {
       for (const pick of picksOf(session, 'v2')) {
         if (!pick.startsWith('s:')) continue
-        const answer = session.handle.anchorAt(pick, origin[0] - z, origin[1] + 30)
+        const answer = session.handle.anchorAt(pick, origin[0] - z, origin[1] + 25)
         if (answer?.point && Math.abs(answer.point[0] - (origin[0] - z)) < 1e-6) return answer.anchor
       }
       throw new Error(`no wall at ${z}`)

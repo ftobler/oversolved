@@ -18,9 +18,14 @@ import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { setSketchSolver, setSketchTopology, solveSketch } from '@/kernel/features/sketch'
 import type { Repository } from '@/kernel/query'
 import type { PartSolid } from '@/kernel/types3d'
-import type { PartDoc, SketchData, SketchFeature } from '@/types/cad'
+import type { Mutation, PartDoc, SketchData, SketchFeature } from '@/types/cad'
 import { initializeTools } from '@/tools'
 import { MutationRefusal } from '@/utils/yamlMutations/helpers'
+import { applySolveToDoc } from '@/drive/solveWriteBack'
+import { unflattenGeometry } from '@/utils/geometry/geometryMapping'
+import { CommandJournal, journalSink } from '@/drive/journal'
+import { replayJournal } from '@/drive/replay'
+import { docHashOf } from '@/drive/docHash'
 
 const solveBytes = loadSolver()
 const repo = { query: () => null, elements: new Map() } as unknown as Repository
@@ -55,8 +60,8 @@ interface Harness {
   solve: ReturnType<typeof createFakeSolveScheduler<PartDoc>>
 }
 
-function makeHarness(): Harness {
-  const cell: { current: PartDoc | null } = { current: SQUARE() }
+function makeHarness(doc: PartDoc = SQUARE(), journal?: CommandJournal): Harness {
+  const cell: { current: PartDoc | null } = { current: doc }
   const solve = createFakeSolveScheduler<PartDoc>()
   const solveResults: { current: Record<string, SketchData> } = { current: {} }
   const session = createDocSession({
@@ -66,6 +71,7 @@ function makeHarness(): Harness {
     solveResults: { get: () => solveResults.current, set: next => { solveResults.current = next } },
     editorFacts: () => ({ editingFeatureId: 'sk1', rollbackPosition: null }),
     dirtyFacts: () => ({ dirty: false, saves: 0, savedHash: null }),
+    ...(journal && { docId: 'doc-1', journal: journalSink(journal) }),
   })
   // The page's ports, as the action-matrix harness wires them.
   // A refusal comes back as a failed result, as usePartDoc returns it.
@@ -79,7 +85,8 @@ function makeHarness(): Harness {
   })
   setSketchCallback('getDoc', () => cell.current)
   setSketchCallback('beginPlacement', opts => {
-    session.begin('placement', opts?.adopt !== undefined ? { adopt: opts.adopt } : {})
+    const opened = session.begin('placement', opts?.adopt !== undefined ? { adopt: opts.adopt } : {})
+    return opened.ok ? opened.id : null
   })
   setSketchCallback('commitPlacement', () => {
     const placement = session.transactions().find(txn => txn.kind === 'placement')
@@ -100,6 +107,102 @@ function valueOf(doc: PartDoc | null, id: string): unknown {
   return sketchOf(doc).constraints?.find(c => c.id === id)?.value
 }
 
+// A chain from the origin: `la` sizes the horizontal first line, the second
+// has a fixed length but may turn, and the third follows its far end. The free
+// turn is what remembers where a solve started from.
+const CHAIN_INITIAL = { a: [0, 0, 120, 0], b: [120, 0, 150, 50], c: [150, 50, 40, 70] }
+const CHAIN = () => makeDoc(makeSketch('sk1', {
+  plane: '@builtin_plane_front',
+  entities: ['a', 'b', 'c'].map(id => ({ id, kind: 'line' })),
+  initial: structuredClone(CHAIN_INITIAL),
+  constraints: [
+    { id: 'o', kind: 'coincident', a: '$astart', b: '@builtin_origin' },
+    { id: 'h', kind: 'horizontal', target: '$a' },
+    { id: 'ab', kind: 'coincident', a: '$aend', b: '$bstart' },
+    { id: 'bc', kind: 'coincident', a: '$bend', b: '$cstart' },
+    { id: 'la', kind: 'length', target: '$a', value: 120 },
+    { id: 'lb', kind: 'length', target: '$b', value: 58.309519 },
+  ],
+}) as SketchFeature)
+
+const CHAIN_LENGTH: DimInteraction = { featureId: 'sk1', entityId: 'a', constraintId: 'la', promptLabel: 'Length' }
+
+// The same chain without a length on the second line, so a fresh dimension can
+// be placed on it.
+const FRESH_CHAIN = () => makeDoc(makeSketch('sk1', {
+  plane: '@builtin_plane_front',
+  entities: ['a', 'b', 'c'].map(id => ({ id, kind: 'line' })),
+  initial: structuredClone(CHAIN_INITIAL),
+  constraints: [
+    { id: 'o', kind: 'coincident', a: '$astart', b: '@builtin_origin' },
+    { id: 'h', kind: 'horizontal', target: '$a' },
+    { id: 'ab', kind: 'coincident', a: '$aend', b: '$bstart' },
+    { id: 'bc', kind: 'coincident', a: '$bend', b: '$cstart' },
+    { id: 'la', kind: 'length', target: '$a', value: 120 },
+  ],
+}) as SketchFeature)
+
+// The chain closed into a triangle with a third fixed side: a very short first
+// side cannot close it, so that draft's solve is overconstrained.
+const TRIANGLE = () => makeDoc(makeSketch('sk1', {
+  plane: '@builtin_plane_front',
+  entities: ['a', 'b', 'c'].map(id => ({ id, kind: 'line' })),
+  initial: { a: [0, 0, 120, 0], b: [120, 0, 150, 50], c: [150, 50, 0, 0] },
+  constraints: [
+    { id: 'o', kind: 'coincident', a: '$astart', b: '@builtin_origin' },
+    { id: 'h', kind: 'horizontal', target: '$a' },
+    { id: 'ab', kind: 'coincident', a: '$aend', b: '$bstart' },
+    { id: 'bc', kind: 'coincident', a: '$bend', b: '$cstart' },
+    { id: 'ca', kind: 'coincident', a: '$cend', b: '@builtin_origin' },
+    { id: 'la', kind: 'length', target: '$a', value: 120 },
+    { id: 'lb', kind: 'length', target: '$b', value: 58.309519 },
+    { id: 'lc', kind: 'length', target: '$c', value: 158.113883 },
+  ],
+}) as SketchFeature)
+
+// A fresh placement that projects an outside edge before the box opens. The
+// projection's `initial` block arrives with the first solve after the opening
+// snapshot was taken.
+const PROJECTED_CHAIN = () => {
+  const doc = FRESH_CHAIN()
+  const sketch = doc.features![0] as SketchFeature
+  sketch.entities = [
+    ...(sketch.entities ?? []),
+    { id: 'p', kind: 'line', source: '@edge1' } as never,
+  ]
+  return doc
+}
+const EDGE_REPO = {
+  query: () => ({ type: 'edge', kind: 'line', start: [0, 0, 0], end: [5, 0, 0] }),
+  elements: new Map(),
+} as unknown as Repository
+
+/** Solve the live document and store the result, as the editor does after each
+ *  mutation. Returns the solve's status. */
+function solveAndStore(h: Harness, solveRepo: Repository = repo): string | undefined {
+  const out = solveSketch(sketchOf(h.doc.current) as unknown as Record<string, unknown>, solveRepo, {} as Record<string, PartSolid>)
+  const { doc } = applySolveToDoc(h.doc.current!, { result: { sk1: out } }, 'sk1')
+  expect(h.session.applyDerived(doc, h.session.docVersion())).toBe(true)
+  return out.status
+}
+
+/** Type a draft and let its solve land before the next keystroke. */
+function typeAndSolve(
+  h: Harness, input: HTMLInputElement, text: string, solveRepo: Repository = repo,
+): string | undefined {
+  act(() => { fireEvent.change(input, { target: { value: text } }) })
+  return solveAndStore(h, solveRepo)
+}
+
+function expectSameGeometry(actual: PartDoc | null, expected: PartDoc | null) {
+  const a = sketchOf(actual).initial!
+  const b = sketchOf(expected).initial!
+  expect(Object.keys(a).sort()).toEqual(Object.keys(b).sort())
+  for (const [id, params] of Object.entries(b)) {
+    params.forEach((value, i) => expect(a[id][i], `${id}[${i}]`).toBeCloseTo(value, 6))
+  }
+}
+
 /** One square edge's solved length for the document as it stands. */
 function solvedLength(doc: PartDoc | null, edge: 'b' | 'r'): number {
   const out = solveSketch(sketchOf(doc) as unknown as Record<string, unknown>, repo, {} as Record<string, PartSolid>)
@@ -113,6 +216,41 @@ function openLabel(interaction: DimInteraction, value: number) {
   const { result } = renderHook(() => useDimInteraction(interaction.constraintId, value, interaction, true, undefined, 'length'))
   act(() => result.current.onDoubleClick({ stopPropagation: vi.fn(), clientX: 10, clientY: 10 }))
   return screen.getByRole('textbox', { name: /Length/ }) as HTMLInputElement
+}
+
+/** Place a fresh dimension on `pick` through the store's placement flow, as a
+ *  click on the line does, and return its open value box. */
+function openFresh(h: Harness, pick = 'entity:sk1:b') {
+  setSketchCallback('getSketch', () => {
+    const sketch = sketchOf(h.doc.current)
+    return unflattenGeometry(sketch.initial, sketch.entities)
+  })
+  act(() => {
+    useEditorState.setState({
+      activeFeatureId: 'sk1',
+      activeOriginLocal: [0, 0],
+      dimensionPicks: [{ isVertex: false, target: pick, entityKind: 'line' }],
+      dimensionCursorWorld: null,
+      pendingPlacementConstraintId: null,
+      pendingPlacementAdopted: false,
+    })
+  })
+  act(() => { useSketchEditorStore.getState().finalizeDimensionPlacement([10, 10]) })
+  return screen.getByRole('textbox', { name: /dimension/ }) as HTMLInputElement
+}
+
+function freshAfterOneWrite(doc: PartDoc, solveRepo: Repository, value: string): PartDoc | null {
+  const h = makeHarness(doc)
+  const input = openFresh(h)
+  typeAndSolve(h, input, value, solveRepo)
+  return h.doc.current
+}
+
+/** The doc an opening solve leaves, as the live sketch already is when a
+ *  dialog opens over a settled sketch (its frame seeded, geometry at rest). */
+function settledDoc(doc: PartDoc, solveRepo: Repository = repo): PartDoc {
+  const out = solveSketch(sketchOf(doc) as unknown as Record<string, unknown>, solveRepo, {} as Record<string, PartSolid>)
+  return applySolveToDoc(doc, { result: { sk1: out } }, 'sk1').doc
 }
 
 describe.skipIf(!solveBytes)('the dimension dialog solves live (real session and solver)', () => {
@@ -298,5 +436,120 @@ describe.skipIf(!solveBytes)('the dimension dialog solves live (real session and
     expect(useSketchEditorStore.getState().pendingPlacementConstraintId).toBeNull()
     expect(h.session.historyEntries().undo).toHaveLength(0)
     act(() => { useSketchEditorStore.getState().setActiveTool(null) })
+  })
+
+  // The document one settled write of `value` onto `la` leaves.
+  function chainAfterOneWrite(value: number | string): PartDoc | null {
+    const h = makeHarness(CHAIN())
+    h.session.execute({ type: 'set_constraint_value', featureId: 'sk1', constraintId: 'la', value })
+    solveAndStore(h)
+    return h.doc.current
+  }
+
+  it('every draft solves from the opening sketch, not from the draft before it', () => {
+    const direct = chainAfterOneWrite(110)
+    const h = makeHarness(CHAIN())
+    const input = openLabel(CHAIN_LENGTH, 120)
+    for (const text of ['1', '11', '110']) typeAndSolve(h, input, text)
+    expectSameGeometry(h.doc.current, direct)
+
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'OK' })) })
+    expect(h.session.historyEntries().undo).toHaveLength(1)
+    expect(h.session.undo()).toBe(true)
+    expect(valueOf(h.doc.current, 'la')).toBe(120)
+    expect(sketchOf(h.doc.current).initial).toEqual(CHAIN_INITIAL)
+  })
+
+  it('a fresh placement solves every draft from the opening sketch too', () => {
+    const direct = freshAfterOneWrite(FRESH_CHAIN(), repo, '110')
+    const h = makeHarness(FRESH_CHAIN())
+    const input = openFresh(h)
+    for (const text of ['1', '11', '110']) typeAndSolve(h, input, text)
+    expectSameGeometry(h.doc.current, direct)
+
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'OK' })) })
+    expect(h.session.historyEntries().undo).toHaveLength(1)
+  })
+
+  it('a projection block that arrived after the opening snapshot survives later writes', () => {
+    const direct = freshAfterOneWrite(PROJECTED_CHAIN(), EDGE_REPO, '110')
+    const h = makeHarness(PROJECTED_CHAIN())
+    const input = openFresh(h)
+    typeAndSolve(h, input, '1', EDGE_REPO)
+    expect(sketchOf(h.doc.current).initial!.p).toBeDefined()
+    act(() => { fireEvent.change(input, { target: { value: '11' } }) })
+    expect(sketchOf(h.doc.current).initial!.p).toBeDefined()
+    solveAndStore(h, EDGE_REPO)
+    typeAndSolve(h, input, '110', EDGE_REPO)
+    expectSameGeometry(h.doc.current, direct)
+  })
+
+  it('typing back to the opening text gives the opening geometry back and pushes nothing', () => {
+    const h = makeHarness(settledDoc(CHAIN()))
+    const opening = structuredClone(sketchOf(h.doc.current).initial!)
+    const input = openLabel(CHAIN_LENGTH, 120)
+    for (const text of ['1', '11', '120']) typeAndSolve(h, input, text)
+    expect(sketchOf(h.doc.current).initial).toEqual(opening)
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'OK' })) })
+    expect(h.session.historyEntries().undo).toHaveLength(0)
+  })
+
+  it('an outside drag while the box is open is kept when typing continues', () => {
+    const drag: Mutation = {
+      type: 'move_vertex', featureId: 'sk1', entityId: 'b', vertexKey: 'end', to: [160, 70],
+    }
+    const h = makeHarness(CHAIN())
+    const input = openLabel(CHAIN_LENGTH, 120)
+    typeAndSolve(h, input, '1')
+    act(() => { h.session.execute(drag) })
+    solveAndStore(h)
+    typeAndSolve(h, input, '90')
+    typeAndSolve(h, input, '80')
+
+    const expected = makeHarness(CHAIN())
+    expected.session.execute({
+      type: 'set_constraint_value', featureId: 'sk1', constraintId: 'la', value: 1,
+    })
+    solveAndStore(expected)
+    expected.session.execute(drag)
+    solveAndStore(expected)
+    expected.session.execute({
+      type: 'set_constraint_value', featureId: 'sk1', constraintId: 'la', value: 80,
+    })
+    solveAndStore(expected)
+    expectSameGeometry(h.doc.current, expected.doc.current)
+  })
+
+  it('a draft that cannot be solved leaves no trace on the next good one', () => {
+    const direct = makeHarness(TRIANGLE())
+    direct.session.execute({
+      type: 'set_constraint_value', featureId: 'sk1', constraintId: 'la', value: 110,
+    })
+    solveAndStore(direct)
+
+    const h = makeHarness(TRIANGLE())
+    const input = openLabel(CHAIN_LENGTH, 120)
+    const bad = typeAndSolve(h, input, '10')
+    expect(bad).toBe('overconstrained')
+    typeAndSolve(h, input, '110')
+    expectSameGeometry(h.doc.current, direct.doc.current)
+  })
+
+  it('replays a journaled placement through the same gesture and reaches the typed result', async () => {
+    const journal = new CommandJournal()
+    const h = makeHarness(settledDoc(CHAIN()), journal)
+    const input = openLabel(CHAIN_LENGTH, 120)
+    for (const text of ['1', '11', '110']) typeAndSolve(h, input, text)
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'OK' })) })
+    const repro = journal.repro()!
+    expect(repro.journal.map(entry => entry.placement)).toEqual([
+      expect.any(String), expect.any(String), expect.any(String),
+    ])
+    expect(new Set(repro.journal.map(entry => entry.placement)).size).toBe(1)
+
+    const fresh = makeHarness(structuredClone(repro.doc as PartDoc))
+    const outcome = await replayJournal(repro, fresh.session, () => { solveAndStore(fresh) })
+    expect(outcome.ok).toBe(true)
+    expect(outcome.finalHash).toBe(docHashOf(h.doc.current))
   })
 })

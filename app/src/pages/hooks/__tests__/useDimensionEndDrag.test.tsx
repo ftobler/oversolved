@@ -49,10 +49,10 @@ function setup(name = 'box-hole-front', named = 'front') {
 }
 
 /** Every straight line of a view, on the sheet. */
-function edgesOf(session: DrawingSession, view = 'v1'): Edge[] {
+function edgesOf(session: DrawingSession, view = 'v1', kind = 'e'): Edge[] {
   const svg = session.handle.render('interactive').find(group => group.key === `view:${view}`)!.svg
   return [...svg.matchAll(/<line\b[^>]*>/g)].flatMap(([tag]) => {
-    const pick = /data-pick="(e:[^"]+)"/.exec(tag)?.[1]
+    const pick = new RegExp(`data-pick="(${kind}:[^"]+)"`).exec(tag)?.[1]
     const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map(key => Number(new RegExp(` ${key}="([^"]*)"`).exec(tag)?.[1]))
     return pick === undefined ? [] : [{ pick, a: [x1!, y1!] as P, b: [x2!, y2!] as P }]
   })
@@ -350,6 +350,61 @@ describe('useDimensionEndDrag', () => {
       side.end()
       expect(def(session).a).toEqual(anchorOn(session, right, 'whole'))
     }
+  })
+
+  describe('on the cut edges of a section', () => {
+    /** The two walls of the cut bore, the lower one first, and the edge the cut
+     *  leaves across them. */
+    function cutBore() {
+      const on = setup('box-hole-section')
+      const cut = edgesOf(on.session, 'v1', 's')
+      const face = cut.find(edge => cut.filter(({ pick }) => pick === edge.pick).length === 2 && !vertical(edge))!
+      const walls = cut.filter(({ pick }) => pick === face.pick).sort((p, q) => p.a[1] - q.a[1])
+      const roleOf = (edge: Edge, at: P) => on.session.handle.anchorAt(edge.pick, ...at)!.anchor
+      // A quarter along, neither an end nor the middle is within reach.
+      const quarter = ({ a, b }: Edge): P => [a[0] + (b[0] - a[0]) * 0.25, a[1]]
+      return { on, low: walls[0]!, high: walls[1]!, across: cut.find(vertical)!, roleOf, quarter }
+    }
+
+    it('turns the length of one into a distance that keeps its other end', () => {
+      const { on, low, high, roleOf, quarter } = cutBore()
+      const { session } = on
+      const points = dimension(on, { kind: 'aligned', a: roleOf(low, quarter(low)) })
+      expect(points.map(point => point.keeps?.role)).toEqual([
+        { section_edge: { extreme: 'y_min', at: 'end' } }, { section_edge: { extreme: 'y_min', at: 'start' } },
+      ])
+      const [own] = points
+      // Its own end is where it already is.
+      const back = drag(on, own!)
+      back.over(low.pick, own!.at)
+      expect(back.result.current.anchorHover).toBeNull()
+      back.end()
+      const side = drag(on, own!)
+      side.over(high.pick, quarter(high))
+      side.end()
+      expect(def(session)).toMatchObject({ a: roleOf(high, quarter(high)), b: own!.keeps })
+      expect(row(session)).toMatchObject({ status: 'ok', value: 8 })
+    })
+
+    it('lands an angle\'s side on the whole edge wherever it is touched', () => {
+      const { on, low, high, across, roleOf, quarter } = cutBore()
+      const { session } = on
+      const whole: Anchor = { ...roleOf(high, quarter(high)) }
+      const line: Anchor = { ...roleOf(across, across.a) }
+      if (typeof line.role !== 'object' || !('section_edge' in line.role)) throw new Error('a cut edge')
+      const { at: _end, ...edge } = line.role.section_edge
+      const points = dimension(on, {
+        kind: 'angle', a: roleOf(low, quarter(low)), b: { ...line, role: { section_edge: edge } },
+      })
+      for (const at of [high.a, middle(high), high.b]) {
+        const side = drag(on, points.find(point => point.slot === 'a')!)
+        side.over(high.pick, at)
+        side.end()
+        expect(def(session).a).toEqual(whole)
+        expect(row(session)).toMatchObject({ status: 'ok', kind: 'angle' })
+        session.handle.undo()
+      }
+    })
   })
 
   it('holds the wedge of the new line once an angle\'s side is on it', () => {

@@ -21,7 +21,7 @@ import type {
   DrawingSnapResult,
   DrawingSnapSegment,
 } from '@/drawing/engine'
-import { isAlignSnap } from '@/drawing/engine'
+import { anchorHoverOf, isAlignSnap } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 import {
   COINCIDENT_REJECT,
@@ -394,7 +394,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       setAnchorHover(null)
       return
     }
-    setAnchorHover({ pick, result })
+    setAnchorHover(anchorHoverOf(pick, result))
   }, [session])
 
   const onAnchorPick = useCallback((pick: string | null, at: [number, number], options?: DrawingSnapOptions) => {
@@ -432,7 +432,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     }
     const next: AnchorPick[] = [...picks, {
       ...candidate,
-      pick,
+      pick: anchorHoverOf(pick, result).pick,
       view: result.view,
       origin: first?.origin ?? result.origin,
       axonometric: (result.space_default ?? '2d') === '3d',

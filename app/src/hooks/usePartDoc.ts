@@ -338,7 +338,8 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
   }, [session, findTransaction, mirrorDirty])
 
   const beginPlacement = useCallback((opts: { adopt?: readonly string[] } = {}) => {
-    session.begin('placement', opts.adopt !== undefined && opts.adopt.length > 0 ? { adopt: opts.adopt } : {})
+    const opened = session.begin('placement', opts.adopt !== undefined && opts.adopt.length > 0 ? { adopt: opts.adopt } : {})
+    return opened.ok ? opened.id : null
   }, [session])
 
   const commitPlacement = useCallback(() => {

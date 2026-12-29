@@ -59,10 +59,11 @@ export const sketchCallbacks: {
   // session-port effect; null in a headless store use, where a delete freezes
   // nothing.
   getProjectionMembers: ((featureId: string) => Record<string, ProjectionMemberReportData> | null) | null
-  // Opens the placement gesture. `adopt` names existing constraint rows a label
-  // edit opens it over, so their value, sign and driven writes join the gesture
-  // as an inserted row's do.
-  beginPlacement: ((opts?: PlacementBeginOptions) => void) | null
+  // Opens the placement gesture and returns its transaction id (the same id
+  // when the call joins an open gesture). `adopt` names existing constraint
+  // rows a label edit opens it over, so their value, sign and driven writes
+  // join the gesture as an inserted row's do.
+  beginPlacement: ((opts?: PlacementBeginOptions) => string | null | void) | null
   commitPlacement: (() => void) | null
   cancelPlacement: (() => void) | null
   // A first length dimension scaled a sketch by `factor` about the sketch-local
@@ -159,7 +160,7 @@ export function setSketchCallback(key: 'getProjectedSources', cb: ((featureId: s
 export function setSketchCallback(key: 'getProjectionMembers', cb: ((featureId: string) => Record<string, ProjectionMemberReportData> | null) | null): void
 export function setSketchCallback(key: 'resolveProjectedEdge', cb: ((query: string, featureId: string) => { kind: string; degenerate: boolean } | null) | null): void
 export function setSketchCallback(key: 'isEditSessionOpen', cb: (() => boolean) | null): void
-export function setSketchCallback(key: 'beginPlacement', cb: ((opts?: PlacementBeginOptions) => void) | null): void
+export function setSketchCallback(key: 'beginPlacement', cb: ((opts?: PlacementBeginOptions) => string | null | void) | null): void
 export function setSketchCallback(key: 'commitPlacement' | 'cancelPlacement', cb: (() => void) | null): void
 export function setSketchCallback(key: 'followSketchScale', cb: ((featureId: string, factor: number, centre: [number, number]) => void) | null): void
 export function setSketchCallback(key: 'checkRedundantAdd', cb: ((pending: PendingConstraint) => boolean | null | 'hold' | 'conflict') | null): void

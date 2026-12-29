@@ -6,9 +6,9 @@
 
 use serde::Deserialize;
 
-use crate::doc::features::{Anchor, AnchorRole, Extreme};
+use crate::doc::features::{Anchor, AnchorRole, Extreme, SectionEdgeRole};
 use crate::frames::ViewFrame;
-use crate::layout::{curve_bbox, Bbox, Placement};
+use crate::layout::{Bbox, Placement};
 use crate::projection::{EdgeGeom, Projection, SurfaceFacts};
 use crate::render::PickTarget;
 use crate::resolutions::ResolutionStore;
@@ -17,9 +17,13 @@ use super::anchor::{
     edge_geometry, edge_on, edge_on_span, face_on, outline, project, resolve, AnchorClass,
     AnchorGeometry,
 };
-use super::leader::nearest_on_curve;
+use super::cut_edge;
 use super::outline::offered;
 use super::thread_anchor::{centre_mark_anchor, thread};
+
+/// How far a click may be from an element's end, middle or centre, in sheet
+/// millimetres, and still name that point.
+pub(super) const POINT_REACH_MM: f64 = 2.0;
 
 /// What a click anchors to, plus its projected geometry and, when it names a
 /// whole line, a straight outline or a drawn centre line, that line's two ends
@@ -29,36 +33,52 @@ pub struct AnchorAt {
     pub anchor: Anchor,
     pub geometry: Option<AnchorGeometry>,
     pub span: Option<[[f64; 2]; 2]>,
+    /// The span is what the border of a local cut or an end of the section left
+    /// of a cut edge, so it has no length to dimension.
+    pub trimmed: bool,
 }
 
 /// The role a click on an edge names: an end within two sheet millimetres is
 /// Start or End, the midpoint is Mid, a face-on circle's centre is Center (an
 /// edge-on circle's projected centre is a Mid point on its line), and any
-/// other click names the whole edge.
+/// other click names the whole edge. A cut edge has the same points under its
+/// own role, and answers for a line that runs on behind it.
 pub fn anchor_at(
     pick: &PickTarget,
     placement: &Placement,
     projection: &Projection,
     click: [f64; 2],
 ) -> Option<AnchorAt> {
-    let (anchor, geometry) = clicked_cut_edge(pick, placement, projection, click)
-        .or_else(|| anchor_at_with_geometry(pick, placement, projection, click))?;
-    let span = geometry
-        .as_ref()
-        .filter(|geometry| match geometry.class {
-            AnchorClass::Line => {
-                matches!(anchor.role, AnchorRole::Whole | AnchorRole::Thread { .. })
-            }
-            // A straight outline is a line of the drawing like an edge.
-            AnchorClass::Outline => true,
-            _ => false,
-        })
+    let cut = match pick {
+        PickTarget::SectionEdge { face, instance, .. } => {
+            cut_edge::clicked(placement, projection, face, instance.as_deref(), click)
+        }
+        _ => None,
+    };
+    let picked = cut.or_else(|| anchor_at_with_geometry(pick, placement, projection, click))?;
+    let (anchor, geometry) =
+        cut_edge::in_front_of(pick, &picked, placement, projection, click).unwrap_or(picked);
+    let line = geometry.as_ref().filter(|geometry| match geometry.class {
+        AnchorClass::Line => {
+            matches!(anchor.role, AnchorRole::Whole | AnchorRole::Thread { .. })
+        }
+        AnchorClass::SectionEdge => !anchor.role.names_point(),
+        // A straight outline is a line of the drawing like an edge.
+        AnchorClass::Outline => true,
+        _ => false,
+    });
+    let span = line
         .and_then(|geometry| geometry.span)
         .map(|[a, b]| [placement.model_to_sheet(a), placement.model_to_sheet(b)]);
+    let trimmed = span.is_some()
+        && line.is_some_and(|geometry| {
+            geometry.class == AnchorClass::SectionEdge && geometry.model.span.is_none()
+        });
     Some(AnchorAt {
         anchor,
         geometry,
         span,
+        trimmed,
     })
 }
 
@@ -94,64 +114,7 @@ pub fn marked_anchor(
         anchor: anchor.clone(),
         geometry: Some(geometry),
         span,
-    })
-}
-
-/// The clicked one of several cut edges of a face, named by the side it lies
-/// furthest on. `None` when the face has only one, or when the clicked one is
-/// the outermost on no side, so the anchor stays ambiguous rather than wrong.
-fn clicked_cut_edge(
-    pick: &PickTarget,
-    placement: &Placement,
-    projection: &Projection,
-    click: [f64; 2],
-) -> Option<(Anchor, Option<AnchorGeometry>)> {
-    let PickTarget::SectionEdge { face, instance, .. } = pick else {
-        return None;
-    };
-    let pieces = super::anchor::cut_pieces(projection, face, instance.as_deref());
-    if pieces.len() < 2 {
-        return None;
-    }
-    let at = placement.sheet_to_model(click);
-    let clicked = pieces
-        .into_iter()
-        .map(|piece| &piece.curve)
-        .min_by(|a, b| {
-            let gap =
-                |curve| nearest_on_curve(curve, at).map_or(f64::INFINITY, |p| distance(p, at));
-            gap(a).total_cmp(&gap(b))
-        })?;
-    let bbox = curve_bbox(clicked);
-    let size = bbox.size();
-    let mut sides = [Extreme::YMin, Extreme::YMax, Extreme::XMin, Extreme::XMax];
-    // A side the edge faces squarely is the one that keeps naming it.
-    if size[0] < size[1] {
-        sides.rotate_left(2);
-    }
-    sides.into_iter().find_map(|extreme| {
-        let geometry = super::anchor::section_edge(
-            projection,
-            placement.frame,
-            face,
-            Some(extreme),
-            placement.scale,
-            instance.as_deref(),
-        )
-        .geometry?;
-        let own = nearest_on_curve(clicked, geometry.point)?;
-        (distance(own, geometry.point) * placement.scale <= 1e-6).then(|| {
-            (
-                Anchor {
-                    r#ref: face.clone(),
-                    role: AnchorRole::SectionEdge {
-                        extreme: Some(extreme),
-                    },
-                    instance: instance.clone(),
-                },
-                Some(geometry),
-            )
-        })
+        trimmed: false,
     })
 }
 
@@ -176,11 +139,11 @@ pub fn anchor_at_with_geometry(
                     let a = placement.model_to_sheet(project(placement.frame, *start));
                     let b = placement.model_to_sheet(project(placement.frame, *end));
                     let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
-                    if distance(a, click) <= 2.0 {
+                    if distance(a, click) <= POINT_REACH_MM {
                         AnchorRole::Start
-                    } else if distance(b, click) <= 2.0 {
+                    } else if distance(b, click) <= POINT_REACH_MM {
                         AnchorRole::End
-                    } else if distance(mid, click) <= 2.0 {
+                    } else if distance(mid, click) <= POINT_REACH_MM {
                         AnchorRole::Mid
                     } else {
                         AnchorRole::Whole
@@ -198,11 +161,11 @@ pub fn anchor_at_with_geometry(
                             let a = placement.model_to_sheet(a);
                             let b = placement.model_to_sheet(b);
                             let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
-                            if distance(a, click) <= 2.0 {
+                            if distance(a, click) <= POINT_REACH_MM {
                                 AnchorRole::Start
-                            } else if distance(b, click) <= 2.0 {
+                            } else if distance(b, click) <= POINT_REACH_MM {
                                 AnchorRole::End
-                            } else if distance(mid, click) <= 2.0 {
+                            } else if distance(mid, click) <= POINT_REACH_MM {
                                 AnchorRole::Mid
                             } else {
                                 AnchorRole::Whole
@@ -212,7 +175,7 @@ pub fn anchor_at_with_geometry(
                         }
                     } else {
                         let centre = placement.model_to_sheet(project(placement.frame, *center));
-                        if distance(centre, click) <= 2.0 {
+                        if distance(centre, click) <= POINT_REACH_MM {
                             AnchorRole::Center
                         } else {
                             AnchorRole::Whole
@@ -233,18 +196,19 @@ pub fn anchor_at_with_geometry(
             ))
         }
         PickTarget::SectionEdge { face, instance, .. } => {
-            let answer = super::anchor::section_edge(
+            let role = SectionEdgeRole::default();
+            let answer = cut_edge::section_edge(
                 projection,
                 placement.frame,
                 face,
-                None,
+                &role,
                 placement.scale,
                 instance.as_deref(),
             );
             Some((
                 Anchor {
                     r#ref: face.clone(),
-                    role: AnchorRole::SectionEdge { extreme: None },
+                    role: AnchorRole::SectionEdge(role),
                     instance: instance.clone(),
                 },
                 answer.geometry,

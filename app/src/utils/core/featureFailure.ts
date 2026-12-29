@@ -161,7 +161,7 @@ export function featureFailure(
   const degenerate = degenerateEntitiesOf(result)
   // The sheet transaction's recognition notes (a countersink or post-form hole
   // workaround, an unnamed panel). The build is valid, so this is a yellow mark,
-  // not an error; the drive reply still reads the same text from `solver_note`.
+  // not an error; the drive reply still reads the same note from `solver_note`.
   const sheetNote = str(r.sheet_note)
 
   if (!statusFailed && !meshError) {

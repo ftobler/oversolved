@@ -371,6 +371,7 @@ fn r_flat_curve(r: &mut Reader<'_>) -> CodecResult<FlatCurve> {
             ccw: r.u8()? != 0,
         },
         2 => {
+            let source_edge = r_opt_u32(r)?;
             let n = r.u32()? as usize;
             let mut poles = Vec::with_capacity(r.capacity_for(n, 16));
             for _ in 0..n {
@@ -384,7 +385,7 @@ fn r_flat_curve(r: &mut Reader<'_>) -> CodecResult<FlatCurve> {
             FlatCurve::Spline {
                 poles,
                 knots,
-                source_edge: r_opt_u32(r)?,
+                source_edge,
             }
         }
         _ => return Err(CodecError::BadTag("flat curve")),

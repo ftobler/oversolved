@@ -35,6 +35,8 @@ import { booleanWithHistoryMany, splitWithHistory } from '../occ/booleans'
 import { canonicalFaces, canonicalEdges } from '../occ/partNames'
 import { SubShapeMap, SubShapeIndexMap } from '../occ/subshapeIdentity'
 import { drainList } from '../occ/disposeScope'
+import { volumeForMeasure } from '../occ/volume'
+import { isKernelTrap } from '../errors'
 import type { RecognizedSheetState } from './sheetState'
 import type { FlatCurve, FlatLoop, Vec2, Vec3 } from './sheetTypes'
 
@@ -546,7 +548,13 @@ function reverseCurve(curve: FlatCurve): FlatCurve {
   if (curve.kind === 'arc') {
     return { ...curve, start_angle: curve.end_angle, end_angle: curve.start_angle, ccw: !curve.ccw }
   }
-  return { ...curve, poles: [...curve.poles].reverse() }
+  // Every knot span turns round with its piece.
+  const ends = curve.knots[0] + curve.knots[curve.knots.length - 1]
+  return {
+    ...curve,
+    poles: [...curve.poles].reverse(),
+    knots: curve.knots.map((k) => ends - k).reverse(),
+  }
 }
 
 /** Cap faces of one prism: FirstShape/LastShape when the builder reports them,
@@ -992,12 +1000,73 @@ function uniqueFacePaths(
   return out
 }
 
+/** The volume read's own error. It is this small only because the read is the
+ *  accurate one: the two faster rules are off by up to 3e-4 of the body when the
+ *  outline has a freeform edge, enough to refuse a good flat or to hide a lost
+ *  hole on a large sheet. */
+const VOLUME_ROUNDING = 1e-9
+
+/** Refuse a fused body that is not the whole flat. A fuse of crossing or
+ *  overlapping pieces can drop some of them without an error, and what is left
+ *  would be drawn and exported as if it were the part. */
+function requireWholeFlat(oc: OccModule, scope: DisposeScope, shape: OccShape, sheet: RecognizedSheetState): void {
+  const { thickness, tolerance } = sheet.model
+  const { area, outer, holes } = sheet.flat
+  const outline = [outer, ...holes].reduce((sum, loop) => sum + polygonLength(loopPolygon(loop)), 0)
+  const expected = area * thickness
+  const slack = expected * VOLUME_ROUNDING + 2 * tolerance * outline * thickness
+  if (Math.abs(volumeForMeasure(oc, scope, shape) - expected) > slack) {
+    throw new Error('the flat could not be built: its pieces do not add up to the whole sheet')
+  }
+}
+
+/** True when a cut leaves a bend's strip less than whole: a corner of the
+ *  outline or of a hole lies on a line where the bend meets a panel, or such a
+ *  line ends off the outline. Every edge is split where it passes from a panel
+ *  into a bend, so a cut across that line always has a corner on it. */
+function cutCrossesBend(sheet: RecognizedSheetState): boolean {
+  const { outer, holes } = sheet.flat
+  const corners = [outer, ...holes].flat().map(startOf)
+  return sheet.model.bends.some(({ zone }) => zone.some(({ a, b }) => {
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+    const length = Math.hypot(dx, dy)
+    let onEnds = 0
+    for (const p of corners) {
+      const [px, py] = [p[0] - a[0], p[1] - a[1]]
+      if (near2(p, a) || near2(p, b)) onEnds++
+      else if (Math.abs(dx * py - dy * px) <= TOL * length) {
+        const along = (dx * px + dy * py) / length
+        if (along > 0 && along < length) return true
+      }
+    }
+    return onEnds < 2
+  }))
+}
+
+function polygonLength(points: readonly Vec2[]): number {
+  return points.reduce((sum, p, i) => {
+    const q = points[(i + 1) % points.length]
+    return sum + Math.hypot(q[0] - p[0], q[1] - p[1])
+  }, 0)
+}
+
 /**
  * Build the flat solid for one tracked body. Throws with a user-facing sentence
- * when the sheet cannot supply a flat (an unnamed model); the worker turns that
- * into the request's refusal.
+ * when the sheet cannot supply a flat (an unnamed model, a piece the fuse lost);
+ * the worker turns that into the request's refusal.
  */
 export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSolidInput): FlatSolid {
+  try {
+    return buildFromPieces(oc, scope, input)
+  } catch (e) {
+    // The strip of a bend is cut only by holes that lie inside it, so a cut
+    // that runs on into a panel makes pieces that do not fit together.
+    if (isKernelTrap(e) || !cutCrossesBend(input.sheet)) throw e
+    throw new Error('the flat could not be built: a cut crosses a bend; the DXF outline is complete')
+  }
+}
+
+function buildFromPieces(oc: OccModule, scope: DisposeScope, input: FlatSolidInput): FlatSolid {
   const { sheet, foldedShape } = input
   const model = sheet.model
   const flat = sheet.flat
@@ -1103,6 +1172,7 @@ export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSo
   })
 
   const fused = fusePieces(oc, scope, pieces)
+  requireWholeFlat(oc, scope, fused.shape, sheet)
   const imprinted = imprintForms(
     oc, scope, fused.shape, fused.faceSource, fused.facePath, sheet, toWorld, normal, xAxis,
   )

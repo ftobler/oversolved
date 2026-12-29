@@ -1031,7 +1031,7 @@ fn a_section_cut_edge_dimension_uses_the_cut_plane_depth() {
             along: None,
             rays: None,
             space: Some(MeasureSpace::Model),
-            a: anchor(&cut_query, AnchorRole::SectionEdge { extreme: None }),
+            a: anchor(&cut_query, AnchorRole::SectionEdge(Default::default())),
             b: Some(anchor(&edge_query, AnchorRole::Whole)),
             text_at: [5.0, -15.0],
             text: None,

@@ -307,6 +307,109 @@ fn re_adopting_the_open_rows_joins_and_a_stolen_gesture_reopens() {
 }
 
 #[test]
+fn successive_rescaling_writes_in_one_gesture_compose_like_one_write() {
+    // The live value box writes every valid keystroke: typing "14" over 31.7
+    // writes 1 then 14. The second write starts from the gesture's opening
+    // snapshot, so the sketch lands exactly where one write of 14 puts it and
+    // each reply reports the factor measured from the opening.
+    let rectangle_doc = || {
+        PartDocument::new(json!({
+            "version": 10,
+            "kind": "part",
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "plane": "@builtin_plane_front",
+                "entities": [
+                    { "id": "bottom", "kind": "line" },
+                    { "id": "right", "kind": "line" },
+                    { "id": "top", "kind": "line" },
+                    { "id": "left", "kind": "line" },
+                ],
+                "initial": {
+                    "bottom": [0, 0, 31.7, 0],
+                    "right": [31.7, 0, 31.7, 20],
+                    "top": [31.7, 20, 0, 20],
+                    "left": [0, 20, 0, 0],
+                },
+                "constraints": [
+                    { "id": "c1", "kind": "coincident", "a": { "entity": "bottom", "point": "end" }, "b": { "entity": "right", "point": "start" } },
+                    { "id": "c2", "kind": "coincident", "a": { "entity": "right", "point": "end" }, "b": { "entity": "top", "point": "start" } },
+                    { "id": "c3", "kind": "coincident", "a": { "entity": "top", "point": "end" }, "b": { "entity": "left", "point": "start" } },
+                    { "id": "c4", "kind": "coincident", "a": { "entity": "left", "point": "end" }, "b": { "entity": "bottom", "point": "start" } },
+                    { "id": "c5", "kind": "horizontal", "target": { "entity": "bottom" } },
+                    { "id": "c6", "kind": "vertical", "target": { "entity": "right" } },
+                    { "id": "origin", "kind": "coincident", "a": { "entity": "bottom", "point": "start" }, "b": "@builtin_origin" },
+                    {
+                        "id": "c9",
+                        "kind": "length",
+                        "target": { "entity": "bottom" },
+                        "value": 31.7,
+                        "pos": [2.0, 3.0],
+                        "x": 5.0,
+                        "y": -2.0,
+                    },
+                ],
+            }],
+        }))
+    };
+    let write = |value: f64| PartMutation::SetConstraintValue {
+        feature_id: "Sketch1".to_string(),
+        constraint_id: "c9".to_string(),
+        value: crate::mutations::ConstraintValue::Number(value),
+        rescale_about: Some([3.0, 2.0]),
+    };
+    let adopt = || BeginOptions {
+        adopt: vec!["c9".to_string()],
+        ..Default::default()
+    };
+
+    let mut live = Session::new(rectangle_doc(), PartContext::default(), 7);
+    live.begin_with(TransactionKind::Placement, adopt())
+        .unwrap();
+    let first = live.execute(&write(1.0)).unwrap().scaled.unwrap();
+    live.execute(&PartMutation::SetConstraintName {
+        feature_id: "Sketch1".to_string(),
+        constraint_id: "c9".to_string(),
+        name: Some("renamed".to_string()),
+    })
+    .unwrap();
+    let second = live.execute(&write(14.0)).unwrap().scaled.unwrap();
+    assert!((first - 1.0 / 31.7).abs() < 1e-12);
+    assert!((second - 14.0 / 31.7).abs() < 1e-12);
+
+    let mut once = Session::new(rectangle_doc(), PartContext::default(), 7);
+    once.begin_with(TransactionKind::Placement, adopt())
+        .unwrap();
+    let single = once.execute(&write(14.0)).unwrap().scaled.unwrap();
+    assert!((single - 14.0 / 31.7).abs() < 1e-12);
+    assert_eq!(
+        live.doc().as_value()["features"][0]["initial"],
+        once.doc().as_value()["features"][0]["initial"]
+    );
+    let constraint_row = |session: &Session<PartDocument, PartMutation>| {
+        session
+            .doc()
+            .as_value()
+            .get("features")
+            .and_then(Value::as_array)
+            .and_then(|features| features.first())
+            .and_then(|feature| feature.get("constraints"))
+            .and_then(Value::as_array)
+            .and_then(|rows| rows.iter().find(|row| row["id"] == json!("c9")))
+            .cloned()
+            .expect("the dimension row")
+    };
+    let c9 = constraint_row(&live);
+    let direct = constraint_row(&once);
+    assert_eq!(c9["value"], 14);
+    assert_eq!(c9["pos"], direct["pos"]);
+    assert_eq!(c9["x"], direct["x"]);
+    assert_eq!(c9["y"], direct["y"]);
+    assert_eq!(c9["name"], json!("renamed"));
+}
+
+#[test]
 fn an_inserted_gesture_keeps_the_insert_label_over_its_value_writes() {
     let mut session = session();
     let id = session.begin(TransactionKind::Placement).unwrap();
