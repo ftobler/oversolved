@@ -594,10 +594,14 @@ pub(crate) fn move_view_label(
     };
     let section_at = match feature {
         DrawingFeature::BaseView { .. } | DrawingFeature::DetailView { .. } => None,
-        DrawingFeature::SectionView { .. } => Some(
-            doc.view_position(target)
-                .ok_or_else(|| Refusal::refused("the view has no usable parent chain"))?,
-        ),
+        DrawingFeature::SectionView { section_view, .. } => {
+            doc.view_position(section_view.parent.target())
+                .ok_or_else(|| Refusal::refused("the view has no usable parent chain"))?;
+            Some(
+                doc.view_position(target)
+                    .ok_or_else(|| Refusal::refused("the view has no usable parent chain"))?,
+            )
+        }
         DrawingFeature::ProjectedView { .. } => {
             return Err(Refusal::refused("a projected view has no title"));
         }

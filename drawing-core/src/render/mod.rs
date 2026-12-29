@@ -987,8 +987,8 @@ pub enum PickTarget {
     View {
         view: String,
     },
-    /// The title of a base or detail view, dragged on its own; `at` is the sheet
-    /// point the text is centred on.
+    /// The title of a base, section or detail view, dragged on its own; `at` is
+    /// the sheet point the text is centred on.
     ViewLabel {
         view: String,
         at: [f64; 2],

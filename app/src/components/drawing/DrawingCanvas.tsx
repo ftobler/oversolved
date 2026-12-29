@@ -136,8 +136,8 @@ export interface DrawingCanvasProps {
   onViewDragStart?: (viewId: string) => void
   onViewDragMove?: (to: [number, number]) => void
   onViewDragEnd?: (moved: boolean) => void
-  // A drag of a base or detail view's title alone. The move reports the sheet
-  // point the text is centred on.
+  // A drag of a base, section or detail view's title alone. The move reports
+  // the sheet point the text is centred on.
   onViewLabelDragStart?: (viewId: string) => void
   onViewLabelDragMove?: (to: [number, number]) => void
   onViewLabelDragEnd?: (moved: boolean) => void

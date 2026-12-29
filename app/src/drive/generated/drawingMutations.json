@@ -1882,7 +1882,7 @@
     },
     {
       "type": "move_view_label",
-      "description": "Move the title of a base or detail view, its name or label with the scale,\nso that the text is centred on a sheet point. The title then keeps its\nplace relative to the view.",
+      "description": "Move the title of a base, section or detail view, its name or label with\nthe scale, so that the text is centred on a sheet point. The title then\nkeeps its place relative to the view.",
       "schema": {
         "type": "object",
         "properties": {

@@ -675,5 +675,4 @@ fn a_line_preview_draws_the_labels_where_the_document_has_them() {
         "a moved label changes the preview"
     );
     assert_eq!(drawing.labels.len(), 2);
-    let _ = labels.start;
 }

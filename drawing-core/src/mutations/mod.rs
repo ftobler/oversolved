@@ -264,9 +264,9 @@ pub enum DrawingMutation {
     },
     /// Move a dimension's text to a view-local sheet point.
     MoveDimensionText { target: String, to: [f64; 2] },
-    /// Move the title of a base or detail view, its name or label with the scale,
-    /// so that the text is centred on a sheet point. The title then keeps its
-    /// place relative to the view.
+    /// Move the title of a base, section or detail view, its name or label with
+    /// the scale, so that the text is centred on a sheet point. The title then
+    /// keeps its place relative to the view.
     MoveViewLabel { target: String, to: [f64; 2] },
     /// Set one dimension field: its text, precision, tolerance, kind, space,
     /// linear direction or an angle's rays. A new angle has no rays, so its

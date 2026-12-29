@@ -2,13 +2,17 @@
 //! name is numbered, what the label says, where it stands and what redraws it.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use export_2d::Primitive;
 use serde_json::{json, Value};
 
 use super::{exec_ok, refusal, session, DrawingSession};
 use crate::layout::{plan_views, Placement};
-use crate::render::{Deriver, DrawingModel, ProjectionStore};
+use crate::projection::{decode, Projection};
+use crate::render::{
+    projection_requests, projection_requests_with_store, Deriver, DrawingModel, ProjectionStore,
+};
 use crate::resolutions::ResolutionStore;
 use crate::section::{view_label, ViewLabel};
 
@@ -117,6 +121,69 @@ fn update(deriver: &mut Deriver, session: &DrawingSession) {
         &mut ProjectionStore::default(),
         &ResolutionStore::default(),
     );
+}
+
+fn fixture(stem: &str) -> Projection {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(format!("{stem}.dvp"));
+    decode(&std::fs::read(path).expect("the fixture reads")).expect("the fixture decodes")
+}
+
+/// The placement the real renderer gives one view, with the parent and section
+/// projections stored so a section with ends is placed from its trimmed picture.
+fn rendered_placement(session: &DrawingSession, id: &str) -> Placement {
+    let doc = session.doc();
+    let mut store = ProjectionStore::default();
+    let base = projection_requests(doc)
+        .into_iter()
+        .find(|request| request.view == "v1")
+        .expect("the base view asks");
+    store.insert_decoded("v1", &base.key, "g1", fixture("box-hole-front"));
+    let resolutions = ResolutionStore::default();
+    let whole = fixture("box-hole-section");
+    let has_ends = matches!(
+        doc.feature("v3"),
+        Some(crate::doc::features::DrawingFeature::SectionView { section_view, .. })
+            if section_view.ends.is_some()
+    );
+    // A trimmed picture's box must differ from the whole section's, as the
+    // Worker's cut with ends does, to exercise centre_shortened_sections.
+    let shown = if has_ends {
+        crate::layout::synthetic_projection(
+            1.0,
+            vec![crate::projection::Curve2d::Line {
+                p0: [-100.0, -100.0],
+                p1: [-80.0, -80.0],
+            }],
+        )
+    } else {
+        whole.clone()
+    };
+    for request in projection_requests_with_store(doc, &store, &resolutions) {
+        if request.view != "v3" {
+            continue;
+        }
+        let projection = if request.measure_only { &whole } else { &shown };
+        store.insert_decoded("v3", &request.key, "g1", projection.clone());
+        if let Some(whole_key) = &request.whole_key {
+            store.insert_decoded("v3", whole_key, "g1", whole.clone());
+        }
+    }
+    let mut deriver = Deriver::new();
+    deriver.update(doc, &mut store, &resolutions);
+    deriver
+        .model()
+        .views
+        .iter()
+        .find(|view| view.id == id)
+        .expect("the view is drawn")
+        .placement
+        .clone()
+}
+
+fn rendered_label(session: &DrawingSession, id: &str) -> ViewLabel {
+    view_label(session.doc(), &rendered_placement(session, id)).expect("the title")
 }
 
 #[test]
@@ -399,20 +466,27 @@ fn a_label_move_refuses_other_targets_and_points() {
         .expect_err("a NaN point is refused");
     assert_eq!(error.message, "the label position must be a finite point");
 
-    // A section whose parent chain leads nowhere has no place to measure from.
-    let orphan: crate::doc::DrawingDoc = serde_json::from_value(super::document(vec![
-        super::sheet_feature("s1"),
-        json!({"kind": "section_view", "id": "v2", "section_view": {
+    // A section whose parent chain leads nowhere has no place to measure from,
+    // whether it stands in line or has been placed freely.
+    for at in [None, Some([120.0, 90.0])] {
+        let mut section = json!({
             "parent": "@gone", "from": "right", "offset": 60.0, "letter": "A",
             "line": {"type": "at", "orientation": "vertical", "position": 0.0},
-        }}),
-    ]))
-    .expect("the drawing parses");
-    let mut orphan = super::session_from(orphan);
-    assert_eq!(
-        refusal(&mut orphan, move_to("@v2")),
-        "the view has no usable parent chain"
-    );
+        });
+        if let Some(at) = at {
+            section["at"] = json!(at);
+        }
+        let orphan: crate::doc::DrawingDoc = serde_json::from_value(super::document(vec![
+            super::sheet_feature("s1"),
+            json!({"kind": "section_view", "id": "v2", "section_view": section}),
+        ]))
+        .expect("the drawing parses");
+        let mut orphan = super::session_from(orphan);
+        assert_eq!(
+            refusal(&mut orphan, move_to("@v2")),
+            "the view has no usable parent chain"
+        );
+    }
 }
 
 #[test]
@@ -433,12 +507,42 @@ fn a_dragged_section_title_keeps_its_place_relative_to_the_section() {
     assert_eq!(super::doc_value(&session), before);
     assert!(session.redo());
 
-    // In line with its parent, it follows both.
+    // In line with its parent, it follows both, through the real placement.
     exec_ok(
         &mut session,
         json!({"type": "move_view", "target": "@v1", "to": [110, 120]}),
     );
-    assert_eq!(centre(&session), [90.0, 60.0]);
+    assert_eq!(rendered_label(&session, "v3").centre, [90.0, 60.0]);
+
+    // Shortened ends in line still agree with the rendered section, whose
+    // picture box the ends trim.
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "set_section_field", "target": "@v3", "field": "ends",
+            "value": {"ends": {"start": 2, "end": 8}}
+        }),
+    );
+    move_label_of(&mut session, "@v3", [70.0, 30.0]);
+    assert_eq!(rendered_label(&session, "v3").centre, [70.0, 30.0]);
+    let rendered = rendered_placement(&session, "v3");
+    let place = session.doc().view_position("v3").unwrap();
+    assert!(
+        rendered.at != place,
+        "the trimmed picture moved off the section's place: {:?} against {place:?}",
+        rendered.at
+    );
+    assert_eq!(
+        view_label(session.doc(), &rendered).unwrap().centre,
+        [70.0, 30.0]
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "set_section_field", "target": "@v3", "field": "ends",
+            "value": null
+        }),
+    );
 
     // Placed freely, it follows the section's own place and not its parent.
     exec_ok(
@@ -448,14 +552,15 @@ fn a_dragged_section_title_keeps_its_place_relative_to_the_section() {
             "value": {"at": [300, 60]}
         }),
     );
-    assert_eq!(centre(&session), [340.0, 0.0]);
+    assert_eq!(rendered_label(&session, "v3").centre, [320.0, -30.0]);
     exec_ok(
         &mut session,
         json!({"type": "move_view", "target": "@v1", "to": [150, 140]}),
     );
-    assert_eq!(centre(&session), [340.0, 0.0]);
+    assert_eq!(rendered_label(&session, "v3").centre, [320.0, -30.0]);
 
-    // With shortened ends it still agrees with the title's placement.
+    // With shortened ends and a free place it still agrees with the rendered
+    // placement, whose box no longer matches the section's document place.
     exec_ok(
         &mut session,
         json!({
@@ -464,9 +569,18 @@ fn a_dragged_section_title_keeps_its_place_relative_to_the_section() {
         }),
     );
     move_label_of(&mut session, "@v3", [90.0, 40.0]);
-    assert_eq!(centre(&session), [90.0, 40.0]);
-    let placement = placement(&session, "v3");
-    assert_eq!(placement.at, session.doc().view_position("v3").unwrap());
+    assert_eq!(rendered_label(&session, "v3").centre, [90.0, 40.0]);
+    let rendered = rendered_placement(&session, "v3");
+    let place = session.doc().view_position("v3").unwrap();
+    assert!(
+        rendered.at != place,
+        "the trimmed free picture moved off the section's place: {:?} against {place:?}",
+        rendered.at
+    );
+    assert_eq!(
+        view_label(session.doc(), &rendered).unwrap().centre,
+        [90.0, 40.0]
+    );
 }
 
 #[test]
