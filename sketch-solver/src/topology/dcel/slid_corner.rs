@@ -15,11 +15,7 @@ use super::super::{TOL_TOPOLOGY_EPS as EPS, TWO_PI};
 use super::build::{bend, depart, rev, whole_eg};
 use super::contacts::{closest_param, endpoint_point, param_point, End};
 use super::TopoEntity;
-use crate::tolerance::tangent_slide;
-
-/// Ends further apart than this share of the shorter curve are not one corner:
-/// welding them would redraw the curve instead of closing it.
-const MAX_SLIDE_SHARE: f64 = 0.1;
+use crate::tolerance::{tangent_slide, MAX_SLIDE_SHARE};
 
 /// Points between the two ends at which the curves are compared.
 const SAMPLES: usize = 8;
@@ -60,6 +56,8 @@ pub(super) fn slid_apart(
     if wrap(turn - bend_a * along).abs() > parting * reach {
         return None;
     }
+    // The rows are what the author asked for, not what the geometry does: a row
+    // the solve could not meet leaves the curves apart, side by side.
     let touching = (0..=SAMPLES).all(|k| {
         let t = k as f64 / SAMPLES as f64;
         let m = [p[0] + t * chord[0], p[1] + t * chord[1]];

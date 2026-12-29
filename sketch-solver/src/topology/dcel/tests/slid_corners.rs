@@ -335,10 +335,7 @@ fn a_third_curve_that_crosses_close_to_the_corner_keeps_its_crossing() {
             let far = tip.end.unwrap();
             let radius = 0.8 * back;
             let half = (0.5 * back / radius).asin().to_degrees();
-            let centre = [
-                -(radius * radius - 0.25 * back * back).sqrt(),
-                -0.5 * back,
-            ];
+            let centre = [-(radius * radius - 0.25 * back * back).sqrt(), -0.5 * back];
             // From beyond the side, through it at `back`, to the corner.
             let hook = arc(centre, radius, -half - 40.0, half);
             let geometry = vec![
@@ -570,8 +567,8 @@ fn ends_that_cross_at_an_angle_are_not_one_corner() {
 
 #[test]
 fn rows_that_were_not_met_make_no_corner() {
-    // The side runs beside the tip arc, along its tangent and a hundredth of
-    // the slide off it: near enough along the curves, but they do not touch.
+    // The side runs along the tip arc's tangent, a little outside the arc: the
+    // ends are near enough along the curves, but the curves do not touch.
     let (mut geometry, contacts) = outline(Partner::Line, 2.6e-3);
     let off = 3e-4;
     let out = geometry[0].1.start.unwrap().map(|x| x * off / R);

@@ -157,6 +157,12 @@ pub fn tangent_slide(width: f64, parting: f64) -> f64 {
     2.0 * (2.0 * (2.0 * width) / parting.abs()).sqrt()
 }
 
+/// Ends further apart than this share of the shorter curve did not slide apart,
+/// whatever the curvatures allow: a line may touch an arc far from its end, and
+/// taking the ends to one point would redraw the curve instead of closing it.
+/// The solver and the area builder both stop here.
+pub const MAX_SLIDE_SHARE: f64 = 0.1;
+
 // ─── The smallest sketch the app models ───
 
 /// The smallest sketch the app models. A seed bounding box under this is a
