@@ -227,12 +227,23 @@ pub(super) fn depart(eg: &EdgeGeom) -> f64 {
 }
 
 /// Signed curvature (left turn positive) at the departure end of a half-edge, in
-/// its stored traversal direction. Used only to break angular ties at a vertex
-/// where two edges leave along the same tangent (a tangency cusp): the edge that
-/// bends right is infinitesimally "before" the one that bends left, so ordering
-/// ascending by (depart angle, bend) puts them in the geometrically correct CCW
-/// order that pure first-derivative angle cannot resolve.
+/// its stored traversal direction: one over the radius of the circle that fits
+/// there, whatever kind of curve it is, so two curves can be compared by it.
+///
+/// It breaks angular ties at a vertex where two edges leave along the same
+/// tangent (a tangency cusp): the edge that bends right is infinitesimally
+/// "before" the one that bends left, so ordering ascending by (depart angle,
+/// bend) puts them in the geometrically correct CCW order that pure
+/// first-derivative angle cannot resolve. It also says how fast two touching
+/// curves part, which bounds how far their ends may slide (`slid_corner`).
 pub(super) fn bend(eg: &EdgeGeom) -> f64 {
+    let curvature = |d1: Vec2, d2: Vec2| {
+        let speed2 = d1[0] * d1[0] + d1[1] * d1[1];
+        if speed2 < EPS {
+            return 0.0; // degenerate tangent: no curvature signal to read
+        }
+        (d1[0] * d2[1] - d1[1] * d2[0]) / (speed2 * speed2.sqrt())
+    };
     match *eg {
         EdgeGeom::Line { .. } | EdgeGeom::Ellipse { .. } => 0.0,
         EdgeGeom::Arc { radius, ccw, .. } => {
@@ -249,13 +260,8 @@ pub(super) fn bend(eg: &EdgeGeom) -> f64 {
             // Curvature is rotation-invariant, so evaluate in the unrotated frame.
             let phi = radians(angle_start_deg);
             let s = if ccw { 1.0 } else { -1.0 };
-            let dx = a * phi.sin();
-            let dy = b * phi.cos();
-            let speed2 = dx * dx + dy * dy;
-            if speed2 < EPS {
-                return 0.0;
-            }
-            s * a * b / speed2 * speed2.sqrt()
+            let (sin, cos) = phi.sin_cos();
+            curvature([-s * a * sin, s * b * cos], [-a * cos, -b * sin])
         }
         EdgeGeom::Spline { start, c1, c2, .. } => {
             let d1 = [3.0 * (c1[0] - start[0]), 3.0 * (c1[1] - start[1])];
@@ -263,11 +269,7 @@ pub(super) fn bend(eg: &EdgeGeom) -> f64 {
                 6.0 * (start[0] - 2.0 * c1[0] + c2[0]),
                 6.0 * (start[1] - 2.0 * c1[1] + c2[1]),
             ];
-            let speed2 = d1[0] * d1[0] + d1[1] * d1[1];
-            if speed2 < EPS {
-                return 0.0; // degenerate tangent: no curvature signal to tie-break on
-            }
-            (d1[0] * d2[1] - d1[1] * d2[0]) / speed2 * speed2.sqrt()
+            curvature(d1, d2)
         }
         EdgeGeom::FitSpline { ref poles, .. } => {
             let (p0, p1, p2) = (poles[0], poles[1], poles[2]);
@@ -276,11 +278,7 @@ pub(super) fn bend(eg: &EdgeGeom) -> f64 {
                 6.0 * (p0[0] - 2.0 * p1[0] + p2[0]),
                 6.0 * (p0[1] - 2.0 * p1[1] + p2[1]),
             ];
-            let speed2 = d1[0] * d1[0] + d1[1] * d1[1];
-            if speed2 < EPS {
-                return 0.0;
-            }
-            (d1[0] * d2[1] - d1[1] * d2[0]) / speed2 * speed2.sqrt()
+            curvature(d1, d2)
         }
     }
 }

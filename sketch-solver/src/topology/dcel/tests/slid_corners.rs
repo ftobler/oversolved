@@ -321,6 +321,131 @@ fn a_third_end_joined_to_the_corner_adds_no_sliver() {
     assert_eq!(t.surfaces[0].boundary.len(), 3, "the spoke bounds nothing");
 }
 
+/// The curves of the spline outline, all along (0,0) (4,0) (8,3) (10,8).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Wave {
+    Bezier,
+    /// The same shape walked from its other end.
+    BezierReversed,
+    /// An interpolating spline whose handle keeps the tangent.
+    Fit,
+}
+
+/// A spline that leaves the origin along x, a tangent line that ends there
+/// `slide` past the corner, and two lines that close the outline.
+fn spline_outline(wave: Wave, slide: f64, size: f64) -> (Sketch, Vec<Contact>) {
+    let at = |x: f64, y: f64| [x * size, y * size];
+    let bezier = |p: [Vec2; 4]| InputEntity {
+        kind: Some("spline".into()),
+        start: Some(p[0]),
+        c1: Some(p[1]),
+        c2: Some(p[2]),
+        end: Some(p[3]),
+        ..Default::default()
+    };
+    let poles = [at(0.0, 0.0), at(4.0, 0.0), at(8.0, 3.0), at(10.0, 8.0)];
+    let [p0, p1, p2, p3] = poles;
+    let (wave, near, far) = match wave {
+        Wave::Bezier => (bezier(poles), "start", "end"),
+        Wave::BezierReversed => (bezier([p3, p2, p1, p0]), "end", "start"),
+        Wave::Fit => (
+            InputEntity {
+                kind: Some("fit_spline".into()),
+                points: Some(vec![p0, at(5.6, 1.6), p3]),
+                handle_start: Some(at(1.5, 0.0)),
+                ..Default::default()
+            },
+            "start",
+            "end",
+        ),
+    };
+    let geometry = vec![
+        ("wave".into(), wave),
+        ("side".into(), line(at(slide, 0.0), at(-10.0, 0.0))),
+        ("back".into(), line(at(-10.0, 0.0), at(-10.0, 8.0))),
+        ("top".into(), line(at(-10.0, 8.0), p3)),
+    ];
+    let contacts = vec![
+        contact(
+            "j1",
+            ContactKind::Join,
+            end("side", "end"),
+            end("back", "start"),
+        ),
+        contact(
+            "j2",
+            ContactKind::Join,
+            end("back", "end"),
+            end("top", "start"),
+        ),
+        contact("j3", ContactKind::Join, end("top", "end"), end("wave", far)),
+        contact("on1", ContactKind::On, end("side", "start"), whole("wave")),
+        contact("on2", ContactKind::On, end("wave", near), whole("side")),
+    ];
+    (geometry, contacts)
+}
+
+#[test]
+fn a_line_slid_along_a_spline_makes_one_corner_at_any_size() {
+    for wave in [Wave::Bezier, Wave::BezierReversed, Wave::Fit] {
+        for size in [1.0, 10.0, 100.0] {
+            let want = area(&detect_topology(&spline_outline(wave, 0.0, size).0, &[]));
+            for slide in [0.003, 0.005, 0.01] {
+                // The rows bound the miss across the curves, and that bound
+                // grows with the sketch as the miss of the same slide does.
+                let (geometry, contacts) = spline_outline(wave, slide, size);
+                let label = format!("{wave:?} x{size} slid {slide}");
+                let t = detect_topology(&geometry, &contacts);
+                assert_eq!(t.surfaces.len(), 1, "{label}: areas");
+                assert_eq!(t.surfaces[0].boundary.len(), 4, "{label}: sides");
+                assert!(
+                    (area(&t) - want).abs() < 1e-4 * want,
+                    "{label}: {} for {want}",
+                    area(&t)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn bend_is_the_curvature_whatever_the_curve_is_made_of() {
+    use crate::topology::dcel::build::bend;
+    use crate::topology::profile_loops::EdgeGeom;
+    for size in [0.01, 1.0, 100.0] {
+        // The osculating circle of each curve at its start has this radius.
+        let ellipse = EdgeGeom::EllipseArc {
+            center: [0.0, 0.0],
+            a: 4.0 * size,
+            b: 2.0 * size,
+            theta: 30.0,
+            angle_start_deg: 0.0,
+            angle_end_deg: 90.0,
+            ccw: true,
+            start: [0.0, 0.0],
+            end: [0.0, 0.0],
+        };
+        let near = |got: f64, want: f64| (got * size / want - 1.0).abs() < 1e-9;
+        assert!(near(bend(&ellipse), 1.0), "a over b squared at the tip");
+        let p = |x: f64, y: f64| [x * size, y * size];
+        let (p0, p1, p2, p3) = (p(0.0, 0.0), p(4.0, 0.0), p(8.0, 3.0), p(10.0, 8.0));
+        // Two thirds of the third pole's height over the first leg squared.
+        let want = 2.0 / 3.0 * 3.0 / 16.0;
+        let bezier = EdgeGeom::Spline {
+            start: p0,
+            c1: p1,
+            c2: p2,
+            end: p3,
+        };
+        assert!(near(bend(&bezier), want), "bezier x{size}");
+        let fit = EdgeGeom::FitSpline {
+            poles: vec![p0, p1, p2, p3],
+            knots: vec![0.0, 7.0],
+        };
+        assert!(near(bend(&fit), want), "fit spline x{size}");
+    }
+}
+
 // ─── What must stay two contacts ───
 
 #[test]
