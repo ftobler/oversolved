@@ -240,7 +240,9 @@ export const BUNDLE_SCHEMA = 12
 // in its name. A bundle built before publishes face and edge names this code
 // never mints.
 // 6: a profile keeps every area that different fit splines bound over the same
-// end points. A bundle built before can miss one of those areas.
+// end points, and a disc tangent to the areas around it is cut as the hole it
+// is even when an arc's middle lies on a sketch axis. A bundle built before can
+// miss such an area or have such a hole filled.
 export const BUNDLE_BUILD_ID = 6
 
 // Deterministic fingerprint of the code that produced a bundle. Stamped on the

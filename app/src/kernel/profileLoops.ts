@@ -324,7 +324,7 @@ function endpointKey(e: LoopEdge, which: 'start' | 'end'): string | null {
   if (typeof vertex === 'string') return 'v:' + vertex
   const p = e[which] as number[] | undefined
   if (!Array.isArray(p) || p.length < 2) return null
-  return `p:${p[0].toFixed(9)},${p[1].toFixed(9)}`
+  return 'p:' + pointKey(p)
 }
 
 function edgeMatch(e: LoopEdge): EdgeMatch | null {

@@ -28,7 +28,9 @@ import { DVP_VERSION } from './types'
  *    in its name.
  * 5: a torus seam that is the outline is drawn in its seen and hidden pieces.
  * 6: a profile keeps every area that different fit splines bound over the same
- *    end points, so a part can gain material at an unchanged document.
+ *    end points, and a disc tangent to the areas around it is cut as the hole it
+ *    is even when an arc's middle lies on a sketch axis. A part can gain or lose
+ *    material at an unchanged document.
  */
 export const PROJECTION_BUILD_ID = 6
 
