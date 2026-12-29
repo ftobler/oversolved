@@ -105,4 +105,86 @@ describe('AssemblyPartMesh thread shading', () => {
     rerender(part({ kind: 'fdm', up: 'x' }))
     expect(invalidate).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps the FDM finish after shading off then on', () => {
+    const withFinish: PartRenderItem = { ...item, look: { finish: { kind: 'fdm', up: 'y' } } }
+    const part = (showFaces: boolean) => (
+      <AssemblyPartMesh
+        item={withFinish}
+        curves={[]}
+        selected={false}
+        aiming={false}
+        onGrab={() => {}}
+        showFaces={showFaces}
+      />
+    )
+    const { container, rerender } = render(part(true))
+    expect(programKey(container)).toBe('finish:fdm')
+
+    rerender(part(false))
+    expect(container.querySelector('meshphysicalmaterial')).toBeNull()
+
+    rerender(part(true))
+    expect(programKey(container)).toBe('finish:fdm')
+  })
+
+  it('installs the FDM finish on a body mounted with shading off', () => {
+    const withFinish: PartRenderItem = { ...item, look: { finish: { kind: 'fdm', up: 'y' } } }
+    const part = (showFaces: boolean) => (
+      <AssemblyPartMesh
+        item={withFinish}
+        curves={[]}
+        selected={false}
+        aiming={false}
+        onGrab={() => {}}
+        showFaces={showFaces}
+      />
+    )
+    const { container, rerender } = render(part(false))
+    expect(container.querySelector('meshphysicalmaterial')).toBeNull()
+
+    rerender(part(true))
+    expect(programKey(container)).toBe('finish:fdm')
+  })
+
+  it('keeps the thread program after shading off then on', () => {
+    const part = (showFaces: boolean) => (
+      <AssemblyPartMesh
+        item={item}
+        curves={[]}
+        selected={false}
+        aiming={false}
+        onGrab={() => {}}
+        threads={threads}
+        showFaces={showFaces}
+      />
+    )
+    const { container, rerender } = render(part(true))
+    expect(programKey(container)).toBe('thread')
+
+    rerender(part(false))
+    expect(container.querySelector('meshphysicalmaterial')).toBeNull()
+
+    rerender(part(true))
+    expect(programKey(container)).toBe('thread')
+  })
+
+  it('installs the thread program on a body mounted with shading off', () => {
+    const part = (showFaces: boolean) => (
+      <AssemblyPartMesh
+        item={item}
+        curves={[]}
+        selected={false}
+        aiming={false}
+        onGrab={() => {}}
+        threads={threads}
+        showFaces={showFaces}
+      />
+    )
+    const { container, rerender } = render(part(false))
+    expect(container.querySelector('meshphysicalmaterial')).toBeNull()
+
+    rerender(part(true))
+    expect(programKey(container)).toBe('thread')
+  })
 })

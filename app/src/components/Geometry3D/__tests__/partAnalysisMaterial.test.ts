@@ -4,7 +4,7 @@
 // the shader source plus a uniforms record, and the hook is the only thing that
 // decides what is compile-time (the mode) and what is a uniform (every slider).
 import { describe, it, expect, vi } from 'vitest'
-import { renderHook } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import * as THREE from 'three'
 import type { WebGLProgramParametersWithUniforms } from 'three'
 import {
@@ -43,6 +43,19 @@ function applyPatch(patch: ReturnType<typeof makeZebraPatch>) {
 
 // For the tests whose subject is the material, not the frame it asks for.
 const noFrame = () => {}
+
+function renderAnalysisHook(
+  params: PartAnalysisParams,
+  material: THREE.Material,
+  invalidate: () => void = noFrame,
+) {
+  const hook = renderHook(
+    ({ p }: { p: PartAnalysisParams }) => usePartAnalysisMaterial(p, invalidate),
+    { initialProps: { p: params } },
+  )
+  act(() => { hook.result.current.attachMaterial(material) })
+  return hook
+}
 
 const zebraParams: PartAnalysisParams = {
   mode: 'zebra',
@@ -114,16 +127,15 @@ const curvatureParams: PartAnalysisParams = {
 
 function applyCurvature(params: PartAnalysisParams) {
   const material = new THREE.MeshPhysicalMaterial()
-  const ref = { current: material as THREE.Material | null }
-  let patch: ReturnType<typeof usePartAnalysisMaterial> = null
-  renderHook(({ p }) => { patch = usePartAnalysisMaterial(ref, p, noFrame); return patch }, { initialProps: { p: params } })
+  const { result } = renderAnalysisHook(params, material)
+  const patch = result.current.patch!
   const shader = {
     vertexShader: THREE.ShaderLib.physical.vertexShader,
     fragmentShader: THREE.ShaderLib.physical.fragmentShader,
     uniforms: {} as Record<string, { value: unknown }>,
   }
   material.onBeforeCompile(shader as unknown as WebGLProgramParametersWithUniforms, {} as never)
-  return { material, shader, patch: patch! }
+  return { material, shader, patch }
 }
 
 describe('curvature material patch', () => {
@@ -151,8 +163,7 @@ describe('curvature material patch', () => {
 
   it('leaves the vertex-colour highlight out of the assembly variant', () => {
     const material = new THREE.MeshStandardMaterial()
-    const ref = { current: material as THREE.Material | null }
-    renderHook(() => usePartAnalysisMaterial(ref, { ...curvatureParams, mixVertexColor: false }, noFrame))
+    renderAnalysisHook({ ...curvatureParams, mixVertexColor: false }, material)
     const shader = {
       vertexShader: THREE.ShaderLib.standard.vertexShader,
       fragmentShader: THREE.ShaderLib.standard.fragmentShader,
@@ -166,11 +177,7 @@ describe('curvature material patch', () => {
 
   it('switches program identity between zebra and curvature', () => {
     const material = new THREE.MeshPhysicalMaterial()
-    const ref = { current: material as THREE.Material | null }
-    const { rerender } = renderHook(
-      ({ p }) => usePartAnalysisMaterial(ref, p, noFrame),
-      { initialProps: { p: zebraParams } },
-    )
+    const { rerender } = renderAnalysisHook(zebraParams, material)
     expect(material.customProgramCacheKey()).toBe('zebra-vc')
     rerender({ p: curvatureParams })
     expect(material.customProgramCacheKey()).toBe('curvature-vc')
@@ -207,11 +214,7 @@ describe('vertex-colour highlight shader types', () => {
 describe('useBodyAnalysisMaterial', () => {
   it('updates slider values through uniforms without recompiling', () => {
     const material = new THREE.MeshPhysicalMaterial()
-    const ref = { current: material as THREE.Material | null }
-    const { rerender } = renderHook(
-      ({ params }) => usePartAnalysisMaterial(ref, params, noFrame),
-      { initialProps: { params: zebraParams } },
-    )
+    const { rerender } = renderAnalysisHook(zebraParams, material)
 
     expect(material.customProgramCacheKey()).toBe('zebra-vc')
     const compiled = material.onBeforeCompile
@@ -219,36 +222,26 @@ describe('useBodyAnalysisMaterial', () => {
     // readable record of a requested recompile.
     const version = material.version
 
-    rerender({ params: { ...zebraParams, zebraStripes: 30 } })
+    rerender({ p: { ...zebraParams, zebraStripes: 30 } })
     expect(material.version).toBe(version)
     expect(material.onBeforeCompile).toBe(compiled)
   })
 
   it('keeps the base colour uniform in step with selection and part colour', () => {
     const material = new THREE.MeshPhysicalMaterial()
-    const ref = { current: material as THREE.Material | null }
-    let currentUniforms: ReturnType<typeof makeZebraPatch>['uniforms'] | null = null
-    const { rerender } = renderHook(({ params }) => {
-      const patch = usePartAnalysisMaterial(ref, params, noFrame)
-      currentUniforms = patch?.uniforms ?? null
-      return patch
-    }, { initialProps: { params: zebraParams } })
+    const { result, rerender } = renderAnalysisHook(zebraParams, material)
 
-    expect(currentUniforms!.uBaseColor!.value.getHexString()).toBe('112233')
-    rerender({ params: { ...zebraParams, baseColor: '#abcdef' } })
-    expect(currentUniforms!.uBaseColor!.value.getHexString()).toBe('abcdef')
+    expect(result.current.patch!.uniforms.uBaseColor!.value.getHexString()).toBe('112233')
+    rerender({ p: { ...zebraParams, baseColor: '#abcdef' } })
+    expect(result.current.patch!.uniforms.uBaseColor!.value.getHexString()).toBe('abcdef')
   })
 
   it('restores the default material hooks when the mode turns off', () => {
     const material = new THREE.MeshPhysicalMaterial()
-    const ref = { current: material as THREE.Material | null }
-    const { rerender } = renderHook(
-      ({ params }) => usePartAnalysisMaterial(ref, params, noFrame),
-      { initialProps: { params: zebraParams } },
-    )
+    const { rerender } = renderAnalysisHook(zebraParams, material)
     expect(material.customProgramCacheKey()).toBe('zebra-vc')
 
-    rerender({ params: { ...zebraParams, mode: 'none' } })
+    rerender({ p: { ...zebraParams, mode: 'none' } })
     expect(material.customProgramCacheKey()).toBe('')
 
     const shader = {
@@ -258,6 +251,26 @@ describe('useBodyAnalysisMaterial', () => {
     }
     material.onBeforeCompile(shader as unknown as WebGLProgramParametersWithUniforms, {} as never)
     expect(shader.fragmentShader).toBe(THREE.ShaderLib.standard.fragmentShader)
+  })
+
+  it('installs the patch on a material that attaches after mount and swaps', () => {
+    const params: PartAnalysisParams = {
+      ...plainParams,
+      finish: { kind: 'fdm', up: 'z' },
+      mmPerUnit: 1,
+    }
+    const { result } = renderHook(() => usePartAnalysisMaterial(params, noFrame))
+    const first = new THREE.MeshPhysicalMaterial()
+    act(() => { result.current.attachMaterial(first) })
+    expect(first.customProgramCacheKey()).toBe('finish:fdm')
+
+    const second = new THREE.MeshPhysicalMaterial()
+    act(() => { result.current.attachMaterial(second) })
+    expect(first.customProgramCacheKey()).toBe('')
+    expect(second.customProgramCacheKey()).toBe('finish:fdm')
+
+    act(() => { result.current.attachMaterial(null) })
+    expect(second.customProgramCacheKey()).toBe('')
   })
 })
 
@@ -299,18 +312,14 @@ describe('thread shading patch', () => {
 
   it('gives way to an analysis mode, which must show the true surface, and comes back after it', () => {
     const material = new THREE.MeshPhysicalMaterial()
-    const ref = { current: material as THREE.Material | null }
     const plainThreaded: PartAnalysisParams = { ...zebraParams, mode: 'none', threaded: true }
-    const { rerender } = renderHook(
-      ({ params }) => usePartAnalysisMaterial(ref, params, noFrame),
-      { initialProps: { params: plainThreaded } },
-    )
+    const { rerender } = renderAnalysisHook(plainThreaded, material)
     expect(material.customProgramCacheKey()).toBe('thread')
-    rerender({ params: { ...plainThreaded, mode: 'zebra' } })
+    rerender({ p: { ...plainThreaded, mode: 'zebra' } })
     expect(material.customProgramCacheKey()).toBe('zebra-vc')
-    rerender({ params: plainThreaded })
+    rerender({ p: plainThreaded })
     expect(material.customProgramCacheKey()).toBe('thread')
-    rerender({ params: { ...plainThreaded, threaded: false } })
+    rerender({ p: { ...plainThreaded, threaded: false } })
     expect(material.customProgramCacheKey()).toBe('')
   })
 })
@@ -354,46 +363,34 @@ describe('surface finish patch', () => {
 
   it('updates up and mmPerUnit through uniforms without recompiling', () => {
     const material = new THREE.MeshPhysicalMaterial()
-    const ref = { current: material as THREE.Material | null }
-    let patch: PartAnalysisPatch | null = null
     const params: PartAnalysisParams = {
       ...plainParams,
       finish: { kind: 'fdm', up: 'z' },
       mmPerUnit: 1,
     }
-    const { rerender } = renderHook(
-      ({ p }) => {
-        patch = usePartAnalysisMaterial(ref, p, noFrame)
-        return patch
-      },
-      { initialProps: { p: params } },
-    )
+    const { result, rerender } = renderAnalysisHook(params, material)
     expect(material.customProgramCacheKey()).toBe('finish:fdm')
     const version = material.version
-    expect(patch!.uniforms.uFinishUp!.value.toArray()).toEqual([0, 0, 1])
+    expect(result.current.patch!.uniforms.uFinishUp!.value.toArray()).toEqual([0, 0, 1])
 
     rerender({ p: { ...params, finish: { kind: 'fdm', up: 'x' } } })
     expect(material.version).toBe(version)
     expect(material.customProgramCacheKey()).toBe('finish:fdm')
-    expect(patch!.uniforms.uFinishUp!.value.toArray()).toEqual([1, 0, 0])
+    expect(result.current.patch!.uniforms.uFinishUp!.value.toArray()).toEqual([1, 0, 0])
 
     rerender({ p: { ...params, finish: { kind: 'fdm', up: 'x' }, mmPerUnit: 25.4 } })
     expect(material.version).toBe(version)
-    expect(patch!.uniforms.uMmPerUnit!.value).toBe(25.4)
+    expect(result.current.patch!.uniforms.uMmPerUnit!.value).toBe(25.4)
   })
 
   it('gives way to zebra and curvature and comes back after', () => {
     const material = new THREE.MeshPhysicalMaterial()
-    const ref = { current: material as THREE.Material | null }
     const finished: PartAnalysisParams = {
       ...plainParams,
       finish: { kind: 'textured' },
       mmPerUnit: 1,
     }
-    const { rerender } = renderHook(
-      ({ p }) => usePartAnalysisMaterial(ref, p, noFrame),
-      { initialProps: { p: finished } },
-    )
+    const { rerender } = renderAnalysisHook(finished, material)
     expect(material.customProgramCacheKey()).toBe('finish:textured')
     rerender({ p: { ...finished, mode: 'zebra' } })
     expect(material.customProgramCacheKey()).toBe('zebra-vc')
@@ -453,16 +450,15 @@ describe('surface finish patch', () => {
 // the strength is live, through the shared uniform.
 function applyPartParams(params: PartAnalysisParams) {
   const material = new THREE.MeshPhysicalMaterial()
-  const ref = { current: material as THREE.Material | null }
-  let patch: PartAnalysisPatch | null = null
-  renderHook(({ p }) => { patch = usePartAnalysisMaterial(ref, p, noFrame); return patch }, { initialProps: { p: params } })
+  const { result } = renderAnalysisHook(params, material)
+  const patch = result.current.patch!
   const shader = {
     vertexShader: THREE.ShaderLib.physical.vertexShader,
     fragmentShader: THREE.ShaderLib.physical.fragmentShader,
     uniforms: {} as Record<string, { value: unknown }>,
   }
   material.onBeforeCompile(shader as unknown as WebGLProgramParametersWithUniforms, {} as never)
-  return { material, shader, patch: patch! }
+  return { material, shader, patch }
 }
 
 describe('ambient occlusion patch', () => {
@@ -515,10 +511,7 @@ describe('ambient occlusion patch', () => {
 
   it('holds the constant strength in the shared uniform when AO turns on', () => {
     const material = new THREE.MeshPhysicalMaterial()
-    const ref = { current: material as THREE.Material | null }
-    renderHook(({ p }) => usePartAnalysisMaterial(ref, p, noFrame), {
-      initialProps: { p: { ...plainParams, ao: true } as PartAnalysisParams },
-    })
+    renderAnalysisHook({ ...plainParams, ao: true }, material)
 
     // Strength is a module constant now: no per-body setter and no recompile.
     expect(aoUniforms.uAoStrength.value).toBe(AO_STRENGTH)
@@ -526,10 +519,7 @@ describe('ambient occlusion patch', () => {
 
   it('recompiles the same material instance when AO toggles', () => {
     const material = new THREE.MeshPhysicalMaterial()
-    const ref = { current: material as THREE.Material | null }
-    const { rerender } = renderHook(({ p }) => usePartAnalysisMaterial(ref, p, noFrame), {
-      initialProps: { p: { ...plainParams, ao: true } as PartAnalysisParams },
-    })
+    const { rerender } = renderAnalysisHook({ ...plainParams, ao: true }, material)
     expect(material.customProgramCacheKey()).toBe('ao')
     const version = material.version
 
@@ -537,7 +527,6 @@ describe('ambient occlusion patch', () => {
 
     expect(material.customProgramCacheKey()).toBe('')
     expect(material.version).toBeGreaterThan(version)
-    expect(ref.current).toBe(material)
   })
 
   it('drops the renderer-side program state on every patch change', () => {
@@ -548,10 +537,7 @@ describe('ambient occlusion patch', () => {
     // branch (the GLSL program itself is still shared and reference-counted).
     const material = new THREE.MeshPhysicalMaterial()
     const dispose = vi.spyOn(material, 'dispose')
-    const ref = { current: material as THREE.Material | null }
-    const { rerender } = renderHook(({ p }) => usePartAnalysisMaterial(ref, p, noFrame), {
-      initialProps: { p: plainParams as PartAnalysisParams },
-    })
+    const { rerender } = renderAnalysisHook(plainParams, material)
     expect(dispose).toHaveBeenCalled()
 
     dispose.mockClear()
@@ -570,13 +556,15 @@ describe('ambient occlusion patch', () => {
 describe('frame requests', () => {
   function mountRecording<T>(initial: PartAnalysisParams, read: (patch: PartAnalysisPatch | null, material: THREE.Material) => T) {
     const material = new THREE.MeshPhysicalMaterial()
-    const ref = { current: material as THREE.Material | null }
     const frames: T[] = []
     let patch: PartAnalysisPatch | null = null
     const invalidate = () => { frames.push(read(patch, material)) }
-    const { rerender } = renderHook(({ p }) => {
-      patch = usePartAnalysisMaterial(ref, p, invalidate)
+    const { result, rerender } = renderHook(({ p }) => {
+      const attachment = usePartAnalysisMaterial(p, invalidate)
+      patch = attachment.patch
+      return attachment
     }, { initialProps: { p: initial } })
+    act(() => { result.current.attachMaterial(material) })
     // Mounting installs the program, which asks for frames of its own.
     frames.length = 0
     return { frames, rerender: (p: PartAnalysisParams) => rerender({ p }) }

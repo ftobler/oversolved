@@ -9,8 +9,7 @@
 // while the mode stays on (stripe count, base colour, curvature range) are
 // uniforms, so a slider never recompiles a shader; only the mode itself changes
 // `customProgramCacheKey`.
-import { useEffect, useMemo } from 'react'
-import type { RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { WebGLProgramParametersWithUniforms } from 'three'
 import type { CurvatureKind } from '@/adapters/preferences'
@@ -477,16 +476,20 @@ export function selectPartPatch(params: PartAnalysisParams): PartAnalysisPatch |
  * compile-time inputs; every other field updates the already compiled program
  * through its uniforms.
  *
+ * The returned `attachMaterial` is a callback ref, not a ref object: the face
+ * mesh unmounts while Shading is off and returns with a fresh material when it
+ * comes back, and a ref object's identity cannot reveal that swap. The install
+ * follows every attached instance.
+ *
  * `invalidate` asks the viewport for a frame. The frame a store change asks for
  * is drawn before these effects run, and neither a uniform nor a swapped
  * program is a prop R3F can see, so each effect asks again after its write. It
  * must be stable: a new identity reinstalls the program.
  */
 export function usePartAnalysisMaterial(
-  materialRef: RefObject<THREE.Material | null>,
   params: PartAnalysisParams,
   invalidate: () => void,
-): PartAnalysisPatch | null {
+): PartAnalysisMaterialAttachment {
   const { mode, mixVertexColor } = params
   const threaded = params.threaded ?? false
   const ao = params.ao ?? false
@@ -514,11 +517,24 @@ export function usePartAnalysisMaterial(
     if (patch?.setFinish?.(params.finish ?? null, params.mmPerUnit ?? 1)) invalidate()
   }, [patch, params.finish, params.mmPerUnit, invalidate])
 
-  useEffect(() => {
-    const material = materialRef.current
-    if (!material) return
-    material.onBeforeCompile = patch?.onBeforeCompile ?? (NO_PATCH as THREE.Material['onBeforeCompile'])
-    material.customProgramCacheKey = patch?.customProgramCacheKey ?? NO_KEY
+  const materialRef = useRef<THREE.Material | null>(null)
+  const installedRef = useRef<{ material: THREE.Material; patch: PartAnalysisPatch | null } | null>(null)
+  // The attach callback stays stable across patch changes so React does not
+  // detach and reattach the mesh on every mode switch; the effect below swaps
+  // the program on the already-attached instance instead.
+  const patchRef = useRef(patch)
+  patchRef.current = patch
+
+  const restore = useCallback((material: THREE.Material) => {
+    // The material is leaving or recompiling; leave it in a state a recycled
+    // instance would not paint with a stale program.
+    material.onBeforeCompile = NO_PATCH as THREE.Material['onBeforeCompile']
+    material.customProgramCacheKey = NO_KEY
+  }, [])
+
+  const install = useCallback((material: THREE.Material, nextPatch: PartAnalysisPatch | null) => {
+    material.onBeforeCompile = nextPatch?.onBeforeCompile ?? (NO_PATCH as THREE.Material['onBeforeCompile'])
+    material.customProgramCacheKey = nextPatch?.customProgramCacheKey ?? NO_KEY
     // three keeps the uniform list of the last *new* compile on the material
     // (WebGLRenderer.getProgram assigns materialProperties.uniforms only in the
     // else branch) and skips onBeforeCompile when the program cache already
@@ -535,16 +551,37 @@ export function usePartAnalysisMaterial(
     // state.
     if (typeof material.dispose === 'function') material.dispose()
     material.needsUpdate = true
+    installedRef.current = { material, patch: nextPatch }
     invalidate()
-    return () => {
-      // The material is about to unmount; leave it in a state a recycled
-      // instance would not paint with a stale program.
-      material.onBeforeCompile = NO_PATCH as THREE.Material['onBeforeCompile']
-      material.customProgramCacheKey = NO_KEY
-    }
-  }, [materialRef, patch, invalidate])
+  }, [invalidate])
 
-  return patch
+  const attachMaterial = useCallback((material: THREE.Material | null) => {
+    const previous = materialRef.current
+    if (previous === material) return
+    if (previous) restore(previous)
+    materialRef.current = material
+    installedRef.current = null
+    if (material) install(material, patchRef.current)
+  }, [install, restore])
+
+  useEffect(() => {
+    const material = materialRef.current
+    if (!material) return
+    if (installedRef.current?.material === material && installedRef.current.patch === patch) return
+    install(material, patch)
+  }, [patch, install])
+
+  useEffect(() => () => {
+    if (materialRef.current) restore(materialRef.current)
+    installedRef.current = null
+  }, [restore])
+
+  return { attachMaterial, patch }
+}
+
+export interface PartAnalysisMaterialAttachment {
+  attachMaterial: (material: THREE.Material | null) => void
+  patch: PartAnalysisPatch | null
 }
 
 /** The material name the components show: one place for the testable tag. */

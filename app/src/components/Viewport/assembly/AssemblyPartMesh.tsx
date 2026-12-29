@@ -8,7 +8,7 @@
 // curves rather than pulled off the tessellation, so a hole's rim stays a circle
 // at any zoom while its face is still a facetted mesh.
 
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import type { PartRenderItem } from '@/components/Viewport/partUtils'
@@ -98,7 +98,7 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
   const zebra = useViewOptionsStore(s => s.zebra)
   const zebraStripes = useViewOptionsStore(s => s.zebra_stripes)
   const analysisMode = !showFaces ? 'none' : curvature ? 'curvature' : zebra ? 'zebra' : 'none'
-  const materialRef = useRef<THREE.MeshPhysicalMaterial>(null)
+  const materialRef = useRef<THREE.MeshPhysicalMaterial | null>(null)
   const sectionActive = useSectionActive()
   // The part's own look (its part document, or its STEP file's colour), read by
   // the same rule the part editor uses: a selection takes over the colour and
@@ -107,7 +107,7 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
   const translucent = isTranslucent(surface)
   const faceColor = surface.color
   const invalidate = useThree(s => s.invalidate)
-  usePartAnalysisMaterial(materialRef, {
+  const { attachMaterial } = usePartAnalysisMaterial({
     mode: analysisMode,
     mixVertexColor: false,
     baseColor: faceColor,
@@ -119,6 +119,12 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
     mmPerUnit: 1,
     transparent: translucent,
   }, invalidate)
+  // One callback feeds both: the analysis install follows every attached
+  // instance, and the recompile below needs the current one.
+  const setMaterial = useCallback((material: THREE.MeshPhysicalMaterial | null) => {
+    materialRef.current = material
+    attachMaterial(material)
+  }, [attachMaterial])
 
   // three compiles "this material is opaque" into the program and does not look
   // again when only `transparent` changes. The part editor gets its recompile
@@ -151,7 +157,7 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
           }}
         >
           <meshPhysicalMaterial
-            ref={materialRef}
+            ref={setMaterial}
             {...assemblyPartMaterialProps(surface)}
             name={analysisMaterialName(analysisMode)}
             // The raycaster obeys the material side too. With a section on, the
@@ -181,6 +187,7 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
           color={faceColor}
           enabled
           band={capBand}
+          invalidate={invalidate}
         />
       )}
     </>
