@@ -451,7 +451,11 @@ describe('Viewport hidden selected planes', () => {
       visibleFeatures: new Set(),
       parts: {},
     })
-    useEditorState.setState({ normalSelection: new Set(), editingFeatureId: null })
+    useEditorState.setState({
+      normalSelection: new Set(),
+      hoveredSelectionId: null,
+      editingFeatureId: null,
+    })
   })
 
   it('draws only a hidden Front while selected, and removes it when cleared', () => {
@@ -462,6 +466,12 @@ describe('Viewport hidden selected planes', () => {
     expect(drawnPlanes(container)).toEqual(['Front'])
 
     act(() => { useEditorState.setState({ normalSelection: new Set() }) })
+    expect(drawnPlanes(container)).toEqual([])
+  })
+
+  it('does not draw a hidden plane for hover alone', () => {
+    const { container } = render(<Viewport />)
+    act(() => { useEditorState.setState({ hoveredSelectionId: '@builtin_plane_front' }) })
     expect(drawnPlanes(container)).toEqual([])
   })
 

@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent } from '@testing-library/react'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
+import { hiddenSelectedBuiltinPlanes } from '@/utils/featureVisibility'
 import { makeCallbacks, renderSidebar, resetStores, featureRow } from './sidebarTestHarness'
 
 beforeEach(() => {
@@ -45,5 +46,31 @@ describe('FeatureTree hidden selected plane', () => {
 
     fireEvent.click(featureRow('Front').querySelector('.feature-visibility-btn')!)
     expect(callbacks.onToggleVisibility).toHaveBeenCalledWith('Front')
+  })
+
+  it('hovering a hidden plane row does not select or show it', () => {
+    usePartEditorStore.setState({
+      features: [
+        { id: 'Origin', kind: 'origin' },
+        { id: 'Top', kind: 'plane' },
+        { id: 'Front', kind: 'plane', visible: false },
+        { id: 'Right', kind: 'plane' },
+      ],
+      visibleFeatures: new Set(['Origin', 'Top', 'Right']),
+    })
+    renderSidebar()
+
+    const row = featureRow('Front')
+    fireEvent.pointerEnter(row, { pointerType: 'mouse' })
+    fireEvent.mouseEnter(row)
+
+    expect(row.classList.contains('invisible')).toBe(true)
+    expect(row.classList.contains('selected')).toBe(false)
+    const { features, visibleFeatures } = usePartEditorStore.getState()
+    const { normalSelection, hoveredSelectionId } = useEditorState.getState()
+    expect(normalSelection.size).toBe(0)
+    expect(hoveredSelectionId).toBeNull()
+    expect(visibleFeatures.has('Front')).toBe(false)
+    expect(hiddenSelectedBuiltinPlanes(features ?? [], normalSelection).size).toBe(0)
   })
 })
