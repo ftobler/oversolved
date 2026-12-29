@@ -133,6 +133,7 @@ describe('the sketch toolbar names the action, not the verdict', () => {
           viewportRef={{ current: null }}
           handleRightClick={vi.fn()}
           onToggleFlatView={vi.fn()}
+          handleOpenDerivePicker={vi.fn()}
           canAddSheetEnd={false}
           canToggleFlatView={false}
           sheetGate={LOCK}

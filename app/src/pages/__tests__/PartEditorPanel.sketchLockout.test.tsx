@@ -66,6 +66,7 @@ function renderPanel(mode: PartToolbarMode) {
         viewportRef={{ current: null }}
         handleRightClick={vi.fn()}
         onToggleFlatView={vi.fn()}
+        handleOpenDerivePicker={vi.fn()}
         canAddSheetEnd={false}
         canToggleFlatView={false}
         sheetGate={true}
@@ -112,6 +113,8 @@ describe('the sketch toolbar without an open sketch', () => {
   it('leaves the shared modes and the viewport action available', () => {
     renderPanel('sketch')
     expect(screen.getByTitle('Drag (G)')).toBeEnabled()
+    // Derive Part belongs to the Feature tab, not the sketch band.
+    expect(screen.queryByTitle('Derive Part')).toBeNull()
     // The viewport reset lives on the cube's Home corner now; the button must
     // not come back to the sketch toolbar.
     expect(screen.queryByTitle('Reset Viewport')).toBeNull()
