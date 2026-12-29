@@ -16,6 +16,7 @@ pub mod forms;
 pub mod pair;
 pub mod roles;
 pub mod sides;
+mod spline;
 pub mod unroll;
 pub mod walk;
 pub mod web;

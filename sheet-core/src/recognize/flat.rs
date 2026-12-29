@@ -412,7 +412,8 @@ fn classify_2d(points: &[P2], edge: u32) -> FlatCurve {
     let last = points[points.len() - 1];
     let span = [last[0] - first[0], last[1] - first[1]];
     let len = (span[0] * span[0] + span[1] * span[1]).sqrt();
-    let tol = 1e-6 * (1.0 + len);
+    // Never looser than the sampling, or a long shallow edge loses its bow.
+    let tol = (1e-6 * (1.0 + len)).min(1e-5);
     let closed = points.len() > 3 && len <= tol;
     let mut max_dev: f64 = 0.0;
     if len > 0.0 {
@@ -441,7 +442,7 @@ fn classify_2d(points: &[P2], edge: u32) -> FlatCurve {
                 (((p[0] - centre[0]).powi(2) + (p[1] - centre[1]).powi(2)).sqrt() - radius).abs()
             })
             .fold(0.0, f64::max);
-        if residual <= tol.max(1e-6) {
+        if residual <= tol {
             let a0 = (first[1] - centre[1]).atan2(first[0] - centre[0]);
             let a1 = (last[1] - centre[1]).atan2(last[0] - centre[0]);
             let signed = signed_area(points);
@@ -478,13 +479,14 @@ fn classify_2d(points: &[P2], edge: u32) -> FlatCurve {
             };
         }
     }
-    match geom_core::fit_spline::FitSpline::new(points, None, None) {
-        Ok(spline) => FlatCurve::Spline {
-            poles: spline.poles(),
-            knots: spline.knots().to_vec(),
+    match super::spline::fit_chain(points) {
+        Some((poles, knots)) => FlatCurve::Spline {
+            poles,
+            knots,
             source_edge: Some(edge),
         },
-        Err(_) => FlatCurve::Line {
+        // All the points are one, so the line has no length.
+        None => FlatCurve::Line {
             a: first,
             b: last,
             source_edge: Some(edge),
@@ -550,8 +552,8 @@ fn fit_circle(points: &[P2]) -> Option<(P2, f64)> {
     Some(([cx, cy], r))
 }
 
-/// The points that bound a curve's box: its ends, every point where an arc runs
-/// level or upright, and a spline's fit points.
+/// The points that bound a curve's box: its ends and every point where an arc
+/// or a spline runs level or upright.
 fn extent_points(curve: &FlatCurve) -> Vec<P2> {
     match curve {
         FlatCurve::Line { a, b, .. } => vec![*a, *b],
@@ -578,8 +580,33 @@ fn extent_points(curve: &FlatCurve) -> Vec<P2> {
             }
             out
         }
-        FlatCurve::Spline { poles, .. } => fit_points(poles),
+        FlatCurve::Spline { poles, .. } => {
+            let mut out = Vec::new();
+            for piece in spline_pieces(poles) {
+                out.extend([piece[0], piece[3]]);
+                for t in turning_points(&piece) {
+                    out.push(bezier_at(&piece, t));
+                }
+            }
+            out
+        }
     }
+}
+
+/// Where a Bezier piece runs level or upright: the roots of its derivative in
+/// each direction, inside the piece.
+fn turning_points(piece: &[P2; 4]) -> Vec<f64> {
+    let mut out = Vec::new();
+    for i in [0, 1] {
+        let d = [0, 1, 2].map(|k| piece[k + 1][i] - piece[k][i]);
+        // The derivative is a t^2 + 2 b t + c, up to a factor.
+        let (a, b, c) = (d[0] - 2.0 * d[1] + d[2], d[1] - d[0], d[0]);
+        let root = (b * b - a * c).max(0.0).sqrt();
+        // This form of the solution holds for a vanishing `a` as well.
+        let q = -(b + root.copysign(b));
+        out.extend([q / a, c / q].into_iter().filter(|t| *t > 0.0 && *t < 1.0));
+    }
+    out
 }
 
 /// The polygon point list of a flat loop, sampled for area and clearance.
@@ -604,7 +631,9 @@ pub fn loop_points(lp: &[FlatCurve]) -> Vec<P2> {
                 }
             }
             FlatCurve::Spline { poles, .. } => {
-                out.extend(fit_points(poles));
+                // The next curve brings the end point.
+                let points = spline_points(poles);
+                out.extend(&points[..points.len().saturating_sub(1)]);
             }
         }
     }
@@ -621,7 +650,8 @@ fn signed_area(points: &[P2]) -> f64 {
     sum / 2.0
 }
 
-/// The exact area: a line contributes its chord, an arc the circular segment.
+/// The exact area: a line contributes its chord, an arc the circular
+/// segment, a spline the integral along its pieces.
 pub fn loop_area(lp: &[FlatCurve]) -> f64 {
     let mut sum = 0.0;
     for c in lp {
@@ -647,14 +677,17 @@ pub fn loop_area(lp: &[FlatCurve]) -> f64 {
                 sum += p0[0] * p1[1] - p1[0] * p0[1];
                 sum += radius * radius * (span - span.sin());
             }
-            FlatCurve::Spline { .. } => {
-                // Sum the open polyline terms; the chain's next curve supplies
-                // the boundary chord, exactly as the line and arc terms do.
-                let pts = loop_points(std::slice::from_ref(c));
-                for i in 0..pts.len().saturating_sub(1) {
-                    let a = pts[i];
-                    let b = pts[i + 1];
-                    sum += a[0] * b[1] - b[0] * a[1];
+            FlatCurve::Spline { poles, .. } => {
+                for p in spline_pieces(poles) {
+                    let c = |i: usize, j: usize| p[i][0] * p[j][1] - p[j][0] * p[i][1];
+                    // The integral of x dy - y dx along a cubic Bezier piece.
+                    sum += (6.0 * c(0, 1)
+                        + 3.0 * c(0, 2)
+                        + c(0, 3)
+                        + 3.0 * c(1, 2)
+                        + 3.0 * c(1, 3)
+                        + 6.0 * c(2, 3))
+                        / 10.0;
                 }
             }
         }

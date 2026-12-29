@@ -534,7 +534,7 @@ export interface SketchData {
   // chain); it is not a failure and the tree shows no mark for it.
   solver_note?: string
   // A sheet recognition note (a named workaround inside a valid sheet). The
-  // tree marks it yellow; `solver_note` carries the same text to the drive.
+  // tree marks it yellow; `solver_note` carries the same note to the drive.
   sheet_note?: string
   mesh_warning?: string
   // Per-pick verdicts of a partial result, marked on the pick chips.
@@ -984,7 +984,7 @@ export interface SketchData {
   // chain); it is not a failure and the tree shows no mark for it.
   solver_note?: string
   // A sheet recognition note (a named workaround inside a valid sheet). The
-  // tree marks it yellow; `solver_note` carries the same text to the drive.
+  // tree marks it yellow; `solver_note` carries the same note to the drive.
   sheet_note?: string
   mesh_warning?: string
   // Per-pick verdicts of a partial result, marked on the pick chips.

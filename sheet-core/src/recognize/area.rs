@@ -7,8 +7,13 @@ use super::{Classified, Recognition};
 use crate::model::*;
 use crate::refusal::*;
 
-/// Slack on the area itself, for the face integral of a freeform-trimmed face.
-const AREA_SLACK: f64 = 1e-5;
+/// Rounding of the face integral. It is exact on lines and circles, so nothing
+/// more may grow with the sheet, or a large one would hide a wrong small arc.
+const ROUNDING: f64 = 1e-9;
+/// The face integral's error at a freeform edge, as a part of the area between
+/// the edge and its chord. Measured: at most 3e-3 on a plane, 2e-5 on a bend. An
+/// edge drawn the wrong way is off by all of that area and is still caught.
+const FREEFORM_EDGE_ERROR: f64 = 5e-3;
 
 /// Refuse a flat whose area is not the developed area of its A faces.
 pub fn check_area(rec: &Recognition<'_>, c: &Classified, flat: &FlatPattern) -> SheetResult<()> {
@@ -28,15 +33,34 @@ pub fn check_area(rec: &Recognition<'_>, c: &Classified, flat: &FlatPattern) -> 
     } else {
         rec.tol.linear
     };
-    let length: f64 = std::iter::once(&flat.outer)
-        .chain(&flat.holes)
-        .flatten()
-        .map(FlatCurve::length)
-        .sum();
-    if (drawn - faces).abs() <= 2.0 * band * length + AREA_SLACK * faces {
+    let outline = || std::iter::once(&flat.outer).chain(&flat.holes).flatten();
+    let length: f64 = outline().map(FlatCurve::length).sum();
+    let freeform: f64 = outline().map(under_freeform).sum();
+    let slack = 2.0 * band * length + ROUNDING * faces + FREEFORM_EDGE_ERROR * freeform;
+    if (drawn - faces).abs() <= slack {
         return Ok(());
     }
     Err(SheetRefusal::new(RefusalCode::FlatAreaMismatch).with_numbers(drawn, faces))
+}
+
+/// The area a freeform edge spans: its length times how far it leaves its chord.
+/// Nothing for a line or an arc.
+fn under_freeform(curve: &FlatCurve) -> f64 {
+    let FlatCurve::Spline { poles, .. } = curve else {
+        return 0.0;
+    };
+    let (a, b) = (curve.start(), curve.end());
+    let chord = [b[0] - a[0], b[1] - a[1]];
+    let long = chord[0].hypot(chord[1]);
+    let away = |p: &P2| {
+        let d = [p[0] - a[0], p[1] - a[1]];
+        if long > 0.0 {
+            (chord[0] * d[1] - chord[1] * d[0]).abs() / long
+        } else {
+            d[0].hypot(d[1])
+        }
+    };
+    curve.length() * spline_points(poles).iter().map(away).fold(0.0, f64::max)
 }
 
 /// Every panel's A faces as they are, every bend's scaled from the A radius to

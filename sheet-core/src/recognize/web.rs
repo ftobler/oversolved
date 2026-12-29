@@ -2,7 +2,7 @@
 //! smallest distance through material is the minimum web. Lines and arcs use
 //! closed forms; only a fitted spline is sampled.
 
-use crate::model::{arc_turn, fit_points, FlatCurve, FlatLoop, FlatPattern, P2};
+use crate::model::{arc_turn, spline_points, FlatCurve, FlatLoop, FlatPattern, P2};
 use crate::refusal::*;
 use std::f64::consts::TAU;
 
@@ -191,7 +191,7 @@ fn polyline(c: &FlatCurve, n: usize) -> Vec<P2> {
                 .map(|i| arc.at(arc.start + arc.turn * i as f64 / n as f64))
                 .collect()
         }
-        FlatCurve::Spline { poles, .. } => fit_points(poles),
+        FlatCurve::Spline { poles, .. } => spline_points(poles),
     }
 }
 

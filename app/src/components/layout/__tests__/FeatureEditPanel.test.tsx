@@ -426,7 +426,7 @@ describe('FeatureEditPanel', () => {
           sm1: {
             status: 'partial',
             body_id: 'body_ex1',
-            exception: 'a web is thinner than the sheet (edge 1, edge 2)',
+            exception: 'a web of 1 is thinner than the sheet, between a hole of diameter 6 and the outer edge',
           },
         },
         sheets: { body_ex1: sheetResult() },
@@ -436,7 +436,7 @@ describe('FeatureEditPanel', () => {
     const status = document.querySelector('.feature-status-panel') as HTMLElement
     expect(status).not.toBeNull()
     const message = status.querySelector('.status-message')!
-    expect(message.textContent).toBe('a web is thinner than the sheet (edge 1, edge 2)')
+    expect(message.textContent).toBe('a web of 1 is thinner than the sheet, between a hole of diameter 6 and the outer edge')
     // The sheet's model facts live in the sheet card, never in the warning.
     expect(status.textContent).not.toContain('Panels')
     expect(status.textContent).not.toContain('Sheet')

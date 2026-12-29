@@ -437,7 +437,7 @@ impl FlatCurve {
         }
     }
 
-    /// The curve's length; a spline is measured along its fit points.
+    /// The curve's length; a spline is measured along its polyline.
     pub fn length(&self) -> f64 {
         match self {
             FlatCurve::Line { a, b, .. } => (b[0] - a[0]).hypot(b[1] - a[1]),
@@ -448,7 +448,7 @@ impl FlatCurve {
                 ccw,
                 ..
             } => radius.abs() * arc_turn(*start_angle, *end_angle, *ccw).abs(),
-            FlatCurve::Spline { poles, .. } => fit_points(poles)
+            FlatCurve::Spline { poles, .. } => spline_points(poles)
                 .windows(2)
                 .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
                 .sum(),
@@ -479,10 +479,13 @@ impl FlatCurve {
             },
             FlatCurve::Spline {
                 mut poles,
-                knots,
+                mut knots,
                 source_edge,
             } => {
                 poles.reverse();
+                let ends = knots.first().zip(knots.last()).map_or(0.0, |(a, b)| a + b);
+                knots.reverse();
+                knots.iter_mut().for_each(|k| *k = ends - *k);
                 FlatCurve::Spline {
                     poles,
                     knots,
@@ -505,9 +508,46 @@ pub fn arc_turn(start_angle: f64, end_angle: f64, ccw: bool) -> f64 {
     }
 }
 
-/// The points a flat spline was fitted through: every third pole of its chain.
-pub fn fit_points(poles: &[P2]) -> Vec<P2> {
-    poles.iter().step_by(3).copied().collect()
+/// How far a sampled spline may run from the curve between two points.
+const SPLINE_CHORD_TOL: f64 = 1e-4;
+
+/// A point of a cubic Bezier piece.
+pub fn bezier_at(piece: &[P2; 4], t: f64) -> P2 {
+    let s = 1.0 - t;
+    let w = [s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t];
+    [0, 1].map(|i| (0..4).map(|k| w[k] * piece[k][i]).sum())
+}
+
+/// The Bezier pieces of a flat spline's pole chain.
+pub fn spline_pieces(poles: &[P2]) -> impl Iterator<Item = [P2; 4]> + '_ {
+    (0..poles.len().saturating_sub(3))
+        .step_by(3)
+        .map(|i| [poles[i], poles[i + 1], poles[i + 2], poles[i + 3]])
+}
+
+/// A flat spline as a polyline: its fit points, and more between them where the
+/// curve leaves the straight line.
+pub fn spline_points(poles: &[P2]) -> Vec<P2> {
+    let mut out: Vec<P2> = poles.first().copied().into_iter().collect();
+    for piece in spline_pieces(poles) {
+        // The second differences bound how far the piece leaves its chords.
+        let bend = [0, 1]
+            .map(|k| {
+                let d = |i: usize| piece[k][i] - 2.0 * piece[k + 1][i] + piece[k + 2][i];
+                d(0).hypot(d(1))
+            })
+            .into_iter()
+            .fold(0.0, f64::max);
+        let steps = (0.75 * bend / SPLINE_CHORD_TOL)
+            .sqrt()
+            .ceil()
+            .clamp(1.0, 64.0) as usize;
+        for i in 1..steps {
+            out.push(bezier_at(&piece, i as f64 / steps as f64));
+        }
+        out.push(piece[3]);
+    }
+    out
 }
 
 /// A closed flat loop: the curves in order, head to tail.

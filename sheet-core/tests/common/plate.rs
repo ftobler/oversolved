@@ -16,23 +16,28 @@ fn plane(origin: [f64; 3], normal: [f64; 3]) -> Surface {
 
 /// A 100 x 60 x 2 plate, its top skin the fixed face.
 pub fn plate_facts() -> SheetFacts {
+    plate_of(100.0, 60.0, 2.0)
+}
+
+/// A plate `w` x `h` x `t`.
+pub fn plate_of(w: f64, h: f64, t: f64) -> SheetFacts {
     let edge = |a, b| EdgeFacts {
         curve: line(a, b),
         faces: Vec::new(),
     };
     let mut edges = vec![
-        edge([0.0, 0.0, 2.0], [100.0, 0.0, 2.0]),
-        edge([100.0, 0.0, 2.0], [100.0, 60.0, 2.0]),
-        edge([100.0, 60.0, 2.0], [0.0, 60.0, 2.0]),
-        edge([0.0, 60.0, 2.0], [0.0, 0.0, 2.0]),
-        edge([0.0, 0.0, 0.0], [100.0, 0.0, 0.0]),
-        edge([100.0, 0.0, 0.0], [100.0, 60.0, 0.0]),
-        edge([100.0, 60.0, 0.0], [0.0, 60.0, 0.0]),
-        edge([0.0, 60.0, 0.0], [0.0, 0.0, 0.0]),
-        edge([0.0, 0.0, 0.0], [0.0, 0.0, 2.0]),
-        edge([100.0, 0.0, 0.0], [100.0, 0.0, 2.0]),
-        edge([100.0, 60.0, 0.0], [100.0, 60.0, 2.0]),
-        edge([0.0, 60.0, 0.0], [0.0, 60.0, 2.0]),
+        edge([0.0, 0.0, t], [w, 0.0, t]),
+        edge([w, 0.0, t], [w, h, t]),
+        edge([w, h, t], [0.0, h, t]),
+        edge([0.0, h, t], [0.0, 0.0, t]),
+        edge([0.0, 0.0, 0.0], [w, 0.0, 0.0]),
+        edge([w, 0.0, 0.0], [w, h, 0.0]),
+        edge([w, h, 0.0], [0.0, h, 0.0]),
+        edge([0.0, h, 0.0], [0.0, 0.0, 0.0]),
+        edge([0.0, 0.0, 0.0], [0.0, 0.0, t]),
+        edge([w, 0.0, 0.0], [w, 0.0, t]),
+        edge([w, h, 0.0], [w, h, t]),
+        edge([0.0, h, 0.0], [0.0, h, t]),
     ];
     let face_edges = [
         [0u32, 1, 2, 3],
@@ -64,21 +69,21 @@ pub fn plate_facts() -> SheetFacts {
     SheetFacts {
         faces: vec![
             face(
-                plane([0.0, 0.0, 2.0], [0.0, 0.0, 1.0]),
+                plane([0.0, 0.0, t], [0.0, 0.0, 1.0]),
                 1.0,
-                6000.0,
+                w * h,
                 &[0, 1, 2, 3],
             ),
             face(
                 plane([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
                 1.0,
-                6000.0,
+                w * h,
                 &[4, 5, 6, 7],
             ),
-            face(plane([0.0, 0.0, 0.0], [0.0, -1.0, 0.0]), 1.0, 200.0, &[]),
-            face(plane([100.0, 0.0, 0.0], [1.0, 0.0, 0.0]), 1.0, 120.0, &[]),
-            face(plane([100.0, 60.0, 0.0], [0.0, 1.0, 0.0]), 1.0, 200.0, &[]),
-            face(plane([0.0, 60.0, 0.0], [-1.0, 0.0, 0.0]), 1.0, 120.0, &[]),
+            face(plane([0.0, 0.0, 0.0], [0.0, -1.0, 0.0]), 1.0, w * t, &[]),
+            face(plane([w, 0.0, 0.0], [1.0, 0.0, 0.0]), 1.0, h * t, &[]),
+            face(plane([w, h, 0.0], [0.0, 1.0, 0.0]), 1.0, w * t, &[]),
+            face(plane([0.0, h, 0.0], [-1.0, 0.0, 0.0]), 1.0, h * t, &[]),
         ],
         edges,
         uuids: (0..6).map(|i| Some(format!("u_f{i}"))).collect(),
@@ -96,8 +101,10 @@ pub fn plate_facts() -> SheetFacts {
 
 /// Drill a through hole: a rim on either skin and the wall between them.
 pub fn with_hole(facts: &mut SheetFacts, x: f64, y: f64, r: f64) {
+    // The first thickness edge runs from the bottom skin to the top one.
+    let t = facts.edges[8].curve.end()[2];
     let wall = facts.faces.len() as u32;
-    for (skin, z) in [(0u32, 2.0), (1, 0.0)] {
+    for (skin, z) in [(0u32, t), (1, 0.0)] {
         let edge = facts.edges.len() as u32;
         facts.edges.push(EdgeFacts {
             curve: Curve::Circle {
@@ -126,7 +133,7 @@ pub fn with_hole(facts: &mut SheetFacts, x: f64, y: f64, r: f64) {
             fitted: false,
         },
         outward_sign: -1.0,
-        area: 2.0 * std::f64::consts::TAU * r,
+        area: t * std::f64::consts::TAU * r,
         loops: Vec::new(),
     });
     facts.uuids.push(Some(format!("u_f{wall}")));

@@ -9,7 +9,7 @@ use std::f64::consts::PI;
 
 #[path = "common/plate.rs"]
 mod plate;
-use plate::{plate_facts, with_hole};
+use plate::{plate_facts, plate_of, with_hole};
 
 /// A closed outline through `points`. A point with a bulge starts a half circle
 /// to the next one: 1 turns counter-clockwise, -1 clockwise, 0 is a line.
@@ -244,4 +244,21 @@ fn a_flat_that_is_not_as_large_as_its_faces_is_refused() {
     assert_eq!(refusal.code, RefusalCode::FlatAreaMismatch);
     assert!((refusal.measured.unwrap() - 6000.0).abs() < 1e-6);
     assert!((refusal.expected.unwrap() - 5990.0).abs() < 1e-6);
+}
+
+/// A wrong arc is as wrong on a large sheet as on a small one: the check may
+/// not get looser with the size of the sheet.
+#[test]
+fn a_large_sheet_does_not_hide_a_small_wrong_arc() {
+    let mut facts = plate_of(2000.0, 1000.0, 1.0);
+    for i in 0..20 {
+        with_hole(&mut facts, 60.0 + 90.0 * f64::from(i), 500.0, 2.5);
+    }
+    let (out, _) = sheet_core::recognize(&facts).expect("the large plate is right");
+    let want = 2e6 - 20.0 * PI * 6.25;
+    assert!((out.flat.area - want).abs() < 1e-5);
+    // The end of a slot of radius 1, in instead of out.
+    facts.faces[0].area += PI;
+    let refusal = sheet_core::recognize(&facts).expect_err("the areas differ");
+    assert_eq!(refusal.code, RefusalCode::FlatAreaMismatch);
 }
