@@ -36,8 +36,8 @@ function centreMarkAnchor(result: DrawingAnchorResult): Anchor | null {
   if (result.centre_mark !== undefined) return result.centre_mark
   // A fake or older engine answer without the classified anchor still names a
   // circle or an arc by its shape; an outline axis cannot be known without the
-  // helper, and a thread's anchor names its bore's face, which is no circle.
-  if (typeof result.anchor.role === 'object' && 'thread' in result.anchor.role) return null
+  // helper, and the anchor of a thread or a cut round names a face, which is no circle.
+  if (typeof result.anchor.role === 'object') return null
   if (result.shape === 'circle' || result.shape === 'arc') return { ...result.anchor, role: 'center' }
   return null
 }
@@ -74,7 +74,9 @@ export function useCentreMarkTool(options: CentreMarkToolOptions): CentreMarkToo
       setAnchorHover(null)
       return
     }
-    setAnchorHover({ pick, result })
+    // A cut edge that answers for this line has a point of its own, but the mark
+    // goes on the line itself.
+    setAnchorHover({ pick, result: result.pick === undefined ? result : { ...result, point: undefined } })
   }, [session])
 
   const onAnchorPick = useCallback((pick: string | null, at: [number, number], options?: DrawingSnapOptions) => {

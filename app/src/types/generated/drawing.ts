@@ -334,11 +334,41 @@ export type Extreme = "x_min" | "x_max" | "y_min" | "y_max";
 export type ThreadPart = "major" | "major_b" | "end";
 
 /**
+ * A point of a cut curve, by how the curve lies on the view and not by the way
+ * it was made. A curve that a local cut or an end of the section stops short has
+ * no point there, and no middle.
+ */
+export type CutPoint = "start" | "end" | "mid" | "center";
+
+/**
+ * Which cut curve of a face a section edge anchor means, and which point of it.
+ */
+export type SectionEdgeRole = { 
+/**
+ * The side of the view a curve lies outermost on. A face cut into several
+ * curves is ambiguous until this names one.
+ */
+extreme?: Extreme, 
+/**
+ * Which of the face's curves, counted from the side `extreme` names, 0 for
+ * the outermost. Curves level on that side are counted from the left
+ * (`y_min`), right (`y_max`), bottom (`x_min`) or top (`x_max`). Only for a
+ * curve that `extreme` alone does not name; needs `extreme`.
+ */
+rank?: number, 
+/**
+ * One point of the curve instead of the whole of it, or `center` for a
+ * whole round measured from its centre. A round that `extreme` names without
+ * this is measured from its point on that side.
+ */
+at?: CutPoint, };
+
+/**
  * What part of a resolved element a dimension attaches to. The stored `ref`
  * is the opaque minted query, never parsed here (architecture R5); the role
  * says which point of that element the dimension names.
  */
-export type AnchorRole = "whole" | "start" | "end" | "mid" | "center" | "vertex" | { "outline": { extreme: Extreme, } } | "axis" | { "section_edge": { extreme?: Extreme, } } | { "thread": { part: ThreadPart, } };
+export type AnchorRole = "whole" | "start" | "end" | "mid" | "center" | "vertex" | { "outline": { extreme: Extreme, } } | "axis" | { "section_edge": SectionEdgeRole } | { "thread": { part: ThreadPart, } };
 
 /**
  * One end of a dimension. `instance` names an assembly instance and stays

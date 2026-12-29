@@ -80,6 +80,31 @@ function countersinkSpec(): { features: Array<Record<string, unknown>> } {
   ]}
 }
 
+/** A round pin on the front plane, its two end rims the only circular edges. */
+function pinSpec(radius: number, length: number): { features: Array<Record<string, unknown>> } {
+  return {
+    features: [
+      {
+        id: 'sk1', kind: 'sketch', label: 'Pin section', plane: '@builtin_plane_front',
+        entities: [{ id: 'c1', kind: 'circle' }],
+        initial: { c1: [0, 0, radius] },
+        constraints: [
+          { id: 'co1', kind: 'coincident', a: '$sk1c1center', b: '@builtin_origin' },
+          { id: 'd1', kind: 'diameter', target: '$sk1c1', value: 2 * radius },
+        ],
+      },
+      { id: 'ex1', kind: 'extrude', sketch: '$sk1', distance: length, direction: 'normal', operation: 'new' },
+    ],
+  }
+}
+
+/** The two circular end rims of the pin built from `pinSpec`. */
+function pinRims(h: SharedHarness, radius: number, length: number): string[] {
+  const spec = pinSpec(radius, length)
+  const eq = (h.part(h.run(spec), 'body_ex1').edge_queries as string[]) ?? []
+  return eq.filter((q) => q.includes('@sk1/c1') && q.endsWith(':edge'))
+}
+
 function assertMeshValid(mesh: Record<string, unknown>): void {
   const verts = mesh.vertices as number[][] | undefined
   const faces = mesh.faces as number[][] | undefined
@@ -556,6 +581,80 @@ describe.skipIf(!oc || !solveBytes)('fillet chamfer build-level (real OCC + Rust
     expect(part).toBeDefined()
     expect(part.brep_diff).not.toBeNull()
     expect((part.brep_diff as { new_edges: unknown[] }).new_edges.length).toBeGreaterThan(0)
+  })
+
+  it('a fillet on both ends of a short pin refuses the end it could not blend', () => {
+    // Two r3 blends need 6 mm of a 5 mm pin. OCC reports the pick ok as two
+    // overlapping solids that each blend one end; the extra solid must go and
+    // the bare edge must be refused so the user learns one pick did nothing.
+    const rims = pinRims(h, 3, 5)
+    expect(rims).toHaveLength(2)
+    const spec = pinSpec(3, 5)
+    spec.features.push({ id: 'fil', kind: 'fillet', edges: rims, radius: 3 })
+    const res = h.res(h.run(spec), 'fil')
+    expect(res.status).toBe('partial')
+    expect(res.body_ids).toEqual(['body_ex1'])
+    expect((res.unresolved_edges as string[] | undefined) ?? []).toEqual([])
+    expect(res.failed_edges as string[] | undefined).toHaveLength(1)
+    expect(rims).toContain((res.failed_edges as string[])[0])
+  })
+
+  it('a fillet on both ends of a 6 mm pin refuses one rim at the equator', () => {
+    // At length 6 the two r3 blends meet at the cylinder's equator, and OCC's
+    // fillet builder refuses one rim instead of building both; the refusal
+    // must surface, not silently leave one end plain.
+    const rims = pinRims(h, 3, 6)
+    expect(rims).toHaveLength(2)
+    const spec = pinSpec(3, 6)
+    spec.features.push({ id: 'fil', kind: 'fillet', edges: rims, radius: 3 })
+    const res = h.res(h.run(spec), 'fil')
+    expect(res.status).toBe('partial')
+    expect(res.body_ids).toEqual(['body_ex1'])
+    expect((res.unresolved_edges as string[] | undefined) ?? []).toEqual([])
+    expect(res.failed_edges as string[] | undefined).toHaveLength(1)
+    expect(rims).toContain((res.failed_edges as string[])[0])
+    expect(String(res.exception ?? '')).toContain('could not be built')
+  })
+
+  it('a fillet on both ends of a long pin blends both rims', () => {
+    // 10 mm leaves room for the two 3 mm setbacks.
+    const rims = pinRims(h, 3, 10)
+    expect(rims).toHaveLength(2)
+    const spec = pinSpec(3, 10)
+    spec.features.push({ id: 'fil', kind: 'fillet', edges: rims, radius: 3 })
+    const res = h.res(h.run(spec), 'fil')
+    expect(res.status).toBe('ok')
+    expect(res.body_ids).toEqual(['body_ex1'])
+    expect((res.failed_edges as string[] | undefined) ?? []).toEqual([])
+  })
+
+  it('a chamfer on both ends of a short pin refuses the end it could not chamfer', () => {
+    // The same overcommit through the chamfer builder: two 3 mm chamfers on a
+    // 5 mm pin cannot both exist, so one body and one refused rim remain.
+    const rims = pinRims(h, 3, 5)
+    expect(rims).toHaveLength(2)
+    const spec = pinSpec(3, 5)
+    spec.features.push({ id: 'ch', kind: 'chamfer', edges: rims, distance: 3 })
+    const res = h.res(h.run(spec), 'ch')
+    expect(res.status).toBe('partial')
+    expect(res.body_ids).toEqual(['body_ex1'])
+    expect((res.unresolved_edges as string[] | undefined) ?? []).toEqual([])
+    expect(res.failed_edges as string[] | undefined).toHaveLength(1)
+    expect(rims).toContain((res.failed_edges as string[])[0])
+  })
+
+  it('a chamfer on both ends of a long-enough pin chamfers both rims', () => {
+    // 6 mm is exactly the two 3 mm setbacks and 10 mm leaves room.
+    for (const length of [6, 10]) {
+      const rims = pinRims(h, 3, length)
+      expect(rims).toHaveLength(2)
+      const spec = pinSpec(3, length)
+      spec.features.push({ id: 'ch', kind: 'chamfer', edges: rims, distance: 3 })
+      const res = h.res(h.run(spec), 'ch')
+      expect(res.status).toBe('ok')
+      expect(res.body_ids).toEqual(['body_ex1'])
+      expect((res.failed_edges as string[] | undefined) ?? []).toEqual([])
+    }
   })
 
   it('a countersink cone face pick expands to its rim edges', () => {

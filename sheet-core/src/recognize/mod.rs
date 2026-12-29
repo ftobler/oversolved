@@ -3,10 +3,12 @@
 //! The algorithm follows the spine's eleven steps in this module's order. The
 //! submodules own one step each: `classify` pairs skins and groups elements,
 //! `walk` builds the tangent tree, `unroll` places every element in the flat,
-//! `flat` maps and chains the outline, `web` checks clearance, `forms` sets the
-//! closed forms aside, `roles` emits the role tables and `chain` is the exact
-//! topological loop builder.
+//! `flat` maps and chains the outline, `web` checks clearance, `area` checks the
+//! outline against the folded faces, `forms` sets the closed forms aside,
+//! `roles` emits the role tables and `chain` is the exact topological loop
+//! builder.
 
+pub mod area;
 pub mod chain;
 pub mod classify;
 pub mod flat;
@@ -14,6 +16,7 @@ pub mod forms;
 pub mod pair;
 pub mod roles;
 pub mod sides;
+mod spline;
 pub mod unroll;
 pub mod walk;
 pub mod web;
@@ -126,13 +129,11 @@ pub fn recognize(facts: &SheetFacts) -> SheetResult<(SheetOutcome, RoleTables)> 
     let sets = unroll::unroll(&rec, &mut classified, &mut tree)?;
     let flat = flat::build_flat(&rec, &mut classified, &sets, &tree)?;
     web::check_web(&rec, &flat)?;
+    area::check_area(&rec, &classified, &flat)?;
     let roles = roles::role_tables(&rec, &classified);
 
     let model = model_from(&rec, &classified, &tree, &sets, &flat);
     let mut notes = classified.notes.clone();
-    if flat.min_web < rec.thickness {
-        notes.push(SheetNote::new(NoteCode::MinWeb));
-    }
     if facts
         .faces
         .iter()

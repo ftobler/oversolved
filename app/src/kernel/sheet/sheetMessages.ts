@@ -2,12 +2,12 @@
  * The K6 messages. Rust emits a code plus the element indices and measured and
  * expected numbers; this module turns one into the sentence the user reads.
  *
- * Labels come from the body's user-facing face and edge label scheme, never a
- * UUID or an explorer index. A missing label falls back to "face N"/"edge N",
- * which is still a user-facing ordinal.
+ * Labels name the faces and edges, never by UUID. Without labels the text says
+ * "face N"/"edge N" with the canonical index, which the drive can look up but the
+ * app shows nowhere: a text for the app takes `plainLabels`, or `noteForApp`.
  */
 
-import type { NoteCode, RefusalCode, SheetNote, SheetRefusal } from './sheetTypes'
+import type { FlatCurve, FlatPattern, NoteCode, RefusalCode, SheetNote, SheetRefusal } from './sheetTypes'
 
 export interface SheetLabels {
   face(index: number): string
@@ -19,9 +19,17 @@ const defaultLabels: SheetLabels = {
   edge: (i) => `edge ${i}`,
 }
 
+/** Leaves every number out of the text. */
+export const plainLabels: SheetLabels = { face: () => '', edge: () => '' }
+
 function elements(faces: number[], edges: number[], labels: SheetLabels): string {
-  const parts = [...faces.map(labels.face), ...edges.map(labels.edge)]
+  const parts = [...faces.map(labels.face), ...edges.map(labels.edge)].filter((part) => part !== '')
   return parts.length === 0 ? '' : ` (${parts.join(', ')})`
+}
+
+function place(faces: number[], labels: SheetLabels): string {
+  const named = elements(faces, [], labels)
+  return named === '' ? '' : ` at${named}`
 }
 
 function numbers(refusal: SheetRefusal): string {
@@ -33,8 +41,8 @@ const REFUSAL_TEXT: Record<RefusalCode, (r: SheetRefusal, labels: SheetLabels) =
   thickness_mismatch: (r, l) =>
     `the sheet is not one thickness${elements(r.faces, [], l)}${numbers(r)}`,
   not_constant_thickness: (r, l) =>
-    `the material is not constant thickness at ${elements(r.faces, [], l).trim()}`,
-  radius_mismatch: (r, l) => `the bend radius disagrees at ${elements(r.faces, [], l).trim()}`,
+    `the material is not constant thickness${place(r.faces, l)}`,
+  radius_mismatch: (r, l) => `the bend radius disagrees${place(r.faces, l)}`,
   skin_edge_break: (r, l) =>
     `a fillet or chamfer changes the sheet's edge outline${elements(r.faces, r.edges, l)}; remove it or end the sheet`,
   non_normal_side: (r, l) =>
@@ -67,6 +75,8 @@ const REFUSAL_TEXT: Record<RefusalCode, (r: SheetRefusal, labels: SheetLabels) =
     `the sheet has a separate region${elements(r.faces, r.edges, l)}; join it or flatten it alone`,
   no_panel: (r, l) => `no flat panel was found at the fixed face${elements(r.faces, r.edges, l)}`,
   chain_break: (r, l) => `a flat loop did not close${elements(r.faces, r.edges, l)}`,
+  flat_area_mismatch: (r, l) =>
+    `the flat could not be drawn, its area is not that of the folded faces${elements(r.faces, r.edges, l)}${numbers(r)}`,
 }
 
 const NOTE_TEXT: Record<NoteCode, (n: SheetNote, labels: SheetLabels) => string> = {
@@ -80,7 +90,7 @@ const NOTE_TEXT: Record<NoteCode, (n: SheetNote, labels: SheetLabels) => string>
     `a closed form is marked, not cut out${elements(n.faces, n.edges, l)}`,
   unnamed_element: (n, l) =>
     `a panel or bend has no identity; its id changes on every rebuild${elements(n.faces, n.edges, l)}`,
-  min_web: (n, l) => `the minimum web is below the kerf or the thickness${elements(n.faces, n.edges, l)}`,
+  min_web: (n, l) => `a web is thinner than the sheet${elements(n.faces, n.edges, l)}`,
   pre_existing_gap: (n, l) => `a pre-existing gap was read as an open rip${elements(n.faces, n.edges, l)}`,
   hole_straddles_bend: (n, l) =>
     `a hole crosses a bend and a panel; its flat loop is piecewise${elements(n.faces, n.edges, l)}`,
@@ -92,4 +102,29 @@ export function refusalText(refusal: SheetRefusal, labels: SheetLabels = default
 
 export function noteText(note: SheetNote, labels: SheetLabels = defaultLabels): string {
   return NOTE_TEXT[note.code](note, labels)
+}
+
+/** What a note's edge bounds, in words the flat view and the DXF show. */
+function boundaryOf(uuid: string | null, flat: FlatPattern): { loop: number; one: string; two: string } {
+  const has = (loop: readonly FlatCurve[]): boolean => loop.some((curve) => curve.source_edge === uuid)
+  const loop = uuid === null ? -1 : flat.holes.findIndex(has)
+  if (loop < 0) return { loop, one: 'the outer edge', two: '' }
+  const [first, ...rest] = flat.holes[loop]
+  if (first.kind === 'arc' && rest.length === 0) {
+    const diameter = Number((2 * first.radius).toFixed(3))
+    return { loop, one: `a hole of diameter ${diameter}`, two: `two holes of diameter ${diameter}` }
+  }
+  return { loop, one: 'a cut-out', two: 'two cut-outs' }
+}
+
+/** A note as the app shows it: without an index, since no face or edge carries a
+ *  number the user could look for. A thin web says how wide it is and what lies
+ *  on its two sides. */
+export function noteForApp(note: SheetNote, flat: FlatPattern, edgeUuids: readonly (string | null)[]): string {
+  if (note.code !== 'min_web' || note.edges.length !== 2) return noteText(note, plainLabels)
+  const [a, b] = note.edges.map((edge) => boundaryOf(edgeUuids[edge] ?? null, flat))
+  const between = a.loop === b.loop
+    ? `two parts of ${a.one}`
+    : a.one === b.one ? a.two : `${a.one} and ${b.one}`
+  return `a web of ${Number(flat.min_web.toFixed(3))} is thinner than the sheet, between ${between}`
 }

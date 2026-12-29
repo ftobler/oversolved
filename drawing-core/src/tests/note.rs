@@ -356,7 +356,7 @@ fn a_face_leader_ends_on_the_cut_curve() {
         leader: NoteLeader {
             anchor: Some(Anchor {
                 r#ref: "wall".to_string(),
-                role: AnchorRole::SectionEdge { extreme: None },
+                role: AnchorRole::SectionEdge(Default::default()),
                 instance: None,
             }),
             at: [5.0, 0.0],
@@ -919,7 +919,7 @@ fn a_section_leader_lands_on_the_clicked_piece_of_a_cut_wall() {
     for y in [2.0, 6.0] {
         let click = case.sheet([3.0, y]);
         let (role, tip) = case.clicked(&pick, click);
-        assert_eq!(role, AnchorRole::SectionEdge { extreme: None });
+        assert_eq!(role, AnchorRole::SectionEdge(Default::default()));
         assert_near(tip, click);
     }
 }
