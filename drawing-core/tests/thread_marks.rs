@@ -125,7 +125,7 @@ fn a_front_view_looking_into_the_bore_draws_the_three_quarter_arc() {
 
 #[test]
 fn a_side_view_through_solid_material_draws_the_thread_as_hidden_lines() {
-    let doc = drawing(NamedView::Top, None);
+    let doc = drawing(NamedView::Top, Some(true));
     let deriver = derived(&doc, "threaded-plate-top");
     let s = scale(&deriver);
     let hidden: Vec<f64> = primitives(&deriver)
@@ -150,8 +150,8 @@ fn a_side_view_through_solid_material_draws_the_thread_as_hidden_lines() {
         "the thread end spans major to major: {hidden:?}"
     );
 
-    // Hidden lines off: the whole thread representation goes with them.
-    let off = drawing(NamedView::Top, Some(false));
+    // Hidden lines off by default: the whole thread representation goes with them.
+    let off = drawing(NamedView::Top, None);
     let deriver = derived(&off, "threaded-plate-top");
     assert!(primitives(&deriver)
         .iter()

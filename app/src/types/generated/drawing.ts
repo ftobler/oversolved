@@ -68,7 +68,11 @@ at: [number, number],
  * from `at` to the text's centre. Absent keeps the label above the view,
  * following its size.
  */
-label_offset?: [number, number], hidden_lines?: boolean, tangent_edges?: TangentEdges, algo?: HlrAlgo, bodies?: Array<string>, 
+label_offset?: [number, number], 
+/**
+ * Absent means false: hidden lines are off unless the view enables them.
+ */
+hidden_lines?: boolean, tangent_edges?: TangentEdges, algo?: HlrAlgo, bodies?: Array<string>, 
 /**
  * Assembly instance handle paths (`top/child/...`) this view narrows to.
  * Absent draws every visible instance, matching the assembly viewport.
@@ -105,7 +109,12 @@ offset?: number,
  * Diagonal sides only: centre position from the parent's centre, sheet
  * millimetres with +y up.
  */
-shift?: [number, number], hidden_lines?: boolean, tangent_edges?: TangentEdges, };
+shift?: [number, number], 
+/**
+ * Absent follows the base view's choice; a base view without a choice is
+ * off.
+ */
+hidden_lines?: boolean, tangent_edges?: TangentEdges, };
 
 /**
  * Which way a section line runs across its parent view. A vertical line is a
@@ -152,7 +161,7 @@ offset: number,
  */
 letter?: string, 
 /**
- * Absent means false: ISO practice draws a section without hidden lines.
+ * Absent means false: hidden lines are off in a section unless enabled.
  */
 hidden_lines?: boolean, 
 /**
