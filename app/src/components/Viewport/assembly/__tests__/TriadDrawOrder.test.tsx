@@ -119,9 +119,9 @@ function buildPiece(order: PieceOrder): Piece {
 }
 
 /** A body as the assembly draws it: solid, see-through or glass. */
-type BodyKind = 'opaque' | 'transparent' | 'glass'
+type PartKind = 'opaque' | 'transparent' | 'glass'
 
-function buildBodyMaterial(kind: BodyKind): THREE.Material {
+function buildPartMaterial(kind: PartKind): THREE.Material {
   const look = { opaque: {}, transparent: { transparency: 0.5 }, glass: { transmission: 1 } }[kind]
   return new THREE.MeshPhysicalMaterial(assemblyPartMaterialProps(partSurfaceLook(look)))
 }
@@ -131,10 +131,10 @@ function buildBodyMaterial(kind: BodyKind): THREE.Material {
  * material created either before or after the triad's. The latter is what a body
  * remount leaves behind when the triad was already on screen.
  */
-function drawOrder(orders: PieceOrder[], kind: BodyKind, partMaterialLast: boolean) {
-  const olderPartMaterial = partMaterialLast ? null : buildBodyMaterial(kind)
+function drawOrder(orders: PieceOrder[], kind: PartKind, partMaterialLast: boolean) {
+  const olderPartMaterial = partMaterialLast ? null : buildPartMaterial(kind)
   const pieces = orders.map(buildPiece)
-  const partMaterial = olderPartMaterial ?? buildBodyMaterial(kind)
+  const partMaterial = olderPartMaterial ?? buildPartMaterial(kind)
   const firstTriadId = Math.min(...pieces.map(p => materialId(p.material)))
   // Precondition: the tie-break follows the creation order this scenario means
   // to model, so the assertion below is about the sort, not about the clock.
@@ -167,7 +167,7 @@ describe.each(Object.entries(TRIAD_STATES))('triad draw order against the part: 
     ['opaque', false], ['opaque', true],
     ['transparent', false], ['transparent', true],
     ['glass', false], ['glass', true],
-  ] as [BodyKind, boolean][])('draws every piece after a %s part (part material newer: %s)', (kind, newer) => {
+  ] as [PartKind, boolean][])('draws every piece after a %s part (part material newer: %s)', (kind, newer) => {
     const { order, part, pieces } = drawOrder(orders, kind, newer)
     for (const piece of pieces) {
       expect(order.indexOf(piece.object)).toBeGreaterThan(order.indexOf(part))

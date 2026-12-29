@@ -195,9 +195,9 @@ describe('shader warm-up manifest', () => {
       expect(match, `no warm material for assembly variant ${variant.id}`).toHaveLength(1)
     }
     for (const stage of ['section', 'analysis'] as const) {
-      const bodies = materialsOf(buildWarmupSet('assembly', stage), m => m instanceof THREE.MeshStandardMaterial)
-      expect(bodies.length).toBeGreaterThan(0)
-      expect(bodies.every(m => m instanceof THREE.MeshPhysicalMaterial)).toBe(true)
+      const partMaterials = materialsOf(buildWarmupSet('assembly', stage), m => m instanceof THREE.MeshStandardMaterial)
+      expect(partMaterials.length).toBeGreaterThan(0)
+      expect(partMaterials.every(m => m instanceof THREE.MeshPhysicalMaterial)).toBe(true)
     }
   })
 

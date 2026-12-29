@@ -402,7 +402,7 @@ describe('toPartBundle', () => {
     expect(Object.keys(bundle.anchors)).toHaveLength(4)
   })
 
-  const bodyWith = (id: string, importColor?: string): PartResult => ({
+  const partWith = (id: string, importColor?: string): PartResult => ({
     id, created_by: 'imp', modified_by: [],
     mesh: { vertices: [[0, 0, 0]], faces: [[0, 0, 0]] },
     ...(importColor !== undefined && { import_color: importColor }),
@@ -411,9 +411,9 @@ describe('toPartBundle', () => {
   it('colours each body from part_style, else from its STEP file, else gives it no look', () => {
     const parts: Record<string, PartResult> = {
       // A user recolour in the part document beats the file colour.
-      a: bodyWith('a', '#808080'),
-      b: bodyWith('b', '#cc3333'),
-      c: bodyWith('c'),
+      a: partWith('a', '#808080'),
+      b: partWith('b', '#cc3333'),
+      c: partWith('c'),
     }
     const style = { a: { name: 'part 1', color: '#123456' }, c: { name: 'part 3', visible: false } }
     const bundle = toPartBundle('doc', 'h', parts, style)
@@ -440,7 +440,7 @@ describe('toPartBundle', () => {
 
   it('carries all six look properties of a body, and its own copy of them', () => {
     const style = { a: structuredClone(FULL_STYLE) }
-    const look = toPartBundle('doc', 'h', { a: bodyWith('a', '#808080') }, style).bodies[0].look
+    const look = toPartBundle('doc', 'h', { a: partWith('a', '#808080') }, style).bodies[0].look
     const expected = {
       color: '#336699', transparency: 0.25, metalness: 1, roughness: 0.2, transmission: 0.6,
       finish: { kind: 'fdm', up: 'z' },
@@ -452,7 +452,7 @@ describe('toPartBundle', () => {
   })
 
   it('puts every style property either in the look or on the list of exceptions', () => {
-    const look = toPartBundle('doc', 'h', { a: bodyWith('a') }, { a: FULL_STYLE }).bodies[0].look!
+    const look = toPartBundle('doc', 'h', { a: partWith('a') }, { a: FULL_STYLE }).bodies[0].look!
     expect([...Object.keys(look), ...PART_STYLE_NOT_LOOK].sort()).toEqual(Object.keys(FULL_STYLE).sort())
     expect([...PART_STYLE_NOT_LOOK].sort()).toEqual(['created_by', 'name', 'visible'])
     // The surface rule both viewports share must answer each of them too, or
