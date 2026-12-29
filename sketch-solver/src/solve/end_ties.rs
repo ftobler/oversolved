@@ -239,6 +239,68 @@ fn arcs_of_one_circle_keep_their_overlap() {
 }
 
 #[test]
+fn arcs_a_dimension_turns_into_one_circle_keep_their_overlap() {
+    let two = input(
+        vec![ent(Kind::Arc, 0), ent(Kind::Arc, 5)],
+        vec![0.0, 0.0, 10.0, 0.0, 91.0, 0.0, -2.0, 12.0, 90.0, 180.0],
+        vec![
+            joined(e_ref(0, END), e_ref(1, WHOLE)),
+            joined(e_ref(1, START), e_ref(0, WHOLE)),
+            tangent(0, 1),
+            cons_v(ConstraintKind::Radius, vec![target(0, WHOLE)], 10.0),
+            cons_v(ConstraintKind::Radius, vec![target(1, WHOLE)], 10.0),
+        ],
+    );
+    assert!(ties(&two), "two radii as drawn");
+    let first = solve_sketch(&two);
+    let mut again = two.clone();
+    again.params_initial = first.params_solved.clone();
+    let second = solve_sketch(&again);
+    for out in [&first, &second] {
+        assert_eq!(out.overall_status, Status::Underconstrained.to_u8());
+        assert!((out.params_solved[4] - 91.0).abs() < 1e-3, "{out:?}");
+        assert!((out.params_solved[8] - 90.0).abs() < 1e-3, "{out:?}");
+    }
+    assert_eq!(first.diagnostics.dof, second.diagnostics.dof);
+    assert_eq!(first.constraint_flags, second.constraint_flags);
+}
+
+/// How often a sketch is solved on its way to an answer.
+fn rounds(input: &Input) -> (Output, usize) {
+    let count = std::cell::Cell::new(0);
+    let out = with_end_ties_where_they_hold(input, Problem::new(input), |problem| {
+        count.set(count.get() + 1);
+        solve_drag(input, problem, &|_| 1e-6)
+    });
+    (out, count.get())
+}
+
+#[test]
+fn a_conflicting_drag_frame_is_solved_once() {
+    let mut frame = line_over_arc(
+        0.002,
+        90.0,
+        vec![
+            cons_v(ConstraintKind::Radius, vec![target(1, WHOLE)], 10.0),
+            cons_v(ConstraintKind::Radius, vec![target(1, WHOLE)], 14.0),
+        ],
+    );
+    frame.options.drag_mode = true;
+    let (out, solves) = rounds(&frame);
+    assert_eq!(out.overall_status, Status::Overconstrained.to_u8());
+    assert_eq!(solves, 1, "no tie explains a miss of millimetres");
+
+    // Held ends a slide apart are the tie's doing, so the rows get their say.
+    let from = 90.0 - (0.002_f64 / 10.0).to_degrees();
+    let hold = [0, 1].map(|e| c_target(ConstraintKind::Fixed, e, WHOLE));
+    let mut held = line_over_arc(0.0, from, hold.to_vec());
+    held.options.drag_mode = true;
+    let (out, solves) = rounds(&held);
+    assert_eq!(out.overall_status, Status::Underconstrained.to_u8());
+    assert_eq!(solves, 2);
+}
+
+#[test]
 fn a_tie_never_turns_a_sketch_red() {
     // Both ends are held, 0.002 apart along the tangent: every stated row is
     // met, and only the tie is not.

@@ -14,14 +14,10 @@ use super::geom::bezier_deriv2;
 use super::jacobian::RowBuf;
 use super::{Problem, P2};
 use crate::constraints::{Constraint, ConstraintKind, PointSelector, Ref, RefRole};
-use crate::tolerance::{tangent_slide, verdict_tol};
+use crate::tolerance::{tangent_slide, verdict_tol, MAX_SLIDE_SHARE};
 use crate::Kind;
 use solver_core::sparse::SparseRow;
 use std::collections::{HashMap, HashSet};
-
-/// Ends further apart than this share of the shorter curve did not slide apart.
-/// A line may touch an arc far from its end, and must not be pulled there.
-const NEAR_SHARE: f64 = 0.1;
 
 /// The row one of the two constraints takes: the offset of `ends[0]` from
 /// `ends[1]` along `dir`.
@@ -76,7 +72,8 @@ impl Problem<'_> {
                 if !mutual || taken {
                     continue;
                 }
-                let Some(along) = self.slid_direction(first.end, second.end) else {
+                let slid = self.slid_direction(&self.reference, first.end, second.end);
+                let Some(along) = slid else {
                     continue;
                 };
                 let ends = [first.end, second.end];
@@ -112,22 +109,47 @@ impl Problem<'_> {
 
     /// The common direction of two curves at ends that slid apart, or `None`
     /// when the ends have to stay two points.
-    fn slid_direction(&self, p: Ref, q: Ref) -> Option<P2> {
-        let (a, b) = (self.end_shape(p)?, self.end_shape(q)?);
+    fn slid_direction(&self, x: &[f64], p: Ref, q: Ref) -> Option<P2> {
+        let (a, b) = (self.end_shape(x, p)?, self.end_shape(x, q)?);
         let shorter = a.length.min(b.length);
         let gap = (a.at[0] - b.at[0]).hypot(a.at[1] - b.at[1]);
         // Curves that bend alike touch all along: two lines, two arcs of one
         // circle. Their ends are free to overlap.
+        let slide = self.slide_between(&a, &b);
+        (gap <= MAX_SLIDE_SHARE * shorter && slide <= shorter).then_some(b.along)
+    }
+
+    /// How far along each other two ends may miss while both rows are met.
+    fn slide_between(&self, a: &EndShape, b: &EndShape) -> f64 {
         // The two ends are not at one place yet, so only the side each bends to is
         // compared, not the exact direction.
         let (bend_a, bend_b) = (a.bend[0].hypot(a.bend[1]), b.bend[0].hypot(b.bend[1]));
         let same_side = a.bend[0] * b.bend[0] + a.bend[1] * b.bend[1] > 0.0;
         let parting = (bend_a - if same_side { bend_b } else { -bend_b }).abs();
-        let slide = tangent_slide(verdict_tol(self.scale), parting);
-        (gap <= NEAR_SHARE * shorter && slide <= shorter).then_some(b.along)
+        tangent_slide(verdict_tol(self.scale), parting)
     }
 
-    fn end_shape(&self, end: Ref) -> Option<EndShape> {
+    pub(super) fn tie_holds(&self, tie: &EndTie, x: &[f64]) -> bool {
+        self.slid_direction(x, tie.ends[0], tie.ends[1]).is_some()
+    }
+
+    /// The most the ties can add to the residual of a sketch whose stated rows
+    /// can all be met.
+    pub fn end_tie_reach(&self, x: &[f64]) -> f64 {
+        let reach = |tie: &EndTie| {
+            let shapes = (
+                self.end_shape(x, tie.ends[0]),
+                self.end_shape(x, tie.ends[1]),
+            );
+            match shapes {
+                (Some(a), Some(b)) => self.slide_between(&a, &b),
+                _ => f64::INFINITY,
+            }
+        };
+        self.end_ties.values().map(reach).sum()
+    }
+
+    fn end_shape(&self, x: &[f64], end: Ref) -> Option<EndShape> {
         let Ref::Entity { index, point } = end else {
             return None;
         };
@@ -136,7 +158,6 @@ impl Problem<'_> {
             PointSelector::End => true,
             _ => return None,
         };
-        let x = &self.reference;
         let at = self.point(x, end);
         let ep = self.params(x, index);
         match self.kind_of(index) {

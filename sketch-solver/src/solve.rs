@@ -71,25 +71,50 @@ pub fn solve_sketch(input: &Input) -> Output {
         // A pull of `w * (x - x0)` per param has Hessian `w²`, the driver's
         // absolute anchor weight.
         let pull = |i: usize| weights[i] * weights[i];
-        return with_end_ties_if_solvable(Problem::with_bodies(input, &pull), |problem| {
+        let problem = Problem::with_bodies(input, &pull);
+        return with_end_ties_where_they_hold(input, problem, |problem| {
             solve_drag(input, problem, &pull)
         });
     }
-    with_end_ties_if_solvable(Problem::with_bodies(input, &|_| 1.0), |problem| {
-        solve_cold(input, problem)
-    })
+    let problem = Problem::with_bodies(input, &|_| 1.0);
+    with_end_ties_where_they_hold(input, problem, |problem| solve_cold(input, problem))
 }
 
 /// Two ends tied at a tangent corner are what the constraints mean, but not what
 /// they literally ask: other constraints may hold the ends the width of a
 /// verdict apart. Such a sketch is solved by its constraints as stated, so a tie
 /// is never the reason for a red one.
-fn with_end_ties_if_solvable(problem: Problem, solve: impl Fn(&Problem) -> Output) -> Output {
-    let out = solve(&problem);
-    if problem.has_end_ties() && out.overall_status == Status::Overconstrained.to_u8() {
-        return solve(&problem.without_end_ties());
+///
+/// Ties are chosen from the shape before the solve. One that means nothing on the
+/// shape it led to, because a dimension made one circle of two arcs, is dropped,
+/// so solving the answer again finds the same sketch.
+fn with_end_ties_where_they_hold(
+    input: &Input,
+    mut problem: Problem,
+    solve: impl Fn(&Problem) -> Output,
+) -> Output {
+    loop {
+        let out = solve(&problem);
+        if !problem.has_end_ties() {
+            return out;
+        }
+        let conflict = out.overall_status == Status::Overconstrained.to_u8();
+        let all_held = problem.drop_loose_end_ties(&out.params_solved);
+        if !conflict && all_held {
+            return out;
+        }
+        if conflict {
+            // A dragged frame in conflict is thrown away, whatever its shape, so
+            // it is not solved again for a miss no tie can be the cause of. A
+            // full solve is shown, and has to be that of the stated rows.
+            let miss = out.diagnostics.residual_norm;
+            let ties_blameless = all_held && miss > problem.end_tie_reach(&out.params_solved);
+            if input.options.drag_mode && ties_blameless {
+                return out;
+            }
+            problem = problem.without_end_ties();
+        }
     }
-    out
 }
 
 /// The drag fast path: sparse CG solves, no SVD/rank analysis.

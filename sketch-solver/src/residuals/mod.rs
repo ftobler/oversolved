@@ -207,6 +207,15 @@ impl<'a> Problem<'a> {
         self
     }
 
+    /// Drops every tie that joins nothing on the shape `x`. True when all stay.
+    pub fn drop_loose_end_ties(&mut self, x: &[f64]) -> bool {
+        let mut ties = std::mem::take(&mut self.end_ties);
+        let before = ties.len();
+        ties.retain(|_, tie| self.tie_holds(tie, x));
+        self.end_ties = ties;
+        self.end_ties.len() == before
+    }
+
     /// The decisions that read `x0`: the tangent contacts, the internal/external
     /// branch of each curve/curve tangent, and the case A extreme rows. Rebuilt
     /// after a signed-side seed nudge so every reader sees the seed the solver
