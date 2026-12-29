@@ -2,7 +2,7 @@
 //! the project's file-size guideline.
 
 use super::*;
-use crate::document::{Diagnostic, Rung};
+use crate::document::{Diagnostic, PlacementGesture, Rung};
 use crate::hash::doc_hash_of;
 use crate::test_kind::{TestDoc, TestFeature, TestMutation};
 use serde::{Deserialize, Serialize};
@@ -363,6 +363,154 @@ fn an_adopting_placement_never_joins_and_is_never_joined() {
     assert_eq!(session.transactions().len(), 1);
     // Neither gesture changed the document, so nothing banked.
     assert!(session.undo_labels().is_empty());
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct RewindDoc {
+    value: u32,
+    note: String,
+}
+
+impl Document for RewindDoc {
+    const KIND: &'static str = "rewind-test";
+    const FORMAT: u32 = 1;
+    type Context = ();
+
+    fn rungs() -> &'static [Rung] {
+        &[]
+    }
+
+    fn validate(&self, _ctx: &Self::Context) -> Vec<Diagnostic> {
+        Vec::new()
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+enum RewindMutation {
+    Write { value: u32 },
+    Note { note: String },
+}
+
+impl Mutation<RewindDoc> for RewindMutation {
+    fn label(&self) -> String {
+        match self {
+            Self::Write { .. } => "write value".to_string(),
+            Self::Note { .. } => "set note".to_string(),
+        }
+    }
+
+    fn idempotent(&self) -> bool {
+        true
+    }
+
+    fn apply(
+        &self,
+        doc: &mut RewindDoc,
+        _ctx: &(),
+        _ids: &mut IdSource,
+    ) -> Result<Applied, Refusal> {
+        match self {
+            Self::Write { value } => doc.value = *value,
+            Self::Note { note } => doc.note = note.clone(),
+        }
+        Ok(Applied::empty())
+    }
+
+    fn placement_swallows(_gesture: &PlacementGesture<Self>, mutations: &[Self]) -> bool {
+        !mutations.is_empty()
+    }
+
+    fn placement_rewind(
+        opening: &mut Option<RewindDoc>,
+        live: &RewindDoc,
+        doc: &mut RewindDoc,
+        _gesture: &PlacementGesture<Self>,
+        mutations: &[Self],
+    ) {
+        if !matches!(mutations, [Self::Write { .. }]) {
+            return;
+        }
+        if opening.is_none() {
+            *opening = Some(live.clone());
+            return;
+        }
+        *doc = opening.as_ref().expect("the snapshot was just set").clone();
+    }
+}
+
+#[test]
+fn the_placement_hook_restores_only_from_the_second_value_write_in_a_gesture() {
+    let make = || RewindDoc {
+        value: 0,
+        note: "start".to_string(),
+    };
+    // Outside any placement the hook is never called: no snapshot is taken and
+    // no later write restores one.
+    let mut outside = Session::new(make(), (), 7);
+    outside
+        .execute(&RewindMutation::Note {
+            note: "outside".to_string(),
+        })
+        .unwrap();
+    outside
+        .execute(&RewindMutation::Write { value: 5 })
+        .unwrap();
+    outside
+        .execute(&RewindMutation::Note {
+            note: "kept".to_string(),
+        })
+        .unwrap();
+    outside
+        .execute(&RewindMutation::Write { value: 6 })
+        .unwrap();
+    assert_eq!(outside.doc().value, 6);
+    assert_eq!(outside.doc().note, "kept");
+
+    // Inside one gesture the snapshot is taken just before the first value
+    // write, and only the second and later value writes restore from it.
+    let mut session = Session::new(make(), (), 7);
+    session.begin(TransactionKind::Placement).unwrap();
+    session
+        .execute(&RewindMutation::Note {
+            note: "before".to_string(),
+        })
+        .unwrap();
+    session
+        .execute(&RewindMutation::Write { value: 10 })
+        .unwrap();
+    session
+        .execute(&RewindMutation::Note {
+            note: "middle".to_string(),
+        })
+        .unwrap();
+    session
+        .execute(&RewindMutation::Write { value: 20 })
+        .unwrap();
+    assert_eq!(session.doc().value, 20);
+    assert_eq!(session.doc().note, "before");
+
+    // A new gesture takes its own snapshot after the first one banked.
+    let first = session.transactions()[0].id.clone();
+    session.commit(&first, None, None).unwrap();
+    session.begin(TransactionKind::Placement).unwrap();
+    session
+        .execute(&RewindMutation::Note {
+            note: "second".to_string(),
+        })
+        .unwrap();
+    session
+        .execute(&RewindMutation::Write { value: 30 })
+        .unwrap();
+    session
+        .execute(&RewindMutation::Note {
+            note: "later".to_string(),
+        })
+        .unwrap();
+    session
+        .execute(&RewindMutation::Write { value: 40 })
+        .unwrap();
+    assert_eq!(session.doc().value, 40);
+    assert_eq!(session.doc().note, "second");
 }
 
 #[test]

@@ -299,7 +299,9 @@ describe('live preview writes', () => {
   })
 
   it('scales on every placement write and moves the camera once on confirm', () => {
-    const factors = [1 / 18, 14]
+    // The engine reports each write's factor from the gesture's opening, so
+    // the last one is the overall factor already.
+    const factors = [1 / 18, 14 / 18]
     const handler = vi.fn(() => ({ ok: true, scaled: factors.shift() }))
     const onScaled = vi.fn()
     const onCommit = vi.fn()
@@ -322,6 +324,75 @@ describe('live preview writes', () => {
     expect(onScaled.mock.calls[0][0]).toBeCloseTo(14 / 18, 12)
     expect(onScaled.mock.calls[0][1]).toEqual([1, 2])
     expect(onCommit).toHaveBeenCalledTimes(1)
+  })
+
+  it('moves the camera not at all when the last draft returns to the opening text', () => {
+    const replies = [{ ok: true, scaled: 1 / 18 }, { ok: true }]
+    const handler = vi.fn(() => replies.shift())
+    const onScaled = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const dialog = open({
+      storedValue: undefined,
+      rescaleAbout: [1, 2],
+      onScaled,
+      placement: { onCommit: vi.fn(), onCancel: vi.fn() },
+    })
+    dialog.onPreview!('1')
+    dialog.onPreview!('18')
+    dialog.onConfirm('18')
+    expect(onScaled).not.toHaveBeenCalled()
+  })
+
+  it('keeps the last factor when another draft is a no-op write', () => {
+    const reports = [
+      { ok: true, scaled: 1 / 18 },
+      { ok: true, scaled: 14 / 18 },
+      { ok: true, createdIds: [], noOp: true },
+    ]
+    const handler = vi.fn(() => reports.shift())
+    const onScaled = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const dialog = open({
+      storedValue: undefined,
+      rescaleAbout: [1, 2],
+      onScaled,
+      placement: { onCommit: vi.fn(), onCancel: vi.fn() },
+    })
+    dialog.onPreview!('1')
+    dialog.onPreview!('14')
+    dialog.onPreview!('14.')
+    dialog.onConfirm('14.')
+    expect(onScaled).toHaveBeenCalledTimes(1)
+    expect(onScaled.mock.calls[0][0]).toBeCloseTo(14 / 18, 12)
+  })
+
+  it('multiplies only across a gesture reopen, keeping the factor from the opening', () => {
+    // First gesture scales to 1/18. An outside edit banks it; the reopen's
+    // write reports a factor measured from the reopened snapshot (1), so the
+    // overall factor is 1/18 * 14 and the next write in that gesture replaces
+    // it with 1/18 * 12 rather than multiplying 14 again.
+    const reports = [1 / 18, 14, 12]
+    const handler = vi.fn(() => ({ ok: true, scaled: reports.shift() }))
+    let gesture = 'g1'
+    const onScaled = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const dialog = open({
+      storedValue: undefined,
+      rescaleAbout: [0, 0],
+      onScaled,
+      placement: {
+        onCommit: vi.fn(),
+        onCancel: vi.fn(),
+        onBeforeWrite: () => gesture,
+      },
+    })
+    dialog.onPreview!('1')
+    gesture = 'g2'
+    dialog.onPreview!('14')
+    dialog.onPreview!('12')
+    dialog.onConfirm('12')
+    expect(onScaled).toHaveBeenCalledTimes(1)
+    expect(onScaled.mock.calls[0][0]).toBeCloseTo(12 / 18, 12)
   })
 
   it('moves the camera once when Flip side banks scaled live writes', () => {
