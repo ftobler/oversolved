@@ -83,17 +83,27 @@ export function planeBorderPoints(size: number, height = size): [number, number,
   ]
 }
 
-export type PlaneState = 'default' | 'hovered' | 'selected'
+export type PlaneState = 'default' | 'hovered' | 'selected' | 'sketch'
 
 interface PlaneStyle { fillColor: string; fillOpacity: number; borderColor: string }
 
 // A selected plane wears the caller's selection hue, which follows whether an
 // edit is open. Its border is a half-transparent tint like the fill, not a
-// solid mark, so both stay tone mapped and take the hue as authored.
+// solid mark, so both stay tone mapped and take the hue as authored. The fill
+// sits high enough to read on a part; at the old 0.05 it was about as faint as
+// the resting plane used to be.
+//
+// The resting fill shades the half of a part behind the plane. At 0.25 it
+// moves a mid grey surface by about 14 of 255 display steps, where the old
+// 0.05 moved it by 3 and vanished; the empty viewport stays near black and
+// three stacked planes still leave a part readable. Hover is the brighter
+// white sheen, and the active sketch's own plane keeps that old faint fill
+// because it lies under the sketch areas, which are being made quieter.
 export function planeSurfaceStyle(state: PlaneState, selectionHue: string): PlaneStyle {
-  if (state === 'selected') return { fillColor: selectionHue, fillOpacity: 0.05, borderColor: selectionHue }
+  if (state === 'selected') return { fillColor: selectionHue, fillOpacity: 0.15, borderColor: selectionHue }
   if (state === 'hovered') return { fillColor: '#ffffff', fillOpacity: 0.08, borderColor: '#ffffff' }
-  return { fillColor: '#444444', fillOpacity: 0.05, borderColor: '#666666' }
+  if (state === 'sketch') return { fillColor: '#444444', fillOpacity: 0.05, borderColor: '#666666' }
+  return { fillColor: '#444444', fillOpacity: 0.25, borderColor: '#666666' }
 }
 
 interface PlaneSurfaceProps {
@@ -128,7 +138,7 @@ export function PlaneSurface({ size, height = size, state = 'default', hideMesh 
         // moving target that oscillates on repeated Home presses.
         <mesh userData={{ fitBounds: true }}>
           <planeGeometry args={[size, height]} />
-          <meshBasicMaterial color={fillColor} transparent opacity={fillOpacity} side={THREE.DoubleSide} depthWrite={false} wireframe={false} />
+          <meshBasicMaterial color={fillColor} transparent opacity={fillOpacity} side={THREE.DoubleSide} depthTest depthWrite={false} wireframe={false} />
         </mesh>
       )}
       <Line points={points} color={borderColor} lineWidth={BORDER_WIDTH} transparent opacity={BORDER_OPACITY} />
