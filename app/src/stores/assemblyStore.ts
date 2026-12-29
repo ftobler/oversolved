@@ -218,8 +218,8 @@ export interface AssemblyEditorData {
    * exist only for what these hits resolve to.
    */
   hoverHits: EntityHit[]
-  // Ctrl freezes the drawn anchor orbs where they are so the cursor can travel
-  // onto one and click it; releasing Ctrl returns to live hover.
+  // Shift freezes the drawn anchor orbs where they are so the cursor can travel
+  // onto one and click it; releasing Shift returns to live hover.
   hoverLatched: boolean
   // The drawn orb the latched cursor would click, highlighted in the viewport.
   hoveredOrbKey: string | null
@@ -521,7 +521,8 @@ interface AssemblyEditorState extends AssemblyEditorData {
   setDragSolveResult: (result: Pick<AssemblyEditorData, 'transforms' | 'movedParts' | 'parts' | 'edgeCurves' | 'shapeFacts' | 'threadFaces' | 'solveStatus'>) => void
   // Resolve an ordered hit list into the candidate set, aiming its first entry.
   setPickFromHits: (hits: readonly EntityHit[]) => void
-  // A Ctrl+click: re-aim, or advance the cycle when it lands on the same set.
+  // A plain click (or a latched Shift+click off every orb): re-aim, or advance
+  // the cycle when it lands on the same set.
   pickFromHitsOrCycle: (hits: readonly EntityHit[]) => void
   /**
    * Aim one drawn orb of the hover set and keep that drawn set as the cycle
@@ -537,14 +538,15 @@ interface AssemblyEditorState extends AssemblyEditorData {
   // The user edited this mate's angle: from now on whatever it holds is theirs,
   // even a number an earlier pick had inferred.
   forgetInferredMateAngle: (id: string) => void
-  // Ctrl+click: aim the next candidate. No-op on an empty set.
+  // Repeated pixel clicks on the same candidate set: aim the next candidate.
+  // No-op on an empty set.
   cyclePickCandidate: () => void
   clearPickCandidates: () => void
-  // Ctrl down latches non-empty hover hits; Ctrl up or blur releases it.
-  setHoverLatch: (ctrlDown: boolean) => void
-  // Pointer moved: reveal the hovered entities' anchors. Ctrl latches the first
+  // Shift down latches non-empty hover hits; Shift up or blur releases it.
+  setHoverLatch: (shiftDown: boolean) => void
+  // Pointer moved: reveal the hovered entities' anchors. Shift latches the first
   // non-empty set; while latched a set is a no-op.
-  setHoverHits: (hits: readonly EntityHit[], ctrlKey: boolean) => void
+  setHoverHits: (hits: readonly EntityHit[], shiftKey: boolean) => void
   clearHover: () => void
   setHoveredOrbKey: (key: string | null) => void
   setFlipRowMate: (id: string | null) => void
@@ -818,13 +820,18 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   // Disarming is where an authored mate reaches the solver. Committing a pick
   // cannot re-solve: setSolveResult drops the candidate set, so the second
-  // Ctrl+click on a corner would re-aim its first entity instead of advancing,
+  // click on a corner would re-aim its first entity instead of advancing,
   // and the entities behind the vertex would be unreachable.
   setActiveMateField: (target) => {
     const owed = target === null && get().mateFieldDirty
     // One click cannot serve two armed chips.
     if (target !== null) useSectionStore.getState().cancelPicking()
-    set(prev => ({ activeMateField: target, mateFieldDirty: owed ? false : prev.mateFieldDirty }))
+    set(prev => ({
+      activeMateField: target,
+      mateFieldDirty: owed ? false : prev.mateFieldDirty,
+      // A disarmed chip cannot leave a latched hover or its hover-cued orb.
+      ...(target === null ? { hoverLatched: false, hoveredOrbKey: null } : {}),
+    }))
     if (owed) callbacks?.requestSolve()
   },
 
@@ -1081,9 +1088,9 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   clearPickCandidates: () => set({ pickCandidates: [], pickIndex: -1 }),
 
-  setHoverLatch: (ctrlDown) => set((prev) => {
-    if (ctrlDown) {
-      // Ctrl over nothing latches nothing: the first non-empty hover while it
+  setHoverLatch: (shiftDown) => set((prev) => {
+    if (shiftDown) {
+      // Shift over nothing latches nothing: the first non-empty hover while it
       // stays held latches that set instead.
       return !prev.hoverLatched && prev.hoverHits.length > 0 ? { hoverLatched: true } : prev
     }
@@ -1091,21 +1098,21 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     return { hoverLatched: false, hoveredOrbKey: null }
   }),
 
-  // Ctrl freezes the hover set as it is so the cursor can move to the orb it
+  // Shift freezes the hover set as it is so the cursor can move to the orb it
   // wants; while latched, scheduler readbacks cannot replace the frozen set.
-  // Releasing Ctrl clears the latch and the next move resumes live hover.
+  // Releasing Shift clears the latch and the next move resumes live hover.
   //
   // A pointer resting on one face re-resolves the same hits every frame. Writing
   // them back would hand the viewport a fresh array each time, and every visible
   // triad would rebuild its geometry for a hover that never changed. Returning
   // the current state (not an empty patch) is what makes zustand skip the
   // notification entirely.
-  setHoverHits: (hits, ctrlKey) => set((prev) => {
+  setHoverHits: (hits, shiftKey) => set((prev) => {
     if (prev.hoverLatched) return prev
     if (sameEntityHits(hits, prev.hoverHits)) {
-      return ctrlKey && hits.length > 0 ? { hoverLatched: true } : prev
+      return shiftKey && hits.length > 0 ? { hoverLatched: true } : prev
     }
-    const latch = ctrlKey && hits.length > 0
+    const latch = shiftKey && hits.length > 0
     return {
       hoverHits: [...hits],
       ...(latch ? { hoverLatched: true } : {}),

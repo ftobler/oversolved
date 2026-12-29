@@ -4,7 +4,7 @@
 //
 // The load-bearing rule under test is that committing a pick does NOT re-solve.
 // A solve drops `pickCandidates` (a rebuilt bundle can retire the aimed anchor),
-// so a solve per pick would make the second Ctrl+click on a corner re-aim the
+// so a solve per pick would make the second click on a corner re-aim the
 // vertex instead of advancing to the edge behind it. The solve is owed until the
 // field closes.
 

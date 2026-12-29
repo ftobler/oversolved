@@ -12,10 +12,11 @@
 // orient the ball with the part. A ball rests in its dark and light tones, its
 // light octants take the selected colour when aimed (a reference a mate chip
 // would commit, or a committed reference of an open mate editor), and when it
-// is the latched orb under the cursor it turns white on the hover accent, goes
-// unshaded and draws above the resting orbs it overlaps; aimed wins over
-// hovered, and reference B of an open mate editor uses COLOR_MATE_REF_B. There
-// is no centre dot.
+// is the hover cue's ball it turns white on the hover accent, goes unshaded and
+// draws above the resting orbs it overlaps; the cue comes from the latched orb
+// under the cursor or, while unlatched and aiming, the default candidate a
+// plain click would commit. Aimed wins over hovered, and reference B of an open
+// mate editor uses COLOR_MATE_REF_B. There is no centre dot.
 
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'

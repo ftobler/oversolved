@@ -187,6 +187,32 @@ describe('the section gizmo in the assembly', () => {
     expect(keys).toEqual(expect.arrayContaining([SECTION_HANDLE_KEY, SECTION_PITCH_RING_KEY, SECTION_YAW_RING_KEY]))
   })
 
+  it.each([
+    ['Shift', { shiftKey: true }],
+    ['Ctrl', { ctrlKey: true }],
+  ])('%s+press on the section arrow still grabs the handle outside mate aiming', (_name, mods) => {
+    const root = mount()
+    hits(ARROW, FACE)
+    act(() => { fireEvent.pointerDown(root, { ...at(400, 300), ...mods }) })
+    expect(useSectionStore.getState().handleHeld).toBe(true)
+    act(() => { fireEvent.pointerUp(root, at(400, 300)) })
+    expect(useSectionStore.getState().handleHeld).toBe(false)
+  })
+
+  it('the capture guard declines only a Shift press while a mate chip is armed', () => {
+    const root = mount()
+    hits(ARROW, FACE)
+    act(() => { useAssemblyStore.getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' }) })
+    act(() => { fireEvent.pointerDown(root, { ...at(400, 300), shiftKey: true }) })
+    expect(useSectionStore.getState().handleHeld).toBe(false)
+    act(() => { fireEvent.pointerUp(root, at(400, 300)) })
+
+    // Ctrl is not a mate-aiming guard: the section handle still takes the press.
+    act(() => { fireEvent.pointerDown(root, { ...at(400, 300), ctrlKey: true }) })
+    expect(useSectionStore.getState().handleHeld).toBe(true)
+    act(() => { fireEvent.pointerUp(root, at(400, 300)) })
+  })
+
   it('drags the cut from the arrow, grabs no part and leaves the selection alone', () => {
     useSectionStore.setState({ tilt: { pitch: 0, yaw: 0 } })
     const root = mount()

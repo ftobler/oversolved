@@ -1,5 +1,5 @@
-// Ctrl freezes the hovered anchor set so the cursor can travel onto one orb
-// and click it. The latch must survive readbacks, drop on Ctrl up, clearHover
+// Shift freezes the hovered anchor set so the cursor can travel onto one orb
+// and click it. The latch must survive readbacks, drop on Shift up, clearHover
 // and a re-solve, and pickOrb must aim the clicked orb with the frozen set as
 // its cycle candidates.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -35,7 +35,7 @@ beforeEach(() => {
   getState().setSolveResult(SOLVE_RESULT)
 })
 
-describe('assemblyStore Ctrl hover latch', () => {
+describe('assemblyStore Shift hover latch', () => {
   it('freezes hoverHits against later setHoverHits and unlatching resumes updates', () => {
     getState().setHoverHits(CORNER_HITS, false)
     getState().setHoverLatch(true)
@@ -50,7 +50,7 @@ describe('assemblyStore Ctrl hover latch', () => {
     expect(getState().hoverHits.map(h => h.entityKey)).toEqual([FACE])
   })
 
-  it('Ctrl down with empty hits does not latch; the first non-empty hover latches', () => {
+  it('Shift down with empty hits does not latch; the first non-empty hover latches', () => {
     getState().setHoverHits([], false)
     getState().setHoverLatch(true)
     expect(getState().hoverLatched).toBe(false)
@@ -63,10 +63,15 @@ describe('assemblyStore Ctrl hover latch', () => {
     expect(getState().hoverHits.map(h => h.entityKey)).toEqual([FACE])
   })
 
-  it('setHoverHits with Ctrl on a non-empty set latches it without a separate key event', () => {
+  it('setHoverHits with Shift on a non-empty set latches it without a separate key event', () => {
     getState().setHoverHits(CORNER_HITS, true)
     expect(getState().hoverLatched).toBe(true)
     expect(getState().hoverHits.map(h => h.entityKey)).toEqual([VERT, EDGE, FACE])
+  })
+
+  it('setHoverHits without Shift leaves the latch false', () => {
+    getState().setHoverHits(CORNER_HITS, false)
+    expect(getState().hoverLatched).toBe(false)
   })
 
   it('clearHover drops the latch with the hover', () => {
@@ -84,6 +89,16 @@ describe('assemblyStore Ctrl hover latch', () => {
     getState().setHoverLatch(true)
     getState().setSolveResult(SOLVE_RESULT)
     expect(getState().hoverHits).toEqual([])
+    expect(getState().hoverLatched).toBe(false)
+    expect(getState().hoveredOrbKey).toBeNull()
+  })
+
+  it('disarming the mate field clears the latch and the hovered orb key', () => {
+    getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
+    getState().setHoverHits(CORNER_HITS, false)
+    getState().setHoverLatch(true)
+    getState().setHoveredOrbKey(`${PART}|a_v`)
+    getState().setActiveMateField(null)
     expect(getState().hoverLatched).toBe(false)
     expect(getState().hoveredOrbKey).toBeNull()
   })

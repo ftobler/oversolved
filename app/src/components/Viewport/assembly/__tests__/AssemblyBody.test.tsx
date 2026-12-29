@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, fireEvent } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import * as THREE from 'three'
 import type { PartLook } from '@/types/cad'
 import type { PartRenderItem } from '@/components/Viewport/partUtils'
@@ -9,10 +9,10 @@ import { COLOR_PART_DEFAULT, COLOR_PART_SELECTED } from '@/components/Geometry3D
 
 /**
  * AssemblyPartMesh's only interaction logic is the grab guard: a non-primary
- * button, a ctrl-click, or any click while a mate reference is armed must not
- * grab (drag) the part. The last two are the same gesture the mate picker
- * consumes, so grabbing here would drag the part away from the anchor the user
- * was aiming at.
+ * button, or any click while a mate or section slot is armed, must not grab
+ * (drag) the part. The armed click is the gesture the mate picker consumes, so
+ * grabbing here would drag the part away from the anchor the user was aiming
+ * at; Shift and Ctrl are ordinary click modifiers outside aiming.
  */
 
 vi.mock('@react-three/fiber', async () => (await import('@/testing/r3fMock')).r3fMockModule())
@@ -61,6 +61,23 @@ function renderPart(overrides: {
   return { container, mesh, onGrab }
 }
 
+// React DOM does not add the R3F `point` field to a synthetic pointer event,
+// so invoke the mesh's own handler with the event shape R3F hands it.
+function pressMesh(
+  mesh: Element,
+  init: { button?: number; shiftKey?: boolean; ctrlKey?: boolean } = {},
+) {
+  const key = Object.keys(mesh).find(k => k.startsWith('__reactProps$'))!
+  const props = (mesh as unknown as Record<string, Record<string, unknown>>)[key]
+  const onPointerDown = props.onPointerDown as (e: unknown) => void
+  onPointerDown({
+    button: 0, shiftKey: false, ctrlKey: false,
+    point: { x: 1, y: 2, z: 3 },
+    stopPropagation: () => {},
+    ...init,
+  })
+}
+
 describe('AssemblyPartMesh grab guard', () => {
   it('renders the body mesh', () => {
     const { mesh } = renderPart()
@@ -69,19 +86,24 @@ describe('AssemblyPartMesh grab guard', () => {
 
   it('ignores a non-primary button', () => {
     const { mesh, onGrab } = renderPart()
-    fireEvent.pointerDown(mesh, { button: 2 })
+    pressMesh(mesh, { button: 2 })
     expect(onGrab).not.toHaveBeenCalled()
   })
 
-  it('ignores a ctrl-click (it aims a mate reference instead)', () => {
-    const { mesh, onGrab } = renderPart()
-    fireEvent.pointerDown(mesh, { button: 0, ctrlKey: true })
-    expect(onGrab).not.toHaveBeenCalled()
+  it('still grabs on a shift-click and on a ctrl-click outside aiming', () => {
+    const shift = renderPart()
+    pressMesh(shift.mesh, { shiftKey: true })
+    expect(shift.onGrab).toHaveBeenCalledTimes(1)
+    expect(shift.onGrab.mock.calls[0][0]).toEqual([1, 2, 3])
+
+    const ctrl = renderPart()
+    pressMesh(ctrl.mesh, { ctrlKey: true })
+    expect(ctrl.onGrab).toHaveBeenCalledTimes(1)
   })
 
   it('ignores a primary click while a mate slot is armed', () => {
     const { mesh, onGrab } = renderPart({ aiming: true })
-    fireEvent.pointerDown(mesh, { button: 0 })
+    pressMesh(mesh)
     expect(onGrab).not.toHaveBeenCalled()
   })
 })

@@ -147,11 +147,11 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
             // the half the section removed. Discard that hit rather than grab a
             // part through its own cut face.
             if (isPointClipped(e.point)) return
-            // Ctrl+click aims a mate reference, and so does any click while a mate
-            // chip is armed (AssemblyViewport resolves both off the ID buffer).
+            // Any click while a mate or section chip is armed aims instead of
+            // grabbing (AssemblyViewport resolves the pick off the ID buffer).
             // Grabbing the part on the same gesture would drag it away from the
             // anchor the user was pointing at.
-            if (e.ctrlKey || aiming) return
+            if (aiming) return
             e.stopPropagation()
             onGrab([e.point.x, e.point.y, e.point.z], e)
           }}
