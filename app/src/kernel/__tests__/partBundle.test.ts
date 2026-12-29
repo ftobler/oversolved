@@ -1,6 +1,7 @@
 import { sha256Hex } from '../sha256'
 import { describe, it, expect } from 'vitest'
-import { toEdgeCurve, toPartMesh, toPartBundle, scaleBundleToMillimetres, extractPartAnchors, anchorIdFor, anchorKindHasAxis, anchorByDescriptor, ANCHOR_TIE_EPSILON_SQ, BUNDLE_SCHEMA, BUNDLE_BUILD_ID, BUNDLE_BUILD_FINGERPRINT, buildBundleFingerprint, PART_FRAME_ANCHORS, partFrameAnchorId } from '../partBundle'
+import { PART_STYLE_NOT_LOOK, toEdgeCurve, toPartMesh, toPartBundle, scaleBundleToMillimetres, extractPartAnchors, anchorIdFor, anchorKindHasAxis, anchorByDescriptor, ANCHOR_TIE_EPSILON_SQ, BUNDLE_SCHEMA, BUNDLE_BUILD_ID, BUNDLE_BUILD_FINGERPRINT, buildBundleFingerprint, PART_FRAME_ANCHORS, partFrameAnchorId } from '../partBundle'
+import { partSurfaceLook } from '@/components/Geometry3D/constants'
 import type { Anchor, AnchorKind, PartBundle } from '../partBundle'
 import type { EdgeData, PartResult, PartStyleEntry, FaceData, MateAnchorDescriptor } from '../../types/cad'
 import { initGlobalRepo } from '../query'
@@ -401,47 +402,62 @@ describe('toPartBundle', () => {
     expect(Object.keys(bundle.anchors)).toHaveLength(4)
   })
 
-  it('colours each body from part_style, else from its STEP file, else not at all', () => {
-    const part = (id: string, importColor?: string): PartResult => ({
-      id, created_by: 'imp', modified_by: [],
-      mesh: { vertices: [[0, 0, 0]], faces: [[0, 0, 0]] },
-      ...(importColor !== undefined && { import_color: importColor }),
-    })
+  const partWith = (id: string, importColor?: string): PartResult => ({
+    id, created_by: 'imp', modified_by: [],
+    mesh: { vertices: [[0, 0, 0]], faces: [[0, 0, 0]] },
+    ...(importColor !== undefined && { import_color: importColor }),
+  })
+
+  it('colours each body from part_style, else from its STEP file, else gives it no look', () => {
     const parts: Record<string, PartResult> = {
       // A user recolour in the part document beats the file colour.
-      a: part('a', '#808080'),
-      b: part('b', '#cc3333'),
-      c: part('c'),
+      a: partWith('a', '#808080'),
+      b: partWith('b', '#cc3333'),
+      c: partWith('c'),
     }
-    const bundle = toPartBundle('doc', 'h', parts, { a: { name: 'part 1', color: '#123456' } })
-    expect(bundle.bodies.map(b => b.color)).toEqual(['#123456', '#cc3333', undefined])
-    expect(bundle.bodies[2]).not.toHaveProperty('color')
-    expect(toPartBundle('doc', 'h', parts).bodies.map(b => b.color)).toEqual(['#808080', '#cc3333', undefined])
-  })
-
-  it('moved to schema 12 with the visible cone tip, so a schema-11 bundle reads as a miss', () => {
-    // bundleCacheGet treats any schema other than BUNDLE_SCHEMA as a miss; a
-    // cached schema-11 bundle lists a cone's tip as hidden and would keep a
-    // drill point's end unpickable until its part's rev moved.
-    expect(BUNDLE_SCHEMA).toBe(12)
-  })
-
-  it('carries a body finish from part_style and omits it for a smooth body', () => {
-    const parts: Record<string, PartResult> = {
-      a: { id: 'a', created_by: 'ex', modified_by: [], mesh: { vertices: [[0, 0, 0]], faces: [[0, 0, 0]] } },
-      b: { id: 'b', created_by: 'ex', modified_by: [], mesh: { vertices: [[0, 0, 0]], faces: [[0, 0, 0]] } },
-    }
-    const style: Record<string, PartStyleEntry> = {
-      a: { name: 'part 1', finish: { kind: 'fdm', up: 'z' } },
-      b: { name: 'part 2' },
-    }
+    const style = { a: { name: 'part 1', color: '#123456' }, c: { name: 'part 3', visible: false } }
     const bundle = toPartBundle('doc', 'h', parts, style)
-    expect(bundle.bodies[0].finish).toEqual({ kind: 'fdm', up: 'z' })
-    expect(bundle.bodies[1]).not.toHaveProperty('finish')
+    expect(bundle.bodies.map(b => b.look)).toEqual([{ color: '#123456' }, { color: '#cc3333' }, undefined])
+    expect(bundle.bodies[2]).not.toHaveProperty('look')
+    expect(toPartBundle('doc', 'h', parts).bodies.map(b => b.look))
+      .toEqual([{ color: '#808080' }, { color: '#cc3333' }, undefined])
+  })
+
+  it('moved to schema 13 with the whole look, so a schema-12 bundle reads as a miss', () => {
+    // bundleCacheGet treats any schema other than BUNDLE_SCHEMA as a miss; a
+    // cached schema-12 bundle holds only a colour and a finish, and would keep
+    // a metal or glass part plain until its part's rev moved.
+    expect(BUNDLE_SCHEMA).toBe(13)
+  })
+
+  // Typed as Required, so a property added to PartStyleEntry stops the type
+  // check here until it is decided on.
+  const FULL_STYLE: Required<PartStyleEntry> = {
+    name: 'part 1', visible: true, created_by: 'ex',
+    color: '#336699', transparency: 0.25, metalness: 1, roughness: 0.2, transmission: 0.6,
+    finish: { kind: 'fdm', up: 'z' },
+  }
+
+  it('carries all six look properties of a body, and its own copy of them', () => {
+    const style = { a: structuredClone(FULL_STYLE) }
+    const look = toPartBundle('doc', 'h', { a: partWith('a', '#808080') }, style).bodies[0].look
+    const expected = {
+      color: '#336699', transparency: 0.25, metalness: 1, roughness: 0.2, transmission: 0.6,
+      finish: { kind: 'fdm', up: 'z' },
+    }
+    expect(look).toEqual(expected)
     // The bundle owns its copy, so a later document edit cannot mutate it.
-    style.a.finish = { kind: 'fdm', up: 'x' }
-    expect(bundle.bodies[0].finish).toEqual({ kind: 'fdm', up: 'z' })
-    expect(toPartBundle('doc', 'h', parts).bodies[0]).not.toHaveProperty('finish')
+    style.a.finish = Object.assign(style.a.finish, { up: 'x' })
+    expect(look).toEqual(expected)
+  })
+
+  it('puts every style property either in the look or on the list of exceptions', () => {
+    const look = toPartBundle('doc', 'h', { a: partWith('a') }, { a: FULL_STYLE }).bodies[0].look!
+    expect([...Object.keys(look), ...PART_STYLE_NOT_LOOK].sort()).toEqual(Object.keys(FULL_STYLE).sort())
+    expect([...PART_STYLE_NOT_LOOK].sort()).toEqual(['created_by', 'name', 'visible'])
+    // The surface rule both viewports share must answer each of them too, or
+    // the property would travel the whole path and stop at the material.
+    expect(partSurfaceLook(look)).toEqual(look)
   })
 
   it('adds exactly the four part-frame anchors to a two-body bundle, with stable ids', () => {

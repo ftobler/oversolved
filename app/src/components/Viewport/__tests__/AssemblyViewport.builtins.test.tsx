@@ -33,6 +33,7 @@ vi.mock('@/components/Viewport/PlaneVisual', () => ({
 }))
 
 import AssemblyViewport from '../AssemblyViewport'
+import { VIEWPORT_BACKGROUND_CSS } from '../viewportColor'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
 import { ASSEMBLY_BUILTIN_DEFAULTS } from '@/utils/assemblyBuiltins'
 import { COLOR_INACTIVE } from '@/components/Geometry3D/constants'
@@ -44,6 +45,16 @@ beforeEach(() => {
   store.setSnapshot({
     ...DEFAULT_ASSEMBLY_EDITOR_DATA,
     doc: { kind: 'assembly', features: ASSEMBLY_BUILTIN_DEFAULTS.map(f => ({ ...f })) },
+  })
+})
+
+describe('AssemblyViewport background', () => {
+  it('gives the scene the opaque viewport background', () => {
+    // Without one, three clears the buffer a glass part looks through to half
+    // transparent white, and the glass draws as a pale haze.
+    const { container } = render(<AssemblyViewport />)
+    const background = container.querySelector('color[attach="background"]')
+    expect(background?.getAttribute('args')).toBe(VIEWPORT_BACKGROUND_CSS)
   })
 })
 

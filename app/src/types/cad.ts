@@ -25,6 +25,7 @@ import type {
   PartEntityDef,
   PartFeature,
   PartFinish,
+  PartStyleEntry,
   PatternSourceDef,
   PlaneDef,
   RevolveDirection,
@@ -413,13 +414,18 @@ export interface PartResult {
   // write-back seeds a NEW part_style entry with it instead of the palette;
   // an existing entry is never changed (utils/core/partStyle.ts).
   import_color?: string
-  // Assembly only: the colour the instance's part document gives this body
-  // (its bundle's PartMesh.color). The part editor reads part_style instead.
-  display_color?: string
-  // Assembly only: the surface finish the instance's part document gives this
-  // body (its bundle's PartMesh.finish). The part editor reads part_style instead.
-  display_finish?: PartFinish
+  // Assembly only: the look the instance's part document gives this body (its
+  // bundle's PartMesh.look). The part editor reads part_style instead.
+  display_look?: PartLook
 }
+
+/**
+ * How one body looks: its part_style entry without the fields that only name,
+ * hide or trace it. It travels from the part's bundle to the assembly viewport
+ * as one object, so a new style property arrives there with no change on the
+ * way.
+ */
+export type PartLook = Omit<PartStyleEntry, 'name' | 'visible' | 'created_by'>
 
 export interface RebuildValidation {
   level: 1 | 2 | 3

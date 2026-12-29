@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import type { PartInstance, Transform3D } from '@/types/cad'
+import type { PartInstance, PartLook, Transform3D } from '@/types/cad'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import { buildAssemblyBundle, subassemblyEmptyWarning, subassemblyWarning, type SubassemblySolvePayload } from '@/kernel/assemblyBundle'
-import type { MeshPayload } from '@/kernel/solveAssembly'
+import { solveAssembly, type MeshPayload } from '@/kernel/solveAssembly'
+import { makeEchoSolver, makeRelay } from '@/kernel/solveAssemblyTestUtils'
 import { partFrameAnchorId } from '@/kernel/partBundle'
 import { assemblyBundleKey, partBundleKey } from '@/workspace/contentHash'
 
@@ -67,20 +68,30 @@ describe('buildAssemblyBundle', () => {
     expect(bundle.anchors['left/a_left'].geom_hash).toBe('@u|left')
   })
 
-  it('keeps each leaf body\'s part colour inside the composite', () => {
+  it('keeps each leaf body\'s look through a sub-assembly inside a sub-assembly', async () => {
+    const look: PartLook = {
+      color: '#808080', transparency: 0.5, metalness: 1, roughness: 0.2, transmission: 0.6,
+      finish: { kind: 'fdm', up: 'z' },
+    }
     const payload = childPayload()
-    payload.bodies.left = [{ ...mesh(10), color: '#808080' }]
-    const bundle = buildAssemblyBundle('ch', instances, payload)
-    expect(bundle.bodies[0].color).toBe('#808080')
-    expect(bundle.bodies[1]).not.toHaveProperty('color')
-  })
+    payload.bodies.left = [{ ...mesh(10), look }]
+    const inner = buildAssemblyBundle('inner', instances, payload)
+    expect(inner.bodies[0].look).toEqual(look)
+    expect(inner.bodies[1]).not.toHaveProperty('look')
 
-  it('keeps each leaf body\'s surface finish inside the composite', () => {
-    const payload = childPayload()
-    payload.bodies.left = [{ ...mesh(10), finish: { kind: 'fdm', up: 'z' } }]
-    const bundle = buildAssemblyBundle('ch', instances, payload)
-    expect(bundle.bodies[0].finish).toEqual({ kind: 'fdm', up: 'z' })
-    expect(bundle.bodies[1]).not.toHaveProperty('finish')
+    // The real solve sits between the two levels, so the look has to survive
+    // both the solver's payload and the second flattening.
+    const middle = await solveAssembly(
+      [{ handle: 'sub', doc_id: 'a-sub', transform: { ...IDENTITY_TRANSFORM }, bundle: inner }],
+      {}, [], makeRelay().relay, makeEchoSolver(),
+    )
+    expect(middle.bodies.sub[0].look).toEqual(look)
+    const outer = buildAssemblyBundle('outer', [instance('sub', 'a-sub')], {
+      transforms: middle.transforms, bodies: middle.bodies, localAnchors: {},
+    })
+    expect(outer.bodies[0].leafPath).toBe('sub/left')
+    expect(outer.bodies[0].look).toEqual(look)
+    expect(outer.bodies[1]).not.toHaveProperty('look')
   })
 
   it('carries each leaf body\'s edge end-vertex indices into the composite', () => {

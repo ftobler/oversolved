@@ -19,7 +19,7 @@ import {
   type WarmupStage,
 } from '@/components/Viewport/shaderWarmup'
 import { requestWarmupStage, subscribeWarmupStages } from '@/components/Viewport/warmupIntent'
-import { partMaterialProps } from '@/components/Geometry3D/partMaterial'
+import { assemblyPartMaterialProps, partMaterialProps } from '@/components/Geometry3D/partMaterial'
 import { selectPartPatch } from '@/components/Geometry3D/partAnalysisMaterial'
 import {
   ANCHOR_BALL_FRAGMENT_SHADER, ANCHOR_BALL_VERTEX_SHADER,
@@ -169,12 +169,36 @@ describe('shader warm-up manifest', () => {
 
   it('keeps the assembly load free of part-only programs', () => {
     const set = buildWarmupSet('assembly', 'load')
-    // The plain body, the thread program of a tapped bore and the two finish programs.
+    // The plain, transparent and glass bodies share the empty key, then the
+    // thread program of a tapped bore and the two finish programs.
     const surfaces = materialsOf(set, m => m instanceof THREE.MeshStandardMaterial)
     expect(surfaces.map(m => m.customProgramCacheKey()).sort())
-      .toEqual(['', 'finish:fdm', 'finish:textured', 'thread'])
-    expect(materialsOf(set, m => m instanceof THREE.MeshPhysicalMaterial)).toHaveLength(0)
+      .toEqual(['', '', '', 'finish:fdm', 'finish:textured', 'thread'])
+    expect(surfaces.some(m => m.vertexColors)).toBe(false)
     expect(materialsOf(set, m => m instanceof THREE.ShaderMaterial)).toHaveLength(1)
+  })
+
+  it('builds every assembly body from the live factory, as the class the scene draws', () => {
+    // MeshPhysicalMaterial compiles another program than MeshStandardMaterial,
+    // so a warm material of the other class would warm nothing.
+    const surfaces = materialsOf(buildWarmupSet('assembly', 'load'), m => m instanceof THREE.MeshStandardMaterial)
+    for (const variant of WARMUP_PART_VARIANTS) {
+      const props = assemblyPartMaterialProps(variant.surface)
+      const key = selectPartPatch(variant.params)?.customProgramCacheKey() ?? ''
+      const match = surfaces.filter(m => m instanceof THREE.MeshPhysicalMaterial
+        && m.customProgramCacheKey() === key
+        && m.transparent === props.transparent
+        && m.transmission === props.transmission
+        && m.opacity === props.opacity
+        && m.blending === props.blending
+        && m.side === props.side)
+      expect(match, `no warm material for assembly variant ${variant.id}`).toHaveLength(1)
+    }
+    for (const stage of ['section', 'analysis'] as const) {
+      const partMaterials = materialsOf(buildWarmupSet('assembly', stage), m => m instanceof THREE.MeshStandardMaterial)
+      expect(partMaterials.length).toBeGreaterThan(0)
+      expect(partMaterials.every(m => m instanceof THREE.MeshPhysicalMaterial)).toBe(true)
+    }
   })
 
   it('puts the anchor ball program in the assembly load manifest from its live factory', () => {

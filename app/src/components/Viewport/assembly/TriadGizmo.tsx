@@ -47,7 +47,9 @@ import type { Quat, Vec3 } from '@/utils/transform3d'
 // three would otherwise order the triad against the body by material.id, i.e.
 // by whichever was created last. A body remounted after the triad (Hide/Show, a
 // shading toggle, a section) then paints over half of it. See the band table in
-// utils/core/partColors.
+// utils/core/partColors. Every piece is also `transparent` although most are
+// solid: three draws a see-through part after all opaque objects, whatever
+// their render orders, so an opaque triad would be veiled by the part around it.
 const LINE_WIDTH = 2
 
 // Per part axis: the euler angles that aim a +Y shaft-and-head arrow along it.
@@ -112,13 +114,15 @@ function ArrowHead({ color }: { color: string }) {
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>
       {/* depthWrite off alongside depthTest off, the pairing every other
-          overlay here uses (FeatureHandles, Body3D): this is the triad's only
-          opaque mesh, so without it the head would stamp its own far depth
-          into the buffer while ignoring what is already there, and whatever
-          drew after it would depth-test against a lie. */}
+          overlay here uses (FeatureHandles, Body3D): without it the head would
+          stamp its own far depth into the buffer while ignoring what is already
+          there, and whatever drew after it would depth-test against a lie. The
+          head is flat, so one pass draws both of its sides. */}
       <meshBasicMaterial
         color={color}
         side={THREE.DoubleSide}
+        transparent
+        forceSinglePass
         depthTest={false}
         depthWrite={false}
       />
@@ -185,6 +189,7 @@ export default function TriadGizmo({ origin, orientation, hovered, drag }: Triad
                     color={colorFor(gizmoHandleKey('translate', def.name))}
                     lineWidth={LINE_WIDTH}
                     depthTest={false}
+                    transparent
                     renderOrder={RENDER_ORDER_GIZMO}
                   />
                   <ArrowHead color={colorFor(gizmoHandleKey('translate', def.name))} />

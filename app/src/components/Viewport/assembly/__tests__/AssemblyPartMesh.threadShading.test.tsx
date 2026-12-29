@@ -64,7 +64,7 @@ function renderMesh(withThreads: AssemblyThreadFaces | undefined) {
 }
 
 const programKey = (container: HTMLElement): string =>
-  (container.querySelector('meshstandardmaterial') as unknown as { customProgramCacheKey?: () => string })
+  (container.querySelector('meshphysicalmaterial') as unknown as { customProgramCacheKey?: () => string })
     .customProgramCacheKey?.() ?? ''
 
 describe('AssemblyPartMesh thread shading', () => {
@@ -89,7 +89,7 @@ describe('AssemblyPartMesh thread shading', () => {
   })
 
   it('runs the body finish from the bundle with millimetre scale 1', () => {
-    const withFinish: PartRenderItem = { ...item, finish: { kind: 'fdm', up: 'z' } }
+    const withFinish: PartRenderItem = { ...item, look: { finish: { kind: 'fdm', up: 'z' } } }
     const { container } = render(
       <AssemblyPartMesh item={withFinish} curves={[]} selected={false} aiming={false} onGrab={() => {}} />,
     )
@@ -98,7 +98,7 @@ describe('AssemblyPartMesh thread shading', () => {
 
   it('asks the Canvas for a frame when the FDM direction changes', () => {
     const part = (finish: PartFinish) => (
-      <AssemblyPartMesh item={{ ...item, finish }} curves={[]} selected={false} aiming={false} onGrab={() => {}} />
+      <AssemblyPartMesh item={{ ...item, look: { finish } }} curves={[]} selected={false} aiming={false} onGrab={() => {}} />
     )
     const { rerender } = render(part({ kind: 'fdm', up: 'y' }))
     invalidate.mockClear()

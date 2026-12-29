@@ -120,8 +120,11 @@ const EMPTY_ENTITIES: ReadonlySet<string> = new Set()
 const pointerOf = (e: { pointerId: number; button: number }): PointerRef => ({ id: e.pointerId, button: e.button })
 
 const CANVAS_STYLE = { width: '100%', height: '100%', background: VIEWPORT_BACKGROUND_CSS }
+// Stable identity: new `args` would make R3F rebuild the colour on every render.
+const SCENE_BACKGROUND: [string] = [VIEWPORT_BACKGROUND_CSS]
 // `alpha` is stated rather than inherited, for the same reason as the part
-// viewport: the thumbnail's empty-frame check depends on a transparent clear.
+// viewport: the thumbnail's empty-frame check depends on a transparent clear,
+// which captureThumbnail gets by taking the scene background off for its draw.
 // The stencil is for the section cap (this canvas renders directly, so the
 // attachment must be on the default framebuffer). It is cheap when unused.
 const CANVAS_GL = { antialias: true, logarithmicDepthBuffer: true, alpha: true, stencil: true }
@@ -1153,6 +1156,11 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
         <IdPickingDriver onReady={onPipelineReady} />
         <AssemblyPickLayers parts={pickableGeometry} showFaces={shading} showEdges={edges} />
         {collisionDebug && <IdDebugOverlay />}
+
+        {/* The colour the canvas div already shows, but in the scene: three
+            draws what a glass part looks through into its own buffer, and
+            clears that to half transparent white unless the scene is opaque. */}
+        <color attach="background" args={SCENE_BACKGROUND} />
 
         <Suspense fallback={null}>
           <Environment files={ENV_HDR_URL} background={false} environmentIntensity={ENV_INTENSITY} />
