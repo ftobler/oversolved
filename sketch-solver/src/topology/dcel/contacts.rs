@@ -13,6 +13,8 @@
 //!   verdict width (`crate::tolerance::verdict_tol`), whatever their distance.
 //! - `On` splits the host curve at the foot of the endpoint and welds the
 //!   endpoint's vertex there.
+//! - Two `On`s that put the ends of two curves on each other where the curves
+//!   touch are ONE joint, treated as a `Join` (see `slid_corner`).
 //! - `Tangent` names the pair the passes must treat as ONE contact: at the
 //!   joint when a join ties their ends, or at the foot of closest approach when
 //!   free.
@@ -21,7 +23,7 @@
 //! returned in `unmet`, so the feature can name the constraint that was not
 //! met rather than only the nearest open ends.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::super::curve_intersect::{usable_semi_axis, Curve};
 use super::super::curve_split::{bezier_point, ellipse_point_at};
@@ -30,6 +32,8 @@ use super::super::{TOL_TOPOLOGY_EPS as EPS, TOL_TOPOLOGY_MERGE as MERGE, TWO_PI}
 use super::angle_in_arc;
 use super::intersect::Classified;
 use super::pymod;
+use super::slid_corner::{end_param, slid_apart};
+use super::trace::Unclear;
 use super::{Contact, ContactKind, ContactRef, InputEntity, TopoEntity, UnmetContact};
 use crate::tolerance::{sketch_scale_of, verdict_tol};
 
@@ -75,6 +79,22 @@ pub(super) struct ResolvedTangent {
     pub joint: Vec2,
 }
 
+/// An endpoint that meets its corner at another parameter than its drawn end.
+#[derive(Clone, Debug)]
+pub(super) struct SlidEnd {
+    pub endpoint: EndKey,
+    pub param: f64,
+}
+
+/// A corner whose curves touch: whatever its curves are computed to cross at
+/// within `reach` of it is the corner again.
+#[derive(Clone, Debug)]
+struct SlidCorner {
+    entities: HashSet<String>,
+    at: Vec2,
+    reach: f64,
+}
+
 /// The resolved declared contacts, plus the one scale every weld is read
 /// against.
 pub(super) struct ContactPlan {
@@ -82,6 +102,8 @@ pub(super) struct ContactPlan {
     /// group. An endpoint absent here keeps its own authored position.
     canonical: HashMap<EndKey, Vec2>,
     pub(super) ons: Vec<ResolvedOn>,
+    pub(super) slid_ends: Vec<SlidEnd>,
+    slid_corners: Vec<SlidCorner>,
     tangents: HashMap<(String, String), ResolvedTangent>,
     pub(super) unmet: Vec<UnmetContact>,
     /// The sketch's verdict width, derived from the solved geometry's own
@@ -107,6 +129,27 @@ impl ContactPlan {
     pub(super) fn tangent(&self, a: &str, b: &str) -> Option<&ResolvedTangent> {
         let key = pair_key(a, b);
         self.tangents.get(&key)
+    }
+
+    /// True when a computed crossing of two curves is the corner their ends slid
+    /// apart at.
+    pub(super) fn at_slid_corner(&self, a: &str, b: &str, point: Vec2) -> bool {
+        self.slid_corners.iter().any(|corner| {
+            corner.entities.contains(a)
+                && corner.entities.contains(b)
+                && (point[0] - corner.at[0]).hypot(point[1] - corner.at[1]) <= corner.reach
+        })
+    }
+
+    /// Name a place where the outline could not be followed, by a contact of the
+    /// curve that runs there when it has one.
+    pub(super) fn record_unclear(&mut self, contacts: &[Contact], place: &Unclear) {
+        let named = contacts
+            .iter()
+            .find(|c| c.a.entity == place.entity || c.b.entity == place.entity);
+        let id = named.map_or("", |c| &c.id);
+        let gap = (place.a[0] - place.b[0]).hypot(place.a[1] - place.b[1]);
+        self.record_unmet(id, place.a, place.b, gap);
     }
 
     pub(super) fn record_unmet(&mut self, id: &str, a: Vec2, b: Vec2, gap: f64) {
@@ -172,7 +215,7 @@ fn endpoint_ref<'a>(
     Some((end, e))
 }
 
-fn endpoint_point(e: &TopoEntity, end: End) -> Vec2 {
+pub(super) fn endpoint_point(e: &TopoEntity, end: End) -> Vec2 {
     let (s, t) = endpoints(e).expect("endpoint_ref checked the curve has endpoints");
     match end {
         End::Start => s,
@@ -230,7 +273,7 @@ fn to_curve(e: &TopoEntity) -> Curve {
 /// piece-space parameter in [0, piece_count]. `None` when the foot lies past a
 /// finite end (the caller treats that as an unmet contact and lets the normal
 /// intersection pass decide).
-fn closest_param(e: &TopoEntity, p: Vec2) -> Option<f64> {
+pub(super) fn closest_param(e: &TopoEntity, p: Vec2) -> Option<f64> {
     match *e {
         TopoEntity::Line { start, end, .. } => {
             let dx = end[0] - start[0];
@@ -360,7 +403,7 @@ fn minimize_param(c: &Curve, p: Vec2, lo: f64, hi: f64) -> f64 {
 }
 
 /// The foot point of a host parameter, in world coordinates.
-fn param_point(e: &TopoEntity, param: f64) -> Option<Vec2> {
+pub(super) fn param_point(e: &TopoEntity, param: f64) -> Option<Vec2> {
     match *e {
         TopoEntity::Line { start, end, .. } => Some([
             start[0] + param * (end[0] - start[0]),
@@ -450,6 +493,61 @@ pub(super) fn contact_scale(geometry: &[(String, InputEntity)]) -> f64 {
     sketch_scale_of(diag)
 }
 
+/// Two ends declared on each other's curve that are one corner.
+struct SlidPair {
+    ends: [EndKey; 2],
+    /// How far along the curves they may have slid (see `slid_apart`).
+    reach: f64,
+}
+
+/// The end and the host of a point-on-curve contact, whichever way round it was
+/// authored.
+fn on_curve<'c>(
+    entities: &HashMap<&str, &TopoEntity>,
+    c: &'c Contact,
+) -> Option<(EndKey, &'c str)> {
+    if c.kind != ContactKind::On {
+        return None;
+    }
+    let (end, own, host) = match (endpoint_ref(entities, &c.a), endpoint_ref(entities, &c.b)) {
+        (Some((end, _)), _) => (end, &c.a, &c.b),
+        (None, Some((end, _))) => (end, &c.b, &c.a),
+        (None, None) => return None,
+    };
+    let eid = own.entity.clone();
+    (host.point.is_none() && host.entity != eid)
+        .then_some((EndKey { eid, end }, host.entity.as_str()))
+}
+
+fn slid_pairs(
+    entities: &HashMap<&str, &TopoEntity>,
+    contacts: &[Contact],
+    width: f64,
+) -> Vec<SlidPair> {
+    let ons: Vec<(EndKey, &str)> = contacts
+        .iter()
+        .filter_map(|c| on_curve(entities, c))
+        .collect();
+    let mut pairs = Vec::new();
+    for (i, (a, on_b)) in ons.iter().enumerate() {
+        for (b, on_a) in &ons[i + 1..] {
+            if a.eid != *on_a || b.eid != *on_b {
+                continue;
+            }
+            let (Some(ea), Some(eb)) = (entities.get(*on_a), entities.get(*on_b)) else {
+                continue;
+            };
+            if let Some(reach) = slid_apart((ea, a.end), (eb, b.end), width) {
+                pairs.push(SlidPair {
+                    ends: [a.clone(), b.clone()],
+                    reach,
+                });
+            }
+        }
+    }
+    pairs
+}
+
 /// Resolve every authored contact against the classified geometry.
 pub(super) fn plan(
     geometry: &[(String, InputEntity)],
@@ -485,6 +583,8 @@ pub(super) fn plan(
     let mut plan = ContactPlan {
         canonical: HashMap::new(),
         ons: Vec::new(),
+        slid_ends: Vec::new(),
+        slid_corners: Vec::new(),
         tangents: HashMap::new(),
         unmet: Vec::new(),
         cap,
@@ -580,6 +680,12 @@ pub(super) fn plan(
         joins.push((ka, kb, [(pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5]));
     }
 
+    let slides = slid_pairs(&entities, contacts, cap);
+    for slide in &slides {
+        let [ka, kb] = &slide.ends;
+        sets.union(ka.clone(), kb.clone());
+    }
+
     // Group the endpoints and pick each group's representative position.
     let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
     for i in 0..sets.keys.len() {
@@ -614,36 +720,48 @@ pub(super) fn plan(
         for &i in group {
             plan.canonical.insert(sets.keys[i].clone(), position);
         }
+        let here = |key: &EndKey| group.iter().any(|&i| sets.keys[i] == *key);
+        let slid: Vec<&SlidPair> = slides.iter().filter(|s| here(&s.ends[0])).collect();
+        if slid.is_empty() {
+            continue;
+        }
+        plan.slid_corners.push(SlidCorner {
+            entities: group.iter().map(|&i| sets.keys[i].eid.clone()).collect(),
+            at: position,
+            reach: slid.iter().map(|s| s.reach).sum(),
+        });
+        // The handoff to the kernel can not move an arc's end, so the curve
+        // itself is taken to the corner.
+        for key in slid.iter().flat_map(|s| &s.ends) {
+            let param = entities
+                .get(key.eid.as_str())
+                .and_then(|e| end_param(e, key.end, position));
+            plan.slid_ends.extend(param.map(|param| SlidEnd {
+                endpoint: key.clone(),
+                param,
+            }));
+        }
     }
+    joins.extend(slides.into_iter().map(|slide| {
+        let [ka, kb] = slide.ends;
+        let at = plan.canonical.get(&ka).copied().unwrap_or([0.0, 0.0]);
+        (ka, kb, at)
+    }));
 
     // A point-on-curve coincident: split the host at the foot and weld the
     // endpoint's vertex there.
     for c in contacts {
-        if c.kind != ContactKind::On {
-            continue;
-        }
-        let (ep_ref, locus_ref) = if endpoint_ref(&entities, &c.a).is_some() {
-            (&c.a, &c.b)
-        } else if endpoint_ref(&entities, &c.b).is_some() {
-            (&c.b, &c.a)
-        } else {
+        let Some((endpoint, on)) = on_curve(&entities, c) else {
             continue;
         };
-        if locus_ref.point.is_some() {
-            continue;
-        }
-        let Some((end, e)) = endpoint_ref(&entities, ep_ref) else {
+        let (Some(e), Some(host)) = (entities.get(endpoint.eid.as_str()), entities.get(on)) else {
             continue;
         };
-        let eid = ep_ref.entity.as_str();
-        let Some(host) = entities.get(locus_ref.entity.as_str()) else {
-            continue;
-        };
-        if host.construction() || locus_ref.entity == eid {
+        if host.construction() {
             continue;
         }
-        let authored = endpoint_point(e, end);
-        let p = plan.pos(eid, end, authored);
+        let authored = endpoint_point(e, endpoint.end);
+        let p = plan.pos(&endpoint.eid, endpoint.end, authored);
         let Some(param) = closest_param(host, p) else {
             continue;
         };
@@ -665,11 +783,8 @@ pub(super) fn plan(
             param
         };
         plan.ons.push(ResolvedOn {
-            endpoint: EndKey {
-                eid: eid.to_string(),
-                end,
-            },
-            host: locus_ref.entity.clone(),
+            endpoint,
+            host: on.to_string(),
             param,
         });
     }

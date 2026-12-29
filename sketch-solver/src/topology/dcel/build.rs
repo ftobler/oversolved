@@ -85,6 +85,34 @@ fn ellipse_arc_eg(
     }
 }
 
+/// An open curve as one edge from its start to its end. `None` for a closed
+/// carrier, which has no ends.
+pub(super) fn whole_eg(e: &TopoEntity) -> Option<EdgeGeom> {
+    match *e {
+        TopoEntity::Line { start, end, .. } => Some(line_eg(start, end, 0.0, 1.0)),
+        TopoEntity::Arc {
+            center,
+            radius,
+            angle_start,
+            angle_end,
+            ..
+        } => Some(arc_eg(
+            center,
+            radius,
+            radians(angle_start),
+            radians(angle_end),
+            true,
+        )),
+        TopoEntity::Spline {
+            start, c1, c2, end, ..
+        } => Some(spline_eg(start, c1, c2, end)),
+        TopoEntity::FitSpline { ref curve, .. } => {
+            Some(fit_spline_eg(curve, 0.0, curve.piece_count() as f64))
+        }
+        TopoEntity::Circle { .. } | TopoEntity::Ellipse { .. } => None,
+    }
+}
+
 pub(super) fn rev(eg: &EdgeGeom) -> EdgeGeom {
     match *eg {
         EdgeGeom::Line { start, end } => EdgeGeom::Line {
@@ -388,6 +416,7 @@ pub(super) fn find_all_intersections(
                     }
                 }
             }
+            results.retain(|(_, _, pt)| !contact_plan.at_slid_corner(eid_a, eid_b, *pt));
             for (mut pa, mut pb, pt) in results {
                 let v = verts.vid(pt);
                 let mut keep_a = true;
@@ -789,6 +818,9 @@ pub(super) fn add_curve_intersections(
                             if near(h.point, joint, budget) {
                                 continue;
                             }
+                        }
+                        if contact_plan.at_slid_corner(&a.eid, &b.eid, h.point) {
+                            continue;
                         }
                         let v = verts.vid(h.point);
                         register_hit(a, *piece_a, h.t_a, &v, splits, arc_a0);

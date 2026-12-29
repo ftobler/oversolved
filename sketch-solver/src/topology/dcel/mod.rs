@@ -34,6 +34,7 @@ use crate::fit_spline::FitSpline;
 mod build;
 mod contacts;
 mod intersect;
+mod slid_corner;
 mod tangent_contact;
 mod trace;
 
@@ -578,6 +579,21 @@ pub fn detect_topology(geometry: &[(String, InputEntity)], contacts: &[Contact])
         splits.insert(eid.clone(), vec![]);
     }
 
+    // An end that slid along its curve meets its corner there. Every split list
+    // holds just the curve's own start and end so far.
+    for slid in &contact_plan.slid_ends {
+        let Some(spl) = splits.get_mut(&slid.endpoint.eid) else {
+            continue;
+        };
+        let own = match slid.endpoint.end {
+            End::Start => spl.first_mut(),
+            End::End => spl.last_mut(),
+        };
+        if let Some(own) = own {
+            own.0 = slid.param;
+        }
+    }
+
     // A declared point-on-curve contact splits its host at the foot and welds
     // the endpoint's vertex there. It runs after every endpoint is registered,
     // before the pairwise passes, so no intersection can mint a competing
@@ -652,7 +668,11 @@ pub fn detect_topology(geometry: &[(String, InputEntity)], contacts: &[Contact])
     // The traced faces first, then one face per uncut closed curve: a shell the
     // arrangement never cut bounds its own standalone area (the unsliced
     // washer's bore), and the nesting pass wires the enclosure holes last.
-    let mut faces = trace_face_cycles(&hes, &he_eid, &verts);
+    let traced = trace_face_cycles(&hes, &he_eid, &verts);
+    for place in traced.unclear {
+        contact_plan.record_unclear(contacts, &place);
+    }
+    let mut faces = traced.surfaces;
     faces.extend(build_standalone_surfaces(&cls.circles, &splits));
     faces.extend(build_standalone_ellipses(&cls.ellipses, &splits));
     faces.extend(build_standalone_splines(&cls.splines, &splits, &mut verts));

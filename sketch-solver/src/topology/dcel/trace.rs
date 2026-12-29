@@ -175,43 +175,75 @@ fn boundary_edge(eg: &EdgeGeom, id: &str, v0: &str, v1: &str) -> BoundaryEdge {
     }
 }
 
-/// Drop the degenerate "spikes" a dangling curve leaves in a face cycle.
+/// The closed loops of a face cycle, with every edge it runs in both directions
+/// taken out, so none of them runs along an edge twice.
 ///
-/// A curve whose endpoint sits in the interior of a face (a centre-to-rim line,
-/// for example) has a degree-1 terminal vertex. The face tracer reaches it via
-/// one half-edge and, with no other departure to choose, returns immediately on
-/// the twin, so the cycle carries the pair back to back: a zero-width slit that
-/// bounds nothing. OCC cannot build a face from that boundary, and it reads to
-/// the user as a "thin plane". Such a slit is a bridge, and a bridge is never
-/// part of the real boundary, so collapse each consecutive twin pair (and any
-/// pair the wrap-around leaves at the seam) out of the cycle.
-fn collapse_spikes(cycle: &[usize]) -> Vec<usize> {
-    let mut stack: Vec<usize> = Vec::with_capacity(cycle.len());
-    for &i in cycle {
-        if stack.last().is_some_and(|&l| l == (i ^ 1)) {
-            stack.pop();
-        } else {
-            stack.push(i);
+/// Both sides of such an edge look at the same face, so it is a bridge and
+/// bounds nothing. A dangling curve (a centre-to-rim line, for example) is
+/// walked out and back at once: a zero-width slit that OCC cannot build a face
+/// from and that reads to the user as a "thin plane". A line that ties an island
+/// to the outline comes back only after the walk round the island. Taking the
+/// bridges out leaves what they tied together: the outline and, walked
+/// clockwise, the islands.
+///
+/// Out and back nest like brackets, and then it does not matter which bridge
+/// goes first. They interleave when the walk crossed itself, at a vertex whose
+/// half-edges lie closer together than their order can be told. The shortest
+/// doubled edge goes first then: the choice must not depend on where the walk
+/// started, or the areas would change with the order the sketch is drawn in.
+/// Two doubled edges between the same two vertices still tie, and then the
+/// drawing order decides which area gets the sliver between them.
+fn bounding_loops(cycle: &[usize], hes: &[HalfEdge], verts: &Verts) -> Vec<Vec<usize>> {
+    let place = |e: usize| -> [f64; 3] {
+        let (from, to, _) = &hes[e];
+        match (verts.get(from), verts.get(to)) {
+            (Some(p), Some(q)) => [(p[0] - q[0]).hypot(p[1] - q[1]), p[0] + q[0], p[1] + q[1]],
+            _ => [f64::INFINITY; 3],
         }
-    }
-    // The cycle is cyclic: the first and last edges can be the two halves of one
-    // bridge, which the linear pass above cannot see.
-    while stack.len() >= 2 && stack[0] == (stack[stack.len() - 1] ^ 1) {
-        stack.remove(stack.len() - 1);
-        stack.remove(0);
-    }
-    stack
+    };
+    let walked: HashMap<usize, usize> = cycle.iter().enumerate().map(|(i, &e)| (e, i)).collect();
+    let bridge = cycle
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &e)| Some((i, *walked.get(&(e ^ 1))?)))
+        .filter(|&(i, back)| i < back)
+        .min_by(|&(a, _), &(b, _)| {
+            let (pa, pb) = (place(cycle[a]), place(cycle[b]));
+            let by_part = pa.iter().zip(&pb).map(|(x, y)| x.total_cmp(y));
+            by_part.fold(std::cmp::Ordering::Equal, |so_far, next| so_far.then(next))
+        });
+    let Some((out, back)) = bridge else {
+        return if cycle.is_empty() {
+            vec![]
+        } else {
+            vec![cycle.to_vec()]
+        };
+    };
+    let around = [&cycle[..out], &cycle[back + 1..]].concat();
+    let mut loops = bounding_loops(&around, hes, verts);
+    loops.extend(bounding_loops(&cycle[out + 1..back], hes, verts));
+    loops
+}
+
+/// An edge at which a face could not be told from the way back out of it.
+pub(super) struct Unclear {
+    pub entity: String,
+    pub a: Vec2,
+    pub b: Vec2,
+}
+
+#[derive(Default)]
+pub(super) struct Traced {
+    pub surfaces: Vec<SurfaceOut>,
+    /// One place for each face that has no outline of its own.
+    pub unclear: Vec<Unclear>,
 }
 
 /// Every bounded face of the half-edge graph, in half-edge order.
-pub(super) fn trace_face_cycles(
-    hes: &[HalfEdge],
-    he_eid: &[String],
-    verts: &Verts,
-) -> Vec<SurfaceOut> {
-    let mut surfaces: Vec<SurfaceOut> = Vec::new();
+pub(super) fn trace_face_cycles(hes: &[HalfEdge], he_eid: &[String], verts: &Verts) -> Traced {
+    let mut traced = Traced::default();
     if hes.is_empty() {
-        return surfaces;
+        return traced;
     }
 
     let mut out_map: HashMap<String, Vec<(f64, f64, usize)>> = HashMap::new();
@@ -286,19 +318,38 @@ pub(super) fn trace_face_cycles(
             }
         }
         if !cycle.is_empty() && cur == start {
-            let cycle = collapse_spikes(&cycle);
+            let encloses =
+                |cycle: &[usize]| face_area(cycle, hes, verts) > TOL_FACE_EXISTENCE_MIN_AREA;
+            // The outer side of the whole drawing, or nothing but loose curves.
+            if !encloses(&cycle) {
+                continue;
+            }
             // A single surviving side is a self-loop piece whose two ends are
             // the same vertex: a spline lobe between a self-crossing's
-            // parameters. The area gate below is what filters a degenerate
-            // one, not the length.
-            if !cycle.is_empty() && face_area(&cycle, hes, verts) > TOL_FACE_EXISTENCE_MIN_AREA {
+            // parameters. The area gate is what filters a degenerate one, not
+            // the length.
+            let mut loops = bounding_loops(&cycle, hes, verts);
+            loops.retain(|cycle| encloses(cycle));
+            if loops.is_empty() {
+                let twice = cycle.iter().find(|&&e| cycle.contains(&(e ^ 1)));
+                let place = twice.and_then(|&e| {
+                    let (from, to, _) = &hes[e];
+                    Some(Unclear {
+                        entity: he_eid[e].clone(),
+                        a: verts.get(from)?,
+                        b: verts.get(to)?,
+                    })
+                });
+                traced.unclear.extend(place);
+            }
+            for cycle in loops {
                 let boundary: Vec<BoundaryEdge> = cycle
                     .iter()
                     .map(|&i| boundary_edge(&hes[i].2, &he_eid[i], &hes[i].0, &hes[i].1))
                     .collect();
                 let face_entity_ids: Vec<String> =
                     cycle.iter().map(|&i| he_eid[i].clone()).collect();
-                surfaces.push(SurfaceOut {
+                traced.surfaces.push(SurfaceOut {
                     boundary,
                     face_entity_ids,
                     holes: vec![],
@@ -307,7 +358,7 @@ pub(super) fn trace_face_cycles(
         }
     }
 
-    surfaces
+    traced
 }
 
 fn circle_arcs(cx: f64, cy: f64, r: f64, eid: &str) -> Vec<BoundaryEdge> {

@@ -339,10 +339,13 @@ pub(crate) fn edge_end(eg: &EdgeGeom) -> Option<Vec2> {
 
 pub(crate) fn half_edge_usage_violations(out: &TopologyOut) -> Vec<Violation> {
     // Each traced face side must be one half-edge of a split edge piece, each
-    // piece is used by at most two sides, and no oriented side twice.
+    // piece is used by at most two sides, and no oriented side twice. The two
+    // sides belong to two areas: one that runs along a piece both ways has the
+    // piece inside it, so its boundary is not an outline.
     let mut uses: BTreeMap<usize, Vec<(String, String, EdgeGeom)>> = BTreeMap::new();
     let mut violations = Vec::new();
     for (si, s) in out.surfaces.iter().enumerate() {
+        let mut own: BTreeSet<usize> = BTreeSet::new();
         for be in &s.boundary {
             let (Some(v0), Some(v1), Some(id)) = (&be.start_vertex, &be.end_vertex, &be.id) else {
                 continue; // a standalone loop's sides are not split pieces
@@ -356,6 +359,12 @@ pub(crate) fn half_edge_usage_violations(out: &TopologyOut) -> Vec<Violation> {
             }
             match piece_of(out, id, &be.geom) {
                 Some(piece) => {
+                    if !own.insert(piece) {
+                        violations.push(Violation::new(
+                            "half-edge",
+                            format!("surface {si} runs along split edge piece {piece} twice"),
+                        ));
+                    }
                     uses.entry(piece)
                         .or_default()
                         .push((v0.clone(), v1.clone(), be.geom.clone()))
