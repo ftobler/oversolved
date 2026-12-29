@@ -221,9 +221,13 @@ export interface DrawingAnchorResult {
   // A face-on circle or arc's, or a sphere outline's, radius in sheet millimetres; `point` is then its
   // centre, so the dimension tool can judge the cursor against its box.
   radius?: number
-  // A whole line's, a straight outline's or a drawn centre line's two ends in
-  // sheet millimetres. All but the centre line are a one-anchor extent.
+  // A whole line's, a straight outline's or cut edge's or a drawn centre line's
+  // two ends in sheet millimetres. All but the centre line and a `trimmed` cut
+  // edge are a one-anchor extent.
   span?: [[number, number], [number, number]]
+  // The span is only what the border of a local cut left of a cut edge: its
+  // direction is real and its length is not.
+  trimmed?: boolean
   // The centre-mark anchor this pick names, when it is a face-on circle edge or
   // a side-on cylinder or cone face.
   centre_mark?: Anchor

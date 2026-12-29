@@ -103,10 +103,15 @@ struct AnchorAtOut<'a> {
     /// judge the cursor against the circle's box; `point` is then its centre.
     #[serde(skip_serializing_if = "Option::is_none")]
     radius: Option<f64>,
-    /// A whole line's, a straight outline's or a drawn centre line's two ends
-    /// in sheet millimetres. All but the centre line are a one-anchor extent.
+    /// A whole line's, a straight outline's or cut edge's or a drawn centre
+    /// line's two ends in sheet millimetres. All but the centre line and a
+    /// `trimmed` cut edge are a one-anchor extent.
     #[serde(skip_serializing_if = "Option::is_none")]
     span: Option<[[f64; 2]; 2]>,
+    /// True when `span` is only what the border of a local cut left of a cut
+    /// edge: its direction is real and its length is not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    trimmed: bool,
     /// The anchor a centre-mark tool would store for this click, when the pick
     /// is a face-on circle edge or a side-on cylinder or cone face.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -618,6 +623,7 @@ impl DrawingEngine {
             point,
             radius,
             span: picked.span,
+            trimmed: picked.trimmed,
             centre_mark,
             space_default: annotate::view_space(placement.frame).as_str(),
             origin: placement.origin_on_sheet,

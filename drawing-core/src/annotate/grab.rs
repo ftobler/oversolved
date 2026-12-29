@@ -5,7 +5,7 @@
 use export_2d::text;
 use serde::Serialize;
 
-use crate::doc::features::{Anchor, AnchorRole, DimKind, DimensionDef};
+use crate::doc::features::{Anchor, AnchorRole, CutPoint, DimKind, DimensionDef, SectionEdgeRole};
 use crate::style;
 
 use super::label::DESCENDER;
@@ -95,12 +95,12 @@ impl DrawnSide {
 }
 
 /// Whether a drawn dimension has sides to drag. Only the length of a single
-/// element may not: just an edge has roles for its ends, so the end of an
-/// outline, a cut edge or a thread line cannot be stored and stay in place.
+/// element may not: just an edge and a cut edge have roles for their ends, so
+/// the end of an outline or a thread line cannot be stored and stay in place.
 pub(super) fn has_sides(def: &DimensionDef) -> bool {
     def.b.is_some()
         || matches!(def.kind, DimKind::Radius | DimKind::Diameter)
-        || def.a.role == AnchorRole::Whole
+        || matches!(def.a.role, AnchorRole::Whole | AnchorRole::SectionEdge(_))
         || def.a.role.names_point()
 }
 
@@ -137,15 +137,22 @@ pub(super) fn dimension_points(
         // Both sides are on the one circle.
         return at.map(|at| point(at, GrabSlot::A, None)).to_vec();
     }
-    let end = |role| {
+    let end = |role, cut_point| {
+        let role = match def.a.role {
+            AnchorRole::SectionEdge(cut) => AnchorRole::SectionEdge(SectionEdgeRole {
+                at: Some(cut_point),
+                ..cut
+            }),
+            _ => role,
+        };
         Some(Anchor {
             role,
             ..def.a.clone()
         })
     };
     vec![
-        point(at[0], GrabSlot::A, end(AnchorRole::End)),
-        point(at[1], GrabSlot::B, end(AnchorRole::Start)),
+        point(at[0], GrabSlot::A, end(AnchorRole::End, CutPoint::End)),
+        point(at[1], GrabSlot::B, end(AnchorRole::Start, CutPoint::Start)),
     ]
 }
 

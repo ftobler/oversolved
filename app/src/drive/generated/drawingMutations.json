@@ -322,16 +322,11 @@
           "additionalProperties": false
         },
         {
-          "description": "The cut curve of a face in a section view. The anchor's `ref` names the\nface; a face cut into several curves is ambiguous until an `extreme`\nnames the side, the outline rule of step 8.",
+          "description": "The cut curve of a face in a section view or a local cut. The anchor's\n`ref` names the face.",
           "type": "object",
           "properties": {
             "section_edge": {
-              "type": "object",
-              "properties": {
-                "extreme": {
-                  "$ref": "#/$defs/Extreme"
-                }
-              }
+              "$ref": "#/$defs/SectionEdgeRole"
             }
           },
           "required": [
@@ -370,6 +365,48 @@
         "x_max",
         "y_min",
         "y_max"
+      ]
+    },
+    "SectionEdgeRole": {
+      "description": "Which cut curve of a face a section edge anchor means, and which point of it.",
+      "type": "object",
+      "properties": {
+        "extreme": {
+          "description": "The side of the view a curve lies outermost on. A face cut into several\ncurves is ambiguous until this names one.",
+          "$ref": "#/$defs/Extreme"
+        },
+        "rank": {
+          "description": "Which of the face's curves, counted from the side `extreme` names, 0 for\nthe outermost. Curves level on that side are counted from the left\n(`y_min`), right (`y_max`), bottom (`x_min`) or top (`x_max`). Only for a\ncurve that `extreme` alone does not name; needs `extreme`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "at": {
+          "description": "One point of the curve instead of the whole of it.",
+          "$ref": "#/$defs/CutPoint"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CutPoint": {
+      "description": "A point of a cut curve, by how the curve lies on the view and not by the way\nit was made. A curve that a local cut or an end of the section stops short has\nno point there, and no middle.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "mid"
+          ]
+        },
+        {
+          "description": "The left end, or the lower one of a steep curve.",
+          "type": "string",
+          "const": "start"
+        },
+        {
+          "description": "The other end.",
+          "type": "string",
+          "const": "end"
+        }
       ]
     },
     "ThreadPart": {

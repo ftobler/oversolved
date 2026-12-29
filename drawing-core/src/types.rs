@@ -109,6 +109,8 @@ mod tests {
             MeasureSpace,
             Extreme,
             ThreadPart,
+            CutPoint,
+            SectionEdgeRole,
             AnchorRole,
             Anchor,
             CutBoundary,

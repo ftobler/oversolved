@@ -5,7 +5,7 @@
 // infer a dimension the same way; only the mapping onto drawing kinds is here.
 
 import type { DrawingAnchorResult, DrawingAnchorShape } from '@/drawing/engine'
-import type { AlongInput, Anchor, DimKind } from '@/types/generated/drawing'
+import type { AlongInput, Anchor, AnchorRole, CutPoint, DimKind } from '@/types/generated/drawing'
 import { dimensionTrigger } from '@/registry/constraintRegistry'
 import { circleDiameterAxisAt, pointDistanceKindAt } from '@/utils/geometry/dimensionPlacementRegion'
 
@@ -36,8 +36,10 @@ export interface DrawingDimensionPick {
   oblique: boolean
   // The anchor point; a circle's or arc's centre.
   point?: [number, number]
-  // A whole line's or a straight outline's two ends.
+  // A whole line's or a straight outline's or cut edge's two ends.
   span?: [[number, number], [number, number]]
+  // A cut edge the border of a local cut stops: a line without a length.
+  trimmed?: boolean
   // A face-on circle's or a sphere outline's radius.
   radius?: number
   // A side outline of a cylinder or cone: two of one face are a diameter apart.
@@ -47,15 +49,38 @@ export interface DrawingDimensionPick {
 /** Anchor roles that name one point of an element rather than the element. */
 const POINT_ROLES: ReadonlySet<string> = new Set(['start', 'end', 'mid', 'center', 'vertex'])
 
+/** The point of a cut edge its anchor names; undefined for a whole one and for
+ *  every other element. */
+export function cutPointOf(role: AnchorRole): CutPoint | undefined {
+  return typeof role === 'object' && 'section_edge' in role ? role.section_edge.at : undefined
+}
+
+/** A cut edge's role with another point of the same edge, or with none for the
+ *  whole one; undefined when the role names something else. */
+export function cutEdgeRole(role: AnchorRole, at?: CutPoint): AnchorRole | undefined {
+  if (typeof role !== 'object' || !('section_edge' in role)) return undefined
+  const { extreme, rank } = role.section_edge
+  return {
+    section_edge: {
+      ...(extreme !== undefined && { extreme }),
+      ...(rank !== undefined && { rank }),
+      ...(at !== undefined && { at }),
+    },
+  }
+}
+
 /** The sketcher entity kind an anchor pick stands for, or null when the
  *  element is nothing the tool measures. A straight outline is a line, a
  *  sphere's is its circle, and any other outline is a point (it names one
- *  extreme of a face); a cylinder's axis and a section cut edge are lines. */
+ *  extreme of a face); a cylinder's axis is a line. A straight cut edge is a
+ *  line and a cut round answers as an arc or a circle; any other cut curve
+ *  offers only its points. */
 export function dimensionPickShape(
   result: Pick<DrawingAnchorResult, 'anchor' | 'shape' | 'span' | 'radius'>,
 ): DimensionPickShape | null {
   const role = result.anchor.role
   if (typeof role === 'string' && POINT_ROLES.has(role)) return 'point'
+  if (cutPointOf(role) !== undefined) return 'point'
   switch (result.shape) {
     case 'point':
       return 'point'
@@ -64,8 +89,9 @@ export function dimensionPickShape(
       return result.radius !== undefined ? 'circle' : 'point'
     case 'line':
     case 'axis':
-    case 'section_edge':
       return 'line'
+    case 'section_edge':
+      return result.span !== undefined ? 'line' : null
     case 'circle':
     case 'ellipse':
       return 'circle'
@@ -87,6 +113,7 @@ export function dimensionPickOf(result: DrawingAnchorResult): DrawingDimensionPi
     oblique: result.shape === 'ellipse' || result.shape === 'ellipse_arc',
     ...(result.point !== undefined && { point: result.point }),
     ...(result.span !== undefined && { span: result.span }),
+    ...(result.trimmed === true && { trimmed: true }),
     ...(result.radius !== undefined && { radius: result.radius }),
     // The engine offers an axis centre mark on exactly these outlines.
     ...(result.shape === 'outline' && result.centre_mark?.role === 'axis' && { revolved: true }),
@@ -123,6 +150,7 @@ export function obliqueRadialReject(shape: DrawingAnchorShape | undefined): stri
 export const CONCENTRIC_REJECT = 'These circles share a centre'
 export const COINCIDENT_REJECT = 'These points coincide'
 export const SAME_AXIS_REJECT = 'That is the same centre line'
+export const SAME_TRIMMED_REJECT = 'The cut does not show all of this edge, so it has no length'
 
 /** How the inference reads the view the picks are in. */
 export interface InferenceView {
@@ -198,7 +226,8 @@ function acrossOneCylinder(a: DrawingDimensionPick, b: DrawingDimensionPick): bo
  * box rule, and a circle keeps its radial diameter.
  *
  * A centre mark counts as the point or the line it is drawn on. A centre line
- * has no length: alone it waits like a point, and twice it is refused.
+ * has no length: alone it waits like a point, and twice it is refused. So does
+ * a cut edge that the border of a local cut trims.
  */
 export function inferDrawingDimension(
   picks: readonly DrawingDimensionPick[],
@@ -240,9 +269,10 @@ export function inferDrawingDimension(
   const hang = (kind: PlacementKind, b?: Anchor): DrawingDimensionInference =>
     ({ status: 'hang', kind, a: first.anchor, ...(b !== undefined && { b }) })
 
-  // A centre line is a line without a length, so alone it measures nothing.
-  if (trigger.type === 'single_entity' && first.anchor.role === 'axis') {
-    return second === undefined ? { status: 'wait' } : { status: 'refuse', message: SAME_AXIS_REJECT }
+  // A line without a length measures nothing alone.
+  if (trigger.type === 'single_entity' && (first.anchor.role === 'axis' || first.trimmed === true)) {
+    if (second === undefined) return { status: 'wait' }
+    return { status: 'refuse', message: first.trimmed === true ? SAME_TRIMMED_REJECT : SAME_AXIS_REJECT }
   }
   if (trigger.type === 'single_entity') {
     if (trigger.entityKind === 'line') {

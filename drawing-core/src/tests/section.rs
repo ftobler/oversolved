@@ -351,8 +351,9 @@ fn a_detail_is_placed_freely_at_its_own_scale() {
 
 #[test]
 fn a_section_edge_is_ambiguous_until_an_extreme_names_the_curve() {
-    use crate::annotate::anchor::{section_edge, AnchorState};
-    use crate::doc::features::Extreme;
+    use crate::annotate::anchor::AnchorState;
+    use crate::annotate::cut_edge::section_edge;
+    use crate::doc::features::{Extreme, SectionEdgeRole};
     use crate::projection::{
         Body, Curve2d, FaceRow, Frame, Projection, Region, RegionCurve, RegionLoop, SurfaceFacts,
     };
@@ -409,9 +410,16 @@ fn a_section_edge_is_ambiguous_until_an_extreme_names_the_curve() {
         hlr_ms: 0.0,
     };
     let frame = ViewFrame::named(NamedView::Front);
-    let ambiguous = section_edge(&projection, frame, "wall", None, 1.0, None);
+    let resolve = |extreme| {
+        let role = SectionEdgeRole {
+            extreme,
+            ..Default::default()
+        };
+        section_edge(&projection, frame, "wall", &role, 1.0, None)
+    };
+    let ambiguous = resolve(None);
     assert_eq!(ambiguous.state, AnchorState::Ambiguous);
-    let picked = section_edge(&projection, frame, "wall", Some(Extreme::YMax), 1.0, None);
+    let picked = resolve(Some(Extreme::YMax));
     assert_eq!(picked.state, AnchorState::Resolved);
     assert!((picked.geometry.expect("a point").point[1] - 10.0).abs() <= 1e-9);
 }

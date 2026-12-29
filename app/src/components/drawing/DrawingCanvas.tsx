@@ -1261,8 +1261,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const anchorDot = useMemo(() => {
     const result = anchorHover?.result
     const role = result?.anchor.role
-    // A thread's line is a whole element like an edge.
-    const whole = role === 'whole' || (typeof role === 'object' && 'thread' in role)
+    // A thread's line and a cut edge are whole elements like an edge.
+    const whole = role === 'whole' || (typeof role === 'object'
+      && ('thread' in role || ('section_edge' in role && role.section_edge.at === undefined)))
     const at = result?.tip ?? (whole ? undefined : result?.point)
     if (at === undefined) return null
     return { at, radius: dotRadius }

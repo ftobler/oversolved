@@ -7,7 +7,7 @@
 
 use std::f64::consts::{FRAC_PI_2, TAU};
 
-use crate::doc::features::{Anchor, AnchorRole};
+use crate::doc::features::{Anchor, AnchorRole, SectionEdgeRole};
 use crate::layout::{ellipse_point, sweep_of, Placement};
 use crate::projection::{Curve2d, Projection, Segment};
 use crate::render::PickTarget;
@@ -127,7 +127,7 @@ fn drawn_curves<'a>(
         AnchorRole::Outline { .. } => shown_first(projection, placement, |segment| {
             segment.source_kind == 1 && is_face(segment.source)
         }),
-        AnchorRole::SectionEdge { .. } => projection
+        AnchorRole::SectionEdge(SectionEdgeRole { at: None, .. }) => projection
             .regions
             .iter()
             .flat_map(|region| &region.loops)
@@ -135,7 +135,8 @@ fn drawn_curves<'a>(
             .filter(|cut| cut.face.is_some_and(is_face))
             .map(|cut| &cut.curve)
             .collect(),
-        AnchorRole::Start
+        AnchorRole::SectionEdge(_)
+        | AnchorRole::Start
         | AnchorRole::End
         | AnchorRole::Mid
         | AnchorRole::Center
