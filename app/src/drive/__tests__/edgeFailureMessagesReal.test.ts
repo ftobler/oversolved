@@ -133,9 +133,9 @@ describe.skipIf(!ready)('edge modifier and shell failure messages (real OCC + Ru
     ])
     const edges = await pick(doc, { kind: 'edge', where: { parallel: [0, 1, 0] } })
     expect(edges).toHaveLength(4)
-    const full = await apply(doc, { type: 'add_fillet', featureId: 'fi1', edges, radius: 10 })
+    const full = await apply(doc, { type: 'add_fillet', featureId: 'fi1', edges, radius: 10.1 })
     const message = String(full.problem?.message ?? '')
-    expect(message).toContain('fillet: body_ex1: could not be built with radius 10 on the picked edge(s)')
+    expect(message).toContain('fillet: body_ex1: could not be built with radius 10.1 on the picked edge(s)')
     for (const claim of ['consumes', 'use <', 'adjacent face', 'smaller']) {
       expect(message).not.toContain(claim)
     }
