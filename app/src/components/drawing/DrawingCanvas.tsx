@@ -1365,7 +1365,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         </g>
       )}
       {sectionOverlay && (
-        <SectionOverlay overlay={sectionOverlay} paperHeight={paper[1]} markRadius={dotRadius} />
+        <SectionOverlay
+          overlay={sectionOverlay}
+          paperHeight={paper[1]}
+          markRadius={dotRadius}
+          mmPerPx={mmPerPx}
+        />
       )}
       {detailOverlay && <DetailCircleOverlay circle={detailOverlay} paperHeight={paper[1]} />}
       {detailMiddles && toolActive !== true && (
