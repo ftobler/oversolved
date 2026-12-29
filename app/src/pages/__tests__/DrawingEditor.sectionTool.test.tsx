@@ -323,23 +323,44 @@ describe('the cut line', () => {
 
 describe('the ends of the cut line', () => {
   const grips = () => page.session!.handle.sectionGrips('v3')!
+  const circles = () => document.querySelectorAll('.drawing-section-overlay .drawing-grab-outline')
   const dots = () => document.querySelectorAll('.drawing-section-overlay .drawing-anchor-dot')
+  const centre = (element: Element) => {
+    const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(name => Number(element.getAttribute(name)))
+    return [x + width / 2, 297 - (y + height / 2)]
+  }
 
   async function selected(stored?: Partial<SectionViewDef>) {
     const mounted = await mount(at(5), stored)
     mounted.click(onLine(), mounted.cutLine())
-    await waitFor(() => expect(dots()).toHaveLength(2))
+    await waitFor(() => expect(circles()).toHaveLength(2))
     return mounted
   }
 
   it('shows only while the section is selected and no tool owns the clicks', async () => {
     const { click } = await selected()
+    expect(dots()).toHaveLength(0)
     fireEvent.keyDown(window, { key: 'n' })
-    await waitFor(() => expect(dots()).toHaveLength(0))
+    await waitFor(() => expect(circles()).toHaveLength(0))
     fireEvent.keyDown(window, { key: 'Escape' })
-    await waitFor(() => expect(dots()).toHaveLength(2))
+    await waitFor(() => expect(circles()).toHaveLength(2))
     click([20, 20])
-    await waitFor(() => expect(dots()).toHaveLength(0))
+    await waitFor(() => expect(circles()).toHaveLength(0))
+  })
+
+  it('draws the two ends as hollow grab circles in the pick colour', async () => {
+    await selected()
+    const ends = grips()
+    const shown = [...circles()]
+    for (const [index, circle] of shown.entries()) {
+      expect(circle.getAttribute('fill')).toBe('none')
+      expect(circle.getAttribute('stroke')).toBe('var(--pick)')
+      expect(circle.getAttribute('stroke-width')).toBe('1')
+      expect(circle.getAttribute('pointer-events')).toBe('none')
+      const [x, y] = centre(circle)
+      expect(x).toBeCloseTo(ends[index]![0], 9)
+      expect(y).toBeCloseTo(ends[index]![1], 9)
+    }
   })
 
   it('stops the section where an end is dragged to, cut again on release as one undo step', async () => {
@@ -367,16 +388,24 @@ describe('the ends of the cut line', () => {
     expect(undoable()).toBeDisabled()
   })
 
-  it('snaps to the middle of the hole', async () => {
+  it('shows only the dragged end with the snap dot beside it', async () => {
     const { send } = await selected()
     const { center } = hole()
-    const holeY = page.session!.handle.viewOrigin('v1')![1] + center[1]
+    const origin = page.session!.handle.viewOrigin('v1')!
+    const holeAt: [number, number] = [origin[0] + center[0], origin[1] + center[1]]
     const [x, y] = grips()[1]
     send('pointerdown', [x, y])
-    send('pointermove', [x, holeY + 4])
-    send('pointermove', [x, holeY + 0.2])
-    expect(dots()).toHaveLength(3)
-    send('pointerup', [x, holeY + 0.2])
+    send('pointermove', [x, holeAt[1] + 4])
+    send('pointermove', [x, holeAt[1] + 0.2])
+    expect(circles()).toHaveLength(1)
+    expect(dots()).toHaveLength(1)
+    const [gripX, gripY] = centre(circles()[0]!)
+    expect(gripX).toBeCloseTo(x, 5)
+    expect(gripY).toBeCloseTo(holeAt[1], 5)
+    const dot = dots()[0]!
+    const dotAt: [number, number] = [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy'))]
+    expect(Math.hypot(dotAt[0] - gripX, dotAt[1] - gripY)).toBeGreaterThan(1)
+    send('pointerup', [x, holeAt[1] + 0.2])
     expect(section()?.ends?.end).toBeCloseTo(center[1], 5)
   })
 
@@ -398,7 +427,8 @@ describe('the ends of the cut line', () => {
     const [x, y] = grips()[1]
     send('pointerdown', [x, y])
     send('pointermove', [x, holeY + 0.2])
-    expect(dots()).toHaveLength(3)
+    expect(circles()).toHaveLength(1)
+    expect(dots()).toHaveLength(1)
     send('pointerup', [x, holeY + 0.2], undefined, { altKey: true })
     expect(section()?.ends?.end).toBeCloseTo(center[1] + 0.2, 5)
   })
@@ -416,7 +446,7 @@ describe('the ends of the cut line', () => {
     expect(section()?.ends).toBeUndefined()
     expect(card()).toBeNull()
     // A side that is complete leaves the double click to the line.
-    await waitFor(() => expect(dots()).toHaveLength(2))
+    await waitFor(() => expect(circles()).toHaveLength(2))
     send('dblclick', grips()[1], document.querySelector('.drawing-visible [data-pick="cl:v3"]')!)
     await waitFor(() => expect(card()).toHaveTextContent('Direction'))
   })
@@ -436,6 +466,9 @@ describe('the ends of the cut line', () => {
     send('pointerdown', low)
     send('pointermove', [low[0], high[1] + 1], undefined, { altKey: true })
     expect(document.querySelector('.drawing-section-overlay.refused')).not.toBeNull()
+    expect(circles()).toHaveLength(1)
+    expect(circles()[0]!.getAttribute('stroke')).toBe('var(--error-text)')
+    expect(dots()).toHaveLength(0)
     send('pointerup', [low[0], high[1] + 1], undefined, { altKey: true })
     expect(await screen.findByText('The two ends of the section line cross.')).toBeInTheDocument()
     expect(section()?.ends).toEqual({ start: 2, end: 8 })

@@ -12,8 +12,10 @@ export interface DrawingSectionOverlay {
   cross?: DrawingSnapSegment[]
   // The cut line or border as it will be drawn: the engine's own SVG group.
   lineSvg?: string
-  // The points the lines hold on to.
+  // The points the lines hold on to, drawn as filled snap dots.
   marks?: Array<[number, number]>
+  // The ends of a selected section's line, drawn as grab circles.
+  grips?: Array<[number, number]>
   // Where the new section view goes.
   frame?: { at: [number, number]; size: [number, number] }
   // The section whose stored cut line `lineSvg` stands in for.
