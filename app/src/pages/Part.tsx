@@ -2209,7 +2209,6 @@ export default function Part() {
       handleClone={handleClone}
       onImport={handleImportStep}
       onExport={handleExportStep}
-      onDerive={handleOpenDerivePicker}
       rightContent={
         <>
           <button
@@ -2260,6 +2259,7 @@ export default function Part() {
           planeSelectionFeatureId={planeSelectionFeatureId}
           handleAddFeature={handleAddFeature}
           onToggleFlatView={handleToggleFlatView}
+          handleOpenDerivePicker={handleOpenDerivePicker}
           canAddSheetEnd={hasTrackedSheet}
           canToggleFlatView={hasTrackedSheet}
           sheetGate={sheetGate}

@@ -4,14 +4,17 @@
 // The Sheet tab's flat view is in the set too because it writes the persisted
 // sheet view rather than flipping a viewer flag. The tip keeps the action name;
 // the lock is the disabled state alone. The mode tabs stay clickable (looking
-// at another tab is not an edit), and a non-sketch feature edit locks nothing:
-// that edit still commits before an add.
+// at another tab is not an edit). A non-sketch feature edit still commits
+// before a part add, so those tools stay enabled; Derive Part is the exception,
+// because its own command refuses while a feature edit is open.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, screen, fireEvent, act } from '@testing-library/react'
 import PartEditorPanel from '@/pages/PartEditorPanel'
 import type { PartToolbarMode } from '@/pages/partToolbarMode'
+import { CommandRegistryProvider } from '@/contexts/CommandRegistryContext'
 import { useEditorState } from '@/hooks/useEditorState'
 import { NEEDS_CLOSED_SKETCH } from '@/utils/sketchTool'
+import { partContext, partRegistry } from './commandFixtures'
 
 vi.mock('../../components/Viewport', async () =>
   (await import('@/__tests__/test-utils')).viewportMockModule())
@@ -24,8 +27,8 @@ const FEATURE_TITLES = [
   'Sketch', 'Add plane',
   'Add Extrude (E)', 'Add Revolve', 'Add Sweep', 'Add Wrap', 'Add Helix',
   'Add Fillet', 'Add Chamfer', 'Add Shell', 'Move Face', 'Delete Face',
-  'Add Hole', 'Add Boolean', 'Add Transform', 'Add Mirror', 'Add Split',
-  'Add Linear Pattern', 'Add Circular Pattern', 'Add Curve Pattern',
+  'Add Hole', 'Derive Part', 'Add Boolean', 'Add Transform', 'Add Mirror',
+  'Add Split', 'Add Linear Pattern', 'Add Circular Pattern', 'Add Curve Pattern',
   'Add Instance Pattern', 'Delete Part', 'Add Expression',
 ]
 const SHEET_TITLES = [
@@ -47,29 +50,33 @@ function renderPanel(mode: PartToolbarMode) {
   const handleAddFeature = vi.fn()
   const handleAddSketch = vi.fn()
   const handleAddPlane = vi.fn()
+  const handleOpenDerivePicker = vi.fn()
   const onToggleFlatView = vi.fn()
   const setMode = vi.fn()
   const utils = render(
-    <PartEditorPanel
-      mode={mode}
-      setMode={setMode}
-      isAutomatic={false}
-      loading={false}
-      planeSelectionFeatureId={null}
-      handleAddFeature={handleAddFeature}
-      handleAddSketch={handleAddSketch}
-      handleAddPlane={handleAddPlane}
-      handleImportDxf={vi.fn()}
-      canImportDxf={false}
-      viewportRef={{ current: null }}
-      handleRightClick={vi.fn()}
-      onToggleFlatView={onToggleFlatView}
-      canAddSheetEnd={true}
-      canToggleFlatView={true}
-      sheetGate={true}
-    />,
+    <CommandRegistryProvider value={partRegistry(partContext())}>
+      <PartEditorPanel
+        mode={mode}
+        setMode={setMode}
+        isAutomatic={false}
+        loading={false}
+        planeSelectionFeatureId={null}
+        handleAddFeature={handleAddFeature}
+        handleAddSketch={handleAddSketch}
+        handleAddPlane={handleAddPlane}
+        handleImportDxf={vi.fn()}
+        canImportDxf={false}
+        viewportRef={{ current: null }}
+        handleRightClick={vi.fn()}
+        onToggleFlatView={onToggleFlatView}
+        handleOpenDerivePicker={handleOpenDerivePicker}
+        canAddSheetEnd={true}
+        canToggleFlatView={true}
+        sheetGate={true}
+      />
+    </CommandRegistryProvider>,
   )
-  return { ...utils, handleAddFeature, handleAddSketch, handleAddPlane, onToggleFlatView, setMode }
+  return { ...utils, handleAddFeature, handleAddSketch, handleAddPlane, handleOpenDerivePicker, onToggleFlatView, setMode }
 }
 
 beforeEach(() => {
@@ -94,11 +101,45 @@ describe('the Feature tab while a sketch is the open edit', () => {
 
   it('does not add anything from a disabled tool', () => {
     useEditorState.setState({ activeFeatureId: 'sk1' })
-    const { handleAddFeature, handleAddSketch, handleAddPlane } = renderPanel('feature')
+    const { handleAddFeature, handleAddSketch, handleAddPlane, handleOpenDerivePicker } = renderPanel('feature')
     for (const button of toolButtons()) fireEvent.click(button)
     expect(handleAddFeature).not.toHaveBeenCalled()
     expect(handleAddSketch).not.toHaveBeenCalled()
     expect(handleAddPlane).not.toHaveBeenCalled()
+    expect(handleOpenDerivePicker).not.toHaveBeenCalled()
+  })
+})
+
+describe('the Derive Part button', () => {
+  it('lives in the Feature tab only and opens the picker', () => {
+    const { handleOpenDerivePicker } = renderPanel('feature')
+    expect(screen.getByTitle('Derive Part')).toHaveAttribute('data-oversolved-handle', 'toolbar:derive_part')
+    fireEvent.click(screen.getByTitle('Derive Part'))
+    expect(handleOpenDerivePicker).toHaveBeenCalledOnce()
+  })
+
+  it('stays off the Sketch and Sheet metal tabs', () => {
+    renderPanel('sketch')
+    expect(screen.queryByTitle('Derive Part')).toBeNull()
+    cleanup()
+    renderPanel('sheet')
+    expect(screen.queryByTitle('Derive Part')).toBeNull()
+  })
+
+  it('greys out during a sketch edit and comes back when it closes', () => {
+    useEditorState.setState({ activeFeatureId: 'sk1' })
+    renderPanel('feature')
+    expect(screen.getByTitle('Derive Part')).toBeDisabled()
+    act(() => { useEditorState.setState({ activeFeatureId: null }) })
+    expect(screen.getByTitle('Derive Part')).toBeEnabled()
+  })
+
+  it('greys out during a feature edit and comes back when it closes', () => {
+    useEditorState.setState({ editingFeatureId: 'ex1' })
+    renderPanel('feature')
+    expect(screen.getByTitle('Derive Part')).toBeDisabled()
+    act(() => { useEditorState.setState({ editingFeatureId: null }) })
+    expect(screen.getByTitle('Derive Part')).toBeEnabled()
   })
 })
 
@@ -168,10 +209,12 @@ describe('the gate outside a sketch edit', () => {
     for (const button of toolButtons()) expect(button.disabled, button.title).toBe(false)
   })
 
-  it('leaves a non-sketch feature edit unlocked, the narrowing this bug keeps', () => {
+  it('leaves a non-sketch feature edit unlocked except for Derive Part', () => {
     useEditorState.setState({ editingFeatureId: 'ex1' })
     renderPanel('feature')
     expect(titles()).toEqual(FEATURE_TITLES)
-    for (const button of toolButtons()) expect(button.disabled, button.title).toBe(false)
+    for (const button of toolButtons()) {
+      expect(button.disabled, button.title).toBe(button.title === 'Derive Part')
+    }
   })
 })

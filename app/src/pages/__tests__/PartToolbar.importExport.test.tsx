@@ -71,6 +71,12 @@ describe('PartToolbar file actions', () => {
     expect(exportButton()).toHaveAttribute('data-oversolved-handle', 'toolbar:export')
   })
 
+  it('keeps Derive Part out of the header', () => {
+    renderToolbar()
+    expect(screen.queryByRole('button', { name: 'Derive Part' })).toBeNull()
+    expect(document.querySelector('[data-oversolved-handle="toolbar:derive_part"]')).toBeNull()
+  })
+
   it('runs both file actions in normal mode', () => {
     const { onImport, onExport } = renderToolbar()
     fireEvent.click(importButton())

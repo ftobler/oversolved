@@ -6,6 +6,9 @@ import SketchToolbar from '@/components/Toolbar/SketchToolbar'
 import LoadingOverlay from '@/components/dialogs/LoadingOverlay'
 import { PanelsToggle } from '@/components/layout/PanelsToggle'
 import { DEFAULT_EXTRUDE_DISTANCE } from '@/utils/yamlMutations'
+import { useCommandRegistry, useCommandRevision } from '@/contexts/CommandRegistryContext'
+import { useEditorState } from '@/hooks/useEditorState'
+import { domHandleProps } from '@/picking'
 import type { ContextMenuSurface } from './buildContextMenu'
 
 import featureExtrudeIcon from '@/assets/icons/feature-extrude.svg'
@@ -37,6 +40,7 @@ import featureSheetFlatIcon from '@/assets/icons/feature-sheet-flat.svg'
 import featureSketchIcon from '@/assets/icons/feature-sketch.svg'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import featureAddPlaneIcon from '@/assets/icons/feature-add-plane.svg'
+import featureDerivePartIcon from '@/assets/icons/feature-derive-part.svg'
 import { toolButtonState, type ToolGate } from '@/utils/toolGate'
 import { usePartFeatureToolGate } from '@/hooks/usePartFeatureToolGate'
 import type { PartToolbarMode } from './partToolbarMode'
@@ -62,6 +66,9 @@ interface PartEditorPanelProps {
   // The flat-view command's page entry: the page dispatches toggle_sheet_view
   // and surfaces its refusal, because a button click does not read a Result.
   onToggleFlatView: () => void
+  // The derive picker's page entry; the button sits in the Feature tab beside
+  // the other whole-part tools and reads the derive_part command's verdict.
+  handleOpenDerivePicker: () => void
   // End sheet metal and Toggle flat view need a tracked sheet to act on; the
   // page reads the solve and disables the buttons rather than let them run
   // without a target. Several tracked sheets keep the toggle enabled: the
@@ -97,6 +104,7 @@ export default function PartEditorPanel({
   planeSelectionFeatureId,
   handleAddFeature,
   onToggleFlatView,
+  handleOpenDerivePicker,
   canAddSheetEnd,
   canToggleFlatView,
   sheetGate,
@@ -112,6 +120,13 @@ export default function PartEditorPanel({
   // The phone drawer's open flag. It only means anything below the breakpoint
   // (Part.css): above it the cards are always out and the toggle is not shown.
   const [panelsOpen, setPanelsOpen] = useState(false)
+  const registry = useCommandRegistry()
+  // The page installs the spec table from an effect, so the verdicts read here
+  // must re-run when the registry announces that table.
+  useCommandRevision(registry)
+  // The derive verdict reads the open edit through the registry's live context,
+  // so subscribe to the edit id to re-run it when an edit opens or closes.
+  useEditorState(s => s.editingFeatureId)
 
   // One verdict per sheet-metal-body button. The same verdict is what the
   // command registry reports, so a greyed button and its command agree; the
@@ -128,6 +143,10 @@ export default function PartEditorPanel({
   // just a viewer flag. The mode tabs stay clickable: looking at another tab is
   // not a document edit.
   const partEditLocked = usePartFeatureToolGate() !== true
+  // Derive Part has its own command lock: a sketch edit locks it through the
+  // shared part-level gate, and a feature edit locks it through the command's
+  // own verdict, so the button and the command always agree.
+  const derivePart = toolButtonState('Derive Part', registry.enabled('derive_part'))
 
   return (
     <div className={`doc-container${panelsOpen ? ' panels-open' : ''}`}>
@@ -166,6 +185,7 @@ export default function PartEditorPanel({
               <button className="editor-btn" title="Move Face" disabled={partEditLocked} onClick={() => handleAddFeature('move_face')}><Icon src={featureMoveFaceIcon} label="Move Face" /></button>
               <button className="editor-btn" title="Delete Face" disabled={partEditLocked} onClick={() => handleAddFeature('delete_face')}><Icon src={featureDeleteFaceIcon} label="Delete Face" /></button>
               <button className="editor-btn" title="Add Hole" disabled={partEditLocked} onClick={() => handleAddFeature('hole')}><Icon src={featureHoleIcon} label="Add Hole" /></button>
+              <button className="editor-btn" title={derivePart.title} disabled={derivePart.disabled} onClick={handleOpenDerivePicker} {...domHandleProps('toolbar:derive_part')}><Icon src={featureDerivePartIcon} label="Derive Part" /></button>
               <button className="editor-btn" title="Add Boolean" disabled={partEditLocked} onClick={() => handleAddFeature('boolean')}><Icon src={featureBooleanIcon} label="Add Boolean" /></button>
               <button className="editor-btn" title="Add Transform" disabled={partEditLocked} onClick={() => handleAddFeature('transform')}><Icon src={featureTransformIcon} label="Add Transform" /></button>
               <button className="editor-btn" title="Add Mirror" disabled={partEditLocked} onClick={() => handleAddFeature('mirror')}><Icon src={featureMirrorIcon} label="Add Mirror" /></button>

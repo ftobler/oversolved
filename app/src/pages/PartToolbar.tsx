@@ -6,7 +6,6 @@ import { describeMutation } from '@/utils/core/mutationDescriptions'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { useEditorState } from '@/hooks/useEditorState'
-import { usePartFeatureToolGate } from '@/hooks/usePartFeatureToolGate'
 import { domHandleProps } from '@/picking'
 import AppHeader from '@/components/layout/AppHeader'
 import { Icon } from '@/components/shared/Icon'
@@ -14,7 +13,6 @@ import Breadcrumb from '@/components/layout/Breadcrumb'
 import SaveButton from '@/components/layout/SaveButton'
 import featureImportIcon from '@/assets/icons/icon-upload.svg'
 import featureExportIcon from '@/assets/icons/icon-download.svg'
-import featureDerivePartIcon from '@/assets/icons/feature-derive-part.svg'
 
 type StackEntry = { mutation: Mutation }
 
@@ -35,7 +33,6 @@ interface PartToolbarProps {
   handleClone: () => void
   onImport: () => void
   onExport: () => void
-  onDerive?: () => void
   // Header-right slot (the page's debug toggles). The header owns the layout;
   // the page owns the state behind the buttons.
   rightContent?: ReactNode
@@ -48,7 +45,6 @@ export default function PartToolbar({
   handleClone,
   onImport,
   onExport,
-  onDerive,
   rightContent,
 }: PartToolbarProps) {
   const undoStack = usePartEditorStore(s => s.undoStack) as StackEntry[]
@@ -71,9 +67,6 @@ export default function PartToolbar({
   // half-edited doc.
   const editingFeatureId = useEditorState(s => s.editingFeatureId)
   const editInProgress = editingFeatureId !== null
-  const partGate = usePartFeatureToolGate()
-  const deriveGate = registry.enabled('derive_part')
-  const deriveDisabled = !ownsDocument || editInProgress || partGate !== true || deriveGate !== true
   const [undoHover, setUndoHover] = useState(false)
   const [redoHover, setRedoHover] = useState(false)
 
@@ -143,16 +136,6 @@ export default function PartToolbar({
         {...domHandleProps('toolbar:import_step')}
       >
         <Icon src={featureImportIcon} />
-      </button>
-      <button
-        className="toolbar-btn"
-        aria-label="Derive Part"
-        title="Derive Part"
-        onClick={onDerive}
-        disabled={deriveDisabled}
-        {...domHandleProps('toolbar:derive_part')}
-      >
-        <Icon src={featureDerivePartIcon} label="Derive Part" />
       </button>
       <button
         className="toolbar-btn"
