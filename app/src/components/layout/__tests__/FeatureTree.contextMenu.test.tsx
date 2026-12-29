@@ -20,7 +20,6 @@ function noopCallbacks(): BuildContextMenuCallbacks {
   return {
     onRebuild: () => {},
     onRemoveDanglingContent: () => {},
-    onToggleVisibility: () => {},
     onToggleSuppression: () => {},
     onExitSketch: () => {},
     onDeleteFeature: () => {},

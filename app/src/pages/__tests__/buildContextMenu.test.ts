@@ -39,7 +39,6 @@ function defaultCallbacks(): BuildContextMenuCallbacks {
   return {
     onRebuild: () => {},
     onRemoveDanglingContent: () => {},
-    onToggleVisibility: () => {},
     onToggleSuppression: () => {},
     onExitSketch: () => {},
     onDeleteFeature: () => {},
@@ -106,7 +105,6 @@ const SKETCH_BOARD = [
   'Exit Sketch',
   'Normal to sketch',
   'Normal to',
-  'Show',
   'Rename',
   'Hide Constraints',
   'Convert to fixed',
@@ -621,7 +619,6 @@ describe('part board viewport body target', () => {
     const features = [makeFeature({ id: 'extrude1', kind: 'extrude' })]
     const seen: string[] = []
     const callbacks = defaultCallbacks()
-    callbacks.onToggleVisibility = id => { seen.push(`feature:${id}`) }
     callbacks.onSetVisibility = (targets, visible) => { seen.push(`part:${targets.parts.join(',')}:${visible}`) }
     const result = buildContextMenu(
       defaultInput({
@@ -953,7 +950,7 @@ describe('part board surface target', () => {
 })
 
 describe('sketch board commands', () => {
-  it('keeps Exit Sketch, Normal to sketch, the sketch Hide and the constraint toggle live', () => {
+  it('keeps Exit Sketch, Normal to sketch, the Sketch Rename and the constraint toggle live', () => {
     const result = buildContextMenu(
       defaultInput({ features: planeAndSketch, visibleFeatures: new Set(['sketch1']), activeSketchFeatureId: 'sketch1' }),
       defaultCallbacks(),
@@ -961,20 +958,19 @@ describe('sketch board commands', () => {
     expect(enabledLabels(result.items)).toEqual([
       'Exit Sketch',
       'Normal to sketch',
-      'Hide',
       'Rename',
       'Hide Constraints',
       'Rebuild',
     ])
   })
 
-  it('puts the open-sketch Rename after the eye and before the constraint toggle', () => {
+  it('puts the open-sketch Rename after Normal to and before the constraint toggle', () => {
     const result = buildContextMenu(
       defaultInput({ features: planeAndSketch, visibleFeatures: new Set(['sketch1']), activeSketchFeatureId: 'sketch1' }),
       defaultCallbacks(),
     )
     const labels = result.items.map(i => i.label)
-    expect(labels.indexOf('Rename')).toBe(labels.indexOf('Hide') + 1)
+    expect(labels.indexOf('Rename')).toBe(labels.indexOf('Normal to') + 1)
     expect(labels.indexOf('Hide Constraints')).toBe(labels.indexOf('Rename') + 1)
   })
 
@@ -1004,43 +1000,31 @@ describe('sketch board commands', () => {
     expect(findLabel(result.items, 'Rename')!.disabled).toBe(true)
   })
 
-  it('shows Show and keeps it live when the edited sketch is not visible', () => {
-    const result = buildContextMenu(
-      defaultInput({ features: planeAndSketch, visibleFeatures: new Set(), activeSketchFeatureId: 'sketch1' }),
-      defaultCallbacks(),
-    )
-    expect(findLabel(result.items, 'Hide')).toBeUndefined()
-    expect(findLabel(result.items, 'Show')!.disabled).toBeFalsy()
+  it('offers neither Hide nor Show for the edited sketch, visible or not', () => {
+    const visibilityStates: Set<string>[] = [new Set(['sketch1']), new Set()]
+    for (const visibleFeatures of visibilityStates) {
+      const result = buildContextMenu(
+        defaultInput({ features: planeAndSketch, visibleFeatures, activeSketchFeatureId: 'sketch1' }),
+        defaultCallbacks(),
+      )
+      expect(findLabel(result.items, 'Hide')).toBeUndefined()
+      expect(findLabel(result.items, 'Show')).toBeUndefined()
+    }
   })
 
-  it('still offers the edited sketch Hide when the targeted feature has no eye', () => {
-    const features = [
-      makeFeature({ id: 'sketch1', kind: 'sketch' }),
-      makeFeature({ id: 'Origin', kind: 'origin' }),
-    ]
+  it('offers neither Hide nor Show when a tree row is clicked during the edit', () => {
     const result = buildContextMenu(
       defaultInput({
-        targetId: 'Origin',
-        features,
-        visibleFeatures: new Set(['sketch1']),
+        surface: 'tree',
+        targetId: 'plane1',
+        features: planeAndSketch,
+        visibleFeatures: new Set(['plane1', 'sketch1']),
         activeSketchFeatureId: 'sketch1',
-        builtInIds: new Set(['Origin']),
       }),
       defaultCallbacks(),
     )
-    expect(findLabel(result.items, 'Hide')!.disabled).toBeFalsy()
-  })
-
-  it('toggles the edited sketch through the feature visibility mutation', () => {
-    const seen: string[] = []
-    const callbacks = defaultCallbacks()
-    callbacks.onToggleVisibility = id => { seen.push(id) }
-    const result = buildContextMenu(
-      defaultInput({ targetId: 'plane1', features: planeAndSketch, visibleFeatures: new Set(['sketch1']), activeSketchFeatureId: 'sketch1' }),
-      callbacks,
-    )
-    findLabel(result.items, 'Hide')!.onClick()
-    expect(seen).toEqual(['sketch1'])
+    expect(findLabel(result.items, 'Hide')).toBeUndefined()
+    expect(findLabel(result.items, 'Show')).toBeUndefined()
   })
 
   it('offers Normal to on a plane hovered during sketch edit, without New Sketch', () => {
@@ -1382,18 +1366,6 @@ describe('board icons', () => {
     expect(findLabel(active.items, 'Suppress')!.icon).not.toBe(findLabel(suppressed.items, 'Unsuppress')!.icon)
   })
 
-  it('changes the eye between the sketch Hide and Show', () => {
-    const visible = buildContextMenu(
-      defaultInput({ features: planeAndSketch, visibleFeatures: new Set(['sketch1']), activeSketchFeatureId: 'sketch1' }),
-      defaultCallbacks(),
-    )
-    const hidden = buildContextMenu(
-      defaultInput({ features: planeAndSketch, visibleFeatures: new Set(), activeSketchFeatureId: 'sketch1' }),
-      defaultCallbacks(),
-    )
-    expect(findLabel(visible.items, 'Hide')!.icon).not.toBe(findLabel(hidden.items, 'Show')!.icon)
-  })
-
   it('changes the tile between Show Constraints and Hide Constraints', () => {
     const shown = buildContextMenu(
       defaultInput({ activeSketchFeatureId: 'sketch1', showConstraintTiles: true }),
@@ -1421,24 +1393,9 @@ describe('board icons', () => {
       }),
       defaultCallbacks(),
     )
-    for (const label of ['Rebuild', 'Normal to', 'Hide']) {
+    for (const label of ['Rebuild', 'Normal to']) {
       expect(findLabel(sketch.items, label)!.icon).toBe(findLabel(part.items, label)!.icon)
     }
-
-    const partHidden = buildContextMenu(
-      defaultInput({ targetId: 'sketch1', features: visibleSketch, visibleFeatures: new Set() }),
-      defaultCallbacks(),
-    )
-    const sketchHidden = buildContextMenu(
-      defaultInput({
-        targetId: 'sketch1',
-        features: visibleSketch,
-        visibleFeatures: new Set(),
-        activeSketchFeatureId: 'sketch1',
-      }),
-      defaultCallbacks(),
-    )
-    expect(findLabel(sketchHidden.items, 'Show')!.icon).toBe(findLabel(partHidden.items, 'Show')!.icon)
   })
 })
 
