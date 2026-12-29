@@ -391,6 +391,15 @@ class _Engine:
     monitor_task: asyncio.Task[None] | None = None
 
 
+@dataclass
+class _PendingSpawn:
+    """One startup in flight, shared by concurrent callers and cancellable by restart or shutdown."""
+
+    generation: int
+    reason: str | None = None
+    task: asyncio.Task[tuple[_Engine | None, str | None]] | None = None
+
+
 def _text_result(text: str) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(type="text", text=text)])
 
@@ -455,6 +464,7 @@ class Supervisor:
         self._lock = asyncio.Lock()
         self._engine: _Engine | None = None
         self._generation = 0
+        self._pending_spawn: _PendingSpawn | None = None
         self._cached_tools: list[types.Tool] = []
         self._shutdown = False
         self._background: set[asyncio.Task[None]] = set()
@@ -517,9 +527,25 @@ class Supervisor:
         self._kill_group(connection.pid)
         self._schedule_close(connection)
 
-    async def _spawn_locked(self) -> tuple[_Engine | None, str | None]:
+    def _invalidate_pending_spawn(self, reason: str) -> _PendingSpawn | None:
+        pending = self._pending_spawn
+        self._pending_spawn = None
+        if pending is not None:
+            pending.reason = reason
+            if pending.task is not None and not pending.task.done():
+                pending.task.cancel()
+        return pending
+
+    def _start_spawn_locked(self) -> _PendingSpawn:
         self._generation += 1
-        generation = self._generation
+        pending = _PendingSpawn(generation=self._generation)
+        pending.task = asyncio.create_task(self._spawn_engine(pending))
+        pending.task.add_done_callback(_consume_task_result)
+        self._pending_spawn = pending
+        return pending
+
+    async def _spawn_engine(self, pending: _PendingSpawn) -> tuple[_Engine | None, str | None]:
+        generation = pending.generation
         connection: EngineConnection | None = None
         try:
             async with asyncio.timeout(self._start_timeout_s):
@@ -532,26 +558,62 @@ class Supervisor:
             return None, reason
         except asyncio.CancelledError:
             if connection is not None:
-                self._discard_connection(connection, "engine startup was cancelled")
+                self._discard_connection(connection, pending.reason or "engine startup was cancelled")
             raise
         except Exception as exc:
             reason = f"the engine failed to start: {exc}"
             if connection is not None:
                 self._discard_connection(connection, reason)
             return None, reason
-        engine = _Engine(generation=generation, pid=connection.pid, connection=connection, tools=tools)
-        self._engine = engine
-        self._cached_tools = list(tools)
-        self._start_engine_tasks(engine)
-        return engine, None
+
+        # Install under the short transition lock only after re-checking that a
+        # restart or shutdown did not supersede this spawn while it awaited.
+        try:
+            async with self._lock:
+                if self._shutdown:
+                    reject_reason: str | None = "the supervisor is shutting down"
+                elif self._pending_spawn is not pending:
+                    reject_reason = pending.reason or "the engine startup was cancelled"
+                else:
+                    reject_reason = None
+                if reject_reason is not None:
+                    if self._pending_spawn is pending:
+                        self._pending_spawn = None
+                    self._discard_connection(connection, reject_reason)
+                    return None, reject_reason
+                engine = _Engine(
+                    generation=generation, pid=connection.pid, connection=connection, tools=tools,
+                )
+                self._engine = engine
+                self._cached_tools = list(tools)
+                self._pending_spawn = None
+                self._start_engine_tasks(engine)
+                return engine, None
+        except asyncio.CancelledError:
+            self._discard_connection(connection, pending.reason or "engine startup was cancelled")
+            raise
 
     async def _ensure_engine(self) -> tuple[_Engine | None, str | None]:
-        async with self._lock:
-            if self._engine is not None and not self._engine.retired:
-                return self._engine, None
-            if self._shutdown:
-                return None, "the supervisor is shutting down"
-            return await self._spawn_locked()
+        while True:
+            async with self._lock:
+                if self._shutdown:
+                    return None, "the supervisor is shutting down"
+                if self._engine is not None and not self._engine.retired:
+                    return self._engine, None
+                pending = self._pending_spawn
+                if pending is None or pending.task is None or pending.task.done():
+                    pending = self._start_spawn_locked()
+            task = pending.task
+            assert task is not None
+            try:
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                current = asyncio.current_task()
+                if current is not None and current.cancelling():
+                    raise
+                if self._shutdown:
+                    return None, "the supervisor is shutting down"
+                return None, pending.reason or "engine startup was cancelled"
 
     def _start_engine_tasks(self, engine: _Engine) -> None:
         if self._proc_root.is_dir():
@@ -640,23 +702,30 @@ class Supervisor:
             await self._retire(engine, reason)
             return _error_result(engine.reason or reason)
         finally:
-            if not call_task.done():
-                call_task.cancel()
-            if not closed_task.done():
-                closed_task.cancel()
-            await asyncio.gather(call_task, closed_task, return_exceptions=True)
+            # Never await cleanup here: a call coroutine that ignores
+            # cancellation must not delay the deadline reply.
+            for task in (call_task, closed_task):
+                if not task.done():
+                    task.cancel()
+                task.add_done_callback(_consume_task_result)
 
     async def restart(self) -> None:
         async with self._lock:
+            self._invalidate_pending_spawn(RESTART_REASON)
             engine = self._engine
             if engine is not None:
                 self._retire_locked(engine, RESTART_REASON)
 
     async def shutdown(self) -> None:
+        # State changes here are synchronous so shutdown never waits on the
+        # transition lock held by an in-progress startup or retirement.
         self._shutdown = True
+        pending = self._invalidate_pending_spawn(SHUTDOWN_REASON)
         engine = self._engine
         if engine is not None and not engine.retired:
             self._retire_locked(engine, SHUTDOWN_REASON)
+        if pending is not None and pending.task is not None:
+            await asyncio.wait({pending.task}, timeout=self._close_timeout_s)
         tasks = list(self._background)
         if tasks:
             await asyncio.wait(tasks, timeout=self._close_timeout_s)

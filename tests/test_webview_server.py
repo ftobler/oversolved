@@ -474,6 +474,139 @@ def test_restart_answers_while_call_blocked_and_next_call_uses_fresh_engine(tmp_
     asyncio.run(main())
 
 
+def test_env_float_override_and_malformed_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OVERSOLVED_TEST_FLOAT", raising=False)
+    assert webview_server._env_float("OVERSOLVED_TEST_FLOAT", 1.5) == 1.5
+    monkeypatch.setenv("OVERSOLVED_TEST_FLOAT", "2.25")
+    assert webview_server._env_float("OVERSOLVED_TEST_FLOAT", 1.5) == 2.25
+    for raw in ("", "abc", "nan", "inf", "0", "-2", "  "):
+        monkeypatch.setenv("OVERSOLVED_TEST_FLOAT", raw)
+        assert webview_server._env_float("OVERSOLVED_TEST_FLOAT", 1.5) == 1.5
+
+
+def test_restart_during_hanging_spawn_answers_and_next_call_uses_fresh_engine(tmp_path: Path) -> None:
+    async def main() -> None:
+        started = asyncio.Event()
+        hang = asyncio.Event()
+        generations: list[int] = []
+        second = FakeEngine(200, [tool("click")], result=text_result("fresh"))
+
+        async def factory(generation: int) -> FakeEngine:
+            generations.append(generation)
+            if generation == 1:
+                started.set()
+                await hang.wait()
+            return second
+
+        supervisor, kills = make_supervisor(tmp_path, factory, start_timeout_s=5.0)
+        spawn_call = asyncio.create_task(supervisor.call_tool("click", {}))
+        await asyncio.wait_for(started.wait(), timeout=1)
+        assert supervisor._pending_spawn is not None
+
+        loop = asyncio.get_running_loop()
+        before = loop.time()
+        reply = await asyncio.wait_for(supervisor.call_tool("restart_server", {}), timeout=0.5)
+        elapsed = loop.time() - before
+        assert elapsed < 0.3
+        assert "restarted" in result_text(reply)
+        assert kills == []
+
+        failed = await asyncio.wait_for(spawn_call, timeout=0.5)
+        assert failed.is_error
+        assert "restarted" in result_text(failed)
+
+        fresh = await supervisor.call_tool("click", {})
+        assert not fresh.is_error
+        assert result_text(fresh) == "fresh"
+        assert generations == [1, 2]
+        await supervisor.shutdown()
+
+    asyncio.run(main())
+
+
+def test_restart_during_hanging_spawn_discards_late_engine(tmp_path: Path) -> None:
+    async def main() -> None:
+        started = asyncio.Event()
+        late = FakeEngine(100, [tool("click")], result=text_result("stale"))
+        second = FakeEngine(200, [tool("click")], result=text_result("fresh"))
+        generations: list[int] = []
+
+        async def factory(generation: int) -> FakeEngine:
+            generations.append(generation)
+            if generation == 1:
+                started.set()
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    # A late connection that survives cancellation must still
+                    # be killed and never installed.
+                    return late
+            return second
+
+        supervisor, kills = make_supervisor(tmp_path, factory, start_timeout_s=5.0)
+        spawn_call = asyncio.create_task(supervisor.call_tool("click", {}))
+        await asyncio.wait_for(started.wait(), timeout=1)
+
+        loop = asyncio.get_running_loop()
+        before = loop.time()
+        reply = await asyncio.wait_for(supervisor.call_tool("restart_server", {}), timeout=0.5)
+        assert loop.time() - before < 0.3
+        assert "restarted" in result_text(reply)
+
+        failed = await asyncio.wait_for(spawn_call, timeout=0.5)
+        assert failed.is_error
+        assert "restarted" in result_text(failed)
+        assert kills == [100]
+        assert supervisor._engine is None
+
+        fresh = await supervisor.call_tool("click", {})
+        assert not fresh.is_error
+        assert result_text(fresh) == "fresh"
+        assert supervisor._engine is not None and supervisor._engine.pid == 200
+        assert generations == [1, 2]
+        await supervisor.shutdown()
+
+    asyncio.run(main())
+
+
+def test_shutdown_during_suspended_spawn_discards_late_engine(tmp_path: Path) -> None:
+    async def main() -> None:
+        started = asyncio.Event()
+        release = asyncio.Event()
+        late = FakeEngine(100, [tool("click")], result=text_result("late"))
+
+        async def factory(generation: int) -> FakeEngine:
+            del generation
+            started.set()
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                await release.wait()
+            return late
+
+        supervisor, kills = make_supervisor(
+            tmp_path, factory, start_timeout_s=5.0, close_timeout_s=0.05,
+        )
+        call_task = asyncio.create_task(supervisor.call_tool("click", {}))
+        await asyncio.wait_for(started.wait(), timeout=1)
+
+        loop = asyncio.get_running_loop()
+        before = loop.time()
+        await asyncio.wait_for(supervisor.shutdown(), timeout=0.5)
+        assert loop.time() - before < 0.4
+        assert kills == []
+
+        release.set()
+        failed = await asyncio.wait_for(call_task, timeout=0.5)
+        assert failed.is_error
+        assert "shutting down" in result_text(failed)
+        assert kills == [100]
+        assert supervisor._engine is None
+        await supervisor.shutdown()
+
+    asyncio.run(main())
+
+
 def test_restart_works_without_an_engine_and_after_engine_death(tmp_path: Path) -> None:
     async def main() -> None:
         first = FakeEngine(100, [tool("open_page")], result=text_result("ok"))
@@ -632,6 +765,84 @@ def test_late_kill_from_old_generation_never_touches_new_engine(tmp_path: Path) 
         assert supervisor._engine is new
         result = await supervisor.call_tool("click", {})
         assert result_text(result) == "second"
+        await supervisor.shutdown()
+
+    asyncio.run(main())
+
+
+def test_deadline_reply_not_delayed_by_call_ignoring_cancellation(tmp_path: Path) -> None:
+    async def main() -> None:
+        release = asyncio.Event()
+        engine = FakeEngine(100, [tool("click")], result=text_result("unused"))
+
+        async def stubborn(name: str, arguments: dict[str, Any]) -> types.CallToolResult:
+            del name, arguments
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                await release.wait()
+            return text_result("late")
+
+        engine.call_handler = stubborn
+        supervisor, kills = make_supervisor(tmp_path, EngineFactory(engine), call_timeout_s=0.05)
+
+        loop = asyncio.get_running_loop()
+        before = loop.time()
+        result = await asyncio.wait_for(supervisor.call_tool("click", {}), timeout=0.5)
+        assert loop.time() - before < 0.3
+        assert result.is_error
+        assert "timed out" in result_text(result)
+        assert kills == [100]
+
+        release.set()
+        await asyncio.sleep(0.01)
+        await supervisor.shutdown()
+
+    asyncio.run(main())
+
+
+def test_stale_watchdog_tick_from_old_generation_spares_new_engine(tmp_path: Path) -> None:
+    async def main() -> None:
+        proc = tmp_path / "proc"
+        proc.mkdir()
+        clock = FakeClock()
+        write_stat(proc, 100, ppid=1, pgrp=100, utime=0, stime=0)
+        old = FakeEngine(100, [tool("click")], result=text_result("old"))
+        new = FakeEngine(200, [tool("click")], result=text_result("new"))
+        supervisor, kills = make_supervisor(
+            tmp_path,
+            EngineFactory(old, new),
+            proc_root=proc,
+            cpu_interval_s=0.01,
+            cpu_window_s=0.02,
+            cpu_limit=0.5,
+            clk_tck=100.0,
+            clock=clock,
+        )
+        await supervisor.list_tools()
+        old_engine = supervisor._engine
+        assert old_engine is not None and old_engine.watchdog_task is not None
+        old_watchdog = old_engine.watchdog_task
+        # Let the old watchdog take its baseline sample, then detach its task
+        # from the engine slot so restart's cancellation cannot stop the tick;
+        # this simulates a tick that already escaped cancellation.
+        await asyncio.sleep(0.03)
+        old_engine.watchdog_task = None
+
+        await supervisor.restart()
+        await supervisor.call_tool("click", {})
+        new_engine = supervisor._engine
+        assert new_engine is not None and new_engine.pid == 200
+        kills_before = list(kills)
+
+        # Give the stale tick a strongly spinning old group and a new window.
+        write_stat(proc, 100, ppid=1, pgrp=100, utime=1000, stime=0)
+        clock.now = 1.0
+        await asyncio.sleep(0.05)
+        assert kills == kills_before
+        assert supervisor._engine is new_engine
+        assert result_text(await supervisor.call_tool("click", {})) == "new"
+        assert old_watchdog.done()
         await supervisor.shutdown()
 
     asyncio.run(main())
