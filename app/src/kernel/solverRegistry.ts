@@ -122,7 +122,8 @@ const KIND_SOLVER: SolverTable = {
   sweep: solveSweep,
   wrap: solveWrap,
   hole: solveHole,
-  surface_mark: solveSurfaceMark,
+  surface_mark: (oc, scope, table, feature, globalRepo, partStore, _featuresById, solveContext) =>
+    solveSurfaceMark(oc, scope, table, feature, globalRepo, partStore, solveContext),
   boolean: solveBoolean,
   fillet: solveFillet,
   chamfer: solveChamfer,

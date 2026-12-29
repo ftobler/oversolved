@@ -92,9 +92,9 @@ export interface SelectFieldDef extends BaseFieldDef {
   // value, then the default.
   valueFrom?: (data: SchemaData) => string
   // The mutation a selection writes, when it is not the plain
-  // `{ field: key, value: option }` write. A select over a table (the hole's
-  // thread designations) writes the looked-up record under its own field, and
-  // may write a second field with it (the tap drill) as one undo step.
+  // `{ field: key, value: option }` write. A select over a table (the thread
+  // size list) writes the looked-up spec under its own field, and may write a
+  // second field with it (the tap drill) as one undo step.
   getMutation?: (option: string, data: SchemaData, context: WriteContext) => FieldWrite | FieldWrite[]
 }
 

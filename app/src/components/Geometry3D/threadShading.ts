@@ -1,11 +1,13 @@
-// The cosmetic thread's shading data: which body faces are tapped bores, and
-// the per-vertex frame the thread program needs to draw helical ridges on them.
+// The cosmetic thread's shading data: which body faces carry a thread mark,
+// and the per-vertex frame the thread program needs to draw helical ridges on
+// them.
 //
-// A cosmetic thread changes no geometry. The hole solve reports each tapped
-// bore (where the run starts, its axis, how far it goes) together with the UUID
-// it minted for that bore face, and the viewport shades the faces whose query
-// carries that UUID. The match is by identity only, never by comparing radii or
-// axes: a cylinder that merely looks like the bore is not threaded.
+// A cosmetic thread changes no geometry. A hole's thread or a surface mark
+// reports each marked wall (where the run starts, its axis, how far it goes)
+// together with the UUID it minted for that wall face, and the viewport shades
+// the faces whose query carries that UUID. The match is by identity only, never
+// by comparing radii or axes: a cylinder that merely looks like the wall is not
+// threaded.
 //
 // Pure: no three.js, no React, so the data path tests without a canvas. The
 // shader that consumes the attributes is ThreadProgram (partAnalysisMaterial.ts).
@@ -18,9 +20,8 @@ import { buildPartGeometry } from './partGeometry'
 type Vec3 = [number, number, number]
 
 // The site records live in the kernel (the drawing projection and the bundle
-// builder read the same ones); the shading keeps its names for them.
-export { collectMarkSites, markedFaces, tappedFaces } from '@/kernel/markSites'
-export { collectMarkSites as collectThreadSites } from '@/kernel/markSites'
+// builder read the same ones).
+export { collectMarkSites, markedFaces } from '@/kernel/markSites'
 export type { ThreadSiteIndex }
 export type ShadedThreadSite = ThreadSite
 // The part of a site the shader reads. The assembly bundle carries only this
@@ -45,19 +46,19 @@ export function threadSitesFromKey(key: string): ThreadSiteIndex | null {
 
 /** The two vertex attributes the thread program reads. */
 export interface ThreadAttributes {
-  // (u, v, s, sMax) per vertex: u, v the position across the bore axis in a
+  // (u, v, s, sMax) per vertex: u, v the position across the wall axis in a
   // fixed right-handed frame (u x v = axis), s the distance along the axis from
-  // the tapped run's start in pitches, sMax the run's length in pitches.
+  // the marked run's start in pitches, sMax the run's length in pitches.
   // sMax < 0 marks a vertex the program leaves plain.
   coord: Float32Array
-  // The bore axis per vertex (model space).
+  // The wall axis per vertex (model space).
   axis: Float32Array
 }
 
 /** A unit vector perpendicular to `axis`, and the third axis completing a
  *  right-handed frame: e1 x e2 = axis. */
 function crossFrame(axis: Vec3): [Vec3, Vec3] {
-  // Seed with the world axis least aligned with the bore, so the cross product
+  // Seed with the world axis least aligned with the wall, so the cross product
   // never degenerates.
   const ax = Math.abs(axis[0]), ay = Math.abs(axis[1]), az = Math.abs(axis[2])
   const seed: Vec3 = ax <= ay && ax <= az ? [1, 0, 0] : ay <= az ? [0, 1, 0] : [0, 0, 1]
@@ -75,7 +76,7 @@ function crossFrame(axis: Vec3): [Vec3, Vec3] {
 /**
  * The thread attributes for the INDEXED body geometry (the form Part3D builds
  * before `toNonIndexed`, which then copies them per split vertex like the
- * normals), or null when the body has no tapped face.
+ * normals), or null when the body has no marked face.
  *
  * Indexed works because the worker's mesh never shares a vertex across a B-rep
  * face boundary, so each vertex belongs to exactly one face and takes that
@@ -92,7 +93,7 @@ export function buildThreadAttributes(mesh: Mesh3D, sites: ThreadSiteIndex | nul
 }
 
 /**
- * The bundle's sparse tapped-face list as the per-face table the writer reads.
+ * The bundle's sparse marked-face list as the per-face table the writer reads.
  * One record per entry, so the frame cache stays per site; two entries naming
  * the same face keep the later one.
  */
@@ -110,7 +111,7 @@ export function perFaceFromBundle(
 
 /**
  * The attribute writer both viewports share: the part path builds `perFace`
- * from `tappedFaces`, the assembly path from the posed bundle list.
+ * from `markedFaces`, the assembly path from the posed bundle list.
  * `triToFace` is the per-triangle B-rep face index; positions and indices are
  * the indexed body geometry.
  */

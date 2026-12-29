@@ -221,7 +221,6 @@ export function solveSurfaceMark(
   feature: Dict,
   globalRepo: Repository,
   partStore: Record<string, PartSolid>,
-  _featuresById: Record<string, Dict>,
   solveContext?: { hostLengthUnit?: LengthUnit },
 ): SurfaceMarkResult {
   const def = (feature.surface_mark as Dict | undefined) ?? {}

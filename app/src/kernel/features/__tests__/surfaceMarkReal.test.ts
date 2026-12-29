@@ -18,8 +18,9 @@ import { stepShapeToBytes } from '../../occ/stepIo'
 import type { OccShape } from '../../occ/occTypes'
 import type { PartSolid } from '../../types3d'
 import type { SharedHarness } from '../../occ/sharedHarness'
-import type { MarkSiteData, SketchData, ThreadDisplayData } from '@/types/cad'
-import { collectMarkSites, markSitesAfter } from '../../markSites'
+import type { DerivedSourceLookup } from '../../derivedSourceTypes'
+import type { MarkSiteData, Mesh3D, SketchData, ThreadDisplayData } from '@/types/cad'
+import { collectMarkSites, markedFaces, markSitesAfter } from '../../markSites'
 import { wallRangeNote } from '../surfaceMark'
 import { oc, solveBytes, extrudeTestHarness } from '../extrudeRealSupport'
 
@@ -59,6 +60,29 @@ function cylinderDoc(r: number, h: number, bore?: number): Dict {
 
 function surfaceMark(faces: string[], mark: Dict, extra: Dict = {}, id = 'sm1'): Dict {
   return { id, kind: 'surface_mark', surface_mark: { faces, mark, ...extra } }
+}
+
+/** A closed pinned polygon on the front plane, fully constrained for a revolve. */
+function pinnedPoly(id: string, points: [number, number][]): Dict {
+  const name = (i: number) => `l${i}`
+  return {
+    id, kind: 'sketch', label: id, plane: '@builtin_plane_front',
+    entities: points.map((_, i) => ({ id: name(i), kind: 'line' })),
+    initial: Object.fromEntries(points.map((a, i) => {
+      const b = points[(i + 1) % points.length]
+      return [name(i), [a[0], a[1], b[0], b[1]]]
+    })),
+    constraints: points.map((_, i) => ({ id: `f${i}`, kind: 'fixed', target: { entity: name(i) } })),
+  }
+}
+
+function axisSketch(id = 'skax'): Dict {
+  return {
+    id, kind: 'sketch', label: 'Axis', plane: '@builtin_plane_front',
+    entities: [{ id: 'ax', kind: 'line' }],
+    initial: { ax: [0, -1, 0, 26] },
+    constraints: [{ id: 'fix', kind: 'fixed', target: { entity: 'ax' } }],
+  }
 }
 
 interface FaceQuery {
@@ -492,5 +516,195 @@ describe.skipIf(!oc || !solveBytes)('surface mark (real OCC + Rust solver)', { t
     const restored = without.filter((site) => site.wall_uuids.includes(boreWall))
     expect(restored).toHaveLength(1)
     expect(restored[0].mark).toEqual({ type: 'thread', nominal: 6, pitch: 1 })
+  })
+
+  it('marks the shank of a filleted and chamfered revolved screw, proposing its diameter', () => {
+    // Head radius 6 from y 0..5, shank radius 2.5 from y 5..25: the user's
+    // turned screw, with a fillet at the head seat and a chamfer at the tip.
+    const profile = pinnedPoly('skp', [[0, 0], [6, 0], [6, 5], [2.5, 5], [2.5, 25], [0, 25]])
+    const make = (extra: Dict[] = []): Dict => ({
+      features: [
+        axisSketch(), profile,
+        { id: 'rv1', kind: 'revolve', revolve: { sketch: '@skp', angle: 360, axis: '@skax/ax', operation: 'new' } },
+        ...extra,
+      ],
+    })
+    const base = h.run(make())
+    expect(h.res(base, 'rv1').status, String(h.res(base, 'rv1').exception)).toBe('ok')
+    const part = h.part(base, 'body_rv1') as {
+      edges: Array<{ kind: string; center?: number[]; radius?: number }>
+      edge_queries: string[]
+    }
+    const edgeAt = (y: number, radius: number): string => {
+      const index = part.edges.findIndex((edge) =>
+        edge.kind === 'circle' && Math.abs((edge.center?.[1] ?? -1) - y) < 1e-6 &&
+        Math.abs((edge.radius ?? -1) - radius) < 1e-6)
+      expect(index, `circle edge at y=${y}, r=${radius}`).toBeGreaterThanOrEqual(0)
+      return part.edge_queries[index]
+    }
+    const finishedFeatures: Dict[] = [
+      { id: 'fi1', kind: 'fillet', fillet: { edges: [edgeAt(5, 2.5)], radius: 1 } },
+      { id: 'ch1', kind: 'chamfer', chamfer: { edges: [edgeAt(25, 2.5)], distance: 1 } },
+    ]
+    const finished = h.run(make(finishedFeatures))
+    expect(h.res(finished, 'fi1').status, String(h.res(finished, 'fi1').exception)).toBe('ok')
+    expect(h.res(finished, 'ch1').status, String(h.res(finished, 'ch1').exception)).toBe('ok')
+    const cylinders = facesOf(h, finished, 'body_rv1', 'cylinderface')
+    expect(cylinders).toHaveLength(2)
+    const shank = cylinders[0]
+    const marked = h.run(make([
+      ...finishedFeatures,
+      surfaceMark([shank], { type: 'thread', nominal: 5, pitch: 0.8 }),
+    ]))
+    expect(h.res(marked, 'sm1').status, String(h.res(marked, 'sm1').exception)).toBe('ok')
+    const [site] = sitesOf(h, marked, 'sm1')
+    expect(site).toMatchObject({
+      external: true,
+      mark: { type: 'thread', nominal: 5, pitch: 0.8 },
+    })
+    expect(site.radius).toBeCloseTo(2.5, 9)
+    // The fillet and chamfer shorten the shank from 20 to 18.
+    expect(site.length).toBeCloseTo(18, 6)
+    expect(reportOf(h, marked, 'sm1').faces[0]).toMatchObject({
+      external: true,
+      diameter: 5,
+      proposed: { nominal: 5, pitch: 0.8 },
+    })
+    const finishedPart = h.part(finished, 'body_rv1')
+    const markedPart = h.part(marked, 'body_rv1')
+    expect(markedPart.mesh).toEqual(finishedPart.mesh)
+    expect(markedPart.edges).toEqual(finishedPart.edges)
+    expect(markedPart.modified_by).toEqual(finishedPart.modified_by)
+    expect(partVolume(h, marked, 'sm1', 'body_rv1'))
+      .toBeCloseTo(partVolume(h, finished, 'ch1', 'body_rv1'), 9)
+  })
+
+  it('carries a shaft mark through mirror, pattern, move and derive', () => {
+    const base = cylinderDoc(5, 20)
+    const { skin } = shaftBase()
+    const mark = { type: 'thread', nominal: 10, pitch: 1.5 }
+    const markFeature = surfaceMark([skin], mark)
+    const faceUuids = (result: BuildResponse, fid: string): Set<string> => {
+      const store = result._build_state!.checkpoints[fid].body_store_snapshot as Record<string, PartSolid>
+      return new Set(Object.values(store).
+        flatMap(part => part.face_uuids ?? []).
+        filter((uuid): uuid is string => uuid !== null))
+    }
+
+    const plane = { id: 'pl1', kind: 'plane', definition: { mode: 'offset', plane: '@builtin_plane_right', offset: 10 } }
+    const mirrored = h.run({
+      features: [
+        ...(base.features as Dict[]), plane, markFeature,
+        { id: 'mi1', kind: 'mirror', mirror: { body: '@body_ex1', plane: '@pl1', keep_original: true, merge: false } },
+      ],
+    })
+    expect(h.res(mirrored, 'mi1').status, String(h.res(mirrored, 'mi1').exception)).toBe('ok')
+    const [mirrorSite] = sitesOf(h, mirrored, 'mi1')
+    expect(mirrorSite).toMatchObject({ external: true, mark, radius: 5, length: 20 })
+    expect(mirrorSite.center[0]).toBeCloseTo(20, 6)
+    expect(Math.abs(mirrorSite.axis[1])).toBeCloseTo(1, 6)
+    for (const uuid of mirrorSite.wall_uuids) expect(faceUuids(mirrored, 'mi1').has(uuid)).toBe(true)
+
+    const patterned = h.run({
+      features: [
+        ...(base.features as Dict[]), markFeature,
+        {
+          id: 'lp1', kind: 'linear_pattern',
+          linear_pattern: { subject: 'body', source_body: '@body_ex1', operation: 'new', count: 2, pitch: 10, direction: [1, 0, 0] },
+        },
+      ],
+    })
+    expect(h.res(patterned, 'lp1').status, String(h.res(patterned, 'lp1').exception)).toBe('ok')
+    const [patternSite] = sitesOf(h, patterned, 'lp1')
+    expect(patternSite).toMatchObject({ external: true, mark, radius: 5, length: 20 })
+    expect(patternSite.center[0]).toBeCloseTo(10, 6)
+    for (const uuid of patternSite.wall_uuids) expect(faceUuids(patterned, 'lp1').has(uuid)).toBe(true)
+
+    const moved = h.run({
+      features: [
+        ...(base.features as Dict[]), markFeature,
+        { id: 'tr1', kind: 'transform', transform: { bodies: ['@body_ex1'], operation: 'replace', translation: [10, 0, 0] } },
+      ],
+    })
+    expect(h.res(moved, 'tr1').status, String(h.res(moved, 'tr1').exception)).toBe('ok')
+    const [moveSite] = sitesOf(h, moved, 'tr1')
+    expect(moveSite).toMatchObject({ external: true, mark, radius: 5, length: 20 })
+    expect(moveSite.center[0]).toBeCloseTo(10, 6)
+    for (const uuid of moveSite.wall_uuids) expect(faceUuids(moved, 'tr1').has(uuid)).toBe(true)
+
+    const sourceSpec = {
+      ...base,
+      features: [...(base.features as Dict[]), markFeature],
+    }
+    const sourceHarness = extrudeTestHarness()
+    const sourceBuilt = sourceHarness.run(sourceSpec)
+    const sourceStore = sourceBuilt._build_state!.checkpoints.sm1.body_store_snapshot as Record<string, PartSolid>
+    const sourceMarks = markSitesAfter(
+      [{ id: 'ex1' }, { id: 'sm1' }],
+      resultsOf(sourceBuilt),
+    )
+    const lookup: DerivedSourceLookup = {
+      get: (id) => id === 'src' ? {
+        docId: 'src', key: 'shaft-mark', name: 'Shaft', lengthUnit: 'mm',
+        solids: sourceStore, table: sourceHarness.table, marks: sourceMarks,
+      } : undefined,
+    }
+    const derived = h.run({
+      features: [{ id: 'dv1', kind: 'derive_part', derive_part: { source: 'src', operation: 'new', targets: [] } }],
+    }, { derivedSources: lookup })
+    expect(h.res(derived, 'dv1').status, String(h.res(derived, 'dv1').exception)).toBe('ok')
+    const [deriveSite] = sitesOf(h, derived, 'dv1')
+    expect(deriveSite).toMatchObject({ external: true, mark, radius: 5, length: 20 })
+    for (const uuid of deriveSite.wall_uuids) expect(faceUuids(derived, 'dv1').has(uuid)).toBe(true)
+  })
+
+  it('keeps thread names and shades free sizes and UNC marks on real geometry', () => {
+    const { skin } = shaftBase()
+    const build = (mark: Dict): BuildResponse => h.run({
+      features: [...(cylinderDoc(5, 20).features as Dict[]), surfaceMark([skin], mark)],
+    })
+    for (const { mark, name, minor, major, pitch } of [
+      { mark: { type: 'thread', nominal: 7, pitch: 1 }, name: 'M7x1', minor: 3, major: 3.5, pitch: 1 },
+      { mark: { type: 'thread', nominal: 10, pitch: 0.75 }, name: 'M10x0.75', minor: 4.625, major: 5, pitch: 0.75 },
+      { mark: { type: 'thread', nominal: 6.35, pitch: 1.27, name: '1/4-20 UNC' }, name: '1/4-20 UNC', minor: 5.1054 / 2, major: 6.35 / 2, pitch: 1.27 },
+      { mark: { type: 'thread', nominal: 7, pitch: 1, name: 'G 1/4' }, name: 'G 1/4', minor: 3, major: 3.5, pitch: 1 },
+    ]) {
+      const result = build(mark)
+      expect(h.res(result, 'sm1').status, String(h.res(result, 'sm1').exception)).toBe('ok')
+      expect(sitesOf(h, result, 'sm1')[0].mark).toEqual(mark)
+      const sites = collectMarkSites([{ id: 'sm1', kind: 'surface_mark' }], resultsOf(result), 'mm')
+      expect(sites).not.toBeNull()
+      const shade = [...sites!.values()][0]
+      expect(shade.name).toBe(name)
+      expect(shade.minor).toBeCloseTo(minor, 6)
+      expect(shade.major).toBeCloseTo(major, 6)
+      expect(shade.pitch).toBeCloseTo(pitch, 9)
+      const mesh = h.part(result, 'body_ex1').mesh as Mesh3D
+      expect(markedFaces(mesh, sites)!.some((site) => site !== null)).toBe(true)
+    }
+  })
+
+  it('keeps a named thread on the Hole tool too', () => {
+    const result = h.run({
+      features: [
+        ...(cylinderDoc(5, 20).features as Dict[]),
+        {
+          id: 'skh', kind: 'sketch', label: 'Hole sketch', plane: '@builtin_plane_top',
+          entities: [{ id: 'p1', kind: 'point' }], initial: { p1: [0, 0] }, constraints: [],
+        },
+        {
+          id: 'ho1', kind: 'hole',
+          hole: {
+            sketch: '@skh', diameter: 5, depth_mode: 'through_all', direction: 'normal',
+            target: '@body_ex1', thread: { nominal: 6.35, pitch: 1.27, name: '1/4-20 UNC' },
+          },
+        },
+      ],
+    })
+    expect(h.res(result, 'ho1').status, String(h.res(result, 'ho1').exception)).toBe('ok')
+    const [site] = sitesOf(h, result, 'ho1')
+    expect(site.mark).toEqual({ type: 'thread', nominal: 6.35, pitch: 1.27, name: '1/4-20 UNC' })
+    const sites = collectMarkSites([{ id: 'ho1', kind: 'hole' }], resultsOf(result), 'mm')
+    expect([...sites!.values()][0].name).toBe('1/4-20 UNC')
   })
 })

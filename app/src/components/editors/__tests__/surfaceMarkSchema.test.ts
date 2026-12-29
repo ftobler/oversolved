@@ -104,6 +104,35 @@ describe('the surface mark schema', () => {
       .toEqual({ field: 'mark', value: { type: 'thread', nominal: 7, pitch: 1 } })
   })
 
+  it('shows own size when named table numbers carry no name, and Own name only for a custom name', () => {
+    const select = markSelect()
+    const unc = { mark: { type: 'thread', nominal: 6.35, pitch: 1.27, name: '1/4-20 UNC' } }
+    const bareUnc = { mark: { type: 'thread', nominal: 6.35, pitch: 1.27 } }
+    expect(select.valueFrom!(unc)).toBe('1/4-20 UNC')
+    expect(select.valueFrom!(bareUnc)).toBe('own_size')
+    expect(select.valueFrom!({ mark: { type: 'thread', nominal: 10, pitch: 1.5, name: 'M10x1.5' } })).toBe('own_name')
+    expect(select.getMutation!('own_size', unc, MM))
+      .toEqual({ field: 'mark', value: { type: 'thread', nominal: 6.35, pitch: 1.27 } })
+    expect(select.valueFrom!({ mark: (select.getMutation!('own_size', unc, MM) as { value: unknown }).value }))
+      .toBe('own_size')
+    expect(markName().showWhen!(unc)).toBe(false)
+    expect(markName().showWhen!(bareUnc)).toBe(false)
+    expect(markName().showWhen!({ mark: { type: 'thread', nominal: 7, pitch: 1, name: 'G 1/4' } })).toBe(true)
+    expect(markName().showWhen!({ mark: { type: 'thread', nominal: 6, pitch: 1, name: 'M6x1' } })).toBe(true)
+    // Emptying the UNC name leaves an unnamed 1/4-20 size, not the list entry.
+    const emptied = markName().getMutation!('', unc, MM) as { value: { type: string; nominal: number; pitch: number } }
+    expect(emptied.value).toEqual({ type: 'thread', nominal: 6.35, pitch: 1.27 })
+    expect(select.valueFrom!({ mark: emptied.value })).toBe('own_size')
+    expect(markName().showWhen!({ mark: emptied.value })).toBe(false)
+    // Selecting Own name from a metric table size keeps the current text as an own name.
+    const named = select.getMutation!('own_name', { mark: { type: 'thread', nominal: 6, pitch: 1 } }, MM) as {
+      value: { type: string; nominal: number; pitch: number; name: string }
+    }
+    expect(named.value).toEqual({ type: 'thread', nominal: 6, pitch: 1, name: 'M6x1' })
+    expect(select.valueFrom!({ mark: named.value })).toBe('own_name')
+    expect(markName().showWhen!({ mark: named.value })).toBe(true)
+  })
+
   it('edits the numbers, drops a list name and keeps a typed one', () => {
     const unc = { mark: { type: 'thread', nominal: 6.35, pitch: 1.27, name: '1/4-20 UNC' } }
     const typed = { mark: { type: 'thread', nominal: 7, pitch: 1, name: 'G 1/4' } }
@@ -115,10 +144,11 @@ describe('the surface mark schema', () => {
     expect(markDiameter().validateWith!(1, { _mark_pitch: 1 })).toBe('must be larger than the pitch')
   })
 
-  it('shows the name only when the mark has one, and empties it when cleared', () => {
+  it('shows the name only for an own name, and empties it when cleared', () => {
     const name = markName()
     expect(name.showWhen!({ mark: { type: 'thread', nominal: 7, pitch: 1 } })).toBe(false)
     expect(name.showWhen!({ mark: { type: 'thread', nominal: 7, pitch: 1, name: 'G 1/4' } })).toBe(true)
+    expect(name.showWhen!({ mark: { type: 'thread', nominal: 6.35, pitch: 1.27, name: '1/4-20 UNC' } })).toBe(false)
     expect(name.getMutation!('  G 1/4 ', { mark: { type: 'thread', nominal: 7, pitch: 1 } }, MM))
       .toEqual({ field: 'mark', value: { type: 'thread', nominal: 7, pitch: 1, name: 'G 1/4' } })
     expect(name.getMutation!('', { mark: { type: 'thread', nominal: 7, pitch: 1, name: 'G 1/4' } }, MM))

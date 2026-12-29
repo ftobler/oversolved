@@ -42,7 +42,7 @@ export interface PartPatternResult {
   // Viewport drag arrows (pitch for a linear pattern, angle for a circular
   // one; a linear grid adds pitch_2).
   handles?: FeatureHandle[]
-  // The copies' tapped bores; the source keeps its own on its own feature.
+  // The copies' marked walls; the source keeps its own on its own feature.
   thread?: ThreadDisplayData
 }
 

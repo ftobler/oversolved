@@ -579,11 +579,12 @@ function threadWrite(host: ThreadHost, spec: ThreadSpec): FieldWrite {
     : { field: 'mark', value: markWithThread(spec) }
 }
 
-/** The list's selected text for a stored thread: its matching table entry when
- *  one matches, else `Own size` (no name) or `Own name` (a name present). */
+/** The list's selected text for a stored thread: its matching table entry only
+ *  when the stored name matches that entry's (an unnamed spec matches an
+ *  unnamed entry), else `Own size` (no name) or `Own name` (a name present). */
 function threadSizeValue(spec: ThreadSpec): string {
   const entry = matchingThreadEntry(spec)
-  if (entry !== null && (spec.name === undefined || spec.name === entry.name)) return threadName(entry)
+  if (entry !== null && spec.name === entry.name) return threadName(entry)
   if (spec.name !== undefined) return 'own_name'
   return 'own_size'
 }
@@ -679,7 +680,9 @@ function threadControls(
     },
     {
       type: 'text', key: `${prefix}name`, label: 'Name',
-      showWhen: (d) => showWhen(d) && specOf(d).name !== undefined,
+      // Only the Own name entry opens the name field: a named table entry
+      // already carries its name without offering it for editing.
+      showWhen: (d) => showWhen(d) && threadSizeValue(specOf(d)) === 'own_name',
       getMutation: (value, d) => writeThreadName(host, value, specOf(d)),
     },
   ]

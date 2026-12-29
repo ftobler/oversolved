@@ -159,6 +159,3 @@ export function markedFaces(
   }
   return any ? out : null
 }
-
-// The old name stays exported for the shading path's callers.
-export const tappedFaces = markedFaces

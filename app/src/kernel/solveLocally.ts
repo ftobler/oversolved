@@ -2124,7 +2124,9 @@ export function placeAssemblyParts(
     let parts = key === null ? undefined : built.get(key)
     if (!parts) {
       assemblyBuildCount++
-      const response = build(instance.spec, { prevState: null }, buildDeps(oc, scope, table, files))
+      const response = build(instance.spec, { prevState: null }, buildDeps(oc, scope, table, files, {
+        lengthUnit: lengthUnitOf(instance.spec.length_unit),
+      }))
       const order = response._build_state.feature_order
       const lastCp = order.length > 0 ? response._build_state.checkpoints[order[order.length - 1]] : undefined
       parts = []
@@ -2318,7 +2320,9 @@ function buildMeasuredPart(
   try {
     let built: CachedAssemblyBuild
     try {
-      const response = build(spec, { prevState: null }, buildDeps(oc, buildScope, table, files))
+      const response = build(spec, { prevState: null }, buildDeps(oc, buildScope, table, files, {
+        lengthUnit: lengthUnitOf(spec.length_unit),
+      }))
       const store = finalPartStoreOf(response._build_state) ?? {}
       const solids = liveMeasureSolids(store)
       const kept = new Set<OccHandle>()

@@ -2,7 +2,7 @@
 //
 // The cosmetic thread end to end: a document with a tapped hole, solved by the
 // real kernel the way the app solves it, must hand the viewport's own functions
-// (collectThreadSites, tappedFaces, buildThreadAttributes) a non-empty result
+// (collectMarkSites, markedFaces, buildThreadAttributes) a non-empty result
 // on the drilled body. Every unit test of one link passed while the app showed
 // nothing, so this pins the whole chain on the user's repro part: a 40 x 40 x 25
 // plate, M6x1, 5 mm bore blind 20, tapped 15.
@@ -16,7 +16,7 @@ import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { setOccLoader, solveLocally } from '@/kernel/solveLocally'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
-import { buildThreadAttributes, collectThreadSites, tappedFaces } from '../threadShading'
+import { buildThreadAttributes, collectMarkSites, markedFaces } from '../threadShading'
 
 const oc = occInstalled()
 const solveBytes = loadSolver()
@@ -56,8 +56,8 @@ describe.skipIf(!ready)('cosmetic thread shading through the real solve (real OC
     expect(thread!.sites).toHaveLength(1)
     expect(thread!.sites[0].length).toBeCloseTo(15, 6)
 
-    const sites = collectThreadSites(doc.features as { id: string; kind?: string }[], results, 'mm')
-    expect(sites, 'collectThreadSites').not.toBeNull()
+    const sites = collectMarkSites(doc.features as { id: string; kind?: string }[], results, 'mm')
+    expect(sites, 'collectMarkSites').not.toBeNull()
 
     const parts = Object.values(response!.bodies) as { mesh?: Mesh3D }[]
     const meshes = parts.map(b => b.mesh).filter((m): m is Mesh3D => m !== undefined)
@@ -66,7 +66,7 @@ describe.skipIf(!ready)('cosmetic thread shading through the real solve (real OC
     const cylinders = meshes.flatMap(m => (m.face_data ?? [])
       .map((d, i) => ({ type: d.surface_type, query: m.face_queries?.[i] }))
       .filter(f => f.type === 'cylinderface'))
-    const tapped = meshes.map(m => tappedFaces(m, sites))
+    const tapped = meshes.map(m => markedFaces(m, sites))
     expect(tapped.some(t => t !== null), JSON.stringify({ uuids: [...sites!.keys()], cylinders })).toBe(true)
     const attrs = meshes.map(m => buildThreadAttributes(m, sites)).find(a => a !== null)
     expect(attrs).toBeDefined()

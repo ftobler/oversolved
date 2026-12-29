@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { projectViews } from '../projectViews'
 import { decodeDvp, type DvpProjection } from '../dvpCodec'
 import {
-  FOUR_VIEWS, FRAMES, circleSketch, extrude, installProjectionKernel, oc, solveBytes, threadedPlate,
+  FOUR_VIEWS, FRAMES, circleSketch, extrude, installProjectionKernel, oc, rectSketch, solveBytes, threadedPlate,
 } from './projectTestUtils'
 import { queryUuids } from '../../markSites'
 import { makeTransform, rotateVector, quatFromAxisAngle } from '@/utils/transform3d'
@@ -20,6 +20,21 @@ async function project(spec: Record<string, unknown>, unitToMm = 1): Promise<Dvp
   const result = await projectViews(spec, undefined, FOUR_VIEWS, [], unitToMm)
   expect(result, 'OCC unavailable').not.toBeNull()
   return result!.projections.map(bytes => decodeDvp(bytes))
+}
+
+async function cylinderQuery(spec: Record<string, unknown>, radius: number): Promise<string> {
+  const query = await runEphemeralBuild(spec, undefined, built => {
+    const part = (built.response.bodies as Record<string, PartResult>).body_ex1
+    const mesh = part.mesh as {
+      face_data: Array<{ surface_type?: string; surface_frame?: { radius?: number } }>
+      face_queries: Array<string | null>
+    }
+    const at = mesh.face_data.findIndex((face) =>
+      face.surface_type === 'cylinderface' && Math.abs((face.surface_frame?.radius ?? -1) - radius) < 1e-6)
+    return at < 0 ? '' : (mesh.face_queries[at] ?? '')
+  })
+  if (!query) throw new Error(`no cylinder face of radius ${radius}`)
+  return query
 }
 
 describe.skipIf(!oc || !solveBytes)('cosmetic thread rows in the projection (real OCC)', () => {
@@ -114,6 +129,73 @@ describe.skipIf(!oc || !solveBytes)('cosmetic thread rows in the projection (rea
       expect(row.minor).toBeCloseTo(4.25, 9)
       expect(row.length).toBeCloseTo(20, 9)
       expect(row.mark).toEqual({ type: 'thread', nominal: 10, pitch: 1.5 })
+    }
+  })
+
+  it('emits an internal row for a bore marked after an extrude cut', async () => {
+    const base = {
+      features: [
+        rectSketch('sk1', 40, 30),
+        extrude('sk1', 'ex1', 20),
+        circleSketch('skBore', 20, 15, 5, '@builtin_plane_front'),
+        extrude('skBore', 'cut1', 25, 'cut'),
+      ],
+    }
+    const face = await cylinderQuery(base, 2.5)
+    const spec = {
+      ...base,
+      features: [
+        ...(base.features as Record<string, unknown>[]),
+        {
+          id: 'sm1', kind: 'surface_mark',
+          surface_mark: { faces: [face], mark: { type: 'thread', nominal: 6, pitch: 1 } },
+        },
+      ],
+    }
+    const views = await project(spec)
+    for (const [index, dvp] of views.entries()) {
+      expect(dvp.threads, `view ${index}`).toHaveLength(1)
+      const row = dvp.threads![0]
+      expect(row.external).toBe(false)
+      expect(row.wall).toBeCloseTo(2.5, 9)
+      expect(row.major).toBeCloseTo(3, 9)
+      expect(row.minor).toBeCloseTo(2.5, 9)
+      expect(row.length).toBeCloseTo(20, 6)
+      expect(row.mark).toEqual({ type: 'thread', nominal: 6, pitch: 1 })
+    }
+  })
+
+  it.each([
+    { nominal: 7, pitch: 1, minor: 3 },
+    { nominal: 10, pitch: 0.75, minor: 9.25 / 2 },
+  ])('draws the free size M$nominal x $pitch on a marked shaft', async ({ nominal, pitch, minor }) => {
+    const base = {
+      features: [
+        circleSketch('sk1', 0, 0, 10),
+        extrude('sk1', 'ex1', 20),
+      ],
+    }
+    const face = await cylinderQuery(base, 5)
+    const spec = {
+      ...base,
+      features: [
+        ...(base.features as Record<string, unknown>[]),
+        {
+          id: 'sm1', kind: 'surface_mark',
+          surface_mark: { faces: [face], mark: { type: 'thread', nominal, pitch } },
+        },
+      ],
+    }
+    const views = await project(spec)
+    for (const [index, dvp] of views.entries()) {
+      expect(dvp.threads, `view ${index}`).toHaveLength(1)
+      const row = dvp.threads![0]
+      expect(row.external).toBe(true)
+      expect(row.wall).toBeCloseTo(5, 9)
+      expect(row.major).toBeCloseTo(nominal / 2, 9)
+      expect(row.minor).toBeCloseTo(minor, 9)
+      expect(row.length).toBeCloseTo(20, 6)
+      expect(row.mark).toEqual({ type: 'thread', nominal, pitch })
     }
   })
 

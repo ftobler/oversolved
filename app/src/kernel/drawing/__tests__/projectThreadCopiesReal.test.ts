@@ -13,7 +13,7 @@ import { FRAMES, extrude, installProjectionKernel, oc, rectSketch, solveBytes, t
 import { resolveDerivedSources, runEphemeralBuild } from '../../solveLocally'
 import { SharedHarness } from '../../occ/sharedHarness'
 import { lookupOfSources } from '../../derivedSourceTypes'
-import { collectMarkSites as collectThreadSites, tappedFaces } from '../../markSites'
+import { collectMarkSites, markedFaces } from '../../markSites'
 import { toPartBundle } from '../../partBundle'
 import type { PartResult, SketchData } from '@/types/cad'
 
@@ -278,8 +278,8 @@ describe.skipIf(!oc || !solveBytes)('cosmetic threads on copied and moved bores 
     const built = await runEphemeralBuild(spec, undefined, b => structuredClone(b.response))
     const bodies = built!.bodies as Record<string, PartResult>
     const results = built!.result as Record<string, SketchData>
-    const sites = collectThreadSites([{ id: 'h1' }, { id: 'm1' }], results, 'mm')!
-    expect(tappedFaces(bodies.body_m1.mesh!, sites)!.filter(site => site !== null)).toHaveLength(1)
+    const sites = collectMarkSites([{ id: 'h1' }, { id: 'm1' }], results, 'mm')!
+    expect(markedFaces(bodies.body_m1.mesh!, sites)!.filter(site => site !== null)).toHaveLength(1)
     const bundle = toPartBundle('doc', 'h', bodies, undefined, undefined, results)
     const threads = bundle.bodies.map(body => body.threads?.map(face => Math.round(face.center[0])))
     expect(threads.sort()).toEqual([[-20], [20]])

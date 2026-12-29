@@ -43,7 +43,7 @@ export interface TransformResult {
   body_ids?: string[]
   solver_warning?: string
   exception?: string
-  // The tapped bores this feature copied or moved, where they are now.
+  // The marked walls this feature copied or moved, where they are now.
   thread?: ThreadDisplayData
 }
 

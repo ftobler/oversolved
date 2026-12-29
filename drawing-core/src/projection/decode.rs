@@ -594,7 +594,6 @@ fn validate(p: &Projection) -> Result<(), DecodeError> {
                 index: thread.face,
             });
         }
-        let _ = strings;
     }
     for (row, region) in p.regions.iter().enumerate() {
         if region.body >= bodies {

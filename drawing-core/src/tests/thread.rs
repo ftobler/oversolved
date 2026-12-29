@@ -296,6 +296,34 @@ fn a_diameter_on_a_shaft_thread_reads_the_sizes_or_name_across_the_major_diamete
 }
 
 #[test]
+fn a_shaft_thread_end_measures_the_run() {
+    for orientation in ["top", "right"] {
+        let mut case = Case::new(orientation);
+        {
+            let row = &mut case.projection.threads[0];
+            row.external = true;
+            row.wall = 2.5;
+            row.major = 5.0;
+            row.minor = 4.25;
+            row.mark = crate::projection::ThreadMark::Thread {
+                nominal: 10.0,
+                pitch: 1.5,
+                name: None,
+            };
+        }
+        let out = case.measure(
+            "aligned",
+            case.on(END),
+            Some(case.entry(AnchorRole::Whole)),
+            json!({"precision": 2}),
+        );
+        reads(&out, 8.0, "8.00");
+        let out = case.measure("diameter", case.on(MAJOR), None, json!({}));
+        reads(&out, 10.0, "M10x1.5");
+    }
+}
+
+#[test]
 fn a_thread_without_a_designation_reads_its_diameter() {
     let mut case = Case::new("front");
     case.projection.threads[0].mark = crate::projection::ThreadMark::Legacy { designation: None };

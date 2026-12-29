@@ -262,7 +262,7 @@ interface SourceTool {
   shape: OccShape
   rows: ReturnType<typeof readSourceFaceRows>
   order: number
-  // A threaded hole's tapped runs, in the source's own coordinates. The copies
+  // A threaded hole's marks, in the source's own coordinates. The copies
   // transform them, so a patterned bore shades as threaded.
   thread?: ThreadDisplayData
   // A through_all hole's resolved drill axis. Its tool was sized with one span

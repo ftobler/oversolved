@@ -309,7 +309,3 @@ export function settleMarkSites(
 export function wallFamily(wall: string, present: ReadonlySet<string>): string[] {
   return present.has(wall) ? [wall] : [...present].filter((uuid) => isPieceOf(uuid, wall))
 }
-
-// Old names the other leaves still read while the rename lands; the mark names
-// are canonical.
-export const markSitesKey = MARK_SITES_KEY

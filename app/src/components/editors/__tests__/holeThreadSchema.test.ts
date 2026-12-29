@@ -88,9 +88,10 @@ describe('the hole schema thread controls', () => {
       .toEqual({ field: 'thread', value: { nominal: 7, pitch: 2, name: 'G 1/4' } })
   })
 
-  it('shows the name only when one is stored and removes it when emptied', () => {
+  it('shows the name only for an own name, and removes it when emptied', () => {
     const name = threadName()
     expect(name.showWhen!({ thread: { nominal: 7, pitch: 1 } })).toBe(false)
+    expect(name.showWhen!({ thread: { nominal: 6.35, pitch: 1.27, name: '1/4-20 UNC' } })).toBe(false)
     expect(name.showWhen!({ thread: { nominal: 7, pitch: 1, name: 'G 1/4' } })).toBe(true)
     expect(name.getMutation!('', { thread: { nominal: 7, pitch: 1, name: 'G 1/4' } }, MM))
       .toEqual({ field: 'thread', value: { nominal: 7, pitch: 1 } })
@@ -98,10 +99,30 @@ describe('the hole schema thread controls', () => {
       .toEqual({ field: 'thread', value: { nominal: 7, pitch: 1, name: 'G 1/4' } })
   })
 
+  it('shows own size for named table numbers without a name, and never snaps back to UNC', () => {
+    const select = threadSelect()
+    const unc = { thread: { nominal: 6.35, pitch: 1.27, name: '1/4-20 UNC' } }
+    const bare = { thread: { nominal: 6.35, pitch: 1.27 } }
+    expect(select.valueFrom!(unc)).toBe('1/4-20 UNC')
+    expect(select.valueFrom!(bare)).toBe('own_size')
+    expect(select.valueFrom!({ thread: { nominal: 10, pitch: 1.5, name: 'M10x1.5' } })).toBe('own_name')
+    const ownSize = select.getMutation!('own_size', unc, MM) as { value: unknown }
+    expect(ownSize).toEqual({ field: 'thread', value: { nominal: 6.35, pitch: 1.27 } })
+    expect(select.valueFrom!({ thread: ownSize.value })).toBe('own_size')
+    const emptied = threadName().getMutation!('', unc, MM) as { value: unknown }
+    expect(emptied).toEqual({ field: 'thread', value: { nominal: 6.35, pitch: 1.27 } })
+    expect(select.valueFrom!({ thread: emptied.value })).toBe('own_size')
+    expect(threadName().showWhen!({ thread: emptied.value })).toBe(false)
+  })
+
   it('offers Own name and Own size as selectable mutations', () => {
     const select = threadSelect()
     expect(select.getMutation!('own_name', { thread: { nominal: 7, pitch: 1 } }, MM))
       .toEqual({ field: 'thread', value: { nominal: 7, pitch: 1, name: 'M7x1' } })
+    const named = select.getMutation!('own_name', { thread: { nominal: 6, pitch: 1 } }, MM) as { value: unknown }
+    expect(named).toEqual({ field: 'thread', value: { nominal: 6, pitch: 1, name: 'M6x1' } })
+    expect(select.valueFrom!({ thread: named.value })).toBe('own_name')
+    expect(threadName().showWhen!({ thread: named.value })).toBe(true)
     expect(select.getMutation!('own_size', { thread: { nominal: 7, pitch: 1, name: 'G 1/4' } }, MM))
       .toEqual({ field: 'thread', value: { nominal: 7, pitch: 1 } })
   })

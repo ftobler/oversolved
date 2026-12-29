@@ -632,8 +632,9 @@ fn visible_end(
     toward_viewer: [f64; 3],
 ) -> Option<[f64; 3]> {
     let view_side = dot(axis, toward_viewer);
+    let slack = 1e-3 * row.wall;
     rims(projection, row, axis)
-        .filter(|rim| rim.visible)
+        .filter(|rim| rim.visible && (-slack..=row.length + slack).contains(&rim.along))
         .max_by(|a, b| (a.along * view_side).total_cmp(&(b.along * view_side)))
         .map(|rim| add3(row.center, scale3(axis, rim.along)))
 }
@@ -1416,6 +1417,23 @@ mod tests {
         assert!((a - 2.5).abs() < 1e-9 && (b - 2.0).abs() < 1e-9);
         // A hidden end shows no arc.
         assert!(thread_marks(&placement(true), &shaft(0x00, 0.0, AWAY)).is_empty());
+    }
+
+    #[test]
+    fn a_shaft_oblique_view_ignores_a_rim_outside_the_marked_run() {
+        let mut circle = shaft_circle();
+        if let EdgeGeom::Circle {
+            center,
+            axis: rim_axis,
+            ..
+        } = &mut circle.geom
+        {
+            *center = add3(*center, scale3(AWAY, 20.0));
+            *rim_axis = AWAY;
+        }
+        let mut projection = projection(vec![segment(0x01, 0, 0)], vec![circle], Vec::new(), AWAY);
+        projection.threads[0] = shaft_row(AWAY);
+        assert!(thread_marks(&placement(true), &projection).is_empty());
     }
 
     #[test]

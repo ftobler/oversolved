@@ -27,9 +27,13 @@ describe('the thread table', () => {
   // to a plausible-looking but wrong number cannot pass on the inequality above.
   const PUBLISHED_DRILLS: Record<string, number> = {
     'M2x0.4': 1.6,
+    'M2.5x0.45': 2.05,
     'M3x0.5': 2.5,
+    'M4x0.7': 3.3,
+    'M5x0.8': 4.2,
     'M6x1': 5,
     'M8x1.25': 6.8,
+    'M10x1.5': 8.5,
     'M12x1.75': 10.2,
     'M14x2': 12,
     'M16x2': 14,
@@ -45,11 +49,14 @@ describe('the thread table', () => {
     '3/8-24 UNF': 8.4328,
   }
 
-  it('pins the published tap drill of a representative row per series', () => {
-    for (const [name, drill] of Object.entries(PUBLISHED_DRILLS)) {
-      const entry = THREAD_TABLE.find((candidate) => threadName(candidate) === name)
-      expect(entry, name).not.toBeUndefined()
-      expect(tapDrill(entry!), name).toBeCloseTo(drill, 4)
+  it('pins the published tap drill of every table row', () => {
+    for (const entry of THREAD_TABLE) {
+      const name = threadName(entry)
+      expect(PUBLISHED_DRILLS[name], `${name} has a published drill`).toBeDefined()
+      expect(tapDrill(entry), name).toBeCloseTo(PUBLISHED_DRILLS[name], 4)
+    }
+    for (const name of Object.keys(PUBLISHED_DRILLS)) {
+      expect(THREAD_TABLE.some((candidate) => threadName(candidate) === name), name).toBe(true)
     }
   })
 
@@ -78,6 +85,8 @@ describe('the thread table', () => {
     expect(matchingThreadEntry({ nominal: 6, pitch: 1 })).toBe(m6)
     expect(threadLabel(m6!)).toBe('M6x1 (drill 5)')
     expect(threadEntryFor(7, 1)).toBeNull()
+    // The published drill follows the numbers even without a name.
+    expect(tapDrill({ nominal: 6.35, pitch: 1.27 })).toBeCloseTo(5.1054, 4)
     // An own size has no table row, and its tap drill is nominal minus pitch.
     expect(tapDrill({ nominal: 7, pitch: 1 })).toBe(6)
     const spec = threadSpecOf(m6!)
