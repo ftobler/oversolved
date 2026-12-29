@@ -595,6 +595,11 @@ pub fn encode_output(out: &TopologyOut) -> Result<Vec<u8>, TopologyCodecError> {
             })
         })
         .collect();
+    let unclear_areas: Vec<Value> = out
+        .unclear_areas
+        .iter()
+        .map(|u| json!({ "entities": u.entities, "at": pt(u.at) }))
+        .collect();
 
     let root = json!({
         "intersection_points": Value::Object(ip),
@@ -602,6 +607,7 @@ pub fn encode_output(out: &TopologyOut) -> Result<Vec<u8>, TopologyCodecError> {
         "edges": edges,
         "surfaces": surfaces,
         "unmet_contacts": unmet_contacts,
+        "unclear_areas": unclear_areas,
     });
     serde_json::to_vec(&root).map_err(TopologyCodecError::Json)
 }

@@ -52,6 +52,7 @@ pub mod curve_split;
 /// The interpolating spline through N fit points (the `fit_spline` entity):
 /// the solver, the area builder and the TS mirror all read this one algorithm.
 pub mod fit_spline;
+pub mod loop_region;
 pub mod profile_loops;
 /// The trim tool's cut query: where the rest of a sketch cuts one entity.
 pub mod sketch_cuts;

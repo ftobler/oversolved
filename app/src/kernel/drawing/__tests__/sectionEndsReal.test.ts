@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
 // A section that stops along its line, against real OCC: what lies past an end
-// is gone, and one thin freehand line closes the section where it ran through
+// is gone, and one thin wavy line closes the section where it ran through
 // material. All views look from the right: x is -z of the part, y is y.
 
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -23,8 +23,10 @@ import {
 } from './projectTestUtils'
 import { distanceTo, isBreak, lengthOf, pieceAt, pointsOf, regionArea, type P, type Picture } from './localCutTestUtils'
 
-// The engine's own wave at 1:1 (`section_ends.rs`): crests of (along, out).
-const CRESTS: P[] = [[0, 0.5], [3.5, -0.35], [6, 0.4], [10.5, -0.5], [13, 0.3], [17.5, -0.45], [21, 0.5]]
+// The engine's own wave at 1:1 (`section_ends.rs`): crests and troughs of
+// (along, out), one regular period 7 mm long and 1 mm high.
+const CRESTS: P[] = [[0, 0.5], [3.5, -0.5], [7, 0.5]]
+const PERIOD = 7
 
 function waveAt(scale: number): BorderPiece[] {
   return CRESTS.slice(1).map((to, i): BorderPiece => {
@@ -38,11 +40,14 @@ function waveAt(scale: number): BorderPiece[] {
 /** Points of the line that closes an end at `place`, for x from `from` to `to`. */
 function course(place: number, from: number, to: number, scale = 1, steps = 100): P[] {
   const out: P[] = []
-  for (let turn = -5; turn < 5; turn++) {
+  const period = PERIOD * scale
+  const first = Math.floor(from / period) - 1
+  const last = Math.ceil(to / period) + 1
+  for (let turn = first; turn <= last; turn++) {
     for (const piece of waveAt(scale)) {
       for (let i = 0; i < steps; i++) {
         const [along, swing] = pieceAt(piece, i / steps)
-        const x = along + turn * 21 * scale
+        const x = along + turn * period
         if (x >= from && x <= to) out.push([x, place + swing])
       }
     }
@@ -254,6 +259,42 @@ describe.skipIf(!ready)('a section with ends', () => {
       const exact = [{ ...breaks(view)[0], curve: 3, params: [line.length, ...line.flat()] }]
       for (const point of pointsOf(curve, params)) expect(distanceTo(exact, point)).toBeLessThan(0.03)
     }
+  }, 60_000)
+
+  it('mirrors the wave about the middle of the part', async () => {
+    const spec = {
+      features: [
+        rectSketch('sk1', 40, 20),
+        {
+          id: 'ex1', kind: 'extrude',
+          extrude: { sketch: '$sk1', distance: 14, direction: 'symmetric', operation: 'new' },
+        },
+      ],
+    }
+    const { view, notes } = await section(spec, cutAt(20, { end: 10 }))
+    expect(notes).toEqual([])
+    const lines = breaks(view)
+    const points = lines.flatMap(({ curve, params }) => pointsOf(curve, params, 16))
+    const left = points.filter(([x]) => x < -1e-6)
+    const right = points.filter(([x]) => x > 1e-6)
+    expect(left.length).toBeGreaterThan(1)
+    expect(right.length).toBeGreaterThan(1)
+    for (const [x, y] of left) expect(distanceTo(lines, [-x, y])).toBeLessThan(0.02)
+    for (const [x, y] of right) expect(distanceTo(lines, [-x, y])).toBeLessThan(0.02)
+    expect(Math.min(...points.map(([x]) => x))).toBeCloseTo(-7, 6)
+    expect(Math.max(...points.map(([x]) => x))).toBeCloseTo(7, 6)
+  }, 60_000)
+
+  it('puts a crest on an edge of the part', async () => {
+    const spec = { features: [rectSketch('sk1', 40, 20), extrude('sk1', 'ex1', 4)] }
+    const { view, notes } = await section(spec, cutAt(20, { end: 10 }))
+    expect(notes).toEqual([])
+    const lines = breaks(view)
+    const points = lines.flatMap(({ curve, params }) => pointsOf(curve, params, 64))
+    const top = points.reduce((highest, point) => point[1] > highest[1] ? point : highest)
+    expect(top[0]).toBeCloseTo(0, 6)
+    expect(top[1]).toBeCloseTo(10.5, 6)
+    expect(distanceTo(lines, [0, 10.5])).toBeLessThan(0.02)
   }, 60_000)
 
   it('is as fine on an inch part, its wave a millimetre high there too', async () => {

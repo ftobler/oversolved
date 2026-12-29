@@ -6,7 +6,7 @@ import type { DrawingSelection } from '@/drawing/selection'
 
 /** How far the outline stands off what it surrounds, and its corner radius. */
 export const GRAB_OUTLINE_PX = 5
-/** How near a dimension's side or a note's tip the pointer has to be. */
+/** How near a dimension's side, a note's tip or a section line's end the pointer has to be. */
 export const GRAB_REACH_PX = 20
 
 /** `label` is the title of a base or detail view, `detail_label` the label beside

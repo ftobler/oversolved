@@ -1,17 +1,22 @@
 import type { DrawingSectionOverlay } from '@/drawing/sectionPlacement'
+import { GrabOutline } from './GrabOutline'
 
 /**
  * What a section or local cut gesture shows over the sheet: the dashed cross
  * under the pointer, the cut line or border as it will be drawn, the points it
- * holds on to and the frame of the new view. None of it takes a pointer event.
+ * holds on to, the grab circles of a selected section's ends and the frame of
+ * the new view. None of it takes a pointer event.
  */
-export function SectionOverlay({ overlay, paperHeight, markRadius }: {
+export function SectionOverlay({ overlay, paperHeight, markRadius, mmPerPx }: {
   overlay: DrawingSectionOverlay
   paperHeight: number
   // The radius of the anchor dot, in sheet millimetres at the current zoom.
   markRadius: number
+  // The sheet size of a screen pixel, for the grab circles.
+  mmPerPx: number
 }) {
-  const { cross = [], lineSvg, marks = [], frame } = overlay
+  const { cross = [], lineSvg, marks = [], grips = [], frame } = overlay
+  const gripColour = overlay.tone === 'refused' ? 'var(--error-text)' : 'var(--pick)'
   return (
     <g className={`drawing-section-overlay${overlay.tone ? ` ${overlay.tone}` : ''}`} pointerEvents="none">
       {lineSvg !== undefined && (
@@ -51,6 +56,16 @@ export function SectionOverlay({ overlay, paperHeight, markRadius }: {
           <circle key={index} className="drawing-anchor-dot" cx={at[0]} cy={at[1]} r={markRadius} />
         ))}
       </g>
+      {grips.map((at, index) => (
+        <GrabOutline
+          key={index}
+          of={{ at }}
+          name={`section-end-${index}`}
+          colour={gripColour}
+          paperHeight={paperHeight}
+          mmPerPx={mmPerPx}
+        />
+      ))}
     </g>
   )
 }

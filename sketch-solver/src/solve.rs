@@ -67,45 +67,85 @@ fn overall_status(
 
 pub fn solve_sketch(input: &Input) -> Output {
     if input.options.drag_mode {
-        return solve_drag(input);
+        let weights = drag_reg_weights(input, input.params_initial.len());
+        // A pull of `w * (x - x0)` per param has Hessian `w²`, the driver's
+        // absolute anchor weight.
+        let pull = |i: usize| weights[i] * weights[i];
+        let problem = Problem::with_bodies(input, &pull);
+        return with_end_ties_where_they_hold(input, problem, |problem| {
+            solve_drag(input, problem, &pull)
+        });
     }
-    solve_cold(input, &Problem::with_bodies(input, &|_| 1.0))
+    let problem = Problem::with_bodies(input, &|_| 1.0);
+    with_end_ties_where_they_hold(input, problem, |problem| solve_cold(input, problem))
+}
+
+/// Two ends tied at a tangent corner are what the constraints mean, but not what
+/// they literally ask: other constraints may hold the ends the width of a
+/// verdict apart. Such a sketch is solved by its constraints as stated, so a tie
+/// is never the reason for a red one.
+///
+/// Ties are chosen from the shape before the solve. One that means nothing on the
+/// shape it led to, because a dimension made one circle of two arcs, is dropped,
+/// so solving the answer again finds the same sketch.
+fn with_end_ties_where_they_hold(
+    input: &Input,
+    mut problem: Problem,
+    solve: impl Fn(&Problem) -> Output,
+) -> Output {
+    loop {
+        let out = solve(&problem);
+        if !problem.has_end_ties() {
+            return out;
+        }
+        let conflict = out.overall_status == Status::Overconstrained.to_u8();
+        let all_held = problem.drop_loose_end_ties(&out.params_solved);
+        if !conflict && all_held {
+            return out;
+        }
+        if conflict {
+            // A dragged frame in conflict is thrown away, whatever its shape, so
+            // it is not solved again for a miss no tie can be the cause of. A
+            // full solve is shown, and has to be that of the stated rows.
+            let miss = out.diagnostics.residual_norm;
+            let ties_blameless = all_held && miss > problem.end_tie_reach(&out.params_solved);
+            if input.options.drag_mode && ties_blameless {
+                return out;
+            }
+            problem = problem.without_end_ties();
+        }
+    }
 }
 
 /// The drag fast path: sparse CG solves, no SVD/rank analysis.
-fn solve_drag(input: &Input) -> Output {
-    let weights = drag_reg_weights(input, input.params_initial.len());
-    // A pull of `w * (x - x0)` per param has Hessian `w²`, the driver's
-    // absolute anchor weight.
-    let pull = |i: usize| weights[i] * weights[i];
-    let problem = Problem::with_bodies(input, &pull);
-    let part = Part::whole(&problem);
+fn solve_drag(input: &Input, problem: &Problem, pull: &dyn Fn(usize) -> f64) -> Output {
+    let part = Part::whole(problem);
     let space = Space::new(
-        &problem,
+        problem,
         std::slice::from_ref(&part),
-        problem.extended_seed(&pull),
+        problem.extended_seed(pull),
     );
     let system = space.system(&part);
-    let rims = Rims::of_drag(&problem, input, space.start());
+    let rims = Rims::of_drag(problem, input, space.start());
     // The damping that gets round a curve without creeping: what pulls on a rim
     // needs it with the radius free too.
     let measures_rim = rims.is_some();
     let held = rims.and_then(|rims| {
         rims.solve_held(&space, &part, |hold, held| {
-            let frame = drag_frame(&hold.system(held), &pull, true);
+            let frame = drag_frame(&hold.system(held), pull, true);
             system.load(&system.state_in(hold));
-            let sound = invalid_geometry(&problem, &part.entities, &space.candidate()).is_empty();
+            let sound = invalid_geometry(problem, &part.entities, &space.candidate()).is_empty();
             (frame.status == Status::Underconstrained && sound).then_some(frame)
         })
     });
     let DragFrame { status, clean } =
-        held.unwrap_or_else(|| drag_frame(&system, &pull, measures_rim));
+        held.unwrap_or_else(|| drag_frame(&system, pull, measures_rim));
     let mut params_solved = space.candidate();
 
     // The drag path answers with a frame; degenerate solved geometry (an
     // arc radius driven through zero) is not a frame the caller may commit,
     // so it takes the same red verdict as a cold solve.
-    let status = if invalid_geometry(&problem, &part.entities, &params_solved).is_empty() {
+    let status = if invalid_geometry(problem, &part.entities, &params_solved).is_empty() {
         status
     } else {
         Status::Overconstrained
@@ -733,6 +773,9 @@ fn entity_moved(input: &Input, x0: &[f64], x: &[f64]) -> Vec<u8> {
     mask
 }
 
+#[cfg(test)]
+#[path = "solve/end_ties.rs"]
+mod end_ties;
 #[cfg(test)]
 #[path = "solve/extreme.rs"]
 mod extreme;

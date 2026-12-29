@@ -10,11 +10,9 @@ import type { DrawingSectionEndDrag, DrawingSnapOptions } from '@/drawing/engine
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingSheetDrag } from '@/drawing/sheetDrag'
 import type { DrawingSectionOverlay } from '@/drawing/sectionPlacement'
+import { GRAB_REACH_PX } from '@/components/drawing/grab'
 import { bareRef, featureById } from '@/drawing/viewModel'
 import { SECTION_VIEW_NOT_DRAWN } from './useSectionTool'
-
-/** How near an end a press has to be to hold it, in screen pixels. */
-const GRAB_PX = 8
 
 type LineEnd = keyof SectionEnds
 
@@ -68,7 +66,7 @@ export function useSectionLineDrag(options: SectionLineDragOptions): SectionLine
   const { session, sectionId, revision, seedAnchors, closeEdit, select, reject } = options
   const [lineOverlay, setLineOverlay] = useState<DrawingSectionOverlay | null>(null)
   const dragRef = useRef<Drag | null>(null)
-  const [draggedEnd, setDraggedEnd] = useState<DrawingSectionEndDrag | null>(null)
+  const [draggedEnd, setDraggedEnd] = useState<{ drag: DrawingSectionEndDrag; which: LineEnd } | null>(null)
   const endRef = useRef<EndDrag | null>(null)
 
   // A deleted section, another selection or a tool takes the ends away while the
@@ -177,8 +175,11 @@ export function useSectionLineDrag(options: SectionLineDragOptions): SectionLine
   const sheetDrag = useMemo<DrawingSheetDrag | null>(() => {
     if (session === null || sectionId === null || grips === null) return null
     const held = (at: [number, number], mmPerPx: number): LineEnd | null => {
+      const [first, second] = grips
+      const length = Math.hypot(second[0] - first[0], second[1] - first[1])
+      const reach = Math.min(GRAB_REACH_PX * mmPerPx, length / 3)
       const [start, end] = grips.map(([x, y]) => Math.hypot(at[0] - x, at[1] - y))
-      if (Math.min(start, end) > GRAB_PX * mmPerPx) return null
+      if (Math.min(start, end) > reach) return null
       return start < end ? 'start' : 'end'
     }
     return {
@@ -195,7 +196,7 @@ export function useSectionLineDrag(options: SectionLineDragOptions): SectionLine
         drag.now = session.handle.sectionEndDrag(
           drag.section, drag.which, at[0] + drag.grab[0], at[1] + drag.grab[1], snap,
         )
-        setDraggedEnd(drag.now)
+        setDraggedEnd(drag.now === null ? null : { drag: drag.now, which: drag.which })
       },
       onEnd: onEndRelease,
       onDoubleClick: (at, { mmPerPx }) => {
@@ -213,14 +214,16 @@ export function useSectionLineDrag(options: SectionLineDragOptions): SectionLine
 
   const endOverlay = useMemo<DrawingSectionOverlay | null>(() => {
     if (draggedEnd !== null && sectionId !== null) {
+      const { drag, which } = draggedEnd
       return {
-        lineSvg: draggedEnd.svg,
-        marks: [...draggedEnd.grips, ...(draggedEnd.snapped === undefined ? [] : [draggedEnd.snapped])],
+        lineSvg: drag.svg,
+        grips: [drag.grips[which === 'start' ? 0 : 1]],
+        marks: drag.snapped === undefined ? [] : [drag.snapped],
         replaces: sectionId,
-        tone: draggedEnd.problem === undefined ? 'picked' : 'refused',
+        tone: drag.problem === undefined ? 'picked' : 'refused',
       }
     }
-    return grips === null ? null : { marks: [...grips], tone: 'picked' }
+    return grips === null ? null : { grips: [...grips], marks: [], tone: 'picked' }
   }, [draggedEnd, grips, sectionId])
 
   const overlay = lineOverlay ?? endOverlay

@@ -61,11 +61,12 @@ pub struct LineOptions {
     pub tangent_edges: TangentEdges,
 }
 
-/// What a view draws with when neither it nor its base view stores a choice.
+/// What a view draws with when neither it nor its base view stores a choice:
+/// hidden lines off, tangent edges thin.
 impl Default for LineOptions {
     fn default() -> Self {
         Self {
-            hidden_lines: true,
+            hidden_lines: false,
             tangent_edges: TangentEdges::Thin,
         }
     }
