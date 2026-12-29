@@ -89,6 +89,15 @@ fn base_view(id: &str, at: [f64; 2], named: NamedView) -> DrawingFeature {
     }
 }
 
+/// The same base view with hidden lines explicitly turned on.
+fn base_view_with_hidden_lines(id: &str, at: [f64; 2], named: NamedView) -> DrawingFeature {
+    let mut view = base_view(id, at, named);
+    if let DrawingFeature::BaseView { base_view, .. } = &mut view {
+        base_view.hidden_lines = Some(true);
+    }
+    view
+}
+
 fn projected_view(id: &str, parent: &str, from: ProjectedSide, offset: f64) -> DrawingFeature {
     DrawingFeature::ProjectedView {
         id: id.to_string(),
@@ -531,8 +540,11 @@ fn the_box_hole_top_view_keeps_the_non_seam_silhouette() {
     // over the bore's visible half. Only a VISIBLE seam silhouette is
     // relabelled (see the cut-spheres front golden).
     let mut doc = DrawingDoc::new_default();
-    doc.features
-        .push(base_view("v1", [210.0, 148.0], NamedView::Top));
+    doc.features.push(base_view_with_hidden_lines(
+        "v1",
+        [210.0, 148.0],
+        NamedView::Top,
+    ));
     let (deriver, _) = derived(&doc, &[("v1", "box-hole-top")]);
     let hidden: Vec<&Primitive> = deriver
         .model()
@@ -808,8 +820,11 @@ fn the_deriver_reuses_a_view_when_its_inputs_do_not_move() {
 #[test]
 fn an_outline_pick_reports_its_face_and_an_extreme() {
     let mut doc = DrawingDoc::new_default();
-    doc.features
-        .push(base_view("v1", [210.0, 148.0], NamedView::Top));
+    doc.features.push(base_view_with_hidden_lines(
+        "v1",
+        [210.0, 148.0],
+        NamedView::Top,
+    ));
     let (deriver, _) = derived(&doc, &[("v1", "box-hole-top")]);
     let outline = deriver
         .model()

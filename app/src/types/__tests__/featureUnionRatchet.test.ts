@@ -47,7 +47,10 @@ const RATCHETS: Ratchet[] = [
     // double cast (the measurement core narrows by primitive type).
     // 40: the phase-2 load gate deleted `utils/yamlMigrations.ts`, whose four
     // rung helpers were the last double casts of this shape.
-    baseline: 40,
+    // 41: the centred-rectangle fillet helper reads a sketch constraint
+    // through a loose record in `utils/yamlMutations/sketchFillet.ts`, the
+    // same boundary read its sibling helpers spend.
+    baseline: 41,
   },
   {
     // 362 after the mutation catalog's family filter stopped constraining a
@@ -137,8 +140,11 @@ const RATCHETS: Ratchet[] = [
     // 362: the derive_part leaf keeps one `Dict` alias for the raw feature
     // record the dispatcher hands every leaf, the same allowance its sibling
     // leaves spend; the source/build boundary reads typed shapes instead.
+    // 363: the centred-rectangle fillet helper reads one sketch constraint
+    // through a loose record in `utils/yamlMutations/sketchFillet.ts`, the
+    // same boundary read its sibling helpers spend.
     token: 'Record<string, unknown>',
-    baseline: 362,
+    baseline: 363,
   },
 ]
 

@@ -987,6 +987,10 @@ fn half_hidden_edge() -> Projection {
 fn a_tip_keeps_to_the_drawn_part_of_an_edge() {
     let projection = half_hidden_edge();
     let mut case = LeaderCase::new(projection, NamedView::Front, Ratio(1, 1));
+    if let Some(DrawingFeature::BaseView { base_view, .. }) = case.doc.feature_mut("v1") {
+        base_view.hidden_lines = Some(true);
+    }
+    case.placement = placement_of(&case.doc, &case.projection);
     let click = case.sheet([16.0, 0.0]);
     assert_near(case.clicked(&case.edge_pick(2), click).1, click);
 

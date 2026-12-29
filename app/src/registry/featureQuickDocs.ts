@@ -637,7 +637,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     notes: [
       'The label always shows the name and scale of the view; rename the view to change it.',
       'Custom orientation takes direction and up vectors; named views use standard projections.',
-      'Hidden lines show or hide occluded edges; Tangent edges chooses Hidden, Thin or Visible.',
+      'Hidden lines show or hide occluded edges and are off unless enabled; Tangent edges chooses Hidden, Thin or Visible.',
       'Exact HLR follows analytic curves; Polygonal is faster.',
       'No part or assembly notice means the workspace has nothing to view yet.',
     ],
@@ -654,6 +654,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     notes: [
       'With one view selected the click is skipped and placement starts from that view\'s base view.',
       'The parent is always a base view; a projected view is never projected from another view.',
+      'Hidden lines are off by default and follow the base view until changed here.',
       'The parent and From side are fixed at creation; re-create the view to change them.',
       'The projected view follows its parent when the parent moves.',
       'A side view drags along its line from the parent; a diagonal (isometric) view drags anywhere and keeps the corner it looks from.',

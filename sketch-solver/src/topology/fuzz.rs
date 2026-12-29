@@ -1108,5 +1108,8 @@ pub(crate) fn write_case(
 // ─── Tests ───
 
 #[cfg(test)]
+#[path = "fuzz/slid_corners.rs"]
+mod slid_corners;
+#[cfg(test)]
 #[path = "fuzz/tests.rs"]
 mod tests;

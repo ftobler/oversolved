@@ -13,12 +13,14 @@
 // FUZZ_STEPS and split over FUZZ_SHARDS shard files (`just fuzz-session`
 // carries all three, and the main gate's `just fuzz` runs it at 200 x 40).
 import { describe, it, expect } from 'vitest'
-import type { PartDoc } from '@/types/cad'
+import type { Mutation, PartDoc } from '@/types/cad'
 import { stringify } from 'yaml'
 import { loadPartDocText } from '@/persistence/docSchema'
 import { MAX_UNDO_DEPTH } from '@/config/undoConfig'
 import { createFakeSolveScheduler } from '@/session/__tests__/fakeSolveScheduler'
+import { makeDoc, makeSketch } from '@/utils/core/testFixture'
 import {
+  filletUntrimmedEndpointMoved,
   generateSequence,
   generateSessionSequence,
   runFuzzSequence,
@@ -218,6 +220,68 @@ describe('the history cap', () => {
     expect(result.maxUndoDepth).toBe(MAX_UNDO_DEPTH)
     expect(result.droppedEntries).toBe(10)
     expect(result.undoAllReachedStart).toBe(false)
+  })
+})
+
+describe('the fillet untrimmed endpoint invariant', () => {
+  it('names an untrimmed endpoint that moved and ignores the trimmed ones', () => {
+    const doc = makeDoc(makeSketch('sk', {
+      entities: [
+        { id: 'a', kind: 'line' },
+        { id: 'b', kind: 'line' },
+      ],
+      initial: { a: [0, 0, 10, 0], b: [10, 0, 10, 10] },
+      constraints: [],
+    }))
+    const mutation: Extract<Mutation, { type: 'fillet_corners' }> = {
+      type: 'fillet_corners',
+      featureId: 'sk',
+      radius: 2,
+      corners: [{ a: 'a', aVertex: 'end', b: 'b', bVertex: 'start' }],
+    }
+    const baseline = { a: [0, 0, 10, 0], b: [10, 0, 10, 10] }
+    expect(filletUntrimmedEndpointMoved(doc, mutation, baseline, {
+      a: [0, 0, 8, 0],
+      b: [10, 2, 10, 10],
+    })).toBeNull()
+    const moved = filletUntrimmedEndpointMoved(doc, mutation, baseline, {
+      a: [0, 0, 8, 0],
+      b: [10, 2, 11, 10],
+    })
+    expect(moved).toContain('untrimmed endpoint b:end')
+  })
+
+  it('checks arc and spline endpoints as well as lines', () => {
+    const doc = makeDoc(makeSketch('sk', {
+      entities: [
+        { id: 'arc1', kind: 'arc' },
+        { id: 'sp1', kind: 'spline' },
+      ],
+      initial: {
+        arc1: [10, 0, 5, 0, 90],
+        sp1: [0, 0, 1, 1, 2, 1, 3, 0],
+      },
+      constraints: [],
+    }))
+    const mutation: Extract<Mutation, { type: 'fillet_corners' }> = {
+      type: 'fillet_corners',
+      featureId: 'sk',
+      radius: 2,
+      corners: [{ a: 'a', aVertex: 'end', b: 'b', bVertex: 'start' }],
+    }
+    const baseline = {
+      arc1: [10, 0, 5, 0, 90],
+      sp1: [0, 0, 1, 1, 2, 1, 3, 0],
+    }
+    expect(filletUntrimmedEndpointMoved(doc, mutation, baseline, baseline)).toBeNull()
+    expect(filletUntrimmedEndpointMoved(doc, mutation, baseline, {
+      ...baseline,
+      arc1: [10, 0, 5, 0, 80],
+    })).toContain('untrimmed endpoint arc1:end')
+    expect(filletUntrimmedEndpointMoved(doc, mutation, baseline, {
+      ...baseline,
+      sp1: [0, 0, 1, 1, 2, 1, 4, 0],
+    })).toContain('untrimmed endpoint sp1:end')
   })
 })
 

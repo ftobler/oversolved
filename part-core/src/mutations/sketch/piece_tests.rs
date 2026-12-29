@@ -710,6 +710,342 @@ fn a_valueless_direction_row_does_not_suppress_a_corner_angle() {
     }
 }
 
+fn center_rect_doc(width: f64, height: f64) -> Value {
+    let mut doc = sketch(json!([]), json!({}), json!([]));
+    let report = apply(
+        &mut doc,
+        json!({
+            "type": "add_center_rect", "featureId": "s", "center": [0, 0],
+            "corner": [width / 2.0, height / 2.0], "centerRef": "@builtin_origin",
+            "entityIds": ["b", "r", "t", "l", "p"], "dimensions": true,
+        }),
+    );
+    assert_eq!(report, json!({ "warnings": [] }));
+    doc
+}
+
+fn rect_corner(name: &str) -> Value {
+    match name {
+        "bl" => json!({ "a": "b", "aVertex": "start", "b": "l", "bVertex": "end" }),
+        "br" => json!({ "a": "b", "aVertex": "end", "b": "r", "bVertex": "start" }),
+        "tr" => json!({ "a": "r", "aVertex": "end", "b": "t", "bVertex": "start" }),
+        "tl" => json!({ "a": "t", "aVertex": "end", "b": "l", "bVertex": "start" }),
+        other => panic!("unknown corner {other}"),
+    }
+}
+
+fn rect_fillet(doc: &mut Value, corners: &[&str]) -> Value {
+    let picks: Vec<Value> = corners.iter().map(|name| rect_corner(name)).collect();
+    apply(
+        doc,
+        json!({ "type": "fillet_corners", "featureId": "s", "radius": 2, "corners": picks }),
+    )
+}
+
+fn constraints_of_kind<'a>(doc: &'a Value, kind: &str) -> Vec<&'a Value> {
+    feature(doc)["constraints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["kind"] == kind)
+        .collect()
+}
+
+#[test]
+fn a_single_trimmed_centre_rect_corner_rewrites_the_midpoint_diagonal() {
+    let mut doc = center_rect_doc(10.0, 10.0);
+    let report = rect_fillet(&mut doc, &["bl"]);
+    assert_eq!(report, json!({ "warnings": [] }));
+    let f = feature(&doc);
+    // The trimmed corner moves along its two sides; the opposite corner stays.
+    assert_eq!(f["initial"]["b"], json!([-3, -5, 5, -5]));
+    assert_eq!(f["initial"]["l"], json!([-5, 5, -5, -3]));
+    let midpoints = constraints_of_kind(&doc, "midpoint");
+    assert_eq!(midpoints.len(), 1);
+    assert_eq!(midpoints[0]["point_a"], "$bend");
+    assert_eq!(midpoints[0]["point_b"], "$tend");
+    assert_eq!(midpoints[0]["point"], "$pxy");
+    assert!(constraints_of_kind(&doc, "line_distance")
+        .iter()
+        .all(|c| c["a"] != "$pxy" && c["b"] != "$pxy"));
+}
+
+#[test]
+fn every_centre_rect_corner_subset_keeps_the_midpoint_valid() {
+    let corner_names = ["bl", "br", "tr", "tl"];
+    for (width, height) in [(10.0, 10.0), (12.0, 6.0), (6.0, 12.0)] {
+        for mask in 1u8..16 {
+            let selected: Vec<&str> = corner_names
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| mask & (1 << index) != 0)
+                .map(|(_, name)| *name)
+                .collect();
+            let mut doc = center_rect_doc(width, height);
+            let report = rect_fillet(&mut doc, &selected);
+            assert_eq!(
+                report,
+                json!({ "warnings": [] }),
+                "corners {selected:?} at {width}x{height}"
+            );
+            let bl = mask & 1 != 0;
+            let br = mask & 2 != 0;
+            let tr = mask & 4 != 0;
+            let tl = mask & 8 != 0;
+            let midpoints = constraints_of_kind(&doc, "midpoint");
+            let p_distances: Vec<&Value> = constraints_of_kind(&doc, "line_distance")
+                .into_iter()
+                .filter(|c| c["a"] == "$pxy" || c["b"] == "$pxy")
+                .collect();
+            if bl == tr {
+                assert_eq!(midpoints.len(), 1, "corners {selected:?}");
+                assert_eq!(midpoints[0]["point_a"], "$bstart");
+                assert_eq!(midpoints[0]["point_b"], "$tstart");
+                assert!(p_distances.is_empty());
+            } else if br == tl {
+                assert_eq!(midpoints.len(), 1, "corners {selected:?}");
+                assert_eq!(midpoints[0]["point_a"], "$bend");
+                assert_eq!(midpoints[0]["point_b"], "$tend");
+                assert!(p_distances.is_empty());
+            } else {
+                assert!(midpoints.is_empty(), "corners {selected:?}");
+                assert_eq!(p_distances.len(), 2, "corners {selected:?}");
+                let mut values: Vec<f64> = p_distances
+                    .iter()
+                    .map(|c| c["value"].as_f64().unwrap())
+                    .collect();
+                values.sort_by(|a, b| a.total_cmp(b));
+                let mut expected = vec![width / 2.0, height / 2.0];
+                expected.sort_by(|a, b| a.total_cmp(b));
+                assert_eq!(values, expected, "corners {selected:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fillet_refuses_a_line_midpoint_on_a_trimmed_side() {
+    let mut doc = sketch(
+        json!([
+            { "id": "a", "kind": "line" },
+            { "id": "b", "kind": "line" },
+            { "id": "p", "kind": "point" },
+        ]),
+        json!({ "a": [0, 0, 10, 0], "b": [10, 0, 10, 10], "p": [5, 0] }),
+        json!([
+            { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            { "id": "mid", "kind": "midpoint", "line": "$a", "point": "$pxy" },
+        ]),
+    );
+    let before = doc.clone();
+    let report = apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 2,
+            "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+        }),
+    );
+    assert_eq!(doc, before);
+    let reason = report["refused"].as_str().unwrap();
+    assert!(reason.contains("constraint \"mid\""), "{reason}");
+    assert!(reason.contains("midpoint"), "{reason}");
+    assert!(reason.contains("\"a:end\""), "{reason}");
+}
+
+#[test]
+fn a_fillet_refuses_a_two_point_axis_row_whose_endpoint_moved_off_it() {
+    let mut doc = sketch(
+        json!([
+            { "id": "a", "kind": "line" },
+            { "id": "b", "kind": "line" },
+            { "id": "q", "kind": "point" },
+        ]),
+        json!({ "a": [0, 0, 10, 0], "b": [10, 0, 10, 10], "q": [10, 5] }),
+        json!([
+            { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            { "id": "v_off", "kind": "vertical", "a": "$aend", "b": "$qxy" },
+        ]),
+    );
+    let report = apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 2,
+            "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+        }),
+    );
+    let reason = report["refused"].as_str().unwrap();
+    assert!(reason.contains("constraint \"v_off\""), "{reason}");
+    assert!(reason.contains("vertical"), "{reason}");
+    assert!(reason.contains("\"a:end\""), "{reason}");
+}
+
+#[test]
+fn a_fillet_keeps_a_two_point_axis_row_that_still_holds() {
+    let mut doc = sketch(
+        json!([
+            { "id": "a", "kind": "line" },
+            { "id": "b", "kind": "line" },
+            { "id": "q", "kind": "point" },
+        ]),
+        json!({ "a": [0, 0, 10, 0], "b": [10, 0, 10, 10], "q": [0, 0] }),
+        json!([
+            { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            { "id": "h_ok", "kind": "horizontal", "a": "$aend", "b": "$qxy" },
+        ]),
+    );
+    let report = apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 2,
+            "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+        }),
+    );
+    assert_eq!(report, json!({ "warnings": [] }));
+    assert!(kinds(&doc).contains(&"horizontal".to_string()));
+}
+
+#[test]
+fn a_fillet_refuses_a_point_on_line_naming_a_trimmed_endpoint() {
+    let mut doc = sketch(
+        json!([
+            { "id": "a", "kind": "line" },
+            { "id": "b", "kind": "line" },
+            { "id": "c", "kind": "line" },
+        ]),
+        json!({
+            "a": [0, 0, 10, 0], "b": [10, 0, 10, 10],
+            "c": [10, -5, 10, 5],
+        }),
+        json!([
+            { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            { "id": "col", "kind": "colinear", "a": "$aend", "b": "$c" },
+        ]),
+    );
+    let before = doc.clone();
+    let report = apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 2,
+            "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+        }),
+    );
+    assert_eq!(doc, before);
+    let reason = report["refused"].as_str().unwrap();
+    assert!(reason.contains("constraint \"col\""), "{reason}");
+    assert!(reason.contains("colinear"), "{reason}");
+    assert!(reason.contains("\"a:end\""), "{reason}");
+}
+
+#[test]
+fn a_fillet_keeps_a_coincident_on_a_trimmed_endpoint_that_still_holds() {
+    let mut doc = sketch(
+        json!([{ "id": "a", "kind": "line" }, { "id": "b", "kind": "line" }]),
+        json!({ "a": [0, 0, 10, 0], "b": [10, 0, 10, 10] }),
+        json!([
+            { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            {
+                "id": "c_keep", "kind": "coincident",
+                "a": { "entity": "a", "point": "end" }, "b": "$a",
+            },
+        ]),
+    );
+    let report = apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 2,
+            "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+        }),
+    );
+    assert_eq!(report, json!({ "warnings": [] }));
+    assert!(feature(&doc)["constraints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["id"] == "c_keep"));
+}
+
+#[test]
+fn a_fillet_refuses_a_coincident_on_a_trimmed_endpoint_that_no_longer_holds() {
+    let mut doc = sketch(
+        json!([{ "id": "a", "kind": "line" }, { "id": "b", "kind": "line" }]),
+        json!({ "a": [0, 0, 10, 0], "b": [10, 0, 10, 10] }),
+        json!([
+            { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            {
+                "id": "c_bad", "kind": "coincident",
+                "a": { "entity": "a", "point": "end" }, "b": "$b",
+            },
+        ]),
+    );
+    let before = doc.clone();
+    let report = apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 2,
+            "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+        }),
+    );
+    assert_eq!(doc, before);
+    let reason = report["refused"].as_str().unwrap();
+    assert!(reason.contains("constraint \"c_bad\""), "{reason}");
+    assert!(reason.contains("coincident"), "{reason}");
+    assert!(reason.contains("\"a:end\""), "{reason}");
+}
+
+#[test]
+fn a_fillet_keeps_a_dock_whose_point_is_not_trimmed() {
+    let mut doc = sketch(
+        json!([
+            { "id": "a", "kind": "line" },
+            { "id": "b", "kind": "line" },
+            { "id": "p", "kind": "point" },
+        ]),
+        json!({ "a": [0, 0, 10, 0], "b": [10, 0, 10, 10], "p": [0, 0] }),
+        json!([
+            { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            { "id": "d_keep", "kind": "dock", "point": "$pxy", "host": "j" },
+        ]),
+    );
+    let report = apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 2,
+            "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+        }),
+    );
+    assert_eq!(report, json!({ "warnings": [] }));
+    assert!(feature(&doc)["constraints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["id"] == "d_keep"));
+}
+
+#[test]
+fn a_fillet_refuses_a_dock_pointed_at_a_trimmed_endpoint() {
+    let mut doc = sketch(
+        json!([{ "id": "a", "kind": "line" }, { "id": "b", "kind": "line" }]),
+        json!({ "a": [0, 0, 10, 0], "b": [10, 0, 10, 10] }),
+        json!([
+            { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            { "id": "d_bad", "kind": "dock", "point": "$aend", "host": "j" },
+        ]),
+    );
+    let before = doc.clone();
+    let report = apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 2,
+            "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+        }),
+    );
+    assert_eq!(doc, before);
+    let reason = report["refused"].as_str().unwrap();
+    assert!(reason.contains("constraint \"d_bad\""), "{reason}");
+    assert!(reason.contains("dock"), "{reason}");
+    assert!(reason.contains("\"a:end\""), "{reason}");
+}
+
 #[test]
 fn a_missing_sketch_warns_and_writes_nothing() {
     let mut doc = json!({ "features": [] });

@@ -506,6 +506,7 @@
           "maxItems": 2
         },
         "hidden_lines": {
+          "description": "Absent means false: hidden lines are off unless the view enables them.",
           "type": "boolean"
         },
         "tangent_edges": {
@@ -659,6 +660,7 @@
           "maxItems": 2
         },
         "hidden_lines": {
+          "description": "Absent follows the base view's choice; a base view without a choice is\noff.",
           "type": "boolean"
         },
         "tangent_edges": {
@@ -708,7 +710,7 @@
           "type": "string"
         },
         "hidden_lines": {
-          "description": "Absent means false: ISO practice draws a section without hidden lines.",
+          "description": "Absent means false: hidden lines are off in a section unless enabled.",
           "type": "boolean"
         },
         "uncut": {

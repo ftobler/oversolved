@@ -1373,7 +1373,7 @@ mod tests {
             request["frame"]["x_dir"],
             serde_json::json!([1.0, 0.0, 0.0])
         );
-        assert_eq!(request["options"]["hidden"], true);
+        assert_eq!(request["options"]["hidden"], false);
         assert_eq!(request["options"]["algo"], "exact");
         assert_eq!(request["anchors"], serde_json::json!([]));
     }

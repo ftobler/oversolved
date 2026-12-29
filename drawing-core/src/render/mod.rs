@@ -2635,6 +2635,33 @@ mod tests {
     }
 
     #[test]
+    fn a_section_key_hashes_its_wave() {
+        let doc = drawing(through());
+        let placement = plan_views(&doc, &HashMap::new())
+            .into_iter()
+            .find(|placement| placement.id == "v2")
+            .expect("the section is placed");
+        let piece = [[0.0, 0.5], [1.0, 0.5], [2.0, -0.5], [3.0, -0.5]];
+        let mut section = SectionRequest {
+            origin: [0.0, 0.0, 0.0],
+            normal: [1.0, 0.0, 0.0],
+            uncut: Vec::new(),
+            ends: Some(EndsRequest {
+                axis: 1,
+                start: Some(0.0),
+                end: None,
+                wave: vec![piece],
+            }),
+        };
+        let key = view_key(&placement, Some(&section), false, &[]);
+        let mut changed = piece;
+        changed[0][1] += 0.1;
+        section.ends.as_mut().expect("ends").wave[0] = changed;
+        let changed_key = view_key(&placement, Some(&section), false, &[]);
+        assert_ne!(key, changed_key, "the key hashes the wave");
+    }
+
+    #[test]
     fn the_drop_message_names_the_lost_lines_and_the_reason() {
         let three = RenderDrops {
             style: 2,
