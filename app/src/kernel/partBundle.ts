@@ -239,7 +239,11 @@ export const BUNDLE_SCHEMA = 12
 // 5: a cap carries its feature and side, and a feature's only cap has no region
 // in its name. A bundle built before publishes face and edge names this code
 // never mints.
-export const BUNDLE_BUILD_ID = 5
+// 7: skips 6, claimed by the unmerged fit-spline area and bore-wall split
+// geometry branches. A disc tangent to the areas around it is cut as the hole
+// it is even when an arc's middle lies on a sketch axis. A bundle built before
+// can have such a hole filled.
+export const BUNDLE_BUILD_ID = 7
 
 // Deterministic fingerprint of the code that produced a bundle. Stamped on the
 // cached record and compared at the cache's single call site (bundleCacheGet):

@@ -9,7 +9,9 @@
 //! split convention at that range; callers wanting `[0, 2pi)` wrap it.
 
 use crate::tolerance::{tangent_collapse_tol, tangent_gap_tol};
-use crate::{Vec2, TOL_TOPOLOGY_EPS as EPS, TOL_TOPOLOGY_MERGE as MERGE};
+use crate::{
+    Vec2, TOL_TOPOLOGY_EPS as EPS, TOL_TOPOLOGY_MERGE as MERGE, TOL_TOPOLOGY_SPLIT as SPLIT_EPS,
+};
 
 /// Segment-segment crossing. Parameters outside `[-EPS, 1 + EPS]` are off a
 /// segment; inside they clamp onto it, so a T-junction lands on the end.
@@ -53,12 +55,10 @@ pub fn lc(p1: Vec2, p2: Vec2, cx: f64, cy: f64, r: f64) -> Vec<(f64, f64, Vec2)>
     // roots to offer, so the contact the region closes on is simply lost
     // (bugreports/bug-report-1788207174415).
     //
-    // Only the miss side. A near-graze already carries two real roots, and they
-    // need no help: closer together than MERGE the vertex merge fuses them, and
-    // further apart they are an honest chord. Restricting the rule this way is
-    // what makes a generous tolerance safe -- on a miss there is no crossing to
-    // swallow, so widening it can only invent a contact where the curves come
-    // within `gap` of touching, never erase one the user drew.
+    // Only the miss side uses this generous gap budget. A near-graze carries
+    // two real roots already; the graze branch below collapses only a pair the
+    // builder would fuse into one vertex or split parameter anyway, so a real
+    // chord stays two crossings.
     let dist = (r * r - disc / (4.0 * a)).max(0.0).sqrt();
     if disc < 0.0 && (dist - r).abs() <= tangent_gap_tol(r, MERGE) {
         let raw = -b / (2.0 * a);
@@ -84,19 +84,44 @@ pub fn lc(p1: Vec2, p2: Vec2, cx: f64, cy: f64, r: f64) -> Vec<(f64, f64, Vec2)>
         return vec![];
     }
     let sd = disc.max(0.0).sqrt();
+    // Graze side: two real roots closer than the vertex merge (or closer than
+    // the split de-duplication passes allow on either carrier) are ONE contact
+    // in the area builder, not two crossings. Emitting them separately lets
+    // the point merge fuse the pair to a single vertex while the split lists
+    // keep one or both parameters, which turns a tangent touch into an odd
+    // single crossing and loses the regions on either side. Collapse such a
+    // pair to the foot (the chord midpoint) so the point lies on the line's
+    // perpendicular and the contact reads as the tangent it is.
+    let chord = sd / a.sqrt();
+    let t_sep = sd / a;
+    let angle_sep = if r.abs() > EPS {
+        chord / r.abs()
+    } else {
+        f64::INFINITY
+    };
+    let foot_overhang = {
+        let raw = -b / (2.0 * a);
+        (-raw).max(raw - 1.0).max(0.0) * a.sqrt()
+    };
+    if (chord <= MERGE || t_sep <= SPLIT_EPS || angle_sep <= SPLIT_EPS) && foot_overhang <= MERGE {
+        let t = (-b / (2.0 * a)).clamp(0.0, 1.0);
+        let ix = p1[0] + t * dx;
+        let iy = p1[1] + t * dy;
+        return vec![(t, (iy - cy).atan2(ix - cx), [ix, iy])];
+    }
     let mut out = Vec::new();
-    let mut seen: Vec<f64> = Vec::new();
     for sign in [-1.0, 1.0] {
         let raw = (-b + sign * sd) / (2.0 * a);
         if !(-EPS..=1.0 + EPS).contains(&raw) {
             continue;
         }
         let t = raw.clamp(0.0, 1.0);
-        let key = (t * 1e7).round() / 1e7;
-        if seen.contains(&key) {
+        // A long segment can clamp both near roots to the same endpoint while
+        // the foot overhang keeps the collapse branch from claiming them; the
+        // clamped pair is one endpoint contact, not two.
+        if out.iter().any(|(seen, _, _)| *seen == t) {
             continue;
         }
-        seen.push(key);
         let ix = p1[0] + t * dx;
         let iy = p1[1] + t * dy;
         out.push((t, (iy - cy).atan2(ix - cx), [ix, iy]));
@@ -179,4 +204,102 @@ pub fn cc(cx1: f64, cy1: f64, r1: f64, cx2: f64, cy2: f64, r2: f64) -> Vec<(f64,
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lc_collapses_a_graze_whose_roots_are_within_the_vertex_merge() {
+        // A shallow tangent the solver left a hair inside the rim: two real
+        // roots only 5e-6 apart are one vertex to the area builder, so they
+        // must be one contact at the perpendicular foot, not two crossings.
+        let r: f64 = 1.0;
+        let half_chord: f64 = 2.5e-6;
+        let y = (r * r - half_chord * half_chord).sqrt();
+        let hit = lc([-2.0, y], [2.0, y], 0.0, 0.0, r);
+        assert_eq!(hit.len(), 1, "one virtual tangent contact: {hit:?}");
+        assert!(hit[0].2[0].abs() < 1e-12, "foot x: {:?}", hit[0].2);
+        assert!((hit[0].2[1] - y).abs() < 1e-12, "foot y: {:?}", hit[0].2);
+    }
+
+    #[test]
+    fn lc_keeps_both_roots_above_the_vertex_merge() {
+        // The other side of the merge: roots further apart than TOL_TOPOLOGY_MERGE
+        // are two real crossings and stay two contacts.
+        let r: f64 = 1.0;
+        let half_chord: f64 = 1e-5;
+        let y = (r * r - half_chord * half_chord).sqrt();
+        let hit = lc([-2.0, y], [2.0, y], 0.0, 0.0, r);
+        assert_eq!(hit.len(), 2, "two distinct crossings: {hit:?}");
+        let sep = (hit[0].2[0] - hit[1].2[0]).hypot(hit[0].2[1] - hit[1].2[1]);
+        assert!((sep - 2.0 * half_chord).abs() < 1e-12, "separation {sep}");
+    }
+
+    #[test]
+    fn lc_collapses_when_the_split_parameter_separation_is_under_threshold() {
+        // Chord 1e-4 is above the vertex merge, but on a 2000-long segment the
+        // root parameters sit 5e-8 apart, inside the split de-duplication step,
+        // so the pair must still collapse to one contact at the foot.
+        let r: f64 = 1.0;
+        let half_chord: f64 = 5e-5;
+        let y = (r * r - half_chord * half_chord).sqrt();
+        let hit = lc([-1000.0, y], [1000.0, y], 0.0, 0.0, r);
+        assert_eq!(hit.len(), 1, "one tangent contact: {hit:?}");
+        assert!(hit[0].2[0].abs() < 1e-12, "foot x: {:?}", hit[0].2);
+        assert!((hit[0].2[1] - y).abs() < 1e-9, "foot y: {:?}", hit[0].2);
+    }
+
+    #[test]
+    fn lc_collapses_when_the_angular_separation_is_under_threshold() {
+        // On a huge circle a 5e-5 chord spans only 5e-8 radians, inside the
+        // split de-duplication step even though the chord clears the merge.
+        let r: f64 = 1000.0;
+        let half_chord: f64 = 2.5e-5;
+        let y = (r * r - half_chord * half_chord).sqrt();
+        let hit = lc([-1.0, y], [1.0, y], 0.0, 0.0, r);
+        assert_eq!(hit.len(), 1, "one tangent contact: {hit:?}");
+        assert!(hit[0].2[0].abs() < 1e-12, "foot x: {:?}", hit[0].2);
+        assert!((hit[0].2[1] - y).abs() < 1e-9, "foot y: {:?}", hit[0].2);
+    }
+
+    #[test]
+    fn lc_does_not_collapse_when_the_foot_is_past_the_overhang() {
+        // The foot lies 2e-5 beyond the segment start, past the merge overhang,
+        // so the one real crossing inside the segment stays its own point and
+        // is not collapsed onto the endpoint.
+        let r: f64 = 1.0;
+        let half_chord: f64 = 1e-4;
+        let y = (r * r - half_chord * half_chord).sqrt();
+        let d = 2e-5;
+        let len = 4000.0;
+        let hit = lc([d, y], [d + len, y], 0.0, 0.0, r);
+        assert_eq!(hit.len(), 1, "one real crossing: {hit:?}");
+        assert!(
+            (hit[0].2[0] - half_chord).abs() < 1e-9,
+            "hit: {:?}",
+            hit[0].2
+        );
+    }
+
+    #[test]
+    fn lc_dedups_two_roots_clamped_to_the_same_endpoint() {
+        // A long segment can clamp both near roots to the start endpoint while
+        // the foot overhang keeps the collapse branch from claiming them. They
+        // are one endpoint contact, not two duplicates.
+        let r: f64 = 1.0;
+        let half_chord: f64 = 8e-6;
+        let y = (r * r - half_chord * half_chord).sqrt();
+        let d = 1.5e-5;
+        let len = 1e5;
+        let hit = lc([d, y], [d + len, y], 0.0, 0.0, r);
+        assert_eq!(hit.len(), 1, "one clamped endpoint contact: {hit:?}");
+        assert_eq!(hit[0].0, 0.0, "clamped to the segment start");
+        assert!(
+            (hit[0].2[0] - d).abs() < 1e-12,
+            "start point: {:?}",
+            hit[0].2
+        );
+    }
 }

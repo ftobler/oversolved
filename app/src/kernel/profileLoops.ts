@@ -339,7 +339,7 @@ function endpointKey(e: LoopEdge, which: 'start' | 'end'): string | null {
   if (typeof vertex === 'string') return 'v:' + vertex
   const p = e[which] as number[] | undefined
   if (!Array.isArray(p) || p.length < 2) return null
-  return `p:${p[0].toFixed(9)},${p[1].toFixed(9)}`
+  return 'p:' + pointKey(p)
 }
 
 function edgeMatch(e: LoopEdge): EdgeMatch | null {
@@ -378,7 +378,13 @@ function edgeMatch(e: LoopEdge): EdgeMatch | null {
 }
 
 function pointKey(p: number[]): string {
-  return `${p[0].toFixed(9)},${p[1].toFixed(9)}`
+  // An arc sampled from its ends reaches a zero coordinate as 0 or -1e-16;
+  // spell both as the same zero so a hole's shared edges still pair.
+  const coord = (v: number): string => {
+    const text = v.toFixed(9)
+    return text === '-0.000000000' ? '0.000000000' : text
+  }
+  return `${coord(p[0])},${coord(p[1])}`
 }
 
 /**

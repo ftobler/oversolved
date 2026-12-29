@@ -803,7 +803,7 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     },
     KnownSeed {
         seed: 247,
-        classes: &["coverage", "euler", "stability"],
+        classes: &["stability"],
     },
     KnownSeed {
         seed: 249,

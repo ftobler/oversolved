@@ -27,8 +27,12 @@ import { DVP_VERSION } from './types'
  * 4: a cap and its rim edges carry the cap's side, and a lone cap has no region
  *    in its name.
  * 5: a torus seam that is the outline is drawn in its seen and hidden pieces.
+ * 7: skips 6, claimed by the unmerged fit-spline area and bore-wall split
+ *    geometry branches. A disc tangent to the areas around it is cut as the hole
+ *    it is even when an arc's middle lies on a sketch axis. A part can gain or
+ *    lose material at an unchanged document.
  */
-export const PROJECTION_BUILD_ID = 5
+export const PROJECTION_BUILD_ID = 7
 
 /** Deterministic short hash of the wire version and build id (djb2, base36). */
 export function projectionBuildFingerprint(dvpVersion: number, buildId: number): string {

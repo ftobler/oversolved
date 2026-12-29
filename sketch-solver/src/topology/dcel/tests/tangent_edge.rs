@@ -90,3 +90,80 @@ fn a_circle_tangent_to_the_bottom_edge_keeps_every_region() {
         corners[0] + corners[1] + inside_both
     );
 }
+
+/// A symmetric triangle with its tip at the origin, sides at +/-`deg`, and a
+/// circle tangent to both sides. `mirror` opens the triangle towards -x (the
+/// handedness of the reported extrude); `rot_deg` rigidly rotates everything.
+fn shallow_tangent_triangle(deg: f64, mirror: bool, rot_deg: f64) -> Vec<(String, InputEntity)> {
+    let t = deg.to_radians();
+    let half_h = 20.0 * t.tan();
+    let r = 8.0 * t.sin();
+    let sx = if mirror { -1.0 } else { 1.0 };
+    let a = rot_deg.to_radians();
+    let (ca, sa) = (a.cos(), a.sin());
+    let tf = |p: [f64; 2]| -> [f64; 2] {
+        let x = p[0] * sx;
+        [x * ca - p[1] * sa, x * sa + p[1] * ca]
+    };
+    let tip = tf([0.0, 0.0]);
+    let p1 = tf([20.0, half_h]);
+    let p2 = tf([20.0, -half_h]);
+    vec![
+        ("top".into(), line(tip, p1)),
+        ("back".into(), line(p1, p2)),
+        ("bot".into(), line(p2, tip)),
+        ("disc".into(), circle(tf([8.0, 0.0]), r)),
+    ]
+}
+
+/// The three expected areas at half-angle `deg`: the tip pocket between the
+/// sides and the left arc, the disc, and the rest of the triangle.
+fn shallow_tangent_expected(deg: f64) -> [f64; 3] {
+    let t = deg.to_radians();
+    let r = 8.0 * t.sin();
+    let seg = 0.5 * r * r * (std::f64::consts::PI - 2.0 * t - (2.0 * t).sin());
+    let pocket = 64.0 * t.sin() * t.cos().powi(3) - seg;
+    let disc = std::f64::consts::PI * r * r;
+    let outer = 400.0 * t.tan() - disc - pocket;
+    [pocket, disc, outer]
+}
+
+fn assert_three_shallow_areas(deg: f64, mirror: bool, rot: f64) {
+    let t = detect_topology(&shallow_tangent_triangle(deg, mirror, rot), &[]);
+    let mut areas: Vec<f64> = t.surfaces.iter().map(net_area).collect();
+    let mut want = shallow_tangent_expected(deg);
+    assert_eq!(
+        t.surfaces.len(),
+        3,
+        "angle {deg} mirror {mirror} rot {rot}: expected pocket, disc and outer, got {areas:?}"
+    );
+    areas.sort_by(f64::total_cmp);
+    want.sort_by(f64::total_cmp);
+    for (got, expected) in areas.iter().zip(want.iter()) {
+        assert!(
+            (got - expected).abs() < 1e-3,
+            "angle {deg} mirror {mirror} rot {rot}: area {got} is not {expected}; all {areas:?}"
+        );
+    }
+}
+
+#[test]
+fn a_circle_touching_two_sides_at_a_shallow_angle_keeps_every_region() {
+    // The reported case: the circle at (8, 0) with r = 8 sin 10 is tangent to
+    // both sides. A single off-tangent crossing from floating-point noise is
+    // an odd number of crossings between a line and a closed circle, which
+    // loses the pocket and the disc in the face walk.
+    assert_three_shallow_areas(10.0, true, 0.0);
+    assert_three_shallow_areas(10.0, false, 17.0);
+}
+
+#[test]
+fn shallow_tangent_triangle_keeps_three_areas_at_every_angle() {
+    for mirror in [false, true] {
+        for rot in [0.0, 17.0, 37.0, 123.0, 211.0] {
+            for deg in 2..=60 {
+                assert_three_shallow_areas(deg as f64, mirror, rot);
+            }
+        }
+    }
+}
