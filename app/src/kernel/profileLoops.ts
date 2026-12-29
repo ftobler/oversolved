@@ -99,40 +99,25 @@ export function syncFitSplineEnds(edge: LoopEdge): LoopEdge {
   return { ...edge, poles: out }
 }
 
-// The fields that carry a loop's geometry, so two loops with the same boundary
-// compare equal whatever order their edges were chained in.
-const LOOP_SHAPE_FIELDS = [
-  'start', 'end', 'center', 'c1', 'c2',
-  'radius', 'a', 'b', 'theta', 'angle_start_deg', 'angle_end_deg', 'ccw',
-] as const
-
 /**
- * Order-independent identity key for a closed loop, used both by the profile
- * assembler (one boundary published by two areas is one loop) and by the
- * profile dump (a repeated loop is flagged). One definition, so the two cannot
- * disagree about what "the same loop" means.
+ * Identity key for a closed loop, used both by the profile assembler (one
+ * boundary published by two areas is one loop) and by the profile dump (a
+ * repeated loop is flagged). One definition, so the two cannot disagree about
+ * what "the same loop" means.
  *
- * The key is computed on `fuseCollinearRuns`, so a boundary that one area
- * publishes as one line and another as two collinear pieces still keys equal.
- * Every caller (the assembler, the dump, the area gate) therefore compares the
- * same canonical shape.
+ * The key spells out `loopOutline`, so it is free of the loop's direction, its
+ * start edge and the split of a straight or circular run into pieces, and it
+ * carries what tells two curves over the same end points apart: the middle of an
+ * arc, the control points of a spline, the poles of a fit spline. A field missing
+ * here makes the assembler drop a real boundary, so a new edge kind needs its
+ * shape in `loopOutline`.
  *
- * Every geometry field that can tell two edges of the same kind apart is in the
- * key. The endpoint multiset alone is NOT enough: a full ellipse carries no
- * start/end and no radius, so two concentric ellipses of different size hashed
- * identically and the smaller was reported as a duplicate of the larger (the
- * elliptical donut). A false positive marks a good area unbuildable and now also
- * makes the assembler drop a real boundary, so the key errs wide.
+ * Unlike `sameLoop` it has no tolerance beyond its nine digits: it finds the
+ * copies one area builder run publishes, not two drawings of one curve.
  */
 export function loopGeometryKey(loop: LoopEdge[]): string {
-  const field = (v: unknown): string => {
-    if (Array.isArray(v)) return (v as number[]).map((c) => c.toFixed(9)).join(',')
-    if (typeof v === 'number') return v.toFixed(9)
-    if (typeof v === 'boolean') return String(v)
-    return ''
-  }
-  return fuseCollinearRuns(loop)
-    .map((e) => [String(e['kind'] ?? ''), ...LOOP_SHAPE_FIELDS.map((k) => field(e[k]))].join('|'))
+  return loopOutline(loop)
+    .map(({ kind, path, sizes }) => [kind, directionFreeKey(path), ...sizes.map(coordKey)].join('|'))
     .sort()
     .join(';')
 }
@@ -143,11 +128,11 @@ export type LoopOutline = { kind: string; path: number[][]; sizes: number[] }[]
 /**
  * The outline of a closed loop, without its direction and its start point.
  *
- * `loopGeometryKey` is exact on purpose and keeps both, so it only recognises a
- * copy of a loop. Two references to one boundary can trace it opposite ways, and
- * each snaps its joints to the vertices of its own areas, so their endpoints can
- * sit up to TOL_TOPOLOGY_MERGE apart. `sameLoop` compares two outlines at that
- * width; this half is separate so a caller with many loops builds each one once.
+ * The one description of a loop's shape: `loopGeometryKey` spells it out as an
+ * exact key, `sameLoop` compares two of them with a tolerance. The tolerance is
+ * for two references to one boundary: each snaps its joints to the vertices of
+ * its own areas, so their endpoints can sit up to TOL_TOPOLOGY_MERGE apart. This
+ * half is separate so a caller with many loops builds each outline once.
  */
 export function loopOutline(loop: LoopEdge[]): LoopOutline {
   return fuseCollinearRuns(loop).map((e) => {
@@ -339,7 +324,7 @@ function endpointKey(e: LoopEdge, which: 'start' | 'end'): string | null {
   if (typeof vertex === 'string') return 'v:' + vertex
   const p = e[which] as number[] | undefined
   if (!Array.isArray(p) || p.length < 2) return null
-  return `p:${p[0].toFixed(9)},${p[1].toFixed(9)}`
+  return 'p:' + pointKey(p)
 }
 
 function edgeMatch(e: LoopEdge): EdgeMatch | null {
@@ -364,13 +349,8 @@ function edgeMatch(e: LoopEdge): EdgeMatch | null {
     const controls = c1 && c2 ? [pointKey(c1), pointKey(c2)].sort().join('|') : ''
     key = 'spline|' + pair + '|' + controls
   } else if (kind === 'fit_spline') {
-    // The pole chain identifies the run; reversing an edge reverses the chain,
-    // so hash the lexicographically smaller spelling to keep the two faces
-    // sharing it on one key.
-    const poles = (e['poles'] as number[][] | undefined) ?? []
-    const forward = poles.map(pointKey).join('|')
-    const reverse = [...poles].reverse().map(pointKey).join('|')
-    key = 'fit_spline|' + pair + '|' + (forward < reverse ? forward : reverse)
+    // The pole chain identifies the run.
+    key = 'fit_spline|' + pair + '|' + directionFreeKey((e['poles'] as number[][] | undefined) ?? [])
   } else {
     return null
   }
@@ -378,7 +358,28 @@ function edgeMatch(e: LoopEdge): EdgeMatch | null {
 }
 
 function pointKey(p: number[]): string {
-  return `${p[0].toFixed(9)},${p[1].toFixed(9)}`
+  return `${coordKey(p[0])},${coordKey(p[1])}`
+}
+
+/**
+ * A number to nine digits. An arc sampled from its two ends reaches a zero
+ * coordinate as 0 one way and as -1e-16 the other, and `toFixed` keeps that
+ * sign, so a negative zero is spelled as zero.
+ */
+function coordKey(v: number): string {
+  const text = v.toFixed(9)
+  return text === '-0.000000000' ? '0.000000000' : text
+}
+
+/**
+ * A point chain, the same whichever end it is read from: reversing an edge
+ * reverses its chain, so the lexicographically smaller spelling stands for both.
+ */
+function directionFreeKey(points: number[][]): string {
+  const keys = points.map(pointKey)
+  const forward = keys.join('|')
+  const reverse = keys.reverse().join('|')
+  return forward < reverse ? forward : reverse
 }
 
 /**

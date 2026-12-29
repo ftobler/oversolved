@@ -28,8 +28,12 @@ import { DVP_VERSION } from './types'
  *    in its name.
  * 5: a torus seam that is the outline is drawn in its seen and hidden pieces.
  * 6: a bore that runs on through a curved wall is one face, with no edge across.
+ * 7: a profile keeps every area that different fit splines bound over the same
+ *    end points, and a disc tangent to the areas around it is cut as the hole it
+ *    is even when an arc's middle lies on a sketch axis. A part can gain or lose
+ *    material at an unchanged document.
  */
-export const PROJECTION_BUILD_ID = 6
+export const PROJECTION_BUILD_ID = 7
 
 /** Deterministic short hash of the wire version and build id (djb2, base36). */
 export function projectionBuildFingerprint(dvpVersion: number, buildId: number): string {

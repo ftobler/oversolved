@@ -239,7 +239,11 @@ export const BUNDLE_SCHEMA = 13
 // never mints.
 // 6: a bore that runs on through a curved wall is one face. A bundle built before
 // has it in two, and the second name is one this code never mints.
-export const BUNDLE_BUILD_ID = 6
+// 7: a profile keeps every area that different fit splines bound over the same
+// end points, and a disc tangent to the areas around it is cut as the hole it
+// is even when an arc's middle lies on a sketch axis. A bundle built before can
+// miss such an area or have such a hole filled.
+export const BUNDLE_BUILD_ID = 7
 
 // Deterministic fingerprint of the code that produced a bundle. Stamped on the
 // cached record and compared at the cache's single call site (bundleCacheGet):
