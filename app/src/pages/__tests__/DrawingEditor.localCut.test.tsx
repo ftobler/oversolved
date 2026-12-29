@@ -311,11 +311,21 @@ describe('the border of a local cut', () => {
     expect(cut()?.boundary).toEqual(BORDER)
     expect(rowOf('Local cut 1')).toHaveClass('selected')
 
-    click([x, y])
-    await waitFor(() => expect(rowOf('Local cut 1')).not.toHaveClass('selected'))
-    expect(container.querySelector('.drawing-section-overlay.picked')).toBeNull()
-    expect(container.querySelector('.drawing-section-overlay.dim.dashed')).not.toBeNull()
+    const border = container.querySelector<SVGElement>('.drawing-hit [data-pick="lc:c1"]')!
+    click([x, y], border)
+    expect(rowOf('Local cut 1')).toHaveClass('selected')
+    expect(cut()?.boundary).toEqual(BORDER)
     expect(undoable()).toBeDisabled()
+  })
+
+  it('shows no dashed or hover hint for a hidden cut', async () => {
+    const { container, send, svg } = await mount(5)
+    expect(container.querySelector('.drawing-section-overlay.dim.dashed')).not.toBeNull()
+    act(() => { page.session!.execute({ type: 'set_feature_visible', target: '@c1', visible: false }) })
+    await waitFor(() => expect(container.querySelector('.drawing-section-overlay')).toBeNull())
+    expect(container.querySelector('[data-pick="lc:c1"]')).toBeNull()
+    send('pointermove', [150, 182], svg, { buttons: 0 })
+    await waitFor(() => expect(container.querySelector('.drawing-section-overlay')).toBeNull())
   })
 
   it('is selected by a click, added by Ctrl-click and opened by a double-click', async () => {

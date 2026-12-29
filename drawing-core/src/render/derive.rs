@@ -827,8 +827,9 @@ pub(crate) fn sentence(text: String) -> String {
     }
 }
 
-/// One section or detail mark on a parent's annotation group, serialised into
-/// the group's rev input so a moved line or circle replaces the group.
+/// One section or detail mark, or a local cut border, on a parent's annotation
+/// group, serialised into the group's rev input so a moved line, circle or
+/// border replaces the group.
 #[derive(Clone, Debug, serde::Serialize)]
 pub(super) struct MarkInput {
     pub id: String,

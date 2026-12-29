@@ -272,7 +272,8 @@ const VIEW_LINE_PICK = /^[eosh]:/
  *  circle and the label beside that: each is one thing with its child in two
  *  places. */
 const CHILD_MARKS = ['cl', 'dc', 'dl'] as const
-/** The picks that select a view without being part of its picture. */
+/** The picks left out of lasso boxes: marks and labels drawn on a parent, and
+ *  a local cut border, which selects the cut itself rather than its view. */
 const NOT_IN_LASSO: ReadonlySet<string> = new Set(['view_label', 'section_line', 'detail_circle', 'detail_label', 'local_cut'])
 const NO_CHILD_MARK = CHILD_MARKS.map(kind => `:not([data-pick^="${kind}:"])`).join('')
 

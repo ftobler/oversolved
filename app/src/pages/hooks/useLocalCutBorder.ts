@@ -1,7 +1,9 @@
-// The border of the selected local cut: its points show on the sheet, and
+// A local cut's border on the sheet: the selected cut shows its points, and
 // dragging one, or the line between two, reshapes it. While the drag runs only
 // the line moves, drawn by the engine without touching the document; the
-// release stores it as one change and the view is cut again then.
+// release stores it as one change and the view is cut again then. The hints
+// here also light the hovered border and draw every untraced cut's dashed
+// border.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DrawingBorderGrab, DrawingCutBorder } from '@/drawing/engine'
