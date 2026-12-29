@@ -14,6 +14,7 @@
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape } from '../occ/occTypes'
+import type { FoldedWalls } from './threadCarry'
 import type { PartSolid } from '../types3d'
 import type { HandleTable } from '../occ/handleTable'
 import { resolveMergeTargets } from './shared/partResolution'
@@ -73,6 +74,8 @@ export interface ApplyPartOperationInput {
    *  coaxial cylinder skips the clean's face merge, which spins forever on that
    *  geometry (see booleanWithDiffMany). */
   helixAxis?: HelixAxis | null
+  // Told of every boolean, for a tool that brings threads of its own.
+  foldedWalls?: FoldedWalls
 }
 
 export interface ApplyPartOperationResult {
@@ -232,6 +235,7 @@ export function applyPartOperation(
     addRequiresExisting = false,
     precision: toolPrecision = null,
     helixAxis = null,
+    foldedWalls,
   } = input
 
   // The tool body's construction-name maps, carried onto a body the tool becomes
@@ -380,6 +384,7 @@ export function applyPartOperation(
         // and every further body scopes its copy to itself.
         toolUuidScope: cutAnything ? bid : null,
       })
+      foldedWalls?.note(faceOrigin, faceNames, names.faceNames)
       existingPart.modified_by.push(featureId)
       existingPart.brep_diff = diff
 
@@ -539,6 +544,7 @@ export function applyPartOperation(
         // tool shape is transient, so nothing else claims these names.
         toolUuidScope: null,
       })
+      foldedWalls?.note(faceOrigin, faceNames, names.faceNames)
       // A default add reaches here only when the fuse connected, while an
       // explicit merge target may leave an island. resplitBody hands the target
       // material the existing id through preferredFirst and mints the island as

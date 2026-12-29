@@ -6,6 +6,7 @@
 
 import type { DisposeScope } from '../disposeScope'
 import type { OccModule, OccOrientedShape, OccShape, OccSubShape } from '../occTypes'
+import { SubShapeDedup } from '../subshapeIdentity'
 
 export function facesOf(oc: OccModule, scope: DisposeScope, shape: OccShape): OccSubShape[] {
   const E = oc.TopAbs_ShapeEnum
@@ -22,9 +23,10 @@ export function faceEdges(oc: OccModule, scope: DisposeScope, face: OccShape): O
   const E = oc.TopAbs_ShapeEnum
   const exp = scope.track(new oc.TopExp_Explorer_2(face, E.TopAbs_EDGE, E.TopAbs_SHAPE))
   const out: OccSubShape[] = []
+  const seen = new SubShapeDedup()
   for (; exp.More(); exp.Next()) {
     const edge = scope.track(oc.TopoDS.Edge_1(exp.Current())) as OccSubShape
-    if (!out.some((e) => e.IsSame(edge))) out.push(edge)
+    if (seen.add(edge)) out.push(edge)
   }
   return out
 }

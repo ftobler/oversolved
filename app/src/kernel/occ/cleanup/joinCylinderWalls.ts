@@ -37,13 +37,16 @@ import { unchanged } from './pipeline'
 // side of a loop is off by whole pieces.
 const AREA_REL_TOL = 1e-4
 
-/** A cylinder face that goes all the way round, with its boundary taken apart. */
-interface Wall {
+interface CylinderFace {
   face: OccSubShape
   cylinder: OccAnalyticCylinder
   axis: CylAxis
   // Whether the face's normal points away from the axis (a shaft, not a bore).
   outward: boolean
+}
+
+/** One that goes all the way round, with its boundary taken apart. */
+interface Wall extends CylinderFace {
   // The line the face closes on itself along.
   seam: OccSubShape
   // Every other edge.
@@ -52,18 +55,9 @@ interface Wall {
   closedEnds: OccSubShape[]
 }
 
-function readWall(oc: OccModule, scope: DisposeScope, face: OccSubShape): Wall | null {
+function readCylinder(oc: OccModule, scope: DisposeScope, face: OccSubShape): CylinderFace | null {
   const adaptor = scope.track(new oc.BRepAdaptor_Surface_2(face, false))
   if (adaptor.GetType().value !== oc.GeomAbs_SurfaceType.GeomAbs_Cylinder.value) return null
-  const seams: OccSubShape[] = []
-  const boundary: OccSubShape[] = []
-  for (const edge of faceEdges(oc, scope, face)) {
-    if (oc.BRep_Tool.IsClosed_2(edge, face)) seams.push(edge)
-    else boundary.push(edge)
-  }
-  // A face without a seam does not go round, and an opening cuts it in several.
-  if (seams.length !== 1) return null
-  const seamVertices = edgeVertices(oc, scope, seams[0])
   const cylinder = scope.track(adaptor.Cylinder())
   const position = scope.track(cylinder.Position())
   const origin = scope.track(position.Location())
@@ -78,6 +72,31 @@ function readWall(oc: OccModule, scope: DisposeScope, face: OccSubShape): Wall |
     },
     // A mirrored cylinder's frame is left-handed and its natural normal points in.
     outward: position.Direct() !== isReversed(oc, face),
+  }
+}
+
+/** Two faces that could be pieces of one wall. */
+const sameWall = (a: CylinderFace, b: CylinderFace): boolean =>
+  a.outward === b.outward && sameCylinder(a.axis, b.axis)
+
+function readWall(
+  oc: OccModule,
+  scope: DisposeScope,
+  from: CylinderFace,
+  edgesOf: (face: OccSubShape) => OccSubShape[],
+): Wall | null {
+  const { face } = from
+  const seams: OccSubShape[] = []
+  const boundary: OccSubShape[] = []
+  for (const edge of edgesOf(face)) {
+    if (oc.BRep_Tool.IsClosed_2(edge, face)) seams.push(edge)
+    else boundary.push(edge)
+  }
+  // A face without a seam does not go round, and an opening cuts it in several.
+  if (seams.length !== 1) return null
+  const seamVertices = edgeVertices(oc, scope, seams[0])
+  return {
+    ...from,
     seam: seams[0],
     boundary,
     // The seam ends on an end's vertex. A closed edge the seam misses is an
@@ -95,12 +114,17 @@ interface WallGroup {
   joints: OccSubShape[]
 }
 
-function groupWalls(oc: OccModule, scope: DisposeScope, faces: readonly OccSubShape[]): WallGroup[] {
-  const walls: Wall[] = []
-  for (const face of faces) {
-    const wall = readWall(oc, scope, face)
-    if (wall !== null) walls.push(wall)
-  }
+function groupWalls(
+  oc: OccModule,
+  scope: DisposeScope,
+  faces: readonly OccSubShape[],
+  edgesOf: (face: OccSubShape) => OccSubShape[],
+): WallGroup[] {
+  const cylinders = faces.flatMap((face) => readCylinder(oc, scope, face) ?? [])
+  // Most cylinders of a drilled body are alone on their axis, and taking a
+  // boundary apart is the costly part.
+  const paired = cylinders.filter((a) => cylinders.some((b) => a !== b && sameWall(a, b)))
+  const walls = paired.flatMap((cylinder) => readWall(oc, scope, cylinder, edgesOf) ?? [])
   const wallsAt = new SubShapeMultiIndex<number>()
   walls.forEach((wall, i) => { for (const end of wall.closedEnds) wallsAt.add(end, i) })
 
@@ -109,7 +133,7 @@ function groupWalls(oc: OccModule, scope: DisposeScope, faces: readonly OccSubSh
   const facesOn = (edge: OccSubShape): number => {
     if (edgeUse === null) {
       edgeUse = new SubShapeMultiIndex<true>()
-      for (const face of faces) for (const e of faceEdges(oc, scope, face)) edgeUse.add(e, true)
+      for (const face of faces) for (const e of edgesOf(face)) edgeUse.add(e, true)
     }
     return edgeUse.get(edge).length
   }
@@ -121,7 +145,7 @@ function groupWalls(oc: OccModule, scope: DisposeScope, faces: readonly OccSubSh
       const [first, other, third] = wallsAt.get(end)
       if (first !== i || other === undefined || third !== undefined) continue
       const partner = walls[other]
-      if (partner.outward !== wall.outward || !sameCylinder(wall.axis, partner.axis)) continue
+      if (!sameWall(wall, partner)) continue
       // An edge where more than two faces meet is a touching contact between two
       // solids, not a joint in one wall.
       if (facesOn(end) !== 2) continue
@@ -211,7 +235,7 @@ function joinedFace(
   // Gives the shared edges their curves on the new surface and adds the seam.
   const fixer = scope.track(new oc.ShapeFix_Face_2(scope.track(maker.Face())))
   fixer.Perform(noProgress(oc))
-  let face = scope.track(oc.TopoDS.Face_1(fixer.Face()) as OccSubShape)
+  let face = scope.track(oc.TopoDS.Face_1(scope.track(fixer.Face())) as OccSubShape)
   if (isReversed(oc, face) !== isReversed(oc, first.face)) {
     const reversed = (face as OccShape as OccOrientableShape).Reversed()
     face = scope.track(oc.TopoDS.Face_1(scope.track(reversed)) as OccSubShape)
@@ -249,7 +273,14 @@ export function joinCylinderWalls(
   const identity = unchanged(shape)
   try {
     const faces = facesOf(oc, scope, shape)
-    const groups = groupWalls(oc, scope, faces)
+    // Read once per face: a pair needs the edges of the whole body twice.
+    const edgeLists = new Map<OccSubShape, OccSubShape[]>()
+    const edgesOf = (face: OccSubShape): OccSubShape[] => {
+      let edges = edgeLists.get(face)
+      if (edges === undefined) edgeLists.set(face, edges = faceEdges(oc, scope, face))
+      return edges
+    }
+    const groups = groupWalls(oc, scope, faces, edgesOf)
     if (groups.length === 0) return identity
 
     const reshape = scope.track(new oc.BRepTools_ReShape())
@@ -293,7 +324,7 @@ export function joinCylinderWalls(
     // own entry or its name would stay behind on the old one.
     const images = [...joined]
     for (const face of faces) {
-      if (folded.has(face) || !faceEdges(oc, scope, face).some((edge) => taken.has(edge))) continue
+      if (folded.has(face) || !edgesOf(face).some((edge) => taken.has(edge))) continue
       const image = scope.track(oc.TopoDS.Face_1(
         scope.track(reshape.Apply(face, oc.TopAbs_ShapeEnum.TopAbs_SHAPE)),
       )) as OccSubShape

@@ -27,8 +27,9 @@ import { DVP_VERSION } from './types'
  * 4: a cap and its rim edges carry the cap's side, and a lone cap has no region
  *    in its name.
  * 5: a torus seam that is the outline is drawn in its seen and hidden pieces.
+ * 6: a bore that runs on through a curved wall is one face, with no edge across.
  */
-export const PROJECTION_BUILD_ID = 5
+export const PROJECTION_BUILD_ID = 6
 
 /** Deterministic short hash of the wire version and build id (djb2, base36). */
 export function projectionBuildFingerprint(dvpVersion: number, buildId: number): string {

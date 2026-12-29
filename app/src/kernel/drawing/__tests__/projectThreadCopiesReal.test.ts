@@ -245,6 +245,23 @@ describe.skipIf(!oc || !solveBytes)('cosmetic threads on copied and moved bores 
     expect(dvp.threads![0].length).toBeCloseTo(8, 6)
   }, 60_000)
 
+  // The derived bore continues a plain one of the host, which keeps its name.
+  it('draws the thread of a part derived onto a plain bore', async () => {
+    const sources = await resolveDerivedSources([{ docId: 'src', key: 'threaded-add', name: 'Plate', spec: { ...threadedPlate(), id: 'src' } as never }])
+    const spec = { features: [
+      rectSketch('sk1', 40, 30), extrude('sk1', 'ex1', 10),
+      {
+        id: 'skHole', kind: 'sketch', plane: '@builtin_plane_front',
+        entities: [{ id: 'hole', kind: 'point' }], initial: { hole: [20, 15] }, constraints: [],
+      },
+      { id: 'h1', kind: 'hole', hole: { sketch: '@skHole', diameter: 5, depth_mode: 'through_all', direction: 'normal', target: '@body_ex1' } },
+      { id: 'd1', kind: 'derive_part', derive_part: { source: 'src', operation: 'add', target_body: '@body_ex1', targets: [] } },
+    ] }
+    const dvp = await project(spec, lookupOfSources(sources))
+    expect(centres(dvp)).toEqual([HOME])
+    expectOnBores(dvp)
+  }, 60_000)
+
   it.each(['new', 'replace'])('drops the thread of a scaled part and says so (%s)', async (operation) => {
     const spec = plateThen(transform('t1', { bodies: ['@body_ex1'], operation, scale: 2 }))
     const results = await resultsOf(spec)

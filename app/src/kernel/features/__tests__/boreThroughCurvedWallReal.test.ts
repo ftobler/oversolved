@@ -139,7 +139,8 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
     expect(after).toMatchObject({ solids: 1, valid: true })
   })
 
-  it('joins three walls of a tube with a ring inside and one outside', () => {
+  // A control: the kernel's own merge folds these three walls.
+  it('leaves one wall through a tube with a ring inside and one outside', () => {
     const tube = [
       circles('s1', FRONT, { c: [0, 0, 48], i: [0, 0, 40] }),
       extrude('e1', '@s1', { operation: 'new', distance: 15, direction: 'symmetric' }),
@@ -237,6 +238,71 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
     const { walls } = gauge(result)
     expect(walls).toHaveLength(1)
     expect(tapped(result, features)).toEqual([walls[0].uuid])
+  })
+
+  // Holes drilled on a point at x = `at` of the plane at 49.
+  const site = (id: string, at: number): Dict => ({
+    id, kind: 'sketch', plane: '@p7', initial: { p: [at, 0] },
+    entities: [{ id: 'p', kind: 'point' }], constraints: [{ id: 'fp', kind: 'fixed', target: { entity: 'p' } }],
+  })
+  const disc = (id: string, at: number, distance = 5.88): Dict[] => [
+    circles('s' + id, '@p7', { outer: [at, 0, 6.5] }),
+    extrude('e' + id, '@s' + id, { distance, direction: 'reverse', operation: 'new' }),
+  ]
+  const union = (id: string, tools: string[], opts: Dict = {}): Dict => ({
+    id, kind: 'boolean', boolean: { operation: 'union', target: '@' + BODY, tools, ...opts },
+  })
+  // Every r3 wall of `features` is shaded, and nothing else.
+  const expectAllTapped = (features: Dict[], count: number) => {
+    const result = h.run({ features })
+    const { walls } = gauge(result)
+    expect(walls).toHaveLength(count)
+    expect(tapped(result, features).sort()).toEqual(walls.map((w) => w.uuid).sort())
+  }
+
+  it('threads both walls of a tube a tapped hole runs through', () => {
+    const tube = [
+      circles('s1', FRONT, { c: [0, 0, 48], i: [0, 0, 40] }),
+      extrude('e1', '@s1', { operation: 'new', distance: 15, direction: 'symmetric' }),
+    ]
+    expectAllTapped([...tube, ...ring(0), ...SITE, hole('h1', BODY, { ...THREAD, depth: 95 })], 2)
+  })
+
+  // Two rings, each bored with the hole tool, on a roller: the bores end on its
+  // surface, and one tapped hole goes down each of them.
+  const TWO_RINGS = [
+    ...ROLLER, SITE[0], site('qa', -12), site('qb', 12), ...disc('a', -12), ...disc('b', 12),
+    hole('ha', 'body_ea', { sketch: '@qa' }), hole('hb', 'body_eb', { sketch: '@qb' }), union('u1', ['@body_ea', '@body_eb']),
+  ]
+  const PATTERN = { id: 'lp', kind: 'linear_pattern', linear_pattern: { subject: 'feature', source_features: ['@h1'], count: 2, pitch: 24, direction: [1, 0, 0] } }
+
+  it('threads the wall a patterned hole joins', () => {
+    expectAllTapped([...TWO_RINGS, hole('h1', BODY, { ...THREAD, sketch: '@qa' }), PATTERN], 2)
+  })
+
+  it('threads the wall of a copy that was applied on its own', () => {
+    // A pin in the second bore reaches above the ring, so the copy cuts it off
+    // from the body and the pattern takes its copies one by one.
+    const pin = [circles('sp', '@p7', { c: [12, 0, 1] }), extrude('ep', '@sp', { distance: 12, direction: 'symmetric' })]
+    expectAllTapped([...TWO_RINGS, ...pin, hole('h1', BODY, { ...THREAD, sketch: '@qa' }), PATTERN], 2)
+  })
+
+  // A plain bore in the target, and a tapped ring united over it.
+  const RINGED = [...ROLLER, ...SITE, hole('h1', BODY), ...disc('2', 0), hole('h2', 'body_e2', THREAD)]
+
+  it.each([['consumed', false], ['kept', true]])('threads the plain wall a tapped ring is united with, the ring %s', (_name, keep) => {
+    expectAllTapped([...RINGED, union('u1', ['@body_e2'], { keep_tools: keep })], 1)
+  })
+
+  it('threads the plain wall under a tapped ring on a flat top', () => {
+    const block = [rect('s1', FRONT, -20, 0, 20, 45), extrude('e1', '@s1', { operation: 'new', distance: 30, direction: 'symmetric' })]
+    expectAllTapped([...block, ...SITE, hole('h1', BODY), ...disc('2', 0, 4), hole('h2', 'body_e2', THREAD), union('u1', ['@body_e2'])], 1)
+  })
+
+  it('threads the plain walls a pattern of a tapped ring is added to', () => {
+    const bored = [...ROLLER, SITE[0], site('qa', -12), site('qb', 12), hole('ha', BODY, { sketch: '@qa' }), hole('hb', BODY, { sketch: '@qb' })]
+    const rings = { id: 'lp', kind: 'linear_pattern', linear_pattern: { subject: 'body', source_body: '@body_ea', target_body: '@' + BODY, operation: 'add', count: 2, pitch: 24, direction: [1, 0, 0] } }
+    expectAllTapped([...bored, ...disc('a', -12), hole('h1', 'body_ea', { ...THREAD, sketch: '@qa' }), rings], 2)
   })
 
   // Flat and tilted tops merge in the kernel's own pass: a plain check that the

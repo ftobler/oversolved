@@ -959,8 +959,10 @@ function composeBooleanAttempt(
     booleanPlan({ unifyFaces, tolerance: { linearTol: tolerance.linearTol, angularTol: tolerance.angularTol } }),
   )
   markFeatureProgress()
-  // A refused wall join is not a failed clean: the pass builds a new shape, so
-  // the merged one before it stands, with that bore in pieces.
+  // A refused wall join is not a failed clean. The pass does write into the
+  // merged shape: the shared edges get curves on the face that was refused, and
+  // the vertices on the bore's rims a tolerance of 1e-5, which no setting of the
+  // fixer lowers. Both leave that shape valid, so it stands, with the bore in pieces.
   if (cleaned.passes.some((p) => p.status === 'rejected' && p.name !== JOIN_WALLS)) {
     // The fallback cannot reuse the pre-clean shape: the merge works in place,
     // so a rejected or half-applied clean may have left it -- and the pre-clean
