@@ -577,6 +577,19 @@ pub struct SectionViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "[f64; 2]"))]
     pub at: Option<[f64; 2]>,
+    /// Where the section's title stands once dragged: sheet millimetres from the
+    /// section's place to the text's centre. Absent keeps the title above the
+    /// section, following its size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "[f64; 2]"))]
+    pub label_offset: Option<[f64; 2]>,
+    /// Where the two labels at the cut line's ends stand once dragged. Absent
+    /// keeps each at its default place beyond its own end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "SectionLineLabels"))]
+    pub line_labels: Option<SectionLineLabels>,
     /// Where a `through` line last ran, written when the drawing is saved: the
     /// parent's view coordinate in model units, so a line that lost its target
     /// stays there. Derived, never authored.
@@ -584,6 +597,50 @@ pub struct SectionViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "f64"))]
     pub last: Option<f64>,
+}
+
+/// Where one label at an end of a section's cut line stands, seen from the tip
+/// at that end, so it follows a moved line, a shortened end and a direction
+/// switch. Sheet millimetres from the tip to the text's centre.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SectionLabelPlace {
+    /// Along the line away from its middle.
+    pub out: f64,
+    /// In the direction the arrows point.
+    pub ahead: f64,
+}
+
+/// Where the two labels at the ends of a section's cut line stand once dragged.
+/// `start` is the lower or left end, as in `ends`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SectionLineLabels {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "SectionLabelPlace"))]
+    pub start: Option<SectionLabelPlace>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "SectionLabelPlace"))]
+    pub end: Option<SectionLabelPlace>,
+}
+
+impl SectionLineLabels {
+    /// The same, or `None` when neither label was moved.
+    pub fn stored(self) -> Option<Self> {
+        (self != Self::default()).then_some(self)
+    }
+
+    /// Whether each stored place is finite.
+    pub fn is_finite(&self) -> bool {
+        [self.start, self.end]
+            .into_iter()
+            .flatten()
+            .all(|place| place.out.is_finite() && place.ahead.is_finite())
+    }
 }
 
 /// Where the label beside a detail's circle stands, seen from the circle, so

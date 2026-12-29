@@ -670,7 +670,8 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     ],
     notes: [
       'The cut line snaps to a centre, an axis or the end or middle of an edge and then follows it; hold Alt to place it freely.',
-      'Drag the cut line on the sheet to move the cut.',
+      'Drag the cut line by its stroke or arrows to move the cut; drag a label at its end or the title above the section to move the text alone.',
+      'The second end, the lower one of a vertical line or the right one of a horizontal line, reads A\', and the title A-A\'.',
       'Direction is the way the arrows point; changing it moves the section to the other side.',
       'Not cut lists parts drawn whole, such as bolts and shafts: click the field, then an edge of the part in the section or its parent.',
       'Drag an end of the selected section line inward to stop the section there; double-click the end to make that side complete again.',

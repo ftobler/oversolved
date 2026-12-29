@@ -307,6 +307,8 @@ describe('the cut line', () => {
     )
     expect(await screen.findByTitle(/Section line lost its target\. Drag the line to a new place\./)).toBeInTheDocument()
     expect(styleText()).toMatch(/\[data-pick="cl:v3"\][^{]*\{[^}]*#ff6b61/)
+    expect(styleText()).toMatch(/\[data-pick="sl:v3:start"\][^{]*\{[^}]*#ff6b61/)
+    expect(styleText()).toMatch(/\[data-pick="sl:v3:end"\][^{]*\{[^}]*#ff6b61/)
     // The section is cut where the line last ran, never drawn uncut.
     expect(jobs.flatMap(job => job.frames).filter(frame => frame.section === undefined)).toHaveLength(1)
 
@@ -446,6 +448,46 @@ describe('the ends of the cut line', () => {
     send('pointerup', [low[0], low[1] + 5], undefined, { altKey: true })
     expect(section()?.ends).toEqual({ start: 2, end: 8 })
     expect(undoable()).toBeDisabled()
+  })
+})
+
+describe('the labels and title of a section', () => {
+  it('drags a cut-line label alone and leaves the line and ends alone', async () => {
+    const { container, send } = await mount(at(5))
+    const label = (which: 'start' | 'end') => page.session!.handle.pickInfo(`sl:v3:${which}`)!.at!
+    const pick = container.querySelector('.drawing-visible [data-pick="sl:v3:start"]')!
+    const start = label('start')
+    const to: [number, number] = [start[0] + 12, start[1] - 8]
+    send('pointerdown', start, pick)
+    send('pointermove', to)
+    send('pointerup', to)
+    expect(section()?.line).toEqual(at(5))
+    expect(section()?.ends).toBeUndefined()
+    expect(section()?.line_labels?.start).toBeDefined()
+    expect(label('start')[0]).toBeCloseTo(to[0], 5)
+    expect(label('start')[1]).toBeCloseTo(to[1], 5)
+    await waitFor(() => expect(undoable()).not.toBeDisabled())
+    fireEvent.click(undoable())
+    await waitFor(() => expect(section()?.line_labels).toBeUndefined())
+    expect(undoable()).toBeDisabled()
+  })
+
+  it('drags its title alone, and selection colours it with the section', async () => {
+    const { container, send, click, cutLine } = await mount(at(5))
+    const title = container.querySelector('.drawing-visible [data-pick="vl:v3"]')!
+    const before = page.session!.handle.pickInfo('vl:v3')!.at!
+    const to: [number, number] = [before[0] + 10, before[1] - 25]
+    send('pointerdown', before, title)
+    send('pointermove', to)
+    send('pointerup', to)
+    expect(section()?.label_offset).toBeDefined()
+    expect(page.session!.handle.pickInfo('vl:v3')!.at![0]).toBeCloseTo(to[0], 5)
+    expect(page.session!.handle.pickInfo('vl:v3')!.at![1]).toBeCloseTo(to[1], 5)
+
+    click(onLine(), cutLine())
+    await waitFor(() => expect(rowOf('Section view 1')).toHaveClass('selected'))
+    expect(styleText()).toMatch(/\[data-group="annotations:v3"\][^{]*\{[^}]*var\(--pick\)/)
+    expect(container.querySelector('.drawing-visible [data-pick="vl:v3"]')).not.toBeNull()
   })
 })
 

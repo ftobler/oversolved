@@ -273,21 +273,21 @@ fn only_a_projected_view_has_no_label() {
         }),
     );
     assert_eq!(text_of(&session, "v2"), None);
-    assert_eq!(text_of(&session, "v3").as_deref(), Some("A-A"));
+    assert_eq!(text_of(&session, "v3").as_deref(), Some("A-A'"));
     assert_eq!(text_of(&session, "v4").as_deref(), Some("B (5:1)"));
 
-    // A section's title is not a thing of its own to press.
+    // Every view with a title has its own pick; a projected view has none.
     let mut deriver = Deriver::new();
     update(&mut deriver, &session);
     let info = |pick: &str| deriver.model().pick_info(pick);
-    for id in ["v1", "v4"] {
+    for id in ["v1", "v3", "v4"] {
         let label = label_of(&session, id).unwrap();
         assert_eq!(
             info(&format!("vl:{id}")),
             Some(json!({"kind": "view_label", "view": id, "at": label.centre}))
         );
     }
-    assert_eq!(info("vl:v3"), None);
+    assert_eq!(info("vl:v2"), None);
 }
 
 #[test]
@@ -379,12 +379,14 @@ fn a_label_move_refuses_other_targets_and_points() {
     );
     add_cut_views(&mut session);
     let move_to = |target: &str| json!({"type": "move_view_label", "target": target, "to": [1, 2]});
-    for target in ["@s1", "@v2", "@v3"] {
-        assert_eq!(
-            refusal(&mut session, move_to(target)),
-            "only a base or detail view's title can be moved"
-        );
-    }
+    assert_eq!(
+        refusal(&mut session, move_to("@s1")),
+        "that target is not a view"
+    );
+    assert_eq!(
+        refusal(&mut session, move_to("@v2")),
+        "a projected view has no title"
+    );
     assert_eq!(
         refusal(&mut session, move_to("@nope")),
         "that view is not in the drawing"
@@ -396,6 +398,75 @@ fn a_label_move_refuses_other_targets_and_points() {
         })
         .expect_err("a NaN point is refused");
     assert_eq!(error.message, "the label position must be a finite point");
+
+    // A section whose parent chain leads nowhere has no place to measure from.
+    let orphan: crate::doc::DrawingDoc = serde_json::from_value(super::document(vec![
+        super::sheet_feature("s1"),
+        json!({"kind": "section_view", "id": "v2", "section_view": {
+            "parent": "@gone", "from": "right", "offset": 60.0, "letter": "A",
+            "line": {"type": "at", "orientation": "vertical", "position": 0.0},
+        }}),
+    ]))
+    .expect("the drawing parses");
+    let mut orphan = super::session_from(orphan);
+    assert_eq!(
+        refusal(&mut orphan, move_to("@v2")),
+        "the view has no usable parent chain"
+    );
+}
+
+#[test]
+fn a_dragged_section_title_keeps_its_place_relative_to_the_section() {
+    let mut session = session();
+    add_view(&mut session, "v1", Some("Gearbox"));
+    add_cut_views(&mut session);
+    let centre = |session: &DrawingSession| label_of(session, "v3").unwrap().centre;
+    assert_eq!(centre(&session), [40.0, 108.5]);
+    let before = super::doc_value(&session);
+    move_label_of(&mut session, "@v3", [80.0, 40.0]);
+    assert_eq!(centre(&session), [80.0, 40.0]);
+    assert_eq!(
+        session.undo_labels().last().map(String::as_str),
+        Some("move view label")
+    );
+    assert!(session.undo());
+    assert_eq!(super::doc_value(&session), before);
+    assert!(session.redo());
+
+    // In line with its parent, it follows both.
+    exec_ok(
+        &mut session,
+        json!({"type": "move_view", "target": "@v1", "to": [110, 120]}),
+    );
+    assert_eq!(centre(&session), [90.0, 60.0]);
+
+    // Placed freely, it follows the section's own place and not its parent.
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "set_section_field", "target": "@v3", "field": "at",
+            "value": {"at": [300, 60]}
+        }),
+    );
+    assert_eq!(centre(&session), [340.0, 0.0]);
+    exec_ok(
+        &mut session,
+        json!({"type": "move_view", "target": "@v1", "to": [150, 140]}),
+    );
+    assert_eq!(centre(&session), [340.0, 0.0]);
+
+    // With shortened ends it still agrees with the title's placement.
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "set_section_field", "target": "@v3", "field": "ends",
+            "value": {"ends": {"start": 2, "end": 8}}
+        }),
+    );
+    move_label_of(&mut session, "@v3", [90.0, 40.0]);
+    assert_eq!(centre(&session), [90.0, 40.0]);
+    let placement = placement(&session, "v3");
+    assert_eq!(placement.at, session.doc().view_position("v3").unwrap());
 }
 
 #[test]

@@ -220,6 +220,18 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} has a position that is not finite"),
                     ));
                 }
+                if section_view
+                    .label_offset
+                    .is_some_and(|offset| !point_is_finite(offset))
+                    || section_view
+                        .line_labels
+                        .is_some_and(|labels| !labels.is_finite())
+                {
+                    diagnostics.push(Diagnostic::new(
+                        "not-finite",
+                        format!("{label} has a label position that is not finite"),
+                    ));
+                }
                 if section_view.letter.as_deref() == Some("") {
                     diagnostics.push(Diagnostic::new(
                         "empty-letter",

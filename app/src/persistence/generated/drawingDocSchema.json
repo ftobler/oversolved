@@ -732,6 +732,20 @@
           "minItems": 2,
           "maxItems": 2
         },
+        "label_offset": {
+          "description": "Where the section's title stands once dragged: sheet millimetres from the\nsection's place to the text's centre. Absent keeps the title above the\nsection, following its size.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "line_labels": {
+          "description": "Where the two labels at the cut line's ends stand once dragged. Absent\nkeeps each at its default place beyond its own end.",
+          "$ref": "#/$defs/SectionLineLabels"
+        },
         "last": {
           "description": "Where a `through` line last ran, written when the drawing is saved: the\nparent's view coordinate in model units, so a line that lost its target\nstays there. Derived, never authored.",
           "type": "number",
@@ -953,6 +967,40 @@
         }
       },
       "additionalProperties": false
+    },
+    "SectionLineLabels": {
+      "description": "Where the two labels at the ends of a section's cut line stand once dragged.\n`start` is the lower or left end, as in `ends`.",
+      "type": "object",
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/SectionLabelPlace"
+        },
+        "end": {
+          "$ref": "#/$defs/SectionLabelPlace"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SectionLabelPlace": {
+      "description": "Where one label at an end of a section's cut line stands, seen from the tip\nat that end, so it follows a moved line, a shortened end and a direction\nswitch. Sheet millimetres from the tip to the text's centre.",
+      "type": "object",
+      "properties": {
+        "out": {
+          "description": "Along the line away from its middle.",
+          "type": "number",
+          "format": "double"
+        },
+        "ahead": {
+          "description": "In the direction the arrows point.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "out",
+        "ahead"
+      ]
     },
     "DetailViewDef": {
       "description": "A detail view: a circle on its parent, drawn again enlarged and placed\nfreely. It has no projection of its own, so scale and position are the\nwhole of its placement.",

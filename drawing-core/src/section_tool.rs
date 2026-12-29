@@ -12,7 +12,9 @@ use crate::annotate::anchor::{
 };
 use crate::annotate::body_shown;
 use crate::annotate::model::{cross, length3, normalised, sub3};
-use crate::doc::features::{Anchor, AnchorRole, LineOrientation, SectionLine, Side};
+use crate::doc::features::{
+    Anchor, AnchorRole, LineOrientation, SectionLine, SectionLineLabels, Side,
+};
 use crate::frames::Vec3;
 use crate::layout::{curve_bbox, sweep_of, Placement};
 use crate::projection::{EdgeGeom, Projection, SurfaceFacts};
@@ -143,12 +145,14 @@ pub fn preview_svg(
     line: DrawnLine,
     from: Side,
     parent: &Placement,
+    line_labels: Option<SectionLineLabels>,
     paper_height: f64,
 ) -> String {
+    let drawing = section_line_primitives(letter, line, from, parent, line_labels);
     export_2d::svg::write_group(
         "section-line-preview",
         paper_height,
-        &section_line_primitives(letter, line, from, parent),
+        &drawing.primitives,
         &style::table(),
         export_2d::svg::Mode::Interactive,
     )

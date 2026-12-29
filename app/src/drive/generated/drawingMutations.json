@@ -412,7 +412,8 @@
         "hidden_lines",
         "uncut",
         "ends",
-        "at"
+        "at",
+        "line_labels"
       ]
     },
     "SectionFieldValue": {
@@ -485,6 +486,17 @@
           ]
         },
         {
+          "type": "object",
+          "properties": {
+            "line_labels": {
+              "$ref": "#/$defs/SectionLineLabels"
+            }
+          },
+          "required": [
+            "line_labels"
+          ]
+        },
+        {
           "type": "boolean"
         },
         {
@@ -506,6 +518,40 @@
         }
       },
       "additionalProperties": false
+    },
+    "SectionLineLabels": {
+      "description": "Where the two labels at the ends of a section's cut line stand once dragged.\n`start` is the lower or left end, as in `ends`.",
+      "type": "object",
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/SectionLabelPlace"
+        },
+        "end": {
+          "$ref": "#/$defs/SectionLabelPlace"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SectionLabelPlace": {
+      "description": "Where one label at an end of a section's cut line stands, seen from the tip\nat that end, so it follows a moved line, a shortened end and a direction\nswitch. Sheet millimetres from the tip to the text's centre.",
+      "type": "object",
+      "properties": {
+        "out": {
+          "description": "Along the line away from its middle.",
+          "type": "number",
+          "format": "double"
+        },
+        "ahead": {
+          "description": "In the direction the arrows point.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "out",
+        "ahead"
+      ]
     },
     "Clear": {
       "description": "The unit struct an untagged payload uses to mean `null`: clear the optional\nfield back to its derived default. It carries no data, so a written `null`\nin a mutation is the only spelling. It never appears in a document, which\nwrites no null at all.",
@@ -1548,7 +1594,7 @@
     },
     {
       "type": "set_section_field",
-      "description": "Set one section field: its line, viewer side, letter, hidden lines, the\nparts it leaves whole, the `ends` it stops at along its line or `at`, a\nfree place on its sheet. `null` clears the last five. `letter` is what the\nedit card calls Label.",
+      "description": "Set one section field: its line, viewer side, letter, hidden lines, the\nparts it leaves whole, the `ends` it stops at along its line, a free\nplace `at` on its sheet or the `line_labels` at its cut line's ends.\n`null` clears the last six. `letter` is what the edit card calls Label.",
       "schema": {
         "type": "object",
         "properties": {

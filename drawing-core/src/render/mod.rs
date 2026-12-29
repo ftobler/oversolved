@@ -999,6 +999,14 @@ pub enum PickTarget {
         view: String,
         at: [f64; 2],
     },
+    /// One label at an end of a section's cut line, dragged on its own. `view`
+    /// is the section; `end` names the lower or left (`start`) or the other
+    /// end, and `at` is the sheet point the text is centred on.
+    SectionLabel {
+        view: String,
+        end: crate::section_ends::LineEnd,
+        at: [f64; 2],
+    },
     /// A detail's circle, drawn on the view it enlarges. `view` is the detail; the
     /// middle and radius are where a drag measures from, in sheet millimetres.
     DetailCircle {
@@ -1280,6 +1288,10 @@ impl DrawingModel {
             PickTarget::SectionLine { view, at } => {
                 PickInfo::new("section_line").view(view.clone()).at(*at)
             }
+            PickTarget::SectionLabel { view, end, at } => PickInfo::new("section_label")
+                .view(view.clone())
+                .end(end.as_str())
+                .at(*at),
             PickTarget::DetailCircle { view, at, radius } => PickInfo::new("detail_circle")
                 .view(view.clone())
                 .at(*at)
@@ -1303,8 +1315,9 @@ impl DrawingModel {
     }
 
     /// What a drag can take hold of on the dimension, note, text or view title
-    /// `id`, a title going by its view, or on the label beside a detail's circle
-    /// by its pick `dl:<detail>`. `None` for anything else, and for what is not
+    /// `id`, a title going by its view, on the label beside a detail's circle by
+    /// its pick `dl:<detail>`, or on a section cut line's label by its pick
+    /// `sl:<section>:<end>`. `None` for anything else, and for what is not
     /// drawn.
     pub fn grab_shapes(&self, id: &str) -> Option<&GrabShapes> {
         let of_views = self
@@ -1382,6 +1395,8 @@ struct PickInfo {
     at: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     radius: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end: Option<&'static str>,
 }
 
 impl PickInfo {
@@ -1397,11 +1412,17 @@ impl PickInfo {
             instance: None,
             at: None,
             radius: None,
+            end: None,
         }
     }
 
     fn at(mut self, value: [f64; 2]) -> Self {
         self.at = Some(value);
+        self
+    }
+
+    fn end(mut self, value: &'static str) -> Self {
+        self.end = Some(value);
         self
     }
 
@@ -2553,6 +2574,8 @@ mod tests {
                 uncut: None,
                 ends: None,
                 at: None,
+                label_offset: None,
+                line_labels: None,
                 last: None,
             },
         });
