@@ -23,7 +23,7 @@
 //! returned in `unmet`, so the feature can name the constraint that was not
 //! met rather than only the nearest open ends.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::super::curve_intersect::{usable_semi_axis, Curve};
 use super::super::curve_split::{bezier_point, ellipse_point_at};
@@ -85,13 +85,37 @@ pub(super) struct SlidEnd {
     pub param: f64,
 }
 
-/// A corner whose curves touch: whatever its curves are computed to cross at
-/// within `reach` of it is the corner again.
+/// A corner of two curves that touch, and of whatever else is joined there.
 #[derive(Clone, Debug)]
 struct SlidCorner {
-    entities: HashSet<String>,
     at: Vec2,
-    reach: f64,
+    /// Every curve that ends here, with its end as drawn.
+    ends: Vec<(String, Vec2)>,
+    /// The curves whose ends slid along each other, and how far they may have.
+    /// Any crossing of the two within that is the corner again.
+    slid: Vec<((String, String), f64)>,
+    /// How far off any other two curves of the corner may cross and still mean
+    /// the corner itself. They part at once, so further along is a crossing of
+    /// its own.
+    width: f64,
+}
+
+impl SlidCorner {
+    fn is_met_at(&self, a: &str, b: &str, point: Vec2) -> bool {
+        let ends_of = |eid: &str| {
+            let own = move |(id, _): &&(String, Vec2)| id == eid;
+            self.ends.iter().filter(own).map(|(_, p)| *p).collect()
+        };
+        let (of_a, of_b): (Vec<Vec2>, Vec<Vec2>) = (ends_of(a), ends_of(b));
+        if of_a.is_empty() || of_b.is_empty() {
+            return false;
+        }
+        let pair = pair_key(a, b);
+        let slid = self.slid.iter().find(|(key, _)| *key == pair);
+        let reach = slid.map_or(self.width, |(_, reach)| *reach);
+        let mut places = of_a.iter().chain(&of_b).chain([&self.at]);
+        places.any(|p| (point[0] - p[0]).hypot(point[1] - p[1]) <= reach)
+    }
 }
 
 /// The resolved declared contacts, plus the one scale every weld is read
@@ -133,11 +157,8 @@ impl ContactPlan {
     /// True when a computed crossing of two curves is the corner their ends slid
     /// apart at.
     pub(super) fn at_slid_corner(&self, a: &str, b: &str, point: Vec2) -> bool {
-        self.slid_corners.iter().any(|corner| {
-            corner.entities.contains(a)
-                && corner.entities.contains(b)
-                && (point[0] - corner.at[0]).hypot(point[1] - corner.at[1]) <= corner.reach
-        })
+        let mut corners = self.slid_corners.iter();
+        corners.any(|corner| corner.is_met_at(a, b, point))
     }
 
     pub(super) fn record_unmet(&mut self, id: &str, a: Vec2, b: Vec2, gap: f64) {
@@ -714,9 +735,20 @@ pub(super) fn plan(
             continue;
         }
         plan.slid_corners.push(SlidCorner {
-            entities: group.iter().map(|&i| sets.keys[i].eid.clone()).collect(),
             at: position,
-            reach: slid.iter().map(|s| s.reach).sum(),
+            ends: group
+                .iter()
+                .map(|&i| &sets.keys[i])
+                .filter_map(|key| {
+                    let e = entities.get(key.eid.as_str())?;
+                    Some((key.eid.clone(), endpoint_point(e, key.end)))
+                })
+                .collect(),
+            slid: slid
+                .iter()
+                .map(|s| (pair_key(&s.ends[0].eid, &s.ends[1].eid), s.reach))
+                .collect(),
+            width: cap,
         });
         // The handoff to the kernel can not move an arc's end, so the curve
         // itself is taken to the corner.

@@ -321,6 +321,68 @@ fn a_third_end_joined_to_the_corner_adds_no_sliver() {
     assert_eq!(t.surfaces[0].boundary.len(), 3, "the spoke bounds nothing");
 }
 
+/// A large arc and its long tangent side weld within millimetres of the corner.
+/// A small arc joined there that comes back onto the side inside that reach
+/// really crosses it.
+#[test]
+fn a_third_curve_that_crosses_close_to_the_corner_keeps_its_crossing() {
+    let r = 1000.0;
+    for slide in [0.0, 0.05, -0.05] {
+        for back in [0.2_f64, 0.7, 2.0] {
+            // The tip leaves the corner upwards and to the left, the side runs
+            // down from it, and the hook bulges right of the side.
+            let tip = arc([-r, 0.0], r, 0.0, 60.0);
+            let far = tip.end.unwrap();
+            let radius = 0.8 * back;
+            let half = (0.5 * back / radius).asin().to_degrees();
+            let centre = [
+                -(radius * radius - 0.25 * back * back).sqrt(),
+                -0.5 * back,
+            ];
+            // From beyond the side, through it at `back`, to the corner.
+            let hook = arc(centre, radius, -half - 40.0, half);
+            let geometry = vec![
+                ("tip".into(), tip),
+                ("side".into(), line([0.0, slide], [0.0, -r])),
+                ("base".into(), line([0.0, -r], far)),
+                ("hook".into(), hook),
+            ];
+            let contacts = vec![
+                contact(
+                    "j1",
+                    ContactKind::Join,
+                    end("side", "end"),
+                    end("base", "start"),
+                ),
+                contact(
+                    "j2",
+                    ContactKind::Join,
+                    end("base", "end"),
+                    end("tip", "end"),
+                ),
+                contact(
+                    "j3",
+                    ContactKind::Join,
+                    end("hook", "end"),
+                    end("tip", "start"),
+                ),
+                contact("on1", ContactKind::On, end("side", "start"), whole("tip")),
+                contact("on2", ContactKind::On, end("tip", "start"), whole("side")),
+            ];
+            let t = detect_topology(&geometry, &contacts);
+            let label = format!("back at {back}, slid {slide}");
+            assert_eq!(t.surfaces.len(), 2, "{label}: areas");
+            let crossed = [0.0, -back];
+            let nearest = t
+                .vertices
+                .iter()
+                .map(|(_, v)| (v[0] - crossed[0]).hypot(v[1] - crossed[1]))
+                .fold(f64::INFINITY, f64::min);
+            assert!(nearest < 1e-6, "{label}: the crossing is off by {nearest}");
+        }
+    }
+}
+
 /// The curves of the spline outline, all along (0,0) (4,0) (8,3) (10,8).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Wave {
@@ -504,6 +566,28 @@ fn ends_that_cross_at_an_angle_are_not_one_corner() {
     let t = detect_topology(&geometry, &contacts);
     let gap = own_ends_apart(&t, geometry[0].1.start.unwrap(), own);
     assert!(gap > MERGE, "the ends were welded");
+}
+
+#[test]
+fn rows_that_were_not_met_make_no_corner() {
+    // The side runs beside the tip arc, along its tangent and a hundredth of
+    // the slide off it: near enough along the curves, but they do not touch.
+    let (mut geometry, contacts) = outline(Partner::Line, 2.6e-3);
+    let off = 3e-4;
+    let out = geometry[0].1.start.unwrap().map(|x| x * off / R);
+    let side = &mut geometry[1].1;
+    for p in [&mut side.start, &mut side.end].into_iter().flatten() {
+        *p = [p[0] + out[0], p[1] + out[1]];
+    }
+    let own = side.start.unwrap();
+    let t = detect_topology(&geometry, &contacts);
+    let gap = own_ends_apart(&t, geometry[0].1.start.unwrap(), own);
+    assert!(gap > MERGE, "the ends were welded");
+    assert!(
+        t.unmet_contacts.iter().any(|c| c.id == "on1"),
+        "the row is reported: {:?}",
+        t.unmet_contacts
+    );
 }
 
 /// The distance between the vertices two ends were registered at.
