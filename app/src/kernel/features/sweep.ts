@@ -23,11 +23,11 @@ import { extractProfileLoops, joinProfileReferences, profileAreaReport, loopDiag
 import { parseSketchEntityRef, sketchIdFromQuery, surfaceEntityIds, matchSketchAreaSurface } from './shared/partRef'
 import { entityDisplayName, featureDisplayName, featureRows, sketchDisplayName, type SketchNamingSource } from '@/utils/core/displayNames'
 import { applyPartOperation, type PartOperation } from './partOps'
-import { sweepProfileWithLineage, type LineageResult } from '../occ/prismLineage'
+import { sweepProfileAreasWithLineage, type LineageResult, type SweepProfileArea } from '../occ/prismLineage'
 import { sweepSectionsWithLineage, type SweepSection } from '../occ/sweepSections'
 import { orderSections, profilePlacement, describeProfileMiss, type ProfileMiss, type SectionInput, type SpineSampler, type Station } from './sweepStations'
 import { spineSampler } from './shared/pathSampler'
-import { classifyLoops, dissolveAdjacentLoops } from '../profileLoops'
+import { classifyLoops, dissolveAdjacentLoops, loopOutline, sameLoop, type LoopEdge } from '../profileLoops'
 import { makeLineEdge, makeArcEdge, makeEllipseEdge, makeBezierEdge, makeBSplineChainEdge, type Vec3 } from '../occ/primitives'
 import { buildCurveEdge } from '../occ/helixEdge'
 import { descriptorFromRepo } from './helix'
@@ -911,26 +911,44 @@ function assertProfileOnPath(
 }
 
 /**
- * The outer loop and the holes of the one area a single-profile sweep carries.
- *
- * MakePipeShell sweeps one outer wire and the producer cuts the rest out as
- * holes, so a second filled area in the list would become a hole of the first.
- * Pieces that share an edge (a disc split by a line) are one area: their common
- * edges cancel and the outline that is left is swept. Shared edges are found by
- * vertex id, which only one sketch keeps unique, so pieces of several sketches
- * are not merged. Anything else is refused.
+ * The separate filled areas of a single-profile sweep, each as its outer loop
+ * and holes. MakePipeShell takes one outer wire per section, so each area is
+ * swept on its own and the results are joined afterward. Pieces that share an
+ * edge (a disc split by a line) are one area: their common edges cancel and the
+ * outline that is left is swept. Shared edges are found by vertex id, which only
+ * one sketch keeps unique, so pieces of several sketches are not merged here.
  */
-function oneSweepArea(loops: Dict[][], oneSketch: boolean): Dict[][] {
+function sweepAreas(loops: Dict[][], oneSketch: boolean): Dict[][][] {
   let groups = classifyLoops(loops)
   if (groups.length > 1 && oneSketch) {
     const outline = dissolveAdjacentLoops(groups.map(([outer]) => outer))
     groups = classifyLoops([...outline, ...groups.flatMap(([, holes]) => holes)])
   }
-  if (groups.length !== 1) {
-    throw new Error('sweep: the profile is not one connected area; sweep each area in a feature of its own')
+  if (groups.length === 0) throw new Error('sweep: no closed profile found')
+  return groups.map(([outer, holes]) => [outer, ...holes])
+}
+
+/** Which profile reference's sketch an area's outer loop came from. */
+function areaSketchId(loops: Dict[][], refs: readonly ProfileReferenceLoops[]): string | null {
+  const outer = loops[0] ?? []
+  for (const ref of refs) {
+    for (const loop of ref.loops) {
+      if (loop === outer) return ref.sketchId
+    }
   }
-  const [[outer, holes]] = groups
-  return [outer, ...holes]
+  const edgeSet = new Set<unknown>(outer)
+  for (const ref of refs) {
+    for (const loop of ref.loops) {
+      if (loop.some((e) => edgeSet.has(e))) return ref.sketchId
+    }
+  }
+  const outline = loopOutline(outer as LoopEdge[])
+  for (const ref of refs) {
+    for (const loop of ref.loops) {
+      if (sameLoop(loopOutline(loop as LoopEdge[]), outline)) return ref.sketchId
+    }
+  }
+  return null
 }
 
 /** Solve a sweep feature into the body store (mirrors `_solve_sweep`). */
@@ -1041,7 +1059,7 @@ export function solveSweep(
         firstSketchId = resolved.sketchId
       }
     } else {
-      loopsByRef.push({ sketchId: resolved.sketchId, loops: resolved.loops })
+      loopsByRef.push({ sketchId: resolved.sketchId, loops: resolved.loops, kind: resolved.kind })
       if (firstPt === null) {
         firstPt = resolved.plane
         firstSketchId = resolved.sketchId
@@ -1128,7 +1146,7 @@ export function solveSweep(
         firstSketchId = sketchId
       }
     } else {
-      loopsByRef.push({ sketchId, loops })
+      loopsByRef.push({ sketchId, loops, kind: 'curve' })
       if (firstPt === null) {
         firstPt = plane
         firstSketchId = sketchId
@@ -1164,9 +1182,19 @@ export function solveSweep(
   if (cqFaces.length > 0 && allLoops.length === 0) {
     throw new Error('sweep: face profiles are not yet supported; use a sketch profile')
   }
+  let profileAreas: Dict[][][] = []
+  let areaInputs: SweepProfileArea[] = []
   if (!multisection) {
     if (allLoops.length === 0) throw new Error('sweep: no closed profile found')
-    allLoops = oneSweepArea(allLoops, new Set(loopsByRef.map((r) => r.sketchId)).size === 1)
+    const oneSketch = new Set(loopsByRef.map((r) => r.sketchId)).size === 1
+    profileAreas = sweepAreas(allLoops, oneSketch)
+    allLoops = profileAreas.flat()
+    areaInputs = profileAreas.map((loops) => ({
+      loops: loops as LoopEdge[][],
+      sketchId: oneSketch
+        ? (loopsByRef[0]?.sketchId ?? firstSketchId)
+        : (areaSketchId(loops, loopsByRef) ?? firstSketchId),
+    }))
   }
 
   // Every outer loop is one section; a section with a hole has no meaning here
@@ -1261,8 +1289,8 @@ export function solveSweep(
     opSketchId = multi.namingSketchId
     lineage = multi
   } else {
-    lineage = sweepProfileWithLineage(
-      oc, scope, allLoops, firstPt as PlaneLike, spineEdges, firstSketchId, featureId,
+    lineage = sweepProfileAreasWithLineage(
+      oc, scope, areaInputs, firstPt as PlaneLike, spineEdges, featureId,
       binormal, sub.transition === 'round',
     )
   }

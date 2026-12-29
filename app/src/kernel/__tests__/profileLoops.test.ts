@@ -872,6 +872,39 @@ describe('dissolveAdjacentLoops', () => {
     expect(dissolveAdjacentLoops(holes)).toEqual(holes)
   })
 
+  it('matches a shared joint whose coordinate is only a negative zero', () => {
+    const left = rect(-1, 0, 0, 1)
+    const right: LoopEdge[] = [
+      { kind: 'line', start: [0, -1e-15], end: [1, 0] },
+      { kind: 'line', start: [1, 0], end: [1, 1] },
+      { kind: 'line', start: [1, 1], end: [0, 1] },
+      { kind: 'line', start: [0, 1], end: [0, -1e-15] },
+    ]
+    const out = dissolveAdjacentLoops([left, right])
+    expect(out).toHaveLength(1)
+    expect(out[0]).toHaveLength(6)
+    expect(Math.abs(loopSignedArea(out[0], CENTROID_ARC_SAMPLES))).toBeCloseTo(2, 9)
+  })
+
+  it('does not cancel two sketches that reuse the same vertex ids', () => {
+    // Vertex ids are unique only within one sketch; the two triangles sit far
+    // apart, so matching only by id would cancel them as one reversed border.
+    const tri = (pts: number[][], vids: string[]): LoopEdge[] => pts.map((p, i) => ({
+      kind: 'line',
+      start: p,
+      end: pts[(i + 1) % pts.length],
+      start_vertex: vids[i],
+      end_vertex: vids[(i + 1) % vids.length],
+    }))
+    const ids = ['_v0', '_v1', '_v2']
+    const a = tri([[0, 0], [4, 0], [0, 4]], ids)
+    const b = tri([[10, 0], [10, 4], [14, 0]], ids)
+    const out = dissolveAdjacentLoops([a, b])
+    expect(out).toHaveLength(2)
+    expect(out[0]).toEqual(a)
+    expect(out[1]).toEqual(b)
+  })
+
   it('dissolves the touching holes and keeps a self-closed hole verbatim', () => {
     // A full ellipse has no shareable edge; it must not disable the plus merge.
     const ellipse: LoopEdge = { kind: 'ellipse', center: [10, 10], a: 2, b: 1 }

@@ -345,6 +345,9 @@ interface ExtrudeLoops {
   plane: PlaneLike
   sketchId: string
   face: OccShape | null
+  // A picked area fills as seen; a whole sketch or picked curve keeps the
+  // even/odd curve fill across profile references.
+  kind?: 'area' | 'curve' | 'sketch'
   // Why some boundary did not form a closed loop (extractProfileLoops diags).
   loopDiags?: ProfileLoopDiag[]
   // The areas this reference names, and the indexes of those that published a
@@ -424,7 +427,10 @@ function collectEntityProfileLoops(
       : (label === null ? 'the picked entity' : `the picked entity in '${label}'`)
     throw new Error(noAreaReason(subject))
   }
-  return { loops, plane, sketchId, face: null, loopDiags: diags, profileSurfaces: referenced, builtSurfaces: built }
+  return {
+    loops, plane, sketchId, face: null, kind: 'curve', loopDiags: diags,
+    profileSurfaces: referenced, builtSurfaces: built,
+  }
 }
 
 /**
@@ -443,7 +449,7 @@ function collectWholeSketchLoops(sketchId: string, globalRepo: Repository): Extr
   const built: number[] = []
   const loops = extractProfileLoops(surfaces, diags, built)
   return {
-    loops, plane: pt, sketchId, face: null, surfaces, pt, loopDiags: diags,
+    loops, plane: pt, sketchId, face: null, kind: 'sketch', surfaces, pt, loopDiags: diags,
     profileSurfaces: surfaces, builtSurfaces: built,
   }
 }
@@ -492,7 +498,10 @@ export function collectExtrudeLoops(
     }
     const { loops, plane, face, loopDiags, profileSurfaces, builtSurfaces } =
       resolveFaceProfile(oc, scope, table, sketchRef, globalRepo, partStore)
-    return { loops, plane, sketchId, face, loopDiags, profileSurfaces, builtSurfaces }
+    return {
+      loops, plane, sketchId, face, kind: sketchRef.startsWith('?') ? 'area' : 'sketch',
+      loopDiags, profileSurfaces, builtSurfaces,
+    }
   }
 
   // A legacy `$<sketchId>` (or any other bare string) with no registered plane

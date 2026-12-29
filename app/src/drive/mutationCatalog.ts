@@ -152,7 +152,10 @@ const PROFILE_LOOPS_NOTE =
   'A whole-sketch profile fills even/odd: a loop nested inside another is a hole, loops that cross each '
   + 'other are filled as their union, so a circle meant as a hole that pokes past the rim of another loop '
   + 'adds a bump there instead of cutting, with no warning; keep a cut loop inside its boundary. A region '
-  + 'enclosed between touching loops is filled too, so draw a frame as an outer and an inner loop.'
+  + 'enclosed between touching loops is filled too, so draw a frame as an outer and an inner loop. Picked '
+  + 'areas from two sketches that overlap are refused; keep them clear of each other, or build one feature '
+  + 'per sketch. Whole-sketch refs and picked curves keep even/odd; a curve in another sketch area\'s empty '
+  + 'bore combines, one overlapping the area is refused.'
 
 // The ref grammar the drive boundary accepts (mutationValues profileRefProblem)
 // and the leaves resolve. It is the same sentence on every profile and path
@@ -175,7 +178,7 @@ const SWEEP_SKETCH_NOTE =
   'A multisection sweep takes each outer loop a section sketch draws as one section, and loops that ' +
   'cross each other are NOT unioned here, so draw one closed outer loop per section. A loop nested ' +
   'inside another is a hole, and only a multisection section refuses one (a one-profile sweep carries ' +
-  'its holes). A single-profile sweep carries the profile from the path start ' +
+  'its holes). A one-profile sweep sweeps each separate filled area and joins the results. A single-profile sweep carries the profile from the path start ' +
   'as drawn, so a profile beside the path, or off its plane, keeps its offset in the moving frame; it ' +
   'must lie within its own size of a path crossing, or of the path start when the path never crosses ' +
   'its plane, and the path start must leave the plane at 5 degrees or more. A crossing inside the ' +

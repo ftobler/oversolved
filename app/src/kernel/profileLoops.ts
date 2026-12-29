@@ -336,10 +336,14 @@ interface EdgeMatch {
 
 function endpointKey(e: LoopEdge, which: 'start' | 'end'): string | null {
   const vertex = e[which + '_vertex']
-  if (typeof vertex === 'string') return 'v:' + vertex
   const p = e[which] as number[] | undefined
-  if (!Array.isArray(p) || p.length < 2) return null
-  return `p:${p[0].toFixed(9)},${p[1].toFixed(9)}`
+  const point = Array.isArray(p) && p.length >= 2 ? pointKey(p) : null
+  // Vertex ids are unique only within one sketch, and two sketches can reuse
+  // the same ids on unrelated joints. Pair the id with its position so an
+  // edge still matches its own reverse side but never an edge of another
+  // sketch that merely shares id names.
+  if (typeof vertex === 'string') return point === null ? 'v:' + vertex : `v:${vertex}@${point}`
+  return point === null ? null : 'p:' + point
 }
 
 function edgeMatch(e: LoopEdge): EdgeMatch | null {
@@ -378,7 +382,13 @@ function edgeMatch(e: LoopEdge): EdgeMatch | null {
 }
 
 function pointKey(p: number[]): string {
-  return `${p[0].toFixed(9)},${p[1].toFixed(9)}`
+  const fixed = (v: number): string => {
+    const s = v.toFixed(9)
+    // A hair below zero rounds to "-0.000000000", which is the same point as
+    // zero; a shared joint must not miss its reverse side over that sign.
+    return s === '-0.000000000' ? '0.000000000' : s
+  }
+  return `${fixed(p[0])},${fixed(p[1])}`
 }
 
 /**
@@ -733,6 +743,20 @@ function edgesOverlap(a: LoopEdge, b: LoopEdge, sameEntity: boolean): boolean {
   if (kindA === 'line' && kindB === 'line') return linesOverlap(a, b)
   if (kindA === 'arc' && kindB === 'arc') return arcsOverlap(a, b)
   return sameEntity
+}
+
+/**
+ * Whether two closed loops share any positive length of boundary, by geometry
+ * alone (no source-entity identity). Used to refuse overlapping picked areas
+ * whose borders touch or coincide instead of building them as even/odd.
+ */
+export function loopsShareBoundary(a: LoopEdge[], b: LoopEdge[]): boolean {
+  for (const ea of a) {
+    for (const eb of b) {
+      if (edgesOverlap(ea, eb, false)) return true
+    }
+  }
+  return false
 }
 
 function linesOverlap(a: LoopEdge, b: LoopEdge): boolean {

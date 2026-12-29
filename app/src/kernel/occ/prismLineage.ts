@@ -114,13 +114,18 @@ type SharedEntities = ReadonlySet<string> | null
  * close two separate areas, and then it says nothing about which one a cap or a
  * rim edge belongs to; a dead pick must know that.
  */
-function sharedEntities(areas: readonly ProfileGroup[][], tokenPrefix: string): ReadonlySet<string> {
+function sharedEntities(
+  areas: readonly ProfileGroup[][],
+  tokenPrefix: string | readonly string[],
+): ReadonlySet<string> {
   const seen = new Set<string>()
   const shared = new Set<string>()
-  for (const area of areas) {
-    const own = new Set(area.flatMap(([outer, holes]) => [outer, ...holes].flat().flatMap(entityAliases)))
+  for (let i = 0; i < areas.length; i++) {
+    const prefix = typeof tokenPrefix === 'string' ? tokenPrefix : (tokenPrefix[i] ?? '@')
+    const own = new Set(areas[i].flatMap(([outer, holes]) =>
+      [outer, ...holes].flat().flatMap(entityAliases)))
     for (const id of own) {
-      const token = id.startsWith('@') ? id : tokenPrefix + id
+      const token = id.startsWith('@') ? id : prefix + id
       if (seen.has(token)) shared.add(token)
       seen.add(token)
     }
@@ -1401,6 +1406,7 @@ export function sweepProfileWithLineage(
   createdBy = '',
   binormal: Vec3 | null = null,
   roundCorners = false,
+  shared: SharedEntities = null,
 ): LineageResult {
   if (loops.length === 0) throw new Error('sweep: no profile loops')
   if (spineEdges.length === 0) throw new Error('sweep: empty path')
@@ -1443,7 +1449,7 @@ export function sweepProfileWithLineage(
   const { solid, pipeBuilder, mode } = result
 
   const lineage = buildPrismLineageMap(
-    oc, scope, face, pipeBuilder, fusedLoops, plane, null, createdBy, sketchId, outerWire,
+    oc, scope, face, pipeBuilder, fusedLoops, plane, shared, createdBy, sketchId, outerWire,
   )
   if (holeWires.length === 0) {
     // The shell builder holds its own handle to the spine wire.
@@ -1522,4 +1528,53 @@ export function sweepProfileWithLineage(
   const out: LineageMaps = { faceNames, edgeNames, faceAncestry, edgeAncestry, capAncestry }
   prefixLineageMaps(out, sketchId ? `@${sketchId}/` : '@')
   return { solid: scope.detach(cutSolid), ...out }
+}
+
+/** One separate swept area and the sketch its profile entities come from. */
+export interface SweepProfileArea {
+  loops: LoopEdge[][]
+  sketchId: string
+}
+
+/**
+ * Sweep several separate profile areas along one spine and join the results as
+ * one compound. Each area is swept as its own face (its holes cut out), with
+ * its own sketch's lineage, and the areas stay separate solids that the caller
+ * splits into parts, exactly as a disjoint multi-area extrude does. Cap names
+ * are keyed by each area's own profile entities so two areas do not claim the
+ * same cap identity.
+ */
+export function sweepProfileAreasWithLineage(
+  oc: OccModule,
+  scope: DisposeScope,
+  areas: readonly SweepProfileArea[],
+  plane: PlaneLike,
+  spineEdges: OccShape[],
+  createdBy = '',
+  binormal: Vec3 | null = null,
+  roundCorners = false,
+): LineageResult {
+  if (areas.length === 0) throw new Error('sweep: no profile loops')
+  if (areas.length === 1) {
+    return sweepProfileWithLineage(
+      oc, scope, areas[0].loops, plane, spineEdges, areas[0].sketchId, createdBy,
+      binormal, roundCorners,
+    )
+  }
+  const groups = areas.map(({ loops }): ProfileGroup => {
+    const [outer, ...holes] = loops
+    return [outer, holes]
+  })
+  const prefixes = areas.map(({ sketchId }) => (sketchId ? `@${sketchId}/` : '@'))
+  const shared = sharedEntities(groups.map((g) => [g]), prefixes)
+  const parts: LineageResult[] = []
+  for (const area of areas) {
+    const part = sweepProfileWithLineage(
+      oc, scope, area.loops, plane, spineEdges, area.sketchId, createdBy,
+      binormal, roundCorners, shared,
+    )
+    scope.track(part.solid)
+    parts.push(part)
+  }
+  return compoundClusters(oc, scope, parts)
 }

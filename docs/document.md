@@ -318,10 +318,14 @@ Several picked areas (`?` refs) of one sketch build as their union: a ring and t
 it give the full disc, with no wall where they meet, and an area picked twice
 counts once. Even/odd still decides inside one whole-sketch ref and between
 picked curves (`entity:` refs), so two concentric circles picked as curves are a
-washer. Areas of two sketches on one plane are not joined this way: keep them clear
-of each other, or build one feature per sketch. A `multisection` sweep keeps each
-ref apart as its own section, and a sweep without it carries one connected area
-(see `sweep`).
+washer. Picked areas from two sketches that overlap are refused by name instead
+of being built as an even/odd difference: keep them clear of each other, or
+build one feature per sketch; an area in another's empty bore still combines.
+Only a pair with a picked area takes that rule: two whole-sketch refs keep
+even/odd between themselves, and a picked curve (`entity:`) keeps even/odd too
+(overlapping another sketch's area is refused, one in its empty bore is not). A
+`multisection` sweep keeps each ref apart as its own section, and a sweep without
+it sweeps each separate filled area in turn and joins the results (see `sweep`).
 
 `operation: new` starts a part from the profile. `operation: add` extends an
 existing part: with no `merge_target` every part is a candidate and it fuses
@@ -527,10 +531,10 @@ This is not a loft: the surface between sections is defined by the path (a loft
 has no defined surface between sections), a section the path does not pierce is
 refused, and without the path nothing is built.
 
-Without `multisection`, the profile is one connected area. Pieces that share an
-edge, such as the two halves of a disc split by a line, sweep as the area they
-form; two separate areas, or areas that meet only at a point, are refused, so
-sweep each in a feature of its own. A profile with a hole (an annulus, a washer outline)
+Without `multisection`, pieces that share an edge, such as the two halves of a
+disc split by a line, sweep as the area they form, and each other separate
+filled area is swept on its own; the swept parts are joined as separate parts of
+the feature. A profile with a hole (an annulus, a washer outline)
 builds a tube: each hole is swept as an inner shell along the same path and cut
 through the whole sweep, and the bore wall is named by the sketch entity of the
 inner loop. A hole the path's bend cannot carry fails the feature by name
