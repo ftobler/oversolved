@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 //
-// The Detail View tool and the circle as an object of its own, through the real
+// The Detail View tool, and the circle, its label and the title as objects of
+// their own, through the real
 // page and the real engine. The projection is a DVP fixture served by a fake
 // projector, so no OCC Worker is involved.
 
@@ -134,18 +135,18 @@ async function mount(withDetail = false) {
     send('pointermove', [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2])
     send('pointermove', to)
   }
-  const marks = (selector: string) => container.querySelector(`.drawing-visible [data-pick="dc:d1"]${selector}`)
-  const line = () => (marks(':not(text)') ?? container.querySelector('.drawing-visible [data-pick="dc:d1"] :not(text)'))!
-  const letter = () => (marks('') && [...container.querySelectorAll('.drawing-visible text')]
-    .find(node => node.closest('[data-pick="dc:d1"]') !== null))!
+  const drawn = (pick: string) => container.querySelector(`.drawing-visible [data-pick="${pick}"]`)!
+  const line = () => drawn('dc:d1')
   const middle = () => container.querySelector('.drawing-detail-middle')
-  return { container, send, click, drag, line, letter, middle }
+  return { container, send, click, drag, drawn, line, middle }
 }
 
 const undoable = () => screen.getByLabelText('Undo')
 const card = () => document.querySelector<HTMLElement>('.drawing-edit-panel')
 const styleText = () => [...document.querySelectorAll('style')].map(node => node.textContent).join('\n')
 const circle = () => page.session!.handle.pickInfo('dc:d1')!
+const placeOf = (pick: string) => page.session!.handle.pickInfo(pick)!.at!
+const near = (at: [number, number]) => [expect.closeTo(at[0], 6), expect.closeTo(at[1], 6)]
 
 beforeAll(() => { installDrawingWasm(loadDocWasmNode()) })
 afterAll(() => { useWorkspaceSessionStore.setState({ session: null }) })
@@ -250,9 +251,12 @@ describe('the circle of a detail', () => {
     send('pointermove', [VIEW_AT[0] + 8, VIEW_AT[1]], line(), { buttons: 0 })
     await waitFor(() => expect(styleText()).toMatch(/view:d1"\][^{]*\{[^}]*var\(--hover-ink\)/))
     expect(styleText()).toMatch(/\[data-pick="dc:d1"\][^{]*\{[^}]*var\(--hover-ink\)/)
+    expect(styleText()).toMatch(/\[data-pick="dl:d1"\][^{]*\{[^}]*var\(--hover-ink\)/)
     expect(styleText()).not.toMatch(/dc:"\][^{]*\{[^}]*pointer-events: none/)
     fireEvent.keyDown(window, { key: 'z' })
     await waitFor(() => expect(styleText()).toMatch(/dc:"\][^{]*\{[^}]*pointer-events: none/))
+    expect(styleText()).toMatch(/dl:"\][^{]*\{[^}]*pointer-events: none/)
+    expect(styleText()).toMatch(/vl:"\][^{]*\{[^}]*pointer-events: none/)
   })
 
   it('is resized by its line, live and as one undo step', async () => {
@@ -278,25 +282,20 @@ describe('the circle of a detail', () => {
     expect(detail()?.radius).toBeCloseTo(2)
   })
 
-  it('is moved by its letter, and by its middle once selected', async () => {
-    const { send, drag, letter, middle } = await mount(true)
-    const at: [number, number] = [VIEW_AT[0] + 10, VIEW_AT[1] + 10]
-    drag(at, [at[0] + 6, at[1] - 4], letter())
-    expect(detail()?.center).toEqual([expect.closeTo(MIDDLE[0] + 6), expect.closeTo(MIDDLE[1] - 4)])
-    send('pointerup', [at[0] + 6, at[1] - 4])
-    expect(detail()?.radius).toBe(8)
-
-    // The drag selected the detail, which offers the middle.
+  it('is moved by its middle once selected', async () => {
+    const { send, click, drag, line, middle } = await mount(true)
+    click([VIEW_AT[0] + 8, VIEW_AT[1]], line())
     await waitFor(() => expect(middle()).not.toBeNull())
-    const from = circle().at!
-    drag(from, VIEW_AT, middle()!)
-    send('pointerup', VIEW_AT)
-    expect(detail()?.center).toEqual([expect.closeTo(MIDDLE[0]), expect.closeTo(MIDDLE[1])])
+    const to: [number, number] = [VIEW_AT[0] + 6, VIEW_AT[1] - 4]
+    drag(VIEW_AT, to, middle()!)
+    send('pointerup', to)
+    expect(detail()?.center).toEqual([expect.closeTo(MIDDLE[0] + 6), expect.closeTo(MIDDLE[1] - 4)])
+    expect(detail()?.radius).toBe(8)
     expect(detail()?.at).toEqual(FREE)
 
     await waitFor(() => expect(undoable()).not.toBeDisabled())
     fireEvent.click(undoable())
-    await waitFor(() => expect(detail()?.center[0]).toBeCloseTo(MIDDLE[0] + 6))
+    await waitFor(() => expect(detail()?.center[0]).toBeCloseTo(MIDDLE[0]))
   })
 
   it('stays as it was when Escape ends the drag', async () => {
@@ -305,6 +304,132 @@ describe('the circle of a detail', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     send('pointerup', [VIEW_AT[0] + 12, VIEW_AT[1]])
     expect(detail()?.radius).toBe(8)
+    expect(undoable()).toBeDisabled()
+  })
+})
+
+describe('the label beside the circle', () => {
+  it('moves alone and then keeps its direction and gap, as one undo step', async () => {
+    const { send, drag, drawn, middle } = await mount(true)
+    const stored = detail()
+    const start = placeOf('dl:d1')
+    // Held off its middle, so a jump to the pointer would show.
+    const from: [number, number] = [start[0] + 1, start[1] - 1]
+    const to: [number, number] = [VIEW_AT[0] - 19, VIEW_AT[1] - 1]
+    drag(from, to, drawn('dl:d1'))
+    expect(placeOf('dl:d1')).toEqual(near([VIEW_AT[0] - 20, VIEW_AT[1]]))
+    send('pointerup', to)
+    // 20 mm to the left of the middle, 12 off the line of 8.
+    expect(detail()).toEqual({ ...stored, circle_label: { angle: expect.closeTo(180), gap: expect.closeTo(12) } })
+    await waitFor(() => expect(middle()).not.toBeNull())
+
+    page.session!.execute({ type: 'set_detail_field', target: '@d1', field: 'radius', value: { radius: 10 } })
+    expect(placeOf('dl:d1')).toEqual(near([VIEW_AT[0] - 22, VIEW_AT[1]]))
+    page.session!.undo()
+    await waitFor(() => expect(undoable()).not.toBeDisabled())
+    fireEvent.click(undoable())
+    await waitFor(() => expect(detail()).toEqual(stored))
+    expect(placeOf('dl:d1')).toEqual(near(start))
+    expect(undoable()).toBeDisabled()
+  })
+
+  it('selects the detail on a click, opens its card on a double-click and writes nothing', async () => {
+    const { click, drawn, middle } = await mount(true)
+    click(placeOf('dl:d1'), drawn('dl:d1'))
+    await waitFor(() => expect(middle()).not.toBeNull())
+    expect(undoable()).toBeDisabled()
+    fireEvent.doubleClick(drawn('dl:d1'))
+    await waitFor(() => expect(card()).toHaveTextContent('Radius'))
+  })
+
+  it('shows a box around its own words, not around the title', async () => {
+    const { container, send, drawn } = await mount(true)
+    send('pointermove', placeOf('dl:d1'), drawn('dl:d1'), { buttons: 0 })
+    const boxes = () => [...container.querySelectorAll('.drawing-grab-outline')].map(box => box.getAttribute('data-grab'))
+    await waitFor(() => expect(boxes()).toEqual(['dl:d1']))
+    send('pointermove', placeOf('vl:d1'), drawn('vl:d1'), { buttons: 0 })
+    await waitFor(() => expect(boxes()).toEqual(['d1']))
+  })
+
+  it('shows that box too when the detail stands on another sheet', async () => {
+    const { container, send, drawn } = await mount(true)
+    page.session!.execute({ type: 'set_detail_field', target: '@d1', field: 'sheet', value: { sheet: '@s2' } })
+    await waitFor(() => expect(container.querySelector('.drawing-visible [data-pick="vl:d1"]')).toBeNull())
+    send('pointermove', placeOf('dl:d1'), drawn('dl:d1'), { buttons: 0 })
+    await waitFor(() => expect(container.querySelector('.drawing-grab-outline')?.getAttribute('data-grab')).toBe('dl:d1'))
+  })
+
+  // The wide reach of the middle lies over the label there.
+  describe('on the middle of a selected detail', () => {
+    async function onTheMiddle(beside = 0) {
+      const page_ = await mount(true)
+      page.session!.execute({
+        type: 'set_detail_field', target: '@d1', field: 'circle_label', value: { circle_label: { angle: 0, gap: beside - 8 } },
+      })
+      page_.click([VIEW_AT[0] + 8, VIEW_AT[1]], page_.line())
+      await waitFor(() => expect(page_.middle()).not.toBeNull())
+      expect(placeOf('dl:d1')).toEqual(near([VIEW_AT[0] + beside, VIEW_AT[1]]))
+      const [reach, dot] = page_.middle()!.querySelectorAll('circle')
+      const boxes = () => [...page_.container.querySelectorAll('.drawing-grab-outline')].map(box => box.getAttribute('data-grab'))
+      return { ...page_, reach: reach!, dot: dot!, boxes }
+    }
+    const onLabel: [number, number] = [VIEW_AT[0] + 1, VIEW_AT[1] - 2]
+
+    it('is what a press on its words takes, not the circle', async () => {
+      const { send, drag, reach, boxes } = await onTheMiddle()
+      const stored = detail()
+      send('pointermove', onLabel, reach, { buttons: 0 })
+      await waitFor(() => expect(boxes()).toEqual(['dl:d1']))
+      const to: [number, number] = [onLabel[0], onLabel[1] + 20]
+      drag(onLabel, to, reach)
+      send('pointerup', to)
+      expect(detail()).toEqual({ ...stored, circle_label: { angle: expect.closeTo(90), gap: expect.closeTo(12) } })
+    })
+
+    it.each<[string, 'dot' | 'reach', number, [number, number]]>([
+      ['the dot', 'dot', 0, VIEW_AT],
+      ['the reach beside the words', 'reach', 4, [VIEW_AT[0] - 3, VIEW_AT[1]]],
+    ])('leaves %s to move the circle', async (_name, part, beside, from) => {
+      const parts = await onTheMiddle(beside)
+      parts.send('pointermove', from, parts[part], { buttons: 0 })
+      expect(parts.boxes()).toEqual([])
+      const to: [number, number] = [from[0] + 6, from[1]]
+      parts.drag(from, to, parts[part])
+      parts.send('pointerup', to)
+      expect(detail()?.center).toEqual([expect.closeTo(MIDDLE[0] + 6), expect.closeTo(MIDDLE[1])])
+      expect(detail()?.circle_label).toEqual({ angle: 0, gap: beside - 8 })
+    })
+  })
+
+  it('goes back when Escape ends the drag', async () => {
+    const { send, drag, drawn } = await mount(true)
+    const start = placeOf('dl:d1')
+    drag(start, VIEW_AT, drawn('dl:d1'))
+    expect(placeOf('dl:d1')).toEqual(near(VIEW_AT))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(placeOf('dl:d1')).toEqual(near(start))
+    send('pointerup', VIEW_AT)
+    expect(detail()?.circle_label).toBeUndefined()
+    expect(undoable()).toBeDisabled()
+  })
+})
+
+describe('the title of a detail', () => {
+  it('moves alone and then travels with the detail', async () => {
+    const { send, drag, drawn } = await mount(true)
+    const stored = detail()
+    const start = placeOf('vl:d1')
+    const to: [number, number] = [start[0] + 15, start[1] - 40]
+    drag(start, to, drawn('vl:d1'))
+    send('pointerup', to)
+    expect(detail()).toEqual({ ...stored, label_offset: near([to[0] - FREE[0], to[1] - FREE[1]]) })
+
+    page.session!.execute({ type: 'move_view', target: '@d1', to: [FREE[0] - 30, FREE[1] + 5] })
+    expect(placeOf('vl:d1')).toEqual(near([to[0] - 30, to[1] + 5]))
+    page.session!.undo()
+    await waitFor(() => expect(undoable()).not.toBeDisabled())
+    fireEvent.click(undoable())
+    await waitFor(() => expect(detail()).toEqual(stored))
     expect(undoable()).toBeDisabled()
   })
 })

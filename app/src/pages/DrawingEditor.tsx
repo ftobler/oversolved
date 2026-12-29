@@ -82,6 +82,7 @@ import { useNoteDrag } from '@/pages/hooks/useNoteDrag'
 import { TEXT_TOOL_PROMPT, useNoteTool } from '@/pages/hooks/useNoteTool'
 import { useCentreMarkTool } from '@/pages/hooks/useCentreMarkTool'
 import { useDetailCircleDrag } from '@/pages/hooks/useDetailCircleDrag'
+import { useDetailLabelDrag } from '@/pages/hooks/useDetailLabelDrag'
 import { useDetailTool } from '@/pages/hooks/useDetailTool'
 import { useDimensionTool } from '@/pages/hooks/useDimensionTool'
 import { useLocalCutBorder } from '@/pages/hooks/useLocalCutBorder'
@@ -894,12 +895,16 @@ export default function DrawingEditor({
     reject,
   })
   // The selection can hold a feature of another sheet, whose points mean
-  // nothing on this one.
-  const grabShapes = useCallback((id: string) => (
-    session && doc && sheetOfFeature(doc, id) === sheetId ? session.handle.grabShapes(id) : null
+  // nothing on this one. A pick is what the pointer is on, so it is on this one,
+  // wherever the view it belongs to is.
+  const grabShapes = useCallback((key: string) => (
+    session && doc && (session.handle.pickInfo(key) !== null || sheetOfFeature(doc, key) === sheetId)
+      ? session.handle.grabShapes(key)
+      : null
   ), [session, doc, sheetId])
 
   const viewLabelDrag = useViewLabelDrag({ session, closeEdit, select: selectOnly, reject })
+  const detailLabelDrag = useDetailLabelDrag({ session, closeEdit, select: selectOnly, reject })
 
   const dimensionMarks = useMemo(() => {
     const marks = new Map<string, 'error' | 'pending'>()
@@ -1563,6 +1568,9 @@ export default function DrawingEditor({
                 onDetailCircleDragStart={detailCircleDrag.onDragStart}
                 onDetailCircleDragMove={detailCircleDrag.onDragMove}
                 onDetailCircleDragEnd={detailCircleDrag.onDragEnd}
+                onDetailLabelDragStart={detailLabelDrag.onDragStart}
+                onDetailLabelDragMove={detailLabelDrag.onDragMove}
+                onDetailLabelDragEnd={detailLabelDrag.onDragEnd}
                 detailOverlay={detailTool.overlay}
                 detailMiddles={detailCircleDrag.middles}
                 draggedViews={viewDrag.views}
@@ -1580,6 +1588,7 @@ export default function DrawingEditor({
                 noteTips={noteTips}
                 onAnchorPick={activeAnchorTool?.onAnchorPick
                   ?? (placement?.kind === 'projected_pick' ? onProjectedPick : undefined)}
+                picksViews={placement?.kind === 'projected_pick'}
                 placingText={dimensionPlacing || noteTool.placing}
                 snapGuide={dimensionTool.snapGuide}
                 onTextMove={(at, options) => {

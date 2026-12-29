@@ -704,7 +704,7 @@
           "format": "double"
         },
         "letter": {
-          "description": "Absent means the next free letter in log order (A, B, ... skipping I, O,\nQ). An add resolves and stores the letter, so a deleted view's letter is\nfree for the next new one and never reshuffles the ones already placed.",
+          "description": "What the edit card calls Label. Absent means the next free letter in log\norder (A, B, ... skipping I, O, Q). An add resolves and stores the letter,\nso a deleted view's letter is free for the next new one and never\nreshuffles the ones already placed.",
           "type": "string"
         },
         "hidden_lines": {
@@ -992,8 +992,22 @@
           "minItems": 2,
           "maxItems": 2
         },
+        "label_offset": {
+          "description": "Where the detail's title, its label and scale, stands once dragged: sheet\nmillimetres from `at` to the text's centre. Absent keeps the title above\nthe detail, following its size.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "circle_label": {
+          "description": "Where the label beside the circle stands once dragged. Absent keeps it to\nthe upper right of the circle.",
+          "$ref": "#/$defs/CircleLabelPlace"
+        },
         "letter": {
-          "description": "Absent means the next free letter in log order (A, B, ... skipping I, O,\nQ), the same sequence sections use.",
+          "description": "What the edit card calls Label. Absent means the next free letter in log\norder (A, B, ... skipping I, O, Q), the same sequence sections use.",
           "type": "string"
         }
       },
@@ -1005,6 +1019,27 @@
         "scale",
         "sheet",
         "at"
+      ]
+    },
+    "CircleLabelPlace": {
+      "description": "Where the label beside a detail's circle stands, seen from the circle, so\nthat it follows a circle that moves, is resized or changes its scale.",
+      "type": "object",
+      "properties": {
+        "angle": {
+          "description": "The direction from the circle's middle in degrees, counter-clockwise from\nthe sheet's right.",
+          "type": "number",
+          "format": "double"
+        },
+        "gap": {
+          "description": "Sheet millimetres from the circle's line to the text's centre, negative\ninside. The text never passes the circle's middle.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "angle",
+        "gap"
       ]
     },
     "LocalCutDef": {

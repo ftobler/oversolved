@@ -47,7 +47,7 @@ import { nearestPick, type PickedLine } from './nearestLine'
 import { detailGrabOf, type DetailGrab } from './detailGrab'
 import { DetailCircleOverlay, DetailMiddles } from './DetailOverlay'
 import { SectionOverlay } from './SectionOverlay'
-import { grabAt, grabMarks, type Grab, type GrabKind } from './grab'
+import { grabAt, grabMarks, inOutline, shapesKeyOf, type Grab, type GrabKind } from './grab'
 import { GrabOutline, type GrabShape } from './GrabOutline'
 import { ViewOutlines } from './ViewOutlines'
 
@@ -136,8 +136,8 @@ export interface DrawingCanvasProps {
   onViewDragStart?: (viewId: string) => void
   onViewDragMove?: (to: [number, number]) => void
   onViewDragEnd?: (moved: boolean) => void
-  // A drag of a base view's label alone. The move reports the sheet point the
-  // text is centred on.
+  // A drag of a base or detail view's title alone. The move reports the sheet
+  // point the text is centred on.
   onViewLabelDragStart?: (viewId: string) => void
   onViewLabelDragMove?: (to: [number, number]) => void
   onViewLabelDragEnd?: (moved: boolean) => void
@@ -151,11 +151,15 @@ export interface DrawingCanvasProps {
   sheetDrag?: DrawingSheetDrag | null
   // What a section being placed, a cut line being dragged or a border shows.
   sectionOverlay?: DrawingSectionOverlay | null
-  // A drag of a detail's circle on its parent, by its line, its letter or its
-  // middle. The move reports the pointer itself.
+  // A drag of a detail's circle on its parent, by its line or its middle. The
+  // move reports the pointer itself.
   onDetailCircleDragStart?: (detailId: string, grab: DetailGrab, at: [number, number]) => void
   onDetailCircleDragMove?: (at: [number, number]) => void
   onDetailCircleDragEnd?: (moved: boolean) => void
+  // A drag of the label beside that circle, reported like a view's title.
+  onDetailLabelDragStart?: (detailId: string) => void
+  onDetailLabelDragMove?: (to: [number, number]) => void
+  onDetailLabelDragEnd?: (moved: boolean) => void
   // The circle of a detail that is still being drawn.
   detailOverlay?: { at: [number, number]; radius: number } | null
   // The selected details' circles, whose middle is a grab point.
@@ -169,6 +173,9 @@ export interface DrawingCanvasProps {
   // sheet point and the snap options (an empty click may place hanging text)
   // instead of selecting or dragging.
   onAnchorPick?: (pick: string | null, at: [number, number], options: DrawingSnapOptions) => void
+  // The armed pick takes whole views, so a view's title answers it too. Any
+  // other pick means the element under the title.
+  picksViews?: boolean
   // Text placement: a click reports its point, and a move reports the cursor so
   // the dimension follows it. With `onAnchorPick` also set, clicks keep
   // collecting anchors and only moves carry the text.
@@ -257,10 +264,18 @@ interface PinchState {
 const PICK_SELECTOR = '[data-pick]'
 /** The lines of a view: its edges, outlines, section cuts and threads. */
 const VIEW_LINE_PICK = /^[eosh]:/
-/** The marks a view draws for its children, a section's cut line and a detail's
- *  circle: each is one thing with its child in two places. */
-const CHILD_MARKS = ['cl', 'dc'] as const
+/** The marks a view draws for its children, a section's cut line, a detail's
+ *  circle and the label beside that: each is one thing with its child in two
+ *  places. */
+const CHILD_MARKS = ['cl', 'dc', 'dl'] as const
+/** The picks that select a view without being part of its picture. */
+const NOT_IN_LASSO: ReadonlySet<string> = new Set(['view_label', 'section_line', 'detail_circle', 'detail_label'])
 const NO_CHILD_MARK = CHILD_MARKS.map(kind => `:not([data-pick^="${kind}:"])`).join('')
+
+/** Every pick a child view's marks can have on its parent. */
+function childMarksOf(viewId: string): string[] {
+  return CHILD_MARKS.map(kind => `${kind}:${viewId}`)
+}
 
 /** Where the free pointer rests: the pick under it and its point on the sheet,
  *  which a pan or a wheel zoom keeps under it. */
@@ -277,10 +292,10 @@ interface Held {
 }
 
 /** The words or the point to outline. A view is measured from its drawing
- *  instead, and the marks of a section or a detail have a look of their own. */
+ *  instead, and a cut line or a detail's circle has a look of its own. */
 function shapeOf(grab: Grab, shapesOf: (id: string) => DrawingGrabShapes | null): GrabShape | null {
   if (grab.kind === 'view' || grab.kind === 'section_line' || grab.kind === 'detail_circle') return null
-  const shapes = shapesOf(grab.id)
+  const shapes = shapesOf(shapesKeyOf(grab))
   if (shapes === null) return null
   if (grab.point === undefined) return shapes.text
   const point = shapes.points[grab.point]
@@ -351,7 +366,7 @@ function visibleSelectors(featureId: string): string[] {
     // section or detail. The exception weighs nothing, so a later mark still
     // outranks this rule.
     `.drawing-visible [data-group="annotations:${id}"] [data-pick]:where(${NO_CHILD_MARK})`,
-    ...CHILD_MARKS.map(kind => `.drawing-visible [data-pick="${kind}:${id}"]`),
+    ...childMarksOf(featureId).map(mark => `.drawing-visible [data-pick="${cssString(mark)}"]`),
     `.drawing-visible [data-group="dimensions:${id}"] [data-pick]`,
     `.drawing-visible [data-group="sheet:${id}"] [data-pick]`,
     `.drawing-visible [data-pick="v:${id}"]`,
@@ -417,12 +432,16 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onDetailCircleDragStart,
     onDetailCircleDragMove,
     onDetailCircleDragEnd,
+    onDetailLabelDragStart,
+    onDetailLabelDragMove,
+    onDetailLabelDragEnd,
     detailOverlay,
     detailMiddles,
     draggedViews,
     ghost,
     onPlace,
     onAnchorPick,
+    picksViews,
     placingText,
     onTextMove,
     snapGuide,
@@ -495,9 +514,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     else if (drag.kind === 'label') onViewLabelDragEnd?.(moved)
     else if (drag.kind === 'section_line') onSectionLineDragEnd?.(moved)
     else if (drag.kind === 'detail_circle') onDetailCircleDragEnd?.(moved)
+    else if (drag.kind === 'detail_label') onDetailLabelDragEnd?.(moved)
     else if (drag.kind === 'sheet') sheetDrag?.onEnd(moved)
     else onViewDragEnd?.(moved)
-  }, [onDimensionDragEnd, onDimensionEndDragEnd, onNoteDragEnd, onViewLabelDragEnd, onSectionLineDragEnd, onDetailCircleDragEnd, sheetDrag, onViewDragEnd])
+  }, [onDimensionDragEnd, onDimensionEndDragEnd, onNoteDragEnd, onViewLabelDragEnd, onSectionLineDragEnd, onDetailCircleDragEnd, onDetailLabelDragEnd, sheetDrag, onViewDragEnd])
   const abandonDrag = useCallback(() => {
     const drag = dragRef.current
     if (drag?.active) endDrag(drag, false)
@@ -654,10 +674,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
           const pick = element.getAttribute('data-pick')
           if (!pick || pick.startsWith('t:')) continue
           const info = pickInfo(pick)
-          // A label can be dragged anywhere; a view is where its picture is.
-          // A cut line and a detail's circle lie in the parent, not where
+          // A title can be dragged anywhere; a view is where its picture is.
+          // The marks of a section or a detail lie in the parent, not where
           // their view is.
-          if (info?.kind === 'view_label' || info?.kind === 'section_line' || info?.kind === 'detail_circle') continue
+          if (info !== null && NOT_IN_LASSO.has(info.kind)) continue
           const id = targetOfPick(info)
           if (id === null) continue
           const bounds = sheetBoundsOf(element, paperHeight, svg)
@@ -725,6 +745,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (!(target instanceof Element)) return null
     const pickOf = (element: Element) => element.closest(PICK_SELECTOR)?.getAttribute('data-pick') ?? null
     const top = pickOf(target)
+    // The reach of a detail's middle is drawn over everything, also over a label
+    // that was dropped there. The label takes the box its outline shows, so the
+    // dot and the label can both be grabbed at every zoom.
+    const middle = target.closest('.drawing-detail-middle')
+    if (middle !== null && !target.classList.contains('drawing-detail-middle-dot')) {
+      const label = `dl:${middle.getAttribute('data-pick')?.slice('dc:'.length)}`
+      const words = shapesOf(label)?.text
+      if (words !== undefined && inOutline(words, clientToSheet(event.clientX, event.clientY), mmPerPx)) return label
+    }
     if (top === null || !VIEW_LINE_PICK.test(top)) return top
     if (typeof document.elementsFromPoint !== 'function') return top
     // The reach of a line covers its neighbours, a thread's major line the bore
@@ -774,6 +803,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     tip: onNoteDragStart !== undefined,
     section_line: onSectionLineDragStart !== undefined,
     detail_circle: onDetailCircleDragStart !== undefined,
+    detail_label: onDetailLabelDragStart !== undefined,
   }
 
   // The scale the overlay's screen-pixel sizes are drawn and grabbed at.
@@ -866,10 +896,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       const pick = pointerPick(event)
       const info = pick === null ? null : pickInfo(pick)
       const grab = grabUnder(pick, pressedAt)
-      // Only a view and its label are dragged by their middle.
+      // Only a view, its title and a detail's label are dragged by their middle.
       const middle = grab?.kind === 'view'
         ? viewCenterOf(grab.id)
-        : grab?.kind === 'label' ? info?.at : [0, 0] as [number, number]
+        : grab?.kind === 'label' || grab?.kind === 'detail_label' ? info?.at : [0, 0] as [number, number]
       if (grab !== null && middle) {
         dragRef.current = {
           kind: grab.kind,
@@ -997,6 +1027,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         else if (drag.kind === 'label') onViewLabelDragStart?.(drag.viewId)
         else if (drag.kind === 'section_line') onSectionLineDragStart?.(drag.viewId, drag.startSheet)
         else if (drag.kind === 'detail_circle') onDetailCircleDragStart?.(drag.viewId, drag.circle ?? 'resize', drag.startSheet)
+        else if (drag.kind === 'detail_label') onDetailLabelDragStart?.(drag.viewId)
         else if (drag.kind === 'sheet') sheetDrag?.onStart(drag.startSheet, drag.viewId || null, snapOptions(event))
         else onViewDragStart?.(drag.viewId)
         if (svgRef.current && typeof svgRef.current.setPointerCapture === 'function') {
@@ -1028,7 +1059,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         reportNoteMove(drag, event)
         return
       }
-      const reportMove = drag.kind === 'label' ? onViewLabelDragMove : onViewDragMove
+      const reportMove = drag.kind === 'label'
+        ? onViewLabelDragMove
+        : drag.kind === 'detail_label' ? onDetailLabelDragMove : onViewDragMove
       reportMove?.([
         drag.viewAt[0] + (sheet[0] - drag.startSheet[0]),
         drag.viewAt[1] + (sheet[1] - drag.startSheet[1]),
@@ -1135,20 +1168,22 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   // not what lay under the press, which `hovered` still names.
   const landing = held?.grab.kind === 'side' || held?.grab.kind === 'tip'
   const lit = landing ? null : hovered
-  // A child view and its mark on the parent are one thing in two places, so
-  // hovering either lights both. The engine names the child for a pick on the
+  // A child view and its marks on the parent are one thing in two places, so
+  // hovering either lights both. The engine names the child for a pick on a
   // mark.
   const hoveredInfo = lit === null ? null : pickInfo(lit)
   const hoveredView = hoveredInfo?.view !== undefined && targetOfPick(hoveredInfo) === hoveredInfo.view
     ? hoveredInfo.view
     : null
-  const hoveredMark = hoveredView === null
-    ? null
-    : CHILD_MARKS.map(kind => `${kind}:${hoveredView}`).find(mark => pickInfo(mark) !== null) ?? null
+  const hoveredChild = hoveredView !== null && childMarksOf(hoveredView).some(mark => pickInfo(mark) !== null)
+    ? hoveredView
+    : null
   // A tool or a drag that looks for an element means what lies under a cut line,
   // which is where a cut runs: through a centre. A detail's circle is as much in
   // the way of the part it frames.
   const marksStepAside = onAnchorPick !== undefined || landing
+  // So is a view's title, which can be dragged onto a view.
+  const titlesStepAside = marksStepAside && picksViews !== true
   const draggedLine = sectionOverlay?.replaces ?? null
   const style = useMemo(() => {
     const rules = [
@@ -1175,11 +1210,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (litPick !== null) {
       rules.push(...inkRules([`.drawing-visible [data-pick="${cssString(litPick)}"]`], 'var(--hover-ink)'))
     }
-    if (hoveredView !== null && hoveredMark !== null) {
+    const hoveredMarks = hoveredChild === null ? [] : childMarksOf(hoveredChild)
+    if (hoveredChild !== null) {
       rules.push(...inkRules(
-        lit === hoveredMark
-          ? visibleSelectors(hoveredView)
-          : [`.drawing-visible [data-pick="${cssString(hoveredMark)}"]`],
+        lit !== null && hoveredMarks.includes(lit)
+          ? visibleSelectors(hoveredChild)
+          : hoveredMarks.map(mark => `.drawing-visible [data-pick="${cssString(mark)}"]`),
         'var(--hover-ink)',
       ))
     }
@@ -1196,6 +1232,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     // the hit areas' own.
     const passThrough = (passThroughPicks ?? []).map(pick => `[data-pick="${cssString(pick)}"]`)
     if (marksStepAside) passThrough.push(...CHILD_MARKS.map(kind => `[data-pick^="${kind}:"]`))
+    if (titlesStepAside) passThrough.push('[data-pick^="vl:"]')
     if (draggedLine !== null) {
       rules.push(`.drawing-visible [data-pick="cl:${cssString(draggedLine)}"] { visibility: hidden; }`)
     }
@@ -1207,7 +1244,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     // Selected wins over hovered, and hovered over red or grey, as in the 3D
     // view. The mark rules outrank both, so a feature that is itself selected or
     // hovered gets none.
-    const isLit = (pick: string) => pick === litPick || pick === hoveredMark
+    const isLit = (pick: string) => pick === litPick || hoveredMarks.includes(pick)
     for (const view of failedViews ?? []) {
       if (selection.includes(view)) continue
       const id = cssString(view)
@@ -1231,7 +1268,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(...inkRules(selectors, colour))
     }
     return rules.join('\n')
-  }, [lit, hoveredView, hoveredMark, anchorHover, armedPicks, passThroughPicks, marksStepAside, draggedLine, selection, failedViews, dimensionMarks])
+  }, [lit, hoveredChild, anchorHover, armedPicks, passThroughPicks, marksStepAside, titlesStepAside, draggedLine, selection, failedViews, dimensionMarks])
 
   // Nothing is marked while a tool owns the clicks.
   const marks = toolActive === true ? [] : grabMarks({
@@ -1325,13 +1362,13 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       />
       {marks.map(grab => {
         const shape = held?.at === undefined ? shapeOf(grab, shapesOf) : { at: held.at }
-        const name = grab.point === undefined ? grab.id : `${grab.id}:${grab.point}`
+        const name = grab.point === undefined ? shapesKeyOf(grab) : `${grab.id}:${grab.point}`
         return shape !== null && (
           <GrabOutline
             key={name}
             of={shape}
             name={name}
-            colour={grab.kind === 'label' ? 'var(--hover-ink)' : 'var(--pick)'}
+            colour={grab.kind === 'label' || grab.kind === 'detail_label' ? 'var(--hover-ink)' : 'var(--pick)'}
             paperHeight={paper[1]}
             mmPerPx={mmPerPx}
           />

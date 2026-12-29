@@ -145,9 +145,10 @@ export type SectionViewDef = { parent: Ref, line: SectionLine, from: Side,
  */
 offset: number, 
 /**
- * Absent means the next free letter in log order (A, B, ... skipping I, O,
- * Q). An add resolves and stores the letter, so a deleted view's letter is
- * free for the next new one and never reshuffles the ones already placed.
+ * What the edit card calls Label. Absent means the next free letter in log
+ * order (A, B, ... skipping I, O, Q). An add resolves and stores the letter,
+ * so a deleted view's letter is free for the next new one and never
+ * reshuffles the ones already placed.
  */
 letter?: string, 
 /**
@@ -179,6 +180,22 @@ at?: [number, number],
 last?: number, };
 
 /**
+ * Where the label beside a detail's circle stands, seen from the circle, so
+ * that it follows a circle that moves, is resized or changes its scale.
+ */
+export type CircleLabelPlace = { 
+/**
+ * The direction from the circle's middle in degrees, counter-clockwise from
+ * the sheet's right.
+ */
+angle: number, 
+/**
+ * Sheet millimetres from the circle's line to the text's centre, negative
+ * inside. The text never passes the circle's middle.
+ */
+gap: number, };
+
+/**
  * A detail view: a circle on its parent, drawn again enlarged and placed
  * freely. It has no projection of its own, so scale and position are the
  * whole of its placement.
@@ -198,8 +215,19 @@ radius: number, scale: Ratio, sheet: Ref,
  */
 at: [number, number], 
 /**
- * Absent means the next free letter in log order (A, B, ... skipping I, O,
- * Q), the same sequence sections use.
+ * Where the detail's title, its label and scale, stands once dragged: sheet
+ * millimetres from `at` to the text's centre. Absent keeps the title above
+ * the detail, following its size.
+ */
+label_offset?: [number, number], 
+/**
+ * Where the label beside the circle stands once dragged. Absent keeps it to
+ * the upper right of the circle.
+ */
+circle_label?: CircleLabelPlace, 
+/**
+ * What the edit card calls Label. Absent means the next free letter in log
+ * order (A, B, ... skipping I, O, Q), the same sequence sections use.
  */
 letter?: string, };
 
@@ -487,13 +515,13 @@ export type SectionFieldValue = SectionLine | { from: Side, } | { letter: string
 /**
  * The fields a detail view owns. Its source is its parent's.
  */
-export type DetailField = "parent" | "center" | "radius" | "scale" | "sheet" | "at" | "letter";
+export type DetailField = "parent" | "center" | "radius" | "scale" | "sheet" | "at" | "letter" | "circle_label";
 
 /**
  * The detail field values. The string-valued fields carry their own key so an
  * untagged payload cannot confuse a parent id with a letter.
  */
-export type DetailFieldValue = { parent: string, } | { sheet: string, } | { letter: string, } | { center: [number, number], } | { radius: number, } | { scale: Ratio, } | { at: [number, number], } | Clear;
+export type DetailFieldValue = { parent: string, } | { sheet: string, } | { letter: string, } | { center: [number, number], } | { radius: number, } | { scale: Ratio, } | { at: [number, number], } | { circle_label: CircleLabelPlace, } | Clear;
 
 /**
  * The fields a local cut owns. Its view is fixed: a border has no meaning in

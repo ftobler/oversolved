@@ -119,7 +119,8 @@ pub enum DrawingMutation {
     },
     /// Set one section field: its line, viewer side, letter, hidden lines, the
     /// parts it leaves whole, the `ends` it stops at along its line or `at`, a
-    /// free place on its sheet. `null` clears the last five.
+    /// free place on its sheet. `null` clears the last five. `letter` is what the
+    /// edit card calls Label.
     SetSectionField {
         target: String,
         field: SectionField,
@@ -143,7 +144,12 @@ pub enum DrawingMutation {
         letter: Option<String>,
     },
     /// Set one detail field: its parent, circle (model units, see
-    /// `add_detail_view`), scale, sheet, position or letter.
+    /// `add_detail_view`), scale, sheet, position, `letter` or `circle_label`.
+    /// `letter` is what the edit card calls Label. `circle_label` is where that
+    /// label stands beside the circle on the parent: `angle` in degrees
+    /// counter-clockwise from the sheet's right, `gap` in sheet millimetres from
+    /// the circle's line to the text's centre, negative inside. `null` clears the
+    /// last two.
     SetDetailField {
         target: String,
         field: DetailField,
@@ -258,8 +264,9 @@ pub enum DrawingMutation {
     },
     /// Move a dimension's text to a view-local sheet point.
     MoveDimensionText { target: String, to: [f64; 2] },
-    /// Move a base view's label, its name and scale, so that the text is centred
-    /// on a sheet point. The label then keeps its place relative to the view.
+    /// Move the title of a base or detail view, its name or label with the scale,
+    /// so that the text is centred on a sheet point. The title then keeps its
+    /// place relative to the view.
     MoveViewLabel { target: String, to: [f64; 2] },
     /// Set one dimension field: its text, precision, tolerance, kind, space,
     /// linear direction or an angle's rays. A new angle has no rays, so its
@@ -314,7 +321,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             Self::SetSectionField { field, .. } => match field {
                 SectionField::Line => "set section line".to_string(),
                 SectionField::From => "set section side".to_string(),
-                SectionField::Letter => "set section letter".to_string(),
+                SectionField::Letter => "set section label".to_string(),
                 SectionField::HiddenLines => "set hidden lines".to_string(),
                 SectionField::Uncut => "set uncut parts".to_string(),
                 SectionField::Ends => "set section ends".to_string(),
@@ -328,7 +335,8 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 DetailField::Scale => "set detail scale".to_string(),
                 DetailField::Sheet => "set detail sheet".to_string(),
                 DetailField::At => "move detail".to_string(),
-                DetailField::Letter => "set detail letter".to_string(),
+                DetailField::Letter => "set detail label".to_string(),
+                DetailField::CircleLabel => "move detail label".to_string(),
             },
             Self::AddLocalCut { .. } => "add local cut".to_string(),
             Self::SetLocalCutField { field, .. } => match field {

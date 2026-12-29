@@ -9,8 +9,11 @@
 use export_2d::{Primitive, Style};
 use serde::Serialize;
 
-use crate::annotate::TextBox;
-use crate::doc::features::{DrawingFeature, LineOrientation, SectionEnds, SectionLine, Side};
+use crate::annotate::{GrabShapes, TextBox};
+use crate::doc::features::{
+    CircleLabelPlace, DetailViewDef, DrawingFeature, LineOrientation, SectionEnds, SectionLine,
+    Side,
+};
 use crate::doc::DrawingDoc;
 use crate::layout::{view_ratio, Placement};
 use crate::projection::{Curve2d, Projection, Region, RegionCurve};
@@ -525,30 +528,41 @@ pub fn section_line_primitives(
     out
 }
 
-/// The parent's detail circle and letter: a thin circle at the authored centre
-/// and radius, both in model units, and the detail's letter just outside it.
-pub fn detail_mark_primitives(
-    letter: &str,
-    center: [f64; 2],
-    radius: f64,
-    parent: &Placement,
-) -> Vec<Primitive> {
-    let centre = parent.model_to_sheet(center);
-    let radius = radius * parent.scale;
-    vec![
-        Primitive::Circle {
-            centre,
-            radius,
-            style: Style::new(style::THIN, style::LAYERS[style::THIN as usize]),
-        },
-        Primitive::Text {
-            at: [centre[0] + radius + 2.0, centre[1] + radius * 0.5],
-            height: style::TEXT_LARGE_MM,
-            text: letter.to_string(),
-            angle: 0.0,
-            style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize]),
-        },
-    ]
+/// The parent's circle of a detail: thin, at the authored centre and radius,
+/// both in model units.
+pub fn detail_circle_primitive(detail: &DetailViewDef, parent: &Placement) -> Primitive {
+    Primitive::Circle {
+        centre: parent.model_to_sheet(detail.center),
+        radius: detail.radius * parent.scale,
+        style: Style::new(style::THIN, style::LAYERS[style::THIN as usize]),
+    }
+}
+
+/// The detail's label beside that circle: where it was dragged, or just outside
+/// the circle's upper right.
+pub fn detail_circle_label(letter: &str, detail: &DetailViewDef, parent: &Placement) -> ViewLabel {
+    let middle = parent.model_to_sheet(detail.center);
+    let radius = detail.radius * parent.scale;
+    let [dx, dy] = match detail.circle_label {
+        Some(CircleLabelPlace { angle, gap }) => {
+            // A label inside would come out on the other side of a circle that
+            // shrinks below its gap.
+            let reach = (radius + gap).max(0.0);
+            let (sin, cos) = angle.to_radians().sin_cos();
+            [reach * cos, reach * sin]
+        }
+        None => {
+            let width = export_2d::text::width(letter, VIEW_LABEL_HEIGHT_MM);
+            [
+                radius + 2.0 + width * 0.5,
+                radius * 0.5 + VIEW_LABEL_HEIGHT_MM * 0.5,
+            ]
+        }
+    };
+    ViewLabel {
+        text: letter.to_string(),
+        centre: [middle[0] + dx, middle[1] + dy],
+    }
 }
 
 /// The text beside a view: `Gearbox 1 (1:2)` for a base view, `A-A` for a
@@ -575,7 +589,8 @@ fn view_label_text(doc: &DrawingDoc, id: &str) -> Option<String> {
     }
 }
 
-/// A view's label: its text and the sheet point the text is centred on.
+/// A view's title, or the label beside a detail's circle: its text and the sheet
+/// point the text is centred on.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ViewLabel {
     pub text: String,
@@ -586,11 +601,12 @@ const VIEW_LABEL_HEIGHT_MM: f64 = style::TEXT_LARGE_MM;
 const VIEW_LABEL_GAP_MM: f64 = 6.0;
 
 /// The label of a base, section or detail view: above the view's picture, or
-/// where a base view's label was dragged.
+/// where the title of a base or detail view was dragged.
 pub fn view_label(doc: &DrawingDoc, placement: &Placement) -> Option<ViewLabel> {
     let text = view_label_text(doc, &placement.id)?;
     let dragged = match doc.feature(&placement.id) {
         Some(DrawingFeature::BaseView { base_view, .. }) => base_view.label_offset,
+        Some(DrawingFeature::DetailView { detail_view, .. }) => detail_view.label_offset,
         _ => None,
     };
     // `at` is the picture's centre, so the box half-height reaches its top
@@ -629,8 +645,12 @@ impl ViewLabel {
         ]
     }
 
-    pub(crate) fn text_box(&self) -> TextBox {
-        TextBox::level(self.baseline(), &self.text, VIEW_LABEL_HEIGHT_MM)
+    /// What a drag can take hold of: the words alone.
+    pub(crate) fn grab_shapes(&self) -> GrabShapes {
+        GrabShapes {
+            text: TextBox::level(self.baseline(), &self.text, VIEW_LABEL_HEIGHT_MM),
+            points: Vec::new(),
+        }
     }
 }
 

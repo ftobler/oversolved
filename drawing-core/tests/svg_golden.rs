@@ -155,6 +155,8 @@ fn detail_view(
             scale,
             sheet: Ref::new("s1"),
             at,
+            label_offset: None,
+            circle_label: None,
             letter: None,
         },
     }

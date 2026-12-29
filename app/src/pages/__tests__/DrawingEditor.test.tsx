@@ -1757,6 +1757,23 @@ describe('drawing editor page', () => {
     }
   })
 
+  it('takes a click on the title of a view, which every other tool sees through', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const seesThrough = () => /\[data-pick\^="vl:"\][^{]*\{[^}]*pointer-events: none/.test(svg.querySelector('style')!.textContent!)
+    fireEvent.keyDown(window, { key: 'd' })
+    await waitFor(() => expect(seesThrough()).toBe(true))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.keyDown(window, { key: 'p' })
+    await screen.findByText('Click a view to project from')
+    expect(seesThrough()).toBe(false)
+    clickEdge(container.querySelector<SVGElement>('.drawing-visible [data-pick="vl:v1"]')!)
+    await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
+  })
+
   it('keeps the pick armed on empty paper and cancels it with Escape', async () => {
     backend.content = drawingYaml(true)
     renderEditor()

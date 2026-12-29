@@ -607,7 +607,7 @@ export function DrawingEditPanel({
           onChange={(value) => execute({ type: 'set_section_field', target, field: 'from', value: { from: value as Side } })}
         />
         <TextField
-          label="Letter"
+          label="Label"
           value={view.letter ?? ''}
           onChange={value => execute({
             type: 'set_section_field',
@@ -678,7 +678,7 @@ export function DrawingEditPanel({
           onChange={value => value && execute({ type: 'set_detail_field', target, field: 'scale', value: { scale: value } })}
         />
         <TextField
-          label="Letter"
+          label="Label"
           value={view.letter ?? ''}
           onChange={value => execute({
             type: 'set_detail_field',
