@@ -541,8 +541,9 @@ fn fit_circle(points: &[P2]) -> Option<(P2, f64)> {
         }
         for row in (col + 1)..3 {
             let f = a[row][col] / a[col][col];
-            for k in col..3 {
-                a[row][k] -= f * a[col][k];
+            let pivot_row = a[col];
+            for (cell, pivot) in a[row][col..].iter_mut().zip(&pivot_row[col..]) {
+                *cell -= f * pivot;
             }
             rhs[row] -= f * rhs[col];
         }

@@ -153,8 +153,8 @@ pub fn unroll(
             Node::Panel(pi) => {
                 let pi = pi as usize;
                 let r = panel_rot[pi].unwrap();
-                for bi in 0..c.bends.len() {
-                    if seen_bend[bi] {
+                for (bi, bend_seen) in seen_bend.iter_mut().enumerate() {
+                    if *bend_seen {
                         continue;
                     }
                     if !matches!(tree.bend_from[bi], Node::Panel(p) if p as usize == pi) {
@@ -167,7 +167,7 @@ pub fn unroll(
                     let away_flat = unit(project_plane(apply_rot(&r, away_body), [0.0, 0.0, 1.0]));
                     let near_flat = sets.map_panel(pi, b.near_point);
                     fill_bend(&mut sets, facts, rec, c, bi, near_flat, away_flat, r);
-                    seen_bend[bi] = true;
+                    *bend_seen = true;
                     queue.push(Node::Bend(bi as u32));
                 }
             }

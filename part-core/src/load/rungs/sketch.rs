@@ -98,7 +98,7 @@ pub(super) fn step_sketch_frame_legacy(doc: &mut Value, _logs: &mut Vec<String>)
         };
         let kind = row_kind(row);
         let sketch = kind == Some("sketch");
-        if !sketch && !(kind == Some("plane") && plane_depends_on_frame_rule(row)) {
+        if !(sketch || kind == Some("plane") && plane_depends_on_frame_rule(row)) {
             continue;
         }
         if row.contains_key("frame_rule") {

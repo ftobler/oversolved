@@ -221,7 +221,7 @@ impl Pull {
             if curve && point != PointSelector::Center && !is_pulled(&to) {
                 radii.extend(problem.entity_block(index as usize).map(|b| b.start + 2));
             }
-            if !(curve && point == PointSelector::Absent) && !points.contains(&to) {
+            if !(points.contains(&to) || curve && point == PointSelector::Absent) {
                 points.push(to);
             }
         };

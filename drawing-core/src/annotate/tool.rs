@@ -442,27 +442,27 @@ pub fn select_anchors(
     };
     let mut matched: Vec<(Anchor, f64, [f64; 2])> = Vec::new();
     match predicate.source {
-        Some(AnchorSource::Vertex) | None => {
-            // A vertex row carries no HLR class of its own, so a visibility
-            // test does not narrow it; the edge predicates do.
-            if predicate.orientation.is_none() && predicate.radius.is_none() {
-                for vertex in &projection.vertices {
-                    if !instance_ok(vertex.body) {
-                        continue;
-                    }
-                    let Some(query) = projection.vertex_query(vertex) else {
-                        continue;
-                    };
-                    matched.push((
-                        Anchor {
-                            r#ref: query.to_string(),
-                            role: AnchorRole::Vertex,
-                            instance: instance_of(vertex.body),
-                        },
-                        0.0,
-                        project(frame, vertex.point),
-                    ));
+        // A vertex row carries no HLR class of its own, so a visibility test
+        // does not narrow it; the edge predicates do.
+        Some(AnchorSource::Vertex) | None
+            if predicate.orientation.is_none() && predicate.radius.is_none() =>
+        {
+            for vertex in &projection.vertices {
+                if !instance_ok(vertex.body) {
+                    continue;
                 }
+                let Some(query) = projection.vertex_query(vertex) else {
+                    continue;
+                };
+                matched.push((
+                    Anchor {
+                        r#ref: query.to_string(),
+                        role: AnchorRole::Vertex,
+                        instance: instance_of(vertex.body),
+                    },
+                    0.0,
+                    project(frame, vertex.point),
+                ));
             }
         }
         _ => {}
