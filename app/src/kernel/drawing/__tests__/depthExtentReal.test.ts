@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { decodeDvp } from '../dvpCodec'
 import { projectViews } from '../projectViews'
-import { FRAMES, boxDoc, circleSketch, extrude, halfCircleProfile, axisSketch, installProjectionKernel, oc, revolve, solveBytes } from './projectTestUtils'
+import { FRAMES, blocksAlongX, boxDoc, circleSketch, extrude, halfCircleProfile, axisSketch, installProjectionKernel, oc, revolve, solveBytes } from './projectTestUtils'
 import { makeTransform } from '@/utils/transform3d'
 
 const SPHERE = { features: [halfCircleProfile('skp', 5), axisSketch('skax'), revolve('skp', 'skax', 'rv1')] }
@@ -54,6 +54,13 @@ describe.skipIf(!ready)('the projection depth extent', () => {
     const top = await extentOf(CYLINDER_SIDE, FRAMES.top)
     expect(top.near).toBeCloseTo(5, 6)
     expect(top.far).toBeCloseTo(-5, 6)
+  }, 60_000)
+
+  it('measures only the bodies a part view filters to', async () => {
+    const blocks = blocksAlongX(0, 20)
+    expect(await extentOf(blocks, FRAMES.right)).toEqual({ near: 30, far: 0 })
+    const filtered = await extentOf(blocks, { ...FRAMES.right, bodies: ['body_ex0'] })
+    expect(filtered).toEqual({ near: 10, far: 0 })
   }, 60_000)
 
   it('spans every placed part of an assembly, or only the instances the view shows', async () => {

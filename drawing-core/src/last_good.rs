@@ -1,5 +1,4 @@
-//! What each dimension, centre mark, section line and local cut was last drawn
-//! from.
+//! What each dimension, centre mark and section line was last drawn from.
 //!
 //! An annotation stores its anchors, never what it measured, so one whose
 //! anchor stops resolving has nothing left to draw. This table keeps the last

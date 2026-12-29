@@ -193,7 +193,8 @@ export interface DrawingViewAt {
   origin: [number, number]
 }
 
-/** The view a rectangle or a click is meant for, and whether it reaches it. */
+/** The view a click or the span between two points is meant for, and whether
+ *  it reaches it. */
 export interface DrawingCutView {
   view: string
   touches: boolean

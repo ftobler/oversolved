@@ -30,6 +30,7 @@ import { StatusPanel } from '@/components/shared/StatusPanel'
 import { QuickDocContent } from '@/components/shared/QuickDocTip'
 import { quickDocFor } from '@/registry/featureQuickDocs'
 import { replaceDocumentLabel } from '@/utils/replaceDocumentItem'
+import { refusalText } from '@/utils/core/statusMark'
 import { Switch } from '@/components/shared/Switch'
 import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 import { PickChip } from '@/components/sketch/PickChip'
@@ -275,18 +276,34 @@ function TextItemTextarea({ value, onChange, focusKey }: {
 // An undefined value is an unset field: the box is empty and `placeholder` says
 // what applies instead. `onClear` unsets it when the box is emptied; without it
 // an emptied box is only a pause in the typing.
-function NumberField({ label, value, onChange, placeholder, onClear, focusKey = null }: {
+function NumberField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  onClear,
+  validate,
+  focusKey = null,
+}: {
   label: string
   value: number | undefined
   onChange: (value: number) => void
   placeholder?: string
   onClear?: () => void
+  validate?: (value: number) => string | null
   focusKey?: number | null
 }) {
   const external = value === undefined ? '' : String(value)
   const [text, setText] = useState(external)
   useEffect(() => { setText(external) }, [external])
   const ref = useFocusRequest<HTMLInputElement>(focusKey)
+  const parsed = text.trim() === '' ? null : Number(text)
+  const reason = text === external || text.trim() === ''
+    ? null
+    : parsed === null || !Number.isFinite(parsed)
+      ? 'cannot be read'
+      : validate?.(parsed) ?? null
+  const refusal = refusalText('Value', reason)
   return (
     <label className="feature-field-row">
       <span className="feature-field-label">{label}</span>
@@ -294,9 +311,12 @@ function NumberField({ label, value, onChange, placeholder, onClear, focusKey = 
         ref={ref}
         type="number"
         step="any"
-        className="feature-field-input"
+        className={`feature-field-input${reason !== null ? ' feature-field-input--error' : ''}`}
         value={text}
         placeholder={placeholder}
+        title={refusal ?? undefined}
+        aria-invalid={reason !== null}
+        aria-description={refusal ?? undefined}
         // Half-typed text such as "-" also reads as '', told apart only by
         // badInput. Deleting it moves that flag and not the value, which
         // onChange never reports, so the clear listens to every input.
@@ -306,8 +326,10 @@ function NumberField({ label, value, onChange, placeholder, onClear, focusKey = 
         }}
         onChange={event => {
           setText(event.target.value)
-          const parsed = Number(event.target.value)
-          if (event.target.value.trim() !== '' && Number.isFinite(parsed)) onChange(parsed)
+          const next = Number(event.target.value)
+          if (event.target.value.trim() === '' || !Number.isFinite(next)) return
+          if ((validate?.(next) ?? null) !== null) return
+          onChange(next)
         }}
       />
     </label>
@@ -638,21 +660,26 @@ export function DrawingEditPanel({
 
   if (feature.kind === 'local_cut') {
     const cut = feature.local_cut
-    const scale = session.handle.localCutUnitScale(bareRef(cut.view)) ?? 1
-    const size = scale > 0 ? Number((cut.depth / scale).toPrecision(12)) : cut.depth
+    const scale = session.handle.localCutUnitScale(bareRef(cut.view))
+    const size = scale === null ? null : Number((cut.depth / scale).toPrecision(12))
     return header(
       <div className="plane-editor">
-        <NumberField
-          label="Depth"
-          value={size}
-          focusKey={focus?.field === 'depth' ? focus.seq : null}
-          onChange={value => execute({
-            type: 'set_local_cut_field',
-            target,
-            field: 'depth',
-            value: value * scale,
-          })}
-        />
+        {scale === null || size === null ? (
+          <ReadOnlyRow label="Depth" value="Waiting for the view" />
+        ) : (
+          <NumberField
+            label="Depth"
+            value={size}
+            focusKey={focus?.field === 'depth' ? focus.seq : null}
+            validate={value => value > 0 ? null : 'the depth must be greater than zero'}
+            onChange={value => execute({
+              type: 'set_local_cut_field',
+              target,
+              field: 'depth',
+              value: value * scale,
+            })}
+          />
+        )}
         {uncutParts && (
           <UncutField
             uncut={cut.uncut ?? []}

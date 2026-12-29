@@ -314,13 +314,33 @@ describe('the card of a local cut', () => {
 
     fireEvent.change(input, { target: { value: '0' } })
     expect(cut()?.depth).toBe(5)
+    expect(input).toHaveDisplayValue('0')
+    expect(input.className).toContain('feature-field-input--error')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveAttribute('title', 'Value refused: the depth must be greater than zero')
+    expect(input).toHaveAttribute('aria-description', 'Value refused: the depth must be greater than zero')
+    fireEvent.change(input, { target: { value: '-1' } })
+    expect(cut()?.depth).toBe(5)
+    expect(input).toHaveAttribute('aria-invalid', 'true')
     fireEvent.change(input, { target: { value: '7' } })
     expect(cut()?.depth).toBe(7)
+    expect(input).toHaveAttribute('aria-invalid', 'false')
+    expect(input).not.toHaveAttribute('title')
     fireEvent.click(within(card()!).getByTitle('OK'))
     await waitFor(() => expect(card()).toBeNull())
     expect(page.session!.history().undo.length).toBe(before + 1)
     fireEvent.click(undoable())
     await waitFor(() => expect(cut()?.depth).toBe(5))
+  })
+
+  it('waits for the view scale instead of showing model units as drawing units', async () => {
+    await mount(5)
+    const scale = vi.spyOn(page.session!.handle, 'localCutUnitScale').mockReturnValue(null)
+    fireEvent.doubleClick(rowOf('Local cut 1'))
+    await waitFor(() => expect(card()).toHaveTextContent('Depth'))
+    expect(within(card()!).getByText('Waiting for the view')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Depth')).toBeNull()
+    scale.mockRestore()
   })
 
   it('converts a depth typed in an inch drawing', async () => {

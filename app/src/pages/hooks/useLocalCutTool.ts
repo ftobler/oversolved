@@ -55,12 +55,15 @@ function near(a: Point, b: Point | undefined, mmPerPx: number): boolean {
   return b !== undefined && Math.hypot(a[0] - b[0], a[1] - b[1]) <= POINT_REACH_PX * mmPerPx
 }
 
-/** Half the thickness in the drawing's unit, rounded to a plain number at that
- *  unit's precision. */
-function halfThickness(thickness: number, unit: 'mm' | 'inch' | undefined): number {
+/** Half the thickness in the drawing's unit, rounded to a plain number. Fixed
+ *  unit decimals are kept when they stay within a tenth of a percent; a thin
+ *  value keeps four significant digits instead so its default is not distorted. */
+export function halfThickness(thickness: number, unit: 'mm' | 'inch' | undefined): number {
+  const half = thickness / 2
   const decimals = unit === 'inch' ? 3 : 2
-  const rounded = Number((thickness / 2).toFixed(decimals))
-  return rounded > 0 ? rounded : Number((thickness / 2).toPrecision(6))
+  const fixed = Number(half.toFixed(decimals))
+  if (fixed > 0 && Math.abs(fixed - half) <= half * 0.001) return fixed
+  return Number(half.toPrecision(4))
 }
 
 export function useLocalCutTool(options: LocalCutToolOptions): LocalCutTool {

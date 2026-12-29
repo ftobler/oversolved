@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
 // The border line of a local cut on paper, against real OCC: drawn once, on its
-// curve in any unit, and round the right parts of an assembly.
+// straight sides in any unit, and round the right parts of an assembly.
 
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { yieldToEventLoop } from '@/testing/yieldToEventLoop'

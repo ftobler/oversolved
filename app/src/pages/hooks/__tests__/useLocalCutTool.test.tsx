@@ -17,6 +17,7 @@ import {
   LOCAL_CUT_CLOSE_PROMPT,
   LOCAL_CUT_NO_THICKNESS,
   LOCAL_CUT_NOTHING_DRAWN,
+  halfThickness,
   useLocalCutTool,
 } from '../useLocalCutTool'
 
@@ -92,6 +93,14 @@ describe('useLocalCutTool', () => {
     session.undo()
     expect(cuts(session)).toEqual([])
     session.dispose()
+  })
+
+  it('rounds half the thickness without distorting thin parts', () => {
+    expect(halfThickness(10, 'mm')).toBe(5)
+    expect(halfThickness(0.015, 'mm')).toBeCloseTo(0.0075, 12)
+    expect(halfThickness(0.003, 'inch')).toBeCloseTo(0.0015, 12)
+    expect(halfThickness(10, 'inch')).toBe(5)
+    expect(halfThickness(10 / 25.4, 'inch')).toBeCloseTo(0.197, 12)
   })
 
   it('keeps the border and says so while the view thickness is unknown', () => {

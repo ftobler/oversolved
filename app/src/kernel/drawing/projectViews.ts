@@ -741,8 +741,8 @@ export function validateProjectionRequest(frames: readonly ViewFrame[], unitScal
       if (Math.abs(dot(normal, frame.dir) + 1) > 1e-9) {
         throw new Error(`projection: frame ${index} has a local cut that does not face the viewer`)
       }
-      if (boundary.length < 3 || boundary.some(piece => piece.length !== 2 && piece.length !== 4)) {
-        throw new Error(`projection: frame ${index} has a local cut whose border is not closed`)
+      if (boundary.length < 3 || boundary.some(piece => piece.length !== 2)) {
+        throw new Error(`projection: frame ${index} has a local cut whose border is not made of straight edges`)
       }
     }
   })
