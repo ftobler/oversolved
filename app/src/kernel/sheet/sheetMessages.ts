@@ -67,6 +67,8 @@ const REFUSAL_TEXT: Record<RefusalCode, (r: SheetRefusal, labels: SheetLabels) =
     `the sheet has a separate region${elements(r.faces, r.edges, l)}; join it or flatten it alone`,
   no_panel: (r, l) => `no flat panel was found at the fixed face${elements(r.faces, r.edges, l)}`,
   chain_break: (r, l) => `a flat loop did not close${elements(r.faces, r.edges, l)}`,
+  flat_area_mismatch: (r, l) =>
+    `the flat could not be drawn, its area is not that of the folded faces${elements(r.faces, r.edges, l)}${numbers(r)}`,
 }
 
 const NOTE_TEXT: Record<NoteCode, (n: SheetNote, labels: SheetLabels) => string> = {
@@ -80,7 +82,7 @@ const NOTE_TEXT: Record<NoteCode, (n: SheetNote, labels: SheetLabels) => string>
     `a closed form is marked, not cut out${elements(n.faces, n.edges, l)}`,
   unnamed_element: (n, l) =>
     `a panel or bend has no identity; its id changes on every rebuild${elements(n.faces, n.edges, l)}`,
-  min_web: (n, l) => `the minimum web is below the kerf or the thickness${elements(n.faces, n.edges, l)}`,
+  min_web: (n, l) => `a web is thinner than the sheet${elements(n.faces, n.edges, l)}`,
   pre_existing_gap: (n, l) => `a pre-existing gap was read as an open rip${elements(n.faces, n.edges, l)}`,
   hole_straddles_bend: (n, l) =>
     `a hole crosses a bend and a panel; its flat loop is piecewise${elements(n.faces, n.edges, l)}`,

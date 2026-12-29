@@ -437,6 +437,24 @@ impl FlatCurve {
         }
     }
 
+    /// The curve's length; a spline is measured along its fit points.
+    pub fn length(&self) -> f64 {
+        match self {
+            FlatCurve::Line { a, b, .. } => (b[0] - a[0]).hypot(b[1] - a[1]),
+            FlatCurve::Arc {
+                radius,
+                start_angle,
+                end_angle,
+                ccw,
+                ..
+            } => radius.abs() * arc_turn(*start_angle, *end_angle, *ccw).abs(),
+            FlatCurve::Spline { poles, .. } => fit_points(poles)
+                .windows(2)
+                .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+                .sum(),
+        }
+    }
+
     pub fn reversed(&self) -> FlatCurve {
         match self.clone() {
             FlatCurve::Line { a, b, source_edge } => FlatCurve::Line {
@@ -473,6 +491,23 @@ impl FlatCurve {
             }
         }
     }
+}
+
+/// The signed angle a flat arc turns through, positive counter-clockwise.
+pub fn arc_turn(start_angle: f64, end_angle: f64, ccw: bool) -> f64 {
+    let turn = end_angle - start_angle;
+    if ccw && turn < 0.0 {
+        turn + std::f64::consts::TAU
+    } else if !ccw && turn > 0.0 {
+        turn - std::f64::consts::TAU
+    } else {
+        turn
+    }
+}
+
+/// The points a flat spline was fitted through: every third pole of its chain.
+pub fn fit_points(poles: &[P2]) -> Vec<P2> {
+    poles.iter().step_by(3).copied().collect()
 }
 
 /// A closed flat loop: the curves in order, head to tail.

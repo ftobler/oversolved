@@ -426,7 +426,7 @@ describe('FeatureEditPanel', () => {
           sm1: {
             status: 'partial',
             body_id: 'body_ex1',
-            exception: 'the minimum web is below the kerf or the thickness',
+            exception: 'a web is thinner than the sheet (edge 1, edge 2)',
           },
         },
         sheets: { body_ex1: sheetResult() },
@@ -436,7 +436,7 @@ describe('FeatureEditPanel', () => {
     const status = document.querySelector('.feature-status-panel') as HTMLElement
     expect(status).not.toBeNull()
     const message = status.querySelector('.status-message')!
-    expect(message.textContent).toBe('the minimum web is below the kerf or the thickness')
+    expect(message.textContent).toBe('a web is thinner than the sheet (edge 1, edge 2)')
     // The sheet's model facts live in the sheet card, never in the warning.
     expect(status.textContent).not.toContain('Panels')
     expect(status.textContent).not.toContain('Sheet')
