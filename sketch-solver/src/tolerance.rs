@@ -144,6 +144,25 @@ pub fn verdict_tol(scale: f64) -> f64 {
     VERDICT_RESOLUTIONS * resolution(scale)
 }
 
+/// How far apart two ends can sit along a pair of touching curves while each is
+/// within `width` of the other's curve. `parting` is the difference of the two
+/// curvatures at the contact.
+///
+/// The gap between the curves grows as `parting * s^2 / 2` with the distance `s`
+/// from the contact, so a point stays inside a gap of depth `d` for
+/// `2 * sqrt(2 * d / parting)`. Two ends may miss to opposite sides, which makes
+/// the depth twice the width. Infinite for curves that bend alike: they never
+/// part, and no distance along them says anything.
+pub fn tangent_slide(width: f64, parting: f64) -> f64 {
+    2.0 * (2.0 * (2.0 * width) / parting.abs()).sqrt()
+}
+
+/// Ends further apart than this share of the shorter curve did not slide apart,
+/// whatever the curvatures allow: a line may touch an arc far from its end, and
+/// taking the ends to one point would redraw the curve instead of closing it.
+/// The solver and the area builder both stop here.
+pub const MAX_SLIDE_SHARE: f64 = 0.1;
+
 // ─── The smallest sketch the app models ───
 
 /// The smallest sketch the app models. A seed bounding box under this is a

@@ -24,6 +24,8 @@ import { FlangeStartMarkers } from '@/components/Viewport/FlangeStartMarkers'
 import PartSectionHandle from '@/components/Viewport/PartSectionHandle'
 import SectionOverlapCap from '@/components/Geometry3D/SectionOverlapCap'
 import ReferencePlane from '@/components/Viewport/ReferencePlane'
+import { useEditReferences } from '@/components/editors/useEditReferences'
+import { hiddenSelectedBuiltinPlanes } from '@/utils/featureVisibility'
 import SceneController from '@/components/Viewport/SceneController'
 import FrameFit from '@/components/Viewport/FrameFit'
 import { fitGate } from '@/components/Viewport/fitGate'
@@ -145,6 +147,14 @@ export function isActive(
   return (rollbackPos === undefined || idx < rollbackPos) && (!visible || visible.has(id))
 }
 
+// Three-bit answer for the built-in planes a hidden-but-selected display
+// request covers. Kept as a primitive so the editor-store selector below
+// re-renders the viewport only when one of the three flips, not on every
+// unrelated selection or hover change.
+function hiddenPlaneMask(planes: ReadonlySet<string>): number {
+  return (planes.has('Front') ? 1 : 0) | (planes.has('Top') ? 2 : 0) | (planes.has('Right') ? 4 : 0)
+}
+
 export interface ViewportHandle {
   captureScreenshotForSaving: () => Promise<string | null>
   // `onSettled` runs once the camera actually framed content, on the attempt
@@ -189,6 +199,18 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   const partStyle = useEditorState(s => s.partStyle)
   const activeFeatureId = useEditorState(s => s.activeSketchFeatureId) ?? undefined
   const editingFeatureId = useEditorState(s => s.editingFeatureId)
+  // A hidden built-in plane shows while selected, in the selected look, and
+  // goes when deselected. This stays out of `visibleFeatures` (which drives the
+  // tree eye, Hide/Show and the document write); the selection subscription
+  // returns only the three-bit answer so an unrelated selection change does not
+  // re-render the viewport.
+  const selectedHiddenPlaneMask = useEditorState(s =>
+    hiddenPlaneMask(hiddenSelectedBuiltinPlanes(features ?? [], s.normalSelection)))
+  const editReferences = useEditReferences()
+  const editReferenceHiddenPlaneMask = hiddenPlaneMask(
+    hiddenSelectedBuiltinPlanes(features ?? [], editReferences),
+  )
+  const hiddenPlaneSelectionMask = selectedHiddenPlaneMask | editReferenceHiddenPlaneMask
   const collisionDebug = useViewOptionsStore(s => s.collisionDebug)
   const sectionControls = useSectionStore(sectionControlsShown)
   const shading = useViewOptionsStore(s => s.shading)
@@ -626,9 +648,9 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   }, [rubberBand])
 
   const showOrigin = isActive('Origin', features, rollbackPosition, visibleFeatures)
-  const showFront  = isActive('Front',  features, rollbackPosition, visibleFeatures)
-  const showTop    = isActive('Top',    features, rollbackPosition, visibleFeatures)
-  const showRight  = isActive('Right',  features, rollbackPosition, visibleFeatures)
+  const showFront  = isActive('Front',  features, rollbackPosition, visibleFeatures) || (hiddenPlaneSelectionMask & 1) !== 0
+  const showTop    = isActive('Top',    features, rollbackPosition, visibleFeatures) || (hiddenPlaneSelectionMask & 2) !== 0
+  const showRight  = isActive('Right',  features, rollbackPosition, visibleFeatures) || (hiddenPlaneSelectionMask & 4) !== 0
 
   const sheetViews = useMemo(
     () => sheetViewOf(features ?? [], parts, sheets),

@@ -245,6 +245,7 @@ pub struct BaseViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "[f64; 2]"))]
     pub label_offset: Option<[f64; 2]>,
+    /// Absent means false: hidden lines are off unless the view enables them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "bool"))]
@@ -408,6 +409,8 @@ pub struct ProjectedViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "[f64; 2]"))]
     pub shift: Option<[f64; 2]>,
+    /// Absent follows the base view's choice; a base view without a choice is
+    /// off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "bool"))]
@@ -552,7 +555,7 @@ pub struct SectionViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "String"))]
     pub letter: Option<String>,
-    /// Absent means false: ISO practice draws a section without hidden lines.
+    /// Absent means false: hidden lines are off in a section unless enabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "bool"))]

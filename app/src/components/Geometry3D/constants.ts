@@ -451,3 +451,7 @@ export { ARC_SEGMENTS } from '@/utils/geometry/arcSegments'
 // Tiny z-offset used to lift dimension labels, constraint icons, and entity
 // markers above the sketch plane (z=0) so they render on top without z-fighting.
 export const LABEL_Z_OFFSET = 0.001
+
+// Construction geometry dashes are 1.5x the shared DashedLine default (7.5px);
+// the gap keeps that default (4.5px) so only the dashes read longer.
+export const CONSTRUCTION_DASH_PX = 11.25

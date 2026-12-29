@@ -124,6 +124,13 @@ async function drawing(workspace: MemoryWorkspace, source: { doc_id: string; kin
   for (const view of views) {
     const added = session.execute(view.type === 'add_base_view' ? { sheet: '@s1', source, ...view } : view)
     if (!added.ok) throw new Error(added.message)
+    if (view.type === 'add_base_view') {
+      // The thread's side-view lines are hidden lines, so turn them on here.
+      const hidden = session.execute({
+        type: 'set_view_field', target: `@${view.id}`, field: 'hidden_lines', value: true,
+      })
+      if (!hidden.ok) throw new Error(hidden.message)
+    }
   }
   const projector = async (job: ProjectionJob) => {
     const reply = await projectViews(job.spec, undefined, job.frames, job.anchors, job.unitScale, job.source)

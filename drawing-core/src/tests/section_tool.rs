@@ -338,6 +338,7 @@ fn a_circle_the_view_does_not_draw_gives_no_centre() {
     let mut projection = plate();
     projection.segments[1].class = 0x02;
     let mut placement = placement();
+    placement.options.hidden_lines = true;
     let pointer = sheet(20.2, 25.2);
     let at = section_line_at(&placement, &projection, pointer, TOL);
     assert_eq!(through(&at.vertical).role, AnchorRole::Center);

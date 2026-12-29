@@ -85,7 +85,7 @@ vi.mock('../OriginMarker', () => ({
 }))
 
 vi.mock('../ReferencePlane', () => ({
-  default: () => <div data-testid="reference-plane" />,
+  default: ({ label }: { label?: string }) => <div data-testid="reference-plane" data-label={label} />,
   __esModule: true,
 }))
 
@@ -431,6 +431,63 @@ describe('Viewport part colour', () => {
     // Same body set, same mesh object, no solve in between.
     expect(usePartEditorStore.getState().parts).toBe(parts)
     expect(painted()).toBe('#FF0000')
+  })
+})
+
+describe('Viewport hidden selected planes', () => {
+  const hiddenBuiltins: Feature[] = [
+    makeFeature('Origin', 'origin', { visible: false }),
+    makeFeature('Top', 'plane', { visible: false }),
+    makeFeature('Front', 'plane', { visible: false }),
+    makeFeature('Right', 'plane', { visible: false }),
+  ]
+  const drawnPlanes = (container: HTMLElement) =>
+    [...container.querySelectorAll('[data-testid="reference-plane"]')]
+      .map(el => el.getAttribute('data-label'))
+
+  beforeEach(() => {
+    usePartEditorStore.setState({
+      features: hiddenBuiltins,
+      visibleFeatures: new Set(),
+      parts: {},
+    })
+    useEditorState.setState({
+      normalSelection: new Set(),
+      hoveredSelectionId: null,
+      editingFeatureId: null,
+    })
+  })
+
+  it('draws only a hidden Front while selected, and removes it when cleared', () => {
+    const { container } = render(<Viewport />)
+    expect(drawnPlanes(container)).toEqual([])
+
+    act(() => { useEditorState.setState({ normalSelection: new Set(['@builtin_plane_front']) }) })
+    expect(drawnPlanes(container)).toEqual(['Front'])
+
+    act(() => { useEditorState.setState({ normalSelection: new Set() }) })
+    expect(drawnPlanes(container)).toEqual([])
+  })
+
+  it('does not draw a hidden plane for hover alone', () => {
+    const { container } = render(<Viewport />)
+    act(() => { useEditorState.setState({ hoveredSelectionId: '@builtin_plane_front' }) })
+    expect(drawnPlanes(container)).toEqual([])
+  })
+
+  it('draws a hidden plane an open feature references, without its field armed', () => {
+    const mirror = makeFeature('m1', 'mirror', {
+      mirror: { plane: '@builtin_plane_front' },
+    } as Partial<Feature>)
+    usePartEditorStore.setState({ features: [...hiddenBuiltins, mirror] })
+    const { container } = render(<Viewport />)
+    expect(drawnPlanes(container)).toEqual([])
+
+    act(() => { useEditorState.setState({ editingFeatureId: 'm1' }) })
+    expect(drawnPlanes(container)).toEqual(['Front'])
+
+    act(() => { useEditorState.setState({ editingFeatureId: null }) })
+    expect(drawnPlanes(container)).toEqual([])
   })
 })
 
