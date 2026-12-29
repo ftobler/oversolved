@@ -25,10 +25,10 @@ function DockRing({ x, y, px, id }: { x: number; y: number; px: number; id: stri
   const color = state === 'selected' ? selectedColor
     : state === 'hovered' ? COLOR_HOVER
     : COLOR_SNAP
-  const groupRef = useScreenScale<THREE.Group>(hovered ? px + 1 : px, { billboard: true })
+  const groupRef = useScreenScale<THREE.Group>(px, { billboard: true })
   return (
     <group ref={groupRef} position={[x, y, 0]}>
-      <Line points={RING_PTS} color={color} lineWidth={hovered || selected ? 2 : 1.5} />
+      <Line points={RING_PTS} color={color} lineWidth={selected ? 2 : 1.5} />
     </group>
   )
 }

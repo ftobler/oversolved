@@ -77,7 +77,7 @@ export function VertexDot({ x, y, px, baseColor, featureId, entityId, vertexKey,
   if (vertId && suppressedVertexIds?.has(vertId)) return null
 
   return (
-    <Dot x={x} y={y} px={hovered ? px + 2 : px} color={color} billboard {...layer} />
+    <Dot x={x} y={y} px={px} color={color} billboard {...layer} />
   )
 }
 
