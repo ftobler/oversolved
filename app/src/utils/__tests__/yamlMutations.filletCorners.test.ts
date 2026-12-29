@@ -5,7 +5,7 @@
 // write and the constraint policy.
 
 import { describe, it, expect } from 'vitest'
-import type { FilletCorner, PartDoc, SketchFeature } from '@/types/cad'
+import type { FilletCorner, PartConstraint, PartDoc, SketchFeature } from '@/types/cad'
 import { applyFilletCorners, planFilletCorners } from '@/utils/yamlMutations'
 import { applyAddConstraint } from '@/utils/yamlMutations/sketch'
 import { applyAddCenterRect, applyAddRect } from '@/utils/yamlMutations/sketchSugar'
@@ -410,6 +410,93 @@ describe('applyFilletCorners full-side use', () => {
     const before = copy(doc)
     applyFilletCorners(doc, 'sk', 5, corners)
     expect(doc).toEqual(before)
+  })
+})
+
+describe('applyFilletCorners value-less rows on trimmed endpoints', () => {
+  const corner: FilletCorner[] = [{ a: 'a', aVertex: 'end', b: 'b', bVertex: 'start' }]
+
+  function cornerDoc(extra: PartConstraint): PartDoc {
+    return {
+      features: [{
+        id: 'sk', kind: 'sketch', plane: '@builtin_plane_front',
+        entities: [
+          { id: 'a', kind: 'line' },
+          { id: 'b', kind: 'line' },
+          { id: 'p', kind: 'point' },
+          { id: 'q', kind: 'point' },
+        ],
+        initial: { a: [0, 0, 10, 0], b: [10, 0, 10, 10], p: [5, 0], q: [10, 5] },
+        constraints: [
+          { id: 'j', kind: 'coincident', a: '$aend', b: '$bstart' },
+          extra,
+        ],
+      }],
+    }
+  }
+
+  it('refuses a line midpoint, a moved axis pair and a point on another line', () => {
+    for (const row of [
+      { id: 'mid', kind: 'midpoint', line: '$a', point: '$pxy' },
+      { id: 'vert', kind: 'vertical', a: '$aend', b: '$qxy' },
+      { id: 'col', kind: 'colinear', a: '$aend', b: '$b' },
+    ] as PartConstraint[]) {
+      const doc = cornerDoc(row)
+      const plan = planFilletCorners(sketchAt(doc) as SketchFeature, 2, corner)
+      expect(plan).toMatchObject({
+        code: 'invalid',
+        reason: expect.stringContaining(`constraint "${row.id}"`),
+      })
+      const before = copy(doc)
+      applyFilletCorners(doc, 'sk', 2, corner)
+      expect(doc).toEqual(before)
+    }
+  })
+
+  it('keeps and refuses coincident rows by whether they still hold', () => {
+    const keep = {
+      id: 'c_keep', kind: 'coincident',
+      a: { entity: 'a', point: 'end' }, b: '$a',
+    } as unknown as PartConstraint
+    const keepDoc = cornerDoc(keep)
+    expect(planFilletCorners(sketchAt(keepDoc) as SketchFeature, 2, corner))
+      .not.toHaveProperty('reason')
+    applyFilletCorners(keepDoc, 'sk', 2, corner)
+    expect(feat(keepDoc).constraints!.some(c => c.id === 'c_keep')).toBe(true)
+
+    const bad = {
+      id: 'c_bad', kind: 'coincident',
+      a: { entity: 'a', point: 'end' }, b: '$b',
+    } as unknown as PartConstraint
+    const badDoc = cornerDoc(bad)
+    const plan = planFilletCorners(sketchAt(badDoc) as SketchFeature, 2, corner)
+    expect(plan).toMatchObject({
+      code: 'invalid',
+      reason: expect.stringContaining('constraint "c_bad" (coincident)'),
+    })
+    const before = copy(badDoc)
+    applyFilletCorners(badDoc, 'sk', 2, corner)
+    expect(badDoc).toEqual(before)
+  })
+
+  it('keeps a dock off the trim and refuses one pointed at a trimmed endpoint', () => {
+    const keep = { id: 'd_keep', kind: 'dock', point: '$pxy', host: 'j' } as PartConstraint
+    const keepDoc = cornerDoc(keep)
+    expect(planFilletCorners(sketchAt(keepDoc) as SketchFeature, 2, corner))
+      .not.toHaveProperty('reason')
+    applyFilletCorners(keepDoc, 'sk', 2, corner)
+    expect(feat(keepDoc).constraints!.some(c => c.id === 'd_keep')).toBe(true)
+
+    const bad = { id: 'd_bad', kind: 'dock', point: '$aend', host: 'j' } as PartConstraint
+    const badDoc = cornerDoc(bad)
+    const plan = planFilletCorners(sketchAt(badDoc) as SketchFeature, 2, corner)
+    expect(plan).toMatchObject({
+      code: 'invalid',
+      reason: expect.stringContaining('constraint "d_bad" (dock)'),
+    })
+    const before = copy(badDoc)
+    applyFilletCorners(badDoc, 'sk', 2, corner)
+    expect(badDoc).toEqual(before)
   })
 })
 

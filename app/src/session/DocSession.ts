@@ -409,11 +409,34 @@ function replacedDimensions(before: PartDoc, after: PartDoc): Array<{ from: stri
     const added = afterConstraints.filter(
       c => isDimensionKind(c.kind) && typeof c.value === 'number' && !beforeIds.has(c.id),
     )
+    const entityKinds = new Map((feature.entities ?? []).map(entity => [entity.id, entity.kind]))
+    const wholeLineRef = (ref: unknown): boolean =>
+      typeof ref === 'string' && ref.startsWith('$')
+      && entityKinds.get(ref.slice(1)) === 'line'
+    const lineEndpointRef = (ref: unknown): boolean => {
+      if (typeof ref !== 'string' || !ref.startsWith('$')) return false
+      const bare = ref.slice(1)
+      const lineIds = [...entityKinds]
+        .filter(([, kind]) => kind === 'line')
+        .map(([id]) => id)
+        .sort((left, right) => right.length - left.length)
+      return lineIds.some(id => {
+        if (!bare.startsWith(id)) return false
+        const key = bare.slice(id.length)
+        return key === 'start' || key === 'end'
+      })
+    }
+    const overallLineDistance = (c: (typeof added)[number]): boolean =>
+      c.kind === 'line_distance' && typeof c.value === 'number'
+      && ((wholeLineRef(c.a) && lineEndpointRef(c.b))
+        || (wholeLineRef(c.b) && lineEndpointRef(c.a)))
     const used = new Set<number>()
     for (const old of removed) {
       // The straight-run rewrite keeps the kind and the target side, changing
-      // only the value; the overall-size rewrite moves the value onto another
-      // kind. A deleted side's dimension with neither replacement goes.
+      // only the value; the overall-size rewrite moves the value onto a
+      // line-to-endpoint line_distance. A deleted side's dimension with
+      // neither replacement goes, and a radius that happens to share the value
+      // is not a replacement.
       const oldTarget = old.target
       let index = oldTarget === undefined
         ? -1
@@ -421,7 +444,7 @@ function replacedDimensions(before: PartDoc, after: PartDoc): Array<{ from: stri
             !used.has(i) && c.kind === 'length' && c.target === oldTarget)
       if (index < 0) {
         index = added.findIndex((c, i) =>
-          !used.has(i) && c.kind !== 'length'
+          !used.has(i) && overallLineDistance(c)
           && Math.abs((c.value as number) - (old.value as number)) < 1e-9)
       }
       if (index < 0) continue

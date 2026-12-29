@@ -12,7 +12,14 @@ import { describe, expect, it } from 'vitest'
 import type { FilletCorner, Mutation, PartConstraint, PartDoc, SketchFeature } from '@/types/cad'
 import { applyPortedMutationReport } from '@/session/partMutationBridge'
 import { CONSTRAINTS } from '@/registry/constraintRegistry'
-import { planExtendEntity, planFilletCorners, planSplitEntity, planTrimEntity } from '@/utils/yamlMutations'
+import {
+  applyAddCenterRect,
+  applyAddNgon,
+  planExtendEntity,
+  planFilletCorners,
+  planSplitEntity,
+  planTrimEntity,
+} from '@/utils/yamlMutations'
 import { makeDoc, makeSketch } from '@/utils/core/testFixture'
 import { sketchAt } from '@/testing/featureAccess'
 
@@ -171,6 +178,75 @@ describe('extend_entity names a held end by the same constraint category', () =>
   }
 })
 
+describe('piece rewrite parity: midpoint rewrite on non-parallel corner lines', () => {
+  it('refuses the same midpoint row in both planners', () => {
+    const doc = makeDoc(makeSketch('sk', {
+      entities: [
+        { id: 'a', kind: 'line' },
+        { id: 'b', kind: 'line' },
+        { id: 'c', kind: 'line' },
+        { id: 'p', kind: 'point' },
+      ],
+      initial: {
+        a: [0, 0, 10, 0], b: [10, 0, 10, 10], c: [10, 0, 10, -5], p: [10, 5],
+      },
+      constraints: [
+        { id: 'j', kind: 'coincident', a: '$aend', b: '$bstart' },
+        { id: 'mid', kind: 'midpoint', point_a: '$aend', point_b: '$bend', point: '$pxy' },
+      ],
+    }))
+    const corners = [{
+      a: 'a', aVertex: 'end' as const, b: 'b', bVertex: 'start' as const, side: 'convex' as const,
+    }]
+    const step: Mutation = {
+      type: 'fillet_corners', featureId: 'sk', radius: 2, corners,
+    }
+    const plan = planFilletCorners(featureOf(doc), 2, corners)
+    expect('reason' in plan).toBe(true)
+    if (!('reason' in plan)) return
+    expect(plan.reason).toContain('constraint "mid" (midpoint)')
+    const before = structuredClone(doc)
+    const report = applyPortedMutationReport(doc, step) as { refused?: string }
+    expect(report.refused).toBe(plan.reason)
+    expect(doc).toEqual(before)
+  })
+
+  it('names the same trimmed endpoint when a line midpoint loses both ends', () => {
+    const doc = makeDoc(makeSketch('sk', {
+      entities: [
+        { id: 'a', kind: 'line' },
+        { id: 'b', kind: 'line' },
+        { id: 'c', kind: 'line' },
+        { id: 'p', kind: 'point' },
+      ],
+      initial: {
+        a: [0, 0, 10, 0], b: [0, 0, 1, Math.sqrt(3)], c: [10, 0, 10, 5], p: [5, 0],
+      },
+      constraints: [
+        { id: 'j1', kind: 'coincident', a: '$astart', b: '$bstart' },
+        { id: 'j2', kind: 'coincident', a: '$aend', b: '$cstart' },
+        { id: 'mid', kind: 'midpoint', line: '$a', point: '$pxy' },
+      ],
+    }))
+    const corners = [
+      { a: 'a', aVertex: 'start' as const, b: 'b', bVertex: 'start' as const, side: 'convex' as const },
+      { a: 'a', aVertex: 'end' as const, b: 'c', bVertex: 'start' as const, side: 'convex' as const },
+    ]
+    const step: Mutation = {
+      type: 'fillet_corners', featureId: 'sk', radius: 1, corners,
+    }
+    const plan = planFilletCorners(featureOf(doc), 1, corners)
+    expect('reason' in plan).toBe(true)
+    if (!('reason' in plan)) return
+    expect(plan.reason).toContain('constraint "mid" (midpoint)')
+    expect(plan.reason).toContain('"a:end"')
+    const before = structuredClone(doc)
+    const report = applyPortedMutationReport(doc, step) as { refused?: string }
+    expect(report.refused).toBe(plan.reason)
+    expect(doc).toEqual(before)
+  })
+})
+
 describe('piece rewrite parity: the Rust reducer and the TypeScript planner', () => {
   for (const step of STEPS) {
     it(`${step.type} ${JSON.stringify(step).slice(0, 160)}`, () => {
@@ -243,5 +319,123 @@ describe('fillet full-side planner parity', () => {
     const report = applyPortedMutationReport(doc, step) as { refused?: string }
     expect(report.refused).toBe('reason' in ts ? ts.reason : undefined)
     expect(report.refused).toContain('"k_dist"')
+  })
+
+  it('accepts each sequential centred-square corner in both planners', () => {
+    const doc = makeDoc(makeSketch('sk', { entities: [], initial: {}, constraints: [] }))
+    applyAddCenterRect(doc, 'sk', [0, 0], [5, 5], '@builtin_origin', null, ['b', 'r', 't', 'l', 'c'], true)
+    for (const corner of corners) {
+      const step: Mutation = {
+        type: 'fillet_corners', featureId: 'sk', radius: 5, corners: [corner],
+      }
+      const ts = tsAnswer(doc, step)
+      const report = applyPortedMutationReport(doc, step) as { refused?: string }
+      expect(report.refused).toBe('reason' in ts ? ts.reason : undefined)
+      expect(report.refused).toBeUndefined()
+    }
+  })
+
+  it('accepts wide and tall slot fillets in both planners', () => {
+    for (const [w, h] of [[20, 10], [10, 20]] as const) {
+      const doc = makeDoc(makeSketch('sk', { entities: [], initial: {}, constraints: [] }))
+      applyAddCenterRect(
+        doc, 'sk', [0, 0], [w / 2, h / 2], '@builtin_origin', null,
+        ['b', 'r', 't', 'l', 'c'], true,
+      )
+      const step: Mutation = {
+        type: 'fillet_corners', featureId: 'sk', radius: 5, corners,
+      }
+      const ts = tsAnswer(doc, step)
+      const report = applyPortedMutationReport(doc, step) as { refused?: string }
+      expect(report.refused).toBe('reason' in ts ? ts.reason : undefined)
+      expect(report.refused).toBeUndefined()
+    }
+  })
+
+  it('carries the hexagon circle placement or refuses it identically', () => {
+    const build = (): PartDoc => {
+      const doc = makeDoc(makeSketch('sk', { entities: [], initial: {}, constraints: [] }))
+      applyAddNgon(
+        doc, 'sk', [0, 0], [6, 0], 6, null, '@builtin_origin',
+        ['l0', 'l1', 'l2', 'l3', 'l4', 'l5', 'cc'], true,
+      )
+      return doc
+    }
+    const hexCorners: FilletCorner[] = Array.from({ length: 6 }, (_, i) => ({
+      a: `l${(i + 5) % 6}`, aVertex: 'end', b: `l${i}`, bVertex: 'start',
+    }))
+    const inradius = 6 * Math.cos(Math.PI / 6)
+    const accepted = build()
+    const acceptedStep: Mutation = {
+      type: 'fillet_corners', featureId: 'sk', radius: inradius, corners: hexCorners,
+    }
+    const ts = tsAnswer(accepted, acceptedStep)
+    const report = applyPortedMutationReport(accepted, acceptedStep) as { refused?: string }
+    expect(report.refused).toBe('reason' in ts ? ts.reason : undefined)
+    expect(report.refused).toBeUndefined()
+
+    const broken = build()
+    const ngon = featureOf(broken).constraints!.find(c => c.kind === 'ngon')!
+    delete ngon.circle
+    const tsBroken = tsAnswer(broken, acceptedStep)
+    const before = structuredClone(broken)
+    const brokenReport = applyPortedMutationReport(broken, acceptedStep) as { refused?: string }
+    expect('reason' in tsBroken).toBe(true)
+    expect(brokenReport.refused).toBe('reason' in tsBroken ? tsBroken.reason : undefined)
+    expect(brokenReport.refused).toContain('(ngon)')
+    expect(broken).toEqual(before)
+  })
+
+  it('refuses a driving dock on a deleted side in both planners', () => {
+    const doc = makeDoc(makeSketch('sk', {
+      entities: [
+        { id: 'a', kind: 'line' }, { id: 'b', kind: 'line' }, { id: 'c', kind: 'line' },
+      ],
+      initial: { a: [0, -5, 0, 0], b: [0, 0, 2, 0], c: [2, 0, 2, 5] },
+      constraints: [
+        { id: 'j1', kind: 'coincident', a: '$aend', b: '$bstart' },
+        { id: 'j2', kind: 'coincident', a: '$bend', b: '$cstart' },
+        { id: 'd_del', kind: 'dock', point: '$b', host: 'j1' },
+      ],
+    }))
+    const step: Mutation = {
+      type: 'fillet_corners', featureId: 'sk', radius: 1,
+      corners: [
+        { a: 'a', aVertex: 'end', b: 'b', bVertex: 'start' },
+        { a: 'b', aVertex: 'end', b: 'c', bVertex: 'start' },
+      ],
+    }
+    const ts = tsAnswer(doc, step)
+    const before = structuredClone(doc)
+    const report = applyPortedMutationReport(doc, step) as { refused?: string }
+    expect('reason' in ts).toBe(true)
+    expect(report.refused).toBe('reason' in ts ? ts.reason : undefined)
+    expect(report.refused).toContain('"d_del"')
+    expect(report.refused).toContain('(dock)')
+    expect(doc).toEqual(before)
+  })
+
+  it('refuses an unevaluable midpoint point in both planners with the same sentence', () => {
+    const doc = makeDoc(makeSketch('sk', {
+      entities: [
+        { id: 'a', kind: 'line' }, { id: 'b', kind: 'line' }, { id: 'p', kind: 'point' },
+      ],
+      initial: { a: [0, 0, 10, 0], b: [10, 0, 10, 10], p: [5, 0] },
+      constraints: [
+        { id: 'j', kind: 'coincident', a: '$aend', b: '$bstart' },
+        { id: 'mid', kind: 'midpoint', line: '$a', point: '$ghostxy' },
+      ],
+    }))
+    const step: Mutation = {
+      type: 'fillet_corners', featureId: 'sk', radius: 2,
+      corners: [{ a: 'a', aVertex: 'end', b: 'b', bVertex: 'start' }],
+    }
+    const ts = tsAnswer(doc, step)
+    const before = structuredClone(doc)
+    const report = applyPortedMutationReport(doc, step) as { refused?: string }
+    expect('reason' in ts).toBe(true)
+    expect(report.refused).toBe('reason' in ts ? ts.reason : undefined)
+    expect(report.refused).toContain('"mid"')
+    expect(doc).toEqual(before)
   })
 })

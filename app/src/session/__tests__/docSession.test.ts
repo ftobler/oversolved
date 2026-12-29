@@ -483,6 +483,91 @@ describe('created ids of the sketch copy sugar', () => {
       constraints: sketch.constraints!.filter(c => !beforeIds.has(c.id)).length,
     })
   })
+
+  it('fillet_corners repeats a merged arc id and keeps an extended arc id', () => {
+    const mergedDoc = makeSketch('sk1', {
+      entities: [
+        { id: 'b', kind: 'line' }, { id: 'r', kind: 'line' },
+        { id: 't', kind: 'line' }, { id: 'l', kind: 'line' },
+      ],
+      initial: {
+        b: [-10, -3, 10, -3], r: [10, -3, 10, 3],
+        t: [10, 3, -10, 3], l: [-10, 3, -10, -3],
+      },
+      constraints: [
+        { id: 'k0', kind: 'coincident', a: '$bend', b: '$rstart' },
+        { id: 'k1', kind: 'coincident', a: '$rend', b: '$tstart' },
+        { id: 'k2', kind: 'coincident', a: '$tend', b: '$lstart' },
+        { id: 'k3', kind: 'coincident', a: '$lend', b: '$bstart' },
+      ],
+    })
+    const merged = makeSession(makeDoc(mergedDoc))
+    const mergedResult = merged.session.execute({
+      type: 'fillet_corners', featureId: 'sk1', radius: 3,
+      corners: [
+        { a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' },
+        { a: 'r', aVertex: 'end', b: 't', bVertex: 'start' },
+      ],
+    })
+    const arc = sketchAt(merged.session.getDoc()!).entities!
+      .find(entity => entity.kind === 'arc')!
+    expect(mergedResult).toMatchObject({ ok: true, createdIds: [arc.id, arc.id] })
+
+    const extendedDoc = makeSketch('sk1', {
+      entities: [
+        { id: 'b', kind: 'line' }, { id: 'r', kind: 'line' },
+        { id: 't', kind: 'line' }, { id: 'l', kind: 'line' },
+      ],
+      initial: {
+        b: [-5, -5, 5, -5], r: [5, -5, 5, 5],
+        t: [5, 5, -5, 5], l: [-5, 5, -5, -5],
+      },
+      constraints: [],
+    })
+    const extended = makeSession(makeDoc(extendedDoc))
+    const first = extended.session.execute({
+      type: 'fillet_corners', featureId: 'sk1', radius: 5,
+      corners: [{ a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' }],
+    })
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    const arcId = first.createdIds[0]
+    const second = extended.session.execute({
+      type: 'fillet_corners', featureId: 'sk1', radius: 5,
+      corners: [{ a: 'r', aVertex: 'end', b: 't', bVertex: 'start' }],
+    })
+    expect(second).toMatchObject({ ok: true, createdIds: [arcId] })
+  })
+
+  it('fillet_corners does not pair a dropped length with a same-value radius', () => {
+    const { session } = makeSession(makeDoc(makeSketch('sk1', {
+      entities: [
+        { id: 'b', kind: 'line' }, { id: 'r', kind: 'line' },
+        { id: 't', kind: 'line' }, { id: 'l', kind: 'line' },
+      ],
+      initial: {
+        b: [-5, -5, 5, -5], r: [5, -5, 5, 5],
+        t: [5, 5, -5, 5], l: [-5, 5, -5, -5],
+      },
+      constraints: [
+        { id: 'len', kind: 'length', target: '$b', value: 5 },
+      ],
+    })))
+    const result = session.execute({
+      type: 'fillet_corners', featureId: 'sk1', radius: 5,
+      corners: [
+        { a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' },
+        { a: 'r', aVertex: 'end', b: 't', bVertex: 'start' },
+        { a: 't', aVertex: 'end', b: 'l', bVertex: 'start' },
+        { a: 'l', aVertex: 'end', b: 'b', bVertex: 'start' },
+      ],
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.replacedConstraints).toBeUndefined()
+    const sketch = sketchAt(session.getDoc()!)
+    expect(sketch.constraints!.some(c => c.kind === 'radius' && c.value === 5)).toBe(true)
+  })
 })
 
 describe('the no-op guard', () => {

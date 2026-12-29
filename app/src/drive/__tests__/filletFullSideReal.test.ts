@@ -121,7 +121,10 @@ describe.skipIf(!solveBytes)('fillet_corners using a whole side up', () => {
     const underEntities = featureOf(under).entities ?? []
     expect(underEntities.filter(e => e.kind === 'line')).toHaveLength(4)
     expect(underEntities.filter(e => e.kind === 'arc')).toHaveLength(4)
-    expect(superfluousIds(solve(under))).toEqual([])
+    const underOut = solve(under)
+    expect(underOut.status).toBe('fully_constrained')
+    expect(underOut.dof).toBe(0)
+    expect(superfluousIds(underOut)).toEqual([])
   })
 
   it('radius 5.1 is refused naming the greatest radius 5', () => {
@@ -248,6 +251,10 @@ describe.skipIf(!solveBytes)('fillet_corners using a whole side up', () => {
     expect(params[1]).toBeCloseTo(0, 3)
     expect(params[2]).toBeCloseTo(inradius, 4)
     expect((f.constraints ?? []).some(c => c.kind === 'ngon')).toBe(false)
+    const out = solve(doc)
+    expect(out.status).toBe('fully_constrained')
+    expect(out.dof).toBe(0)
+    expect(superfluousIds(out)).toEqual([])
   })
 
   it('a construction square gives a construction circle', () => {
@@ -287,6 +294,55 @@ describe.skipIf(!solveBytes)('fillet_corners using a whole side up', () => {
       expect(out.status).toBe('underconstrained')
       expect(out.dof).toBe(2)
       expect(superfluousIds(out)).toEqual([])
+    }
+  })
+
+  it('rounds a centred placed square in steps to the same fully constrained circle', () => {
+    const schedules: FilletCorner[][][] = [
+      allCorners.map(corner => [corner]),
+      [[allCorners[0]], [allCorners[1], allCorners[2], allCorners[3]]],
+      [[allCorners[0], allCorners[1]], [allCorners[2], allCorners[3]]],
+      [[allCorners[0], allCorners[2]], [allCorners[1], allCorners[3]]],
+    ]
+    for (const schedule of schedules) {
+      const doc = centeredRect(10, 10)
+      for (const step of schedule) {
+        applyFilletCorners(doc, 'sk', 5, step)
+        const stepOut = solve(doc)
+        expect(stepOut.status, JSON.stringify(step)).toBe('fully_constrained')
+        expect(superfluousIds(stepOut), JSON.stringify(step)).toEqual([])
+      }
+      const f = featureOf(doc)
+      const circles = (f.entities ?? []).filter(e => e.kind === 'circle')
+      expect(circles).toHaveLength(1)
+      expect(f.initial![circles[0].id]).toEqual([0, 0, 5])
+      expect((f.entities ?? []).some(e => e.kind === 'line' || e.kind === 'arc')).toBe(false)
+      const out = solve(doc)
+      expect(out.status).toBe('fully_constrained')
+      expect(out.dof).toBe(0)
+      expect(superfluousIds(out)).toEqual([])
+    }
+  })
+
+  it('rounds a centred slot rectangle in steps and stays fully constrained', () => {
+    const schedules: FilletCorner[][][] = [
+      allCorners.map(corner => [corner]),
+      [[allCorners[0], allCorners[1]], [allCorners[2], allCorners[3]]],
+      [[allCorners[0], allCorners[2]], [allCorners[1], allCorners[3]]],
+    ]
+    for (const [w, h] of [[20, 10], [10, 20]] as const) {
+      for (const schedule of schedules) {
+        const doc = centeredRect(w, h)
+        for (const step of schedule) {
+          applyFilletCorners(doc, 'sk', 5, step)
+          const stepOut = solve(doc)
+          expect(stepOut.status, `${w}x${h} ${JSON.stringify(step)}`).toBe('fully_constrained')
+          expect(superfluousIds(stepOut), `${w}x${h} ${JSON.stringify(step)}`).toEqual([])
+        }
+        const entities = featureOf(doc).entities ?? []
+        expect(entities.filter(e => e.kind === 'line')).toHaveLength(2)
+        expect(entities.filter(e => e.kind === 'arc')).toHaveLength(2)
+      }
     }
   })
 })
