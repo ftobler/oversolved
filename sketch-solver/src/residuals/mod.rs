@@ -23,6 +23,7 @@ use std::collections::HashMap;
 mod body;
 mod coincident;
 mod distance;
+mod end_ties;
 mod extreme;
 mod geom;
 mod jacobian;
@@ -34,6 +35,7 @@ mod tangent;
 
 use self::body::Bodies;
 pub use self::body::Membership;
+use self::end_ties::EndTie;
 use self::extreme::AxisExtreme;
 pub use self::jacobian::dense_jacobian;
 pub use self::rows::{worst_misses, RowClass};
@@ -91,6 +93,9 @@ pub struct Problem<'a> {
     /// replaces it. Only an arc carrying its own matching radius qualifies (case
     /// A); a derived one is reported after the solve instead (`at_extreme_rows`).
     axis_extreme: HashMap<usize, AxisExtreme>,
+    /// Wire index of a point-on-curve row at a tangent corner -> the end to end
+    /// row that replaces it (see `end_ties.rs`).
+    end_ties: HashMap<usize, EndTie>,
     /// Characteristic length of the seed geometry (see `scale.rs`).
     scale: f64,
     /// The groups solved as rigid bodies (see `body.rs`).
@@ -186,12 +191,20 @@ impl<'a> Problem<'a> {
             tangent_contact: HashMap::new(),
             curve_tangent_internal: HashMap::new(),
             axis_extreme: HashMap::new(),
+            end_ties: HashMap::new(),
             scale,
             bodies: Bodies::default(),
         };
         problem.build_seed_decisions();
         problem.apply_seed_adjustments(input);
+        problem.end_ties = problem.build_end_ties();
         problem
+    }
+
+    /// The same problem with every row as its constraint states it.
+    pub fn without_end_ties(mut self) -> Self {
+        self.end_ties.clear();
+        self
     }
 
     /// The decisions that read `x0`: the tangent contacts, the internal/external
@@ -830,6 +843,7 @@ impl<'a> Problem<'a> {
                 | ConstraintKind::PointDistanceY
                 | ConstraintKind::Group,
             ) => self.wire_of(c),
+            Some(ConstraintKind::Coincident) if self.has_end_ties() => self.wire_of(c),
             _ => None,
         };
         self.residual_one_at(wire.unwrap_or(usize::MAX), c, x, r);
@@ -847,6 +861,9 @@ impl<'a> Problem<'a> {
     /// case A row swap does not need a scan per evaluation.
     fn residual_one_at(&self, wire: usize, c: &Constraint, x: &[f64], r: &mut Vec<f64>) {
         let Some(kind) = c.kind() else { return };
+        if let Some(tie) = self.end_ties.get(&wire) {
+            return self.r_end_tie(tie, x, r);
+        }
         match kind {
             ConstraintKind::Horizontal => self.r_axis_aligned(c, x, r, true),
             ConstraintKind::Vertical => self.r_axis_aligned(c, x, r, false),
