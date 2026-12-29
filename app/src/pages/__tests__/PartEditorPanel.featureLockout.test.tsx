@@ -113,6 +113,7 @@ describe('the Feature tab while a sketch is the open edit', () => {
 describe('the Derive Part button', () => {
   it('lives in the Feature tab only and opens the picker', () => {
     const { handleOpenDerivePicker } = renderPanel('feature')
+    expect(screen.getByTitle('Derive Part')).toHaveAttribute('data-oversolved-handle', 'toolbar:derive_part')
     fireEvent.click(screen.getByTitle('Derive Part'))
     expect(handleOpenDerivePicker).toHaveBeenCalledOnce()
   })
