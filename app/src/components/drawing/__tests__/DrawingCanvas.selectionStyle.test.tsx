@@ -385,7 +385,7 @@ describe('drawing canvas selection style', () => {
     const aside = (mark: string, overrides: Partial<Parameters<typeof DrawingCanvas>[0]>) =>
       renderStyle(overrides).includes(`.drawing-visible [data-pick^="${mark}:"] { pointer-events: none !important; }`)
     const onAnchorPick = () => {}
-    for (const mark of ['cl', 'dc', 'dl', 'vl']) {
+    for (const mark of ['cl', 'dc', 'dl', 'lc', 'vl']) {
       expect(aside(mark, {}), mark).toBe(false)
       expect(aside(mark, { onAnchorPick }), mark).toBe(true)
       expect(aside(mark, { onAnchorPick, picksViews: true }), mark).toBe(mark !== 'vl')
@@ -502,6 +502,13 @@ describe('drawing canvas selection style', () => {
 
   it('draws the point-anchor dot in the hover ink', () => {
     expect(DRAWING_CSS).toMatch(/\.drawing-anchor-dot \{\s*fill: var\(--hover-ink\);\s*\}/)
+  })
+
+  it('draws a local cut border at a constant screen width, dashed while dim', () => {
+    expect(DRAWING_CSS).toMatch(/\.drawing-cut-border \.thin \{[^}]*stroke-width: 1\.25px;[^}]*vector-effect: non-scaling-stroke;/)
+    expect(DRAWING_CSS).toMatch(/\.drawing-section-overlay\.hover \{\s*color: var\(--hover-ink\);/)
+    expect(DRAWING_CSS).toMatch(/\.drawing-section-overlay\.dim \{\s*color: var\(--text-3\);/)
+    expect(DRAWING_CSS).toMatch(/\.drawing-cut-border\.dashed \.thin \{\s*stroke-dasharray: 4 3;/)
   })
 
   it('keeps missing-view and dimension-mark overlays colour-only', () => {

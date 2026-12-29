@@ -62,6 +62,7 @@ export function grabAt(press: GrabPress): Grab | null {
     case 'text':
       return own(press, 'note')
     case 'centre_mark':
+    case 'local_cut':
     case 'title':
       return null
     case 'view_label':

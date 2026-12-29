@@ -20,8 +20,13 @@ export interface DrawingSectionOverlay {
   frame?: { at: [number, number]; size: [number, number] }
   // The section whose stored cut line `lineSvg` stands in for.
   replaces?: string
-  // Whether the line belongs to the selection, or cannot be stored as it lies.
-  tone?: 'picked' | 'refused'
+  // Whether the line belongs to the selection, cannot be stored as it lies, is
+  // hovered, or is the dashed aid of a cut with no visible trace.
+  tone?: 'picked' | 'refused' | 'hover' | 'dim'
+  // The line is a local cut border, drawn at a constant screen width and
+  // dashed while it has no trace.
+  cutBorder?: boolean
+  dashed?: boolean
 }
 
 export interface SectionPlacement {

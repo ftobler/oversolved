@@ -388,13 +388,13 @@ describe('drawing canvas side drag', () => {
       const style = () => container.querySelector('svg style')!.textContent!
       const aside = (mark: string) =>
         style().includes(`.drawing-hit [data-pick^="${mark}:"][data-pick], .drawing-visible [data-pick^="${mark}:"] { pointer-events: none !important; }`)
-      const all = () => ['cl', 'dc', 'dl', 'vl'].map(aside)
-      expect(all()).toEqual([false, false, false, false])
+      const all = () => ['cl', 'dc', 'dl', 'lc', 'vl'].map(aside)
+      expect(all()).toEqual([false, false, false, false, false])
       fireEvent(pickOf(container, pick), at(container, 'pointerdown', from, { button: 0, buttons: 1 }))
       fireEvent(svg, at(container, 'pointermove', [210, 230], { buttons: 1 }))
-      expect(all()).toEqual([true, true, true, true])
+      expect(all()).toEqual([true, true, true, true, true])
       fireEvent(svg, at(container, 'pointerup', [210, 230]))
-      expect(all()).toEqual([false, false, false, false])
+      expect(all()).toEqual([false, false, false, false, false])
     })
 
   it.each([['a side', 'd:d1', [81, 90]], ['a tip', 'n:n1', [251, 151]]] as Array<[string, string, [number, number]]>)(

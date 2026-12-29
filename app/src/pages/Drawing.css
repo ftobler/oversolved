@@ -92,6 +92,25 @@
   color: var(--error-text);
 }
 
+/* A hovered local cut border lights in the hover blue; a cut with no visible
+   break-line trace keeps its border dashed and dim as a screen aid. */
+.drawing-section-overlay.hover {
+  color: var(--hover-ink);
+}
+
+.drawing-section-overlay.dim {
+  color: var(--text-3);
+}
+
+.drawing-cut-border .thin {
+  stroke-width: 1.25px;
+  vector-effect: non-scaling-stroke;
+}
+
+.drawing-cut-border.dashed .thin {
+  stroke-dasharray: 4 3;
+}
+
 .drawing-section-cross,
 .drawing-section-frame {
   stroke: var(--text-3);

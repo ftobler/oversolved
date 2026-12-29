@@ -48,7 +48,12 @@ export interface LocalCutTool {
  *  cannot be closed as it lies. */
 function overlayOf(border: DrawingCutBorder | null, marks: Point[]): DrawingSectionOverlay | null {
   if (border === null) return marks.length === 0 ? null : { marks }
-  return { lineSvg: border.svg, marks, ...(border.problem !== undefined && { tone: 'refused' as const }) }
+  return {
+    lineSvg: border.svg,
+    marks,
+    cutBorder: true,
+    ...(border.problem !== undefined && { tone: 'refused' as const }),
+  }
 }
 
 function near(a: Point, b: Point | undefined, mmPerPx: number): boolean {

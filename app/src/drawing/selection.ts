@@ -219,7 +219,13 @@ export function isTextPick(info: DrawingPickInfo): boolean {
  */
 export function targetOfPick(info: DrawingPickInfo | null | undefined): string | null {
   if (!info) return null
-  if (isTextPick(info) || info.kind === 'dimension' || info.kind === 'centre_mark' || info.kind === 'title') {
+  if (
+    isTextPick(info)
+    || info.kind === 'dimension'
+    || info.kind === 'centre_mark'
+    || info.kind === 'local_cut'
+    || info.kind === 'title'
+  ) {
     return info.feature ?? null
   }
   return info.view ?? info.feature ?? null

@@ -8,7 +8,7 @@ import type { DrawingBorderGrab, DrawingCutBorder } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingSheetDrag } from '@/drawing/sheetDrag'
 import type { DrawingSectionOverlay } from '@/drawing/sectionPlacement'
-import { bareRef, featureById } from '@/drawing/viewModel'
+import { bareRef, featureById, localCutsOf, sheetOfFeature } from '@/drawing/viewModel'
 
 export interface LocalCutBorderOptions {
   session: DrawingSession | null
@@ -49,6 +49,12 @@ export function useLocalCutBorder(options: LocalCutBorderOptions): LocalCutBorde
 
   const stored = useMemo(
     () => session === null || cutId === null ? null : session.handle.localCutBorderOf(cutId),
+    // `revision` stands for the engine state the call reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [session, cutId, revision],
+  )
+  const traced = useMemo(
+    () => session !== null && cutId !== null && session.handle.pickInfo(`lc:${cutId}`)?.traced === true,
     // `revision` stands for the engine state the call reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [session, cutId, revision],
@@ -103,7 +109,59 @@ export function useLocalCutBorder(options: LocalCutBorderOptions): LocalCutBorde
     lineSvg: border.svg,
     marks: border.handles,
     tone: border.problem === undefined ? 'picked' : 'refused',
-  }, [border])
+    cutBorder: true,
+    dashed: !traced,
+  }, [border, traced])
 
   return useMemo(() => ({ overlay, sheetDrag }), [overlay, sheetDrag])
+}
+
+export interface LocalCutBorderHint {
+  id: string
+  overlay: DrawingSectionOverlay
+}
+
+export interface LocalCutHintsOptions {
+  session: DrawingSession | null
+  sheetId: string | null
+  // Changes whenever the engine's picture does, so the borders are read again.
+  revision: unknown
+  // The cut whose selected border with handles is already drawn, if any.
+  selectedCutId: string | null
+  hoveredCutId: string | null
+}
+
+interface ShownBorder {
+  id: string
+  svg: string
+  traced: boolean
+}
+
+/** The borders of the shown local cuts that take no selection: the hovered one
+ *  in the hover blue, and every cut with no visible trace dashed and dim. */
+export function useLocalCutHints(options: LocalCutHintsOptions): LocalCutBorderHint[] {
+  const { session, sheetId, revision, selectedCutId, hoveredCutId } = options
+  const borders = useMemo<ShownBorder[]>(() => {
+    if (session === null || sheetId === null) return []
+    const doc = session.doc()
+    return localCutsOf(doc).flatMap(feature => {
+      if (feature.visible === false || sheetOfFeature(doc, feature.id) !== sheetId) return []
+      const info = session.handle.pickInfo(`lc:${feature.id}`)
+      if (info?.kind !== 'local_cut') return []
+      const border = session.handle.localCutBorderOf(feature.id)
+      if (border === null) return []
+      return [{ id: feature.id, svg: border.svg, traced: info.traced === true }]
+    })
+    // `revision` stands for the engine state the calls read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, sheetId, revision])
+
+  return useMemo(() => borders.flatMap(({ id, svg, traced }): LocalCutBorderHint[] => {
+    if (id === selectedCutId) return []
+    if (id === hoveredCutId) {
+      return [{ id, overlay: { lineSvg: svg, tone: 'hover', cutBorder: true, dashed: !traced } }]
+    }
+    if (traced) return []
+    return [{ id, overlay: { lineSvg: svg, tone: 'dim', cutBorder: true, dashed: true } }]
+  }), [borders, selectedCutId, hoveredCutId])
 }

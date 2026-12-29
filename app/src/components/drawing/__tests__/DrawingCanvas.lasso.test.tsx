@@ -130,13 +130,14 @@ describe('drawing canvas lasso', () => {
     const infos: Record<string, DrawingPickInfo> = {
       'vl:v1': { kind: 'view_label', view: 'v1', at: [300, 20] },
       'dl:v2': { kind: 'detail_label', view: 'v2', at: [10, 280] },
+      'lc:c1': { kind: 'local_cut', feature: 'c1', view: 'v1', traced: false },
       'n:n1': { kind: 'note', feature: 'n1' },
     }
     const { ref } = renderCanvas({
       groups: [{
         key: 'annotations:v1',
         rev: '1',
-        svg: '<g data-group="annotations:v1"><text data-pick="vl:v1">V</text><text data-pick="dl:v2">A</text><text data-pick="n:n1">N</text></g>',
+        svg: '<g data-group="annotations:v1"><text data-pick="vl:v1">V</text><text data-pick="dl:v2">A</text><polygon data-pick="lc:c1" points="0,0 5,0 5,5 0,5" /><text data-pick="n:n1">N</text></g>',
       }],
       pickInfo: pick => infos[pick] ?? null,
     })

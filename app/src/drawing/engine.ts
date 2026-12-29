@@ -461,6 +461,8 @@ export interface DrawingPickInfo {
   at?: [number, number]
   // The radius of a detail's circle on its parent, in sheet millimetres.
   radius?: number
+  // Whether a local cut has a visible break-line trace on its border.
+  traced?: boolean
 }
 
 export interface DrawingSnapshot {

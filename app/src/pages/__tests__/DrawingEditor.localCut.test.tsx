@@ -17,6 +17,7 @@ import { newDrawingSession, type DrawingSession } from '@/drawing/session'
 import { saveDrawingYaml } from '@/drawing/persist'
 import type { LocalCutDef } from '@/types/generated/drawing'
 import { resetProjectionCacheConnection } from '@/drawing/projectionCache'
+import { decodeDvp, encodeDvp } from '@/kernel/drawing/dvpCodec'
 import type { ProjectionJob, ProjectionProjector } from '@/drawing/projectionHost'
 import type { WorkspaceSession } from '@/workspace/session'
 import { sha256Hex } from '@/kernel/sha256'
@@ -59,15 +60,26 @@ import DrawingEditor from '@/pages/DrawingEditor'
 type P = [number, number]
 
 const fixture = readFileSync(resolve(process.cwd(), '../drawing-core/tests/fixtures/box-hole-front.dvp'))
+const tracedFixture = (() => {
+  const decoded = decodeDvp(fixture)
+  return encodeDvp({
+    ...decoded,
+    segments: [
+      ...decoded.segments,
+      { cls: 0x21, sourceKind: 2, source: 0, curve: 0, params: [10, 10, 10, 25] },
+    ],
+  })
+})()
 const VIEW_AT: P = [160, 180]
 const PART_TEXT = 'kind: part\nfeatures: []\n'
 const AROUND: P[] = [[150, 172], [170, 172], [170, 188], [150, 188]]
 
 let jobs: ProjectionJob[] = []
+let served = new Uint8Array(fixture)
 const projector: ProjectionProjector = async (job) => {
   jobs.push(job)
   return {
-    projections: job.frames.map(() => new Uint8Array(fixture)),
+    projections: job.frames.map(() => new Uint8Array(served)),
     resolutions: job.anchors.map(anchor => ({
       query: anchor.query,
       status: 'resolved' as const,
@@ -111,7 +123,8 @@ function cut(): LocalCutDef | undefined {
   return feature?.kind === 'local_cut' ? feature.local_cut : undefined
 }
 
-async function mount(depth?: number, uncut?: string[], unit?: 'mm' | 'inch') {
+async function mount(depth?: number, uncut?: string[], unit?: 'mm' | 'inch', traced = false) {
+  served = new Uint8Array(traced ? tracedFixture : fixture)
   page.content = drawingYaml(depth, uncut, unit)
   const { container } = render(
     <ToastProvider>
@@ -127,7 +140,7 @@ async function mount(depth?: number, uncut?: string[], unit?: 'mm' | 'inch') {
   Object.defineProperty(svg, 'getBoundingClientRect', {
     value: () => ({ left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON: () => ({}) }),
   })
-  const send = (type: string, sheet: P, target: Element = svg) => {
+  const send = (type: string, sheet: P, target: Element = svg, mods: MouseEventInit = {}) => {
     const [x, y, w, h] = svg.getAttribute('viewBox')!.trim().split(/\s+/).map(Number) as [number, number, number, number]
     fireEvent(target, new MouseEvent(type, {
       bubbles: true,
@@ -135,13 +148,14 @@ async function mount(depth?: number, uncut?: string[], unit?: 'mm' | 'inch') {
       buttons: type === 'pointerup' ? 0 : 1,
       clientX: ((sheet[0] - x) / w) * 800,
       clientY: ((297 - sheet[1] - y) / h) * 600,
+      ...mods,
     }))
   }
-  const click = (sheet: P, target: Element = svg) => {
-    send('pointerdown', sheet, target)
-    send('pointerup', sheet, target)
+  const click = (sheet: P, target: Element = svg, mods: MouseEventInit = {}) => {
+    send('pointerdown', sheet, target, mods)
+    send('pointerup', sheet, target, mods)
   }
-  return { container, send, click }
+  return { container, svg, send, click }
 }
 
 const handles = () => page.session!.handle.localCutBorderOf('c1')!.handles
@@ -258,9 +272,12 @@ describe('the Local Cut tool on the page', () => {
 describe('the border of a local cut', () => {
   it('shows its points while selected and is reshaped as one undo step', async () => {
     const { send, container } = await mount(5)
-    expect(container.querySelector('.drawing-section-overlay')).toBeNull()
+    // This projection has no break line, so the cut shows its dashed dim border.
+    expect(container.querySelector('.drawing-section-overlay.dim.dashed')).not.toBeNull()
+    expect(container.querySelector('.drawing-section-overlay.picked')).toBeNull()
     fireEvent.click(rowOf('Local cut 1'))
     await waitFor(() => expect(container.querySelectorAll('.drawing-section-overlay.picked .drawing-anchor-dot')).toHaveLength(4))
+    expect(container.querySelector('.drawing-section-overlay.picked.dashed')).not.toBeNull()
     const version = page.session!.version()
     const [x, y] = handles()[2]
     send('pointerdown', [x, y])
@@ -296,8 +313,87 @@ describe('the border of a local cut', () => {
 
     click([x, y])
     await waitFor(() => expect(rowOf('Local cut 1')).not.toHaveClass('selected'))
-    expect(container.querySelector('.drawing-section-overlay')).toBeNull()
+    expect(container.querySelector('.drawing-section-overlay.picked')).toBeNull()
+    expect(container.querySelector('.drawing-section-overlay.dim.dashed')).not.toBeNull()
     expect(undoable()).toBeDisabled()
+  })
+
+  it('is selected by a click, added by Ctrl-click and opened by a double-click', async () => {
+    const { container, send } = await mount(5)
+    const border = () => container.querySelector<SVGElement>('.drawing-hit [data-pick="lc:c1"]')!
+    expect(border()).not.toBeNull()
+    expect(border().getAttribute('pointer-events')).toBeNull()
+    const side: P = [150, 182]
+
+    send('pointerdown', side, border())
+    send('pointerup', side, border())
+    await waitFor(() => expect(rowOf('Local cut 1')).toHaveClass('selected'))
+    expect(container.querySelector('.drawing-section-overlay.picked .drawing-anchor-dot')).not.toBeNull()
+
+    const edge = container.querySelector<SVGElement>('.drawing-hit [data-pick^="e:"]')!
+    send('pointerdown', [160, 182], edge)
+    send('pointerup', [160, 182], edge)
+    await waitFor(() => expect(rowOf('Base view 1')).toHaveClass('selected'))
+    send('pointerdown', side, border(), { ctrlKey: true })
+    send('pointerup', side, border(), { ctrlKey: true })
+    await waitFor(() => expect(rowOf('Local cut 1')).toHaveClass('selected'))
+    expect(rowOf('Base view 1')).toHaveClass('selected')
+
+    fireEvent.doubleClick(border())
+    await waitFor(() => expect(card()).toHaveTextContent('Depth'))
+  })
+
+  it('keeps the inside of the border free for the part edges under it', async () => {
+    const { container, send } = await mount(5)
+    const edge = container.querySelector<SVGElement>('.drawing-hit [data-pick^="e:"]')!
+    send('pointerdown', [160, 182], edge)
+    send('pointerup', [160, 182], edge)
+    await waitFor(() => expect(rowOf('Base view 1')).toHaveClass('selected'))
+    expect(rowOf('Local cut 1')).not.toHaveClass('selected')
+    const style = container.querySelector('svg style')!.textContent
+    expect(style).toContain('.drawing-hit [data-pick] { stroke-width: 14px !important; vector-effect: non-scaling-stroke; pointer-events: stroke !important; }')
+    expect(style).not.toMatch(/\[data-pick="lc:c1"\][^{]*\{[^}]*pointer-events:\s*all/)
+  })
+
+  it('lights a traced border on hover and hides it when the pointer leaves', async () => {
+    const { container, send, svg } = await mount(5, undefined, undefined, true)
+    expect(page.session!.handle.pickInfo('lc:c1')?.traced).toBe(true)
+    expect(container.querySelector('.drawing-section-overlay')).toBeNull()
+    const border = container.querySelector<SVGElement>('.drawing-hit [data-pick="lc:c1"]')!
+    send('pointermove', [150, 182], border, { buttons: 0 })
+    await waitFor(() => expect(container.querySelector('.drawing-section-overlay.hover')).not.toBeNull())
+    expect(container.querySelector('.drawing-section-overlay.hover.dashed')).toBeNull()
+    send('pointermove', [250, 250], svg, { buttons: 0 })
+    await waitFor(() => expect(container.querySelector('.drawing-section-overlay.hover')).toBeNull())
+  })
+
+  it('shows an untraced border unhovered and keeps its dash on hover', async () => {
+    const { container, send } = await mount(5)
+    expect(container.querySelector('.drawing-section-overlay.dim.dashed .drawing-anchor-dot')).toBeNull()
+    const border = container.querySelector<SVGElement>('.drawing-hit [data-pick="lc:c1"]')!
+    send('pointermove', [150, 182], border, { buttons: 0 })
+    await waitFor(() => expect(container.querySelector('.drawing-section-overlay.hover.dashed')).not.toBeNull())
+  })
+
+  it('steps aside while the dimension tool looks for an element', async () => {
+    const { container } = await mount(5)
+    const style = () => container.querySelector('svg style')!.textContent!
+    expect(style()).not.toContain('[data-pick^="lc:"]')
+    fireEvent.keyDown(window, { key: 'd' })
+    await waitFor(() => expect(style()).toContain(
+      '.drawing-hit [data-pick^="lc:"][data-pick], .drawing-visible [data-pick^="lc:"] { pointer-events: none !important; }',
+    ))
+  })
+
+  it('never drags the view on a press that travels along an unselected border', async () => {
+    const { container, send } = await mount(5)
+    const origin = page.session!.handle.viewOrigin('v1')
+    const border = container.querySelector<SVGElement>('.drawing-hit [data-pick="lc:c1"]')!
+    send('pointerdown', [150, 182], border)
+    send('pointermove', [250, 220], border, { buttons: 1 })
+    send('pointerup', [250, 220], border)
+    expect(page.session!.handle.viewOrigin('v1')).toEqual(origin)
+    expect(rowOf('Local cut 1')).toHaveClass('selected')
   })
 })
 

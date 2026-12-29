@@ -156,7 +156,9 @@ pub enum DrawingMutation {
         value: DetailFieldValue,
     },
     /// Cut an area of a base or projected view open down to a depth, while the
-    /// rest of the view stays the normal projection.
+    /// rest of the view stays the normal projection. Its border is picked in the
+    /// app by clicking it; a cut with no visible break line shows its border
+    /// dashed and dim on screen only.
     AddLocalCut {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]

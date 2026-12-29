@@ -416,6 +416,53 @@ mod tests {
     }
 
     #[test]
+    fn moving_the_border_or_the_view_moves_the_pick() {
+        let mut engine = engine("box-hole-front.dvp");
+        let drawn = json!([[130, 140], [165, 140], [165, 165], [130, 165]]);
+        execute(
+            &mut engine,
+            json!({
+                "type": "add_local_cut", "id": "c1", "view": "@v1",
+                "boundary": drawn, "depth": 4.0
+            }),
+        );
+        let annotations = |engine: &mut DrawingEngine| -> Value {
+            let groups: Vec<Value> =
+                serde_json::from_str(&engine.render("interactive").expect("render")).expect("JSON");
+            groups
+                .into_iter()
+                .find(|group| group["key"] == "annotations:v1")
+                .expect("the annotations group")
+        };
+        let before = annotations(&mut engine);
+        assert!(before["svg"]
+            .as_str()
+            .is_some_and(|svg| svg.contains("data-pick=\"lc:c1\"")));
+        execute(
+            &mut engine,
+            json!({
+                "type": "set_local_cut_field", "target": "@c1", "field": "boundary",
+                "value": [[120, 130], [155, 130], [155, 155], [120, 155]]
+            }),
+        );
+        let border = annotations(&mut engine);
+        assert_ne!(before["rev"], border["rev"]);
+        assert_ne!(before["svg"], border["svg"]);
+        execute(
+            &mut engine,
+            json!({"type": "move_view", "target": "@v1", "to": [200, 140]}),
+        );
+        let view = annotations(&mut engine);
+        assert_ne!(border["rev"], view["rev"]);
+        assert_ne!(border["svg"], view["svg"]);
+        let info: Value = serde_json::from_str(&engine.pick_info("lc:c1")).expect("JSON");
+        assert_eq!(info["kind"], "local_cut");
+        assert_eq!(info["feature"], "c1");
+        assert_eq!(info["view"], "v1");
+        assert_eq!(info["traced"], false);
+    }
+
+    #[test]
     fn a_clicked_thread_line_names_the_part_to_leave_whole() {
         let mut engine = engine("threaded-plate-front.dvp");
         execute(

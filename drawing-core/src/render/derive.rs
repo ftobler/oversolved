@@ -848,11 +848,18 @@ pub(super) struct MarkInput {
     pub radius: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub circle_label: Option<crate::doc::features::CircleLabelPlace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boundary: Option<Vec<[f64; 2]>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub traced: Option<bool>,
 }
 
 /// What the marks on one parent draw and answer.
 pub(super) struct ViewMarks {
     pub primitives: Vec<Primitive>,
+    /// The local cut borders, drawn under the view's notes so a note wins where
+    /// the two overlap.
+    pub borders: Vec<Primitive>,
     pub picks: Vec<(String, super::PickTarget)>,
     /// The words of a mark that are dragged on their own, by their pick: the
     /// child's id already names its title.
@@ -874,10 +881,27 @@ pub(super) fn view_marks(
     last_good: &LastGood,
 ) -> ViewMarks {
     let mut primitives = Vec::new();
+    let mut borders = Vec::new();
     let mut picks = Vec::new();
     let mut grabs = Vec::new();
     let mut marks = Vec::new();
     let mut cuts = Vec::new();
+    let cut_boundaries: Vec<&[[f64; 2]]> = doc
+        .features
+        .iter()
+        .filter_map(|feature| match feature {
+            DrawingFeature::LocalCut { local_cut, .. }
+                if feature.visible() != Some(false)
+                    && local_cut.view.target() == placement.id.as_str() =>
+            {
+                Some(local_cut.boundary.as_slice())
+            }
+            _ => None,
+        })
+        .collect();
+    let trace_tolerance = projection.map(|projection| {
+        crate::local_cut::border_tolerance(&cut_boundaries, projection.unit_to_mm)
+    });
     for feature in &doc.features {
         if feature.visible() == Some(false) {
             continue;
@@ -935,6 +959,8 @@ pub(super) fn view_marks(
                     center: None,
                     radius: None,
                     circle_label: None,
+                    boundary: None,
+                    traced: None,
                 });
             }
             DrawingFeature::DetailView {
@@ -975,6 +1001,56 @@ pub(super) fn view_marks(
                     center: Some(detail_view.center),
                     radius: Some(detail_view.radius),
                     circle_label: detail_view.circle_label,
+                    boundary: None,
+                    traced: None,
+                });
+            }
+            DrawingFeature::LocalCut { id, local_cut, .. }
+                if local_cut.view.target() == placement.id.as_str() =>
+            {
+                let sheet: Vec<[f64; 2]> = local_cut
+                    .boundary
+                    .iter()
+                    .map(|point| placement.model_to_sheet(*point))
+                    .collect();
+                if sheet.len() < 3 {
+                    continue;
+                }
+                let pick = format!("lc:{id}");
+                let traced = match (projection, trace_tolerance) {
+                    (Some(projection), Some(tolerance)) => {
+                        crate::local_cut::border_traced(&local_cut.boundary, projection, tolerance)
+                    }
+                    _ => false,
+                };
+                let style = Style::new(style::CUT_HIT, style::layer(style::CUT_HIT))
+                    .with_pick(Some(pick.clone()));
+                borders.push(Primitive::LwPolyline {
+                    points: sheet,
+                    closed: true,
+                    style,
+                });
+                picks.push((
+                    pick,
+                    super::PickTarget::LocalCut {
+                        feature: id.clone(),
+                        view: placement.id.clone(),
+                        traced,
+                    },
+                ));
+                marks.push(MarkInput {
+                    id: id.clone(),
+                    kind: "local_cut",
+                    letter: String::new(),
+                    coordinate: None,
+                    lost: false,
+                    from: None,
+                    ends: None,
+                    center: None,
+                    radius: None,
+                    circle_label: None,
+                    boundary: Some(local_cut.boundary.clone()),
+                    traced: Some(traced),
                 });
             }
             _ => {}
@@ -982,6 +1058,7 @@ pub(super) fn view_marks(
     }
     ViewMarks {
         primitives,
+        borders,
         picks,
         grabs,
         marks,

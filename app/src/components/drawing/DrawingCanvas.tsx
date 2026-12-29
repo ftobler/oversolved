@@ -153,6 +153,8 @@ export interface DrawingCanvasProps {
   sheetDrag?: DrawingSheetDrag | null
   // What a section being placed, a cut line being dragged or a border shows.
   sectionOverlay?: DrawingSectionOverlay | null
+  // The hovered and untraced borders of the shown local cuts.
+  cutBorderOverlays?: ReadonlyArray<{ id: string; overlay: DrawingSectionOverlay }>
   // A drag of a detail's circle on its parent, by its line or its middle. The
   // move reports the pointer itself.
   onDetailCircleDragStart?: (detailId: string, grab: DetailGrab, at: [number, number]) => void
@@ -271,7 +273,7 @@ const VIEW_LINE_PICK = /^[eosh]:/
  *  places. */
 const CHILD_MARKS = ['cl', 'dc', 'dl'] as const
 /** The picks that select a view without being part of its picture. */
-const NOT_IN_LASSO: ReadonlySet<string> = new Set(['view_label', 'section_line', 'detail_circle', 'detail_label'])
+const NOT_IN_LASSO: ReadonlySet<string> = new Set(['view_label', 'section_line', 'detail_circle', 'detail_label', 'local_cut'])
 const NO_CHILD_MARK = CHILD_MARKS.map(kind => `:not([data-pick^="${kind}:"])`).join('')
 
 /** Every pick a child view's marks can have on its parent. */
@@ -431,6 +433,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onSectionLineDragEnd,
     sheetDrag,
     sectionOverlay,
+    cutBorderOverlays,
     onDetailCircleDragStart,
     onDetailCircleDragMove,
     onDetailCircleDragEnd,
@@ -1233,7 +1236,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     // must see the geometry beneath it. The extra attribute keeps the rule above
     // the hit areas' own.
     const passThrough = (passThroughPicks ?? []).map(pick => `[data-pick="${cssString(pick)}"]`)
-    if (marksStepAside) passThrough.push(...CHILD_MARKS.map(kind => `[data-pick^="${kind}:"]`))
+    if (marksStepAside) {
+      passThrough.push(
+        ...CHILD_MARKS.map(kind => `[data-pick^="${kind}:"]`),
+        '[data-pick^="lc:"]',
+      )
+    }
     if (titlesStepAside) passThrough.push('[data-pick^="vl:"]')
     if (draggedLine !== null) {
       rules.push(`.drawing-visible [data-pick="cl:${cssString(draggedLine)}"] { visibility: hidden; }`)
@@ -1405,6 +1413,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
           />
         </g>
       )}
+      {cutBorderOverlays?.map(({ id, overlay }) => (
+        <SectionOverlay key={`cut-border:${id}`} overlay={overlay} paperHeight={paper[1]} markRadius={dotRadius} />
+      ))}
       {sectionOverlay && (
         <SectionOverlay
           overlay={sectionOverlay}
