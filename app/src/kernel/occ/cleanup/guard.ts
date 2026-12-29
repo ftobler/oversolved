@@ -12,7 +12,7 @@
 import type { DisposeScope } from '../disposeScope'
 import type { GuardOptions } from './types'
 import type { OccModule, OccShape } from '../occTypes'
-import { volumeOfDefault } from '../volume'
+import { volumeForMeasure, volumeOfDefault } from '../volume'
 import { swallowUnlessTrap } from '../../errors'
 
 /** Whole-shape BRepCheck gate, shared by the boolean fallbacks and offsetShape.
@@ -58,6 +58,11 @@ function topoCounts(
   return { solids: count(E.TopAbs_SOLID), faces: count(E.TopAbs_FACE), edges: count(E.TopAbs_EDGE) }
 }
 
+/** The one volume tolerance, whichever rule read the two. */
+function sameVolume(v0: number, v1: number): boolean {
+  return Math.abs(v1 - v0) <= Math.max(1e-9, 1e-6 * Math.abs(v0))
+}
+
 const UNSOUND: GuardVerdict = { sound: false, validated: null }
 
 /**
@@ -96,7 +101,11 @@ export function guardShape(
     // A healer's output must carry material on the outward side; an invalid
     // input may read negative, but the repaired body may not.
     if (options.positiveVolume && !(v1 > 1e-9)) return UNSOUND
-    const volumeKept = Math.abs(v1 - v0) <= Math.max(1e-9, 1e-6 * Math.abs(v0))
+    // The default rule's error cancels only where the faces stay what they were.
+    // One long wall in place of two, trimmed by a free curve, reads differently
+    // by more than the tolerance, so a pass that builds one asks the slow rule.
+    const volumeKept = sameVolume(v0, v1) || (options.measuredVolume === true
+      && sameVolume(volumeForMeasure(oc, scope, before), volumeForMeasure(oc, scope, after)))
     // A mixed-orientation invalid input (a fillet whose new face flipped) can
     // integrate a negative volume; its delta is not a measurement, and the
     // healer's positive valid output is the evidence. A positive invalid input

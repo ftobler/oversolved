@@ -40,8 +40,8 @@ describe.skipIf(!loaded)('joining the walls of a bore (real OCC)', () => {
   const bore = (y = 0, r = 3, z = 39): OccShape => cylinder([0, y, z], [0, 0, 1], r, 120)
 
   // The raw cut merged by the kernel alone, as the pass gets it.
-  function merged(body: OccShape, tool: OccShape) {
-    const raw = booleanWithHistory(oc, scope, body, tool, 'cut')
+  function merged(part: OccShape, tool: OccShape) {
+    const raw = booleanWithHistory(oc, scope, part, tool, 'cut')
     scope.track(raw.shape)
     const clean = cleanWithHistory(oc, scope, raw.shape)
     return {
@@ -105,8 +105,8 @@ describe.skipIf(!loaded)('joining the walls of a bore (real OCC)', () => {
   })
 
   it('joins several bores at once', () => {
-    const body = fuse(fuse(roller(), tube(-10)), tube(10))
-    const raw = merged(merged(body, bore(-10)).shape, bore(10))
+    const part = fuse(fuse(roller(), tube(-10)), tube(10))
+    const raw = merged(merged(part, bore(-10)).shape, bore(10))
     expect(wallsOf(raw.shape)).toHaveLength(4)
     const result = joinCylinderWalls(oc, scope, raw.shape)
     expect(wallsOf(result.shape)).toHaveLength(2)
@@ -115,10 +115,10 @@ describe.skipIf(!loaded)('joining the walls of a bore (real OCC)', () => {
 
   it('still counts a tool whose whole wall went into an existing one', () => {
     // Through bores: each leaves its wall and nothing else. The third misses.
-    const body = fuse(fuse(roller(), tube(-10)), tube(10))
+    const part = fuse(fuse(roller(), tube(-10)), tube(10))
     const through = (y: number): OccShape => bore(y, 3, -60)
     const tools = [through(-10), through(10), through(60)]
-    const { shape, faceOrigin } = booleanWithDiffMany(oc, scope, body, tools, 'cut')
+    const { shape, faceOrigin } = booleanWithDiffMany(oc, scope, part, tools, 'cut')
     scope.track(shape)
     expect(wallsOf(shape)).toHaveLength(2)
     expect(faceOrigin.some((o) => o.fromTool)).toBe(false)

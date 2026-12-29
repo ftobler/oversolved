@@ -70,6 +70,9 @@ export type CleanupPass = (
  *   face is corruption wearing a repair.
  * - `solids: true` demands the same solid count, the promise of a pass that
  *   replaces and removes faces: the body must neither fall apart nor fuse.
+ * - `measuredVolume: true` lets the accurate rule decide when the default one
+ *   sees the volume change, for a pass whose new face integrates differently
+ *   there although the body is the same.
  * - `positiveVolume: true` refuses a pass whose input or result has no
  *   material (a collapsed shell), which keeping a ~0 volume would otherwise
  *   pass. The input's magnitude is read, not its sign: a mixed-orientation
@@ -80,6 +83,7 @@ export interface GuardOptions {
   validity?: 'whenClosed' | 'always'
   topology?: boolean
   solids?: boolean
+  measuredVolume?: boolean
   positiveVolume?: boolean
   // A mixed-orientation invalid input can integrate a negative volume; the
   // healer may adopt its positive valid repair. Off by default: a positive but

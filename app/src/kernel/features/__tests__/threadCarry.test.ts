@@ -88,9 +88,21 @@ describe('FoldedWalls', () => {
     expect(merged([piece], ['u_a']).carry([own])[0]).toBe(own)
   })
 
-  it('gives a wall to the first of two sites', () => {
-    const [first, second] = merged(['u_a']).carry([site('u_bore'), site('u_bore', 5)])
-    expect(first.bore_uuids).toEqual(['u_bore', 'u_a'])
-    expect(second.bore_uuids).toEqual(['u_bore'])
+  // Which bore gets there first is up to the order of the booleans, not to the
+  // order the tools were picked in.
+  it('gives a wall one thread when two tapped bores go into it', () => {
+    const names = (...entries: [OccSubShape, string][]) => {
+      const map = new SubShapeMap<string>()
+      for (const [shape, uuid] of entries) map.set(shape, uuid)
+      return map
+    }
+    const [upper, lower, wall] = [face(), face(), face()]
+    const folded = new FoldedWalls()
+    folded.note(
+      [{ output: wall, source: wall, fromTool: false, folded: [upper, lower] }],
+      names([upper, 'u_upper'], [lower, 'u_lower']), names([wall, 'u_wall']),
+    )
+    const carried = folded.carry([site('u_upper'), site('u_lower', 5)])
+    expect(carried.filter((s) => s.bore_uuids.includes('u_wall'))).toHaveLength(1)
   })
 })

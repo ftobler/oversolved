@@ -61,7 +61,7 @@ export function booleanPlan(options: BooleanPlanOptions): CleanupPlan {
       guard: {},
     },
     ...(options.unifyFaces
-      ? [{ name: JOIN_WALLS, pass: joinCylinderWalls, guard: { validity: 'always', solids: true } } satisfies CleanupPlanEntry]
+      ? [{ name: JOIN_WALLS, pass: joinCylinderWalls, guard: { validity: 'always', solids: true, measuredVolume: true } } satisfies CleanupPlanEntry]
       : []),
   ]
 }

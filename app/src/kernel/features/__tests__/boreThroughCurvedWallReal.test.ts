@@ -25,7 +25,7 @@ type Dict = Record<string, unknown>
 const TOP = '@builtin_plane_top'
 const FRONT = '@builtin_plane_front'
 const RIGHT = '@builtin_plane_right'
-const BODY = 'body_e1'
+const PART = 'body_e1'
 
 /** A sketch of circles `[cx, cy, r]`, all fixed. */
 function circles(id: string, plane: string, curves: Record<string, number[]>): Dict {
@@ -83,20 +83,20 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
     const order = result._build_state!.feature_order
     const last = order[order.length - 1]
     for (const id of order) expect(h.res(result, id).exception, id).toBeUndefined()
-    const body = result._build_state!.checkpoints[last].body_store_snapshot[BODY]
-    const shape = h.table.get<OccShape>(body.shape!)
+    const part = result._build_state!.checkpoints[last].body_store_snapshot[PART]
+    const shape = h.table.get<OccShape>(part.shape!)
     const scope = new DisposeScope()
     try {
       const walls: Bore[] = canonicalFaces(oc!, scope, shape).flatMap((face, i) => {
         const radius = faceSurfaceFrame(oc!, scope, face as OccShape)?.radius
         if (radius === undefined || Math.abs(radius - r) > 1e-6) return []
         return [{
-          uuid: body.face_uuids?.[i] ?? null,
+          uuid: part.face_uuids?.[i] ?? null,
           area: surfaceAreaOf(oc!, scope, face as OccShape),
           edges: faceEdges(oc!, scope, face as OccShape).length,
         }]
       })
-      const uuids = (body.face_uuids ?? []).filter((uuid) => uuid !== null)
+      const uuids = (part.face_uuids ?? []).filter((uuid) => uuid !== null)
       // Every face is named, and no two share a name.
       expect(uuids).toHaveLength(canonicalFaces(oc!, scope, shape).length)
       expect(new Set(uuids).size).toBe(uuids.length)
@@ -112,7 +112,7 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
     }
   }
 
-  const mesh = (result: BuildResponse) => h.part(result, BODY).mesh as Mesh3D
+  const mesh = (result: BuildResponse) => h.part(result, PART).mesh as Mesh3D
 
   // The edge queries around the one r3 wall of `result`.
   function rims(result: BuildResponse, uuid: string): string[] {
@@ -179,8 +179,8 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
     const bored = h.run({ features: [...ROLLER, ...ring(0), BORE] })
     const uuid = gauge(bored).walls[0].uuid!
     const top = rims(bored, uuid)
-    const edges = h.part(bored, BODY).edges as { kind: string; center?: number[] }[]
-    const queries = h.part(bored, BODY).edge_queries as string[]
+    const edges = h.part(bored, PART).edges as { kind: string; center?: number[] }[]
+    const queries = h.part(bored, PART).edge_queries as string[]
     const rim = queries.find((q, i) => top.includes(q) && edges[i].kind === 'circle' && Math.max(...edges[i].center!.map(Math.abs)) > 48.9)
     expect(rim, 'the rim at the top of the ring').toBeDefined()
     const features = [...ROLLER, ...ring(0), BORE, { id: 'f1', kind: 'fillet', fillet: { radius: 0.5, edges: [rim] } }]
@@ -208,7 +208,7 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
   }
 
   it('keeps the thread of a hole drilled down through the ring', () => {
-    const features = [...ROLLER, ...ring(0), ...SITE, hole('h1', BODY, THREAD)]
+    const features = [...ROLLER, ...ring(0), ...SITE, hole('h1', PART, THREAD)]
     const result = h.run({ features })
     const { walls } = gauge(result)
     expect(walls).toHaveLength(1)
@@ -218,7 +218,7 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
 
   it('leaves an existing bore the thread it has', () => {
     const deeper = { depth: 20, thread: { designation: 'M7x0.75', nominal: 7, pitch: 0.75 } }
-    const features = [...ROLLER, ...ring(0), ...SITE, hole('h1', BODY, THREAD), hole('h2', BODY, deeper)]
+    const features = [...ROLLER, ...ring(0), ...SITE, hole('h1', PART, THREAD), hole('h2', PART, deeper)]
     const result = h.run({ features })
     expect(gauge(result).walls).toHaveLength(1)
     expect(tapped(result, features)).toHaveLength(1)
@@ -231,8 +231,8 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
   it('keeps the thread of a tapped wall a bored ring is united with', () => {
     const disc = [circles('s2', '@p7', { outer: [0, 0, 6.5] }), extrude('e2', '@s2', { distance: 5.88, direction: 'reverse', operation: 'new' })]
     const features = [
-      ...ROLLER, ...SITE, hole('h1', BODY, THREAD), ...disc, hole('h2', 'body_e2'),
-      { id: 'u1', kind: 'boolean', boolean: { operation: 'union', target: '@' + BODY, tools: ['@body_e2'] } },
+      ...ROLLER, ...SITE, hole('h1', PART, THREAD), ...disc, hole('h2', 'body_e2'),
+      { id: 'u1', kind: 'boolean', boolean: { operation: 'union', target: '@' + PART, tools: ['@body_e2'] } },
     ]
     const result = h.run({ features })
     const { walls } = gauge(result)
@@ -250,7 +250,7 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
     extrude('e' + id, '@s' + id, { distance, direction: 'reverse', operation: 'new' }),
   ]
   const union = (id: string, tools: string[], opts: Dict = {}): Dict => ({
-    id, kind: 'boolean', boolean: { operation: 'union', target: '@' + BODY, tools, ...opts },
+    id, kind: 'boolean', boolean: { operation: 'union', target: '@' + PART, tools, ...opts },
   })
   // Every r3 wall of `features` is shaded, and nothing else.
   const expectAllTapped = (features: Dict[], count: number) => {
@@ -265,7 +265,7 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
       circles('s1', FRONT, { c: [0, 0, 48], i: [0, 0, 40] }),
       extrude('e1', '@s1', { operation: 'new', distance: 15, direction: 'symmetric' }),
     ]
-    expectAllTapped([...tube, ...ring(0), ...SITE, hole('h1', BODY, { ...THREAD, depth: 95 })], 2)
+    expectAllTapped([...tube, ...ring(0), ...SITE, hole('h1', PART, { ...THREAD, depth: 95 })], 2)
   })
 
   // Two rings, each bored with the hole tool, on a roller: the bores end on its
@@ -277,18 +277,18 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
   const PATTERN = { id: 'lp', kind: 'linear_pattern', linear_pattern: { subject: 'feature', source_features: ['@h1'], count: 2, pitch: 24, direction: [1, 0, 0] } }
 
   it('threads the wall a patterned hole joins', () => {
-    expectAllTapped([...TWO_RINGS, hole('h1', BODY, { ...THREAD, sketch: '@qa' }), PATTERN], 2)
+    expectAllTapped([...TWO_RINGS, hole('h1', PART, { ...THREAD, sketch: '@qa' }), PATTERN], 2)
   })
 
   it('threads the wall of a copy that was applied on its own', () => {
     // A pin in the second bore reaches above the ring, so the copy cuts it off
     // from the body and the pattern takes its copies one by one.
     const pin = [circles('sp', '@p7', { c: [12, 0, 1] }), extrude('ep', '@sp', { distance: 12, direction: 'symmetric' })]
-    expectAllTapped([...TWO_RINGS, ...pin, hole('h1', BODY, { ...THREAD, sketch: '@qa' }), PATTERN], 2)
+    expectAllTapped([...TWO_RINGS, ...pin, hole('h1', PART, { ...THREAD, sketch: '@qa' }), PATTERN], 2)
   })
 
   // A plain bore in the target, and a tapped ring united over it.
-  const RINGED = [...ROLLER, ...SITE, hole('h1', BODY), ...disc('2', 0), hole('h2', 'body_e2', THREAD)]
+  const RINGED = [...ROLLER, ...SITE, hole('h1', PART), ...disc('2', 0), hole('h2', 'body_e2', THREAD)]
 
   it.each([['consumed', false], ['kept', true]])('threads the plain wall a tapped ring is united with, the ring %s', (_name, keep) => {
     expectAllTapped([...RINGED, union('u1', ['@body_e2'], { keep_tools: keep })], 1)
@@ -296,13 +296,29 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
 
   it('threads the plain wall under a tapped ring on a flat top', () => {
     const block = [rect('s1', FRONT, -20, 0, 20, 45), extrude('e1', '@s1', { operation: 'new', distance: 30, direction: 'symmetric' })]
-    expectAllTapped([...block, ...SITE, hole('h1', BODY), ...disc('2', 0, 4), hole('h2', 'body_e2', THREAD), union('u1', ['@body_e2'])], 1)
+    expectAllTapped([...block, ...SITE, hole('h1', PART), ...disc('2', 0, 4), hole('h2', 'body_e2', THREAD), union('u1', ['@body_e2'])], 1)
   })
 
   it('threads the plain walls a pattern of a tapped ring is added to', () => {
-    const bored = [...ROLLER, SITE[0], site('qa', -12), site('qb', 12), hole('ha', BODY, { sketch: '@qa' }), hole('hb', BODY, { sketch: '@qb' })]
-    const rings = { id: 'lp', kind: 'linear_pattern', linear_pattern: { subject: 'body', source_body: '@body_ea', target_body: '@' + BODY, operation: 'add', count: 2, pitch: 24, direction: [1, 0, 0] } }
+    const bored = [...ROLLER, SITE[0], site('qa', -12), site('qb', 12), hole('ha', PART, { sketch: '@qa' }), hole('hb', PART, { sketch: '@qb' })]
+    const rings = { id: 'lp', kind: 'linear_pattern', linear_pattern: { subject: 'body', source_body: '@body_ea', target_body: '@' + PART, operation: 'add', count: 2, pitch: 24, direction: [1, 0, 0] } }
     expectAllTapped([...bored, ...disc('a', -12), hole('h1', 'body_ea', { ...THREAD, sketch: '@qa' }), rings], 2)
+  })
+
+  it('threads the plain wall a mirrored tapped bore lands on', () => {
+    const bored = [...ROLLER, SITE[0], site('qa', -12), site('qb', 12), hole('ha', PART, { sketch: '@qa' }), hole('hb', PART, { sketch: '@qb' })]
+    const mirror = { id: 'm1', kind: 'mirror', mirror: { body: '@' + PART, plane: RIGHT, keep_original: true, merge: true } }
+    expectAllTapped([...bored, ...disc('b', 12), hole('h1', 'body_eb', { ...THREAD, sketch: '@qb' }), union('u1', ['@body_eb']), mirror], 2)
+  })
+
+  // The wall is long and the free curve runs around it, where the guard's quick
+  // volume read is off by more than the guard allows.
+  it.each([['through', { depth_mode: 'through_all' }], ['98 mm deep', { depth: 98 }]])('joins a ring onto a bore right through the roller, %s', (_name, opts) => {
+    const features = [...ROLLER, ...SITE, hole('h1', PART, opts), ...disc('2', 0), hole('h2', 'body_e2'), union('u1', ['@body_e2'])]
+    const g = gauge(h.run({ features }))
+    expect(g.walls).toHaveLength(1)
+    expect(g.walls[0].edges).toBe(3)
+    expect(g).toMatchObject({ solids: 1, valid: true })
   })
 
   // Flat and tilted tops merge in the kernel's own pass: a plain check that the
