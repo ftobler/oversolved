@@ -34,16 +34,23 @@ export interface RealSolveSchedulerOptions {
   abortSeed?: number
 }
 
+export interface RealSolveScheduler extends SolveScheduler<PartDoc> {
+  solvedSketch(featureId: string): Record<string, number[]> | null
+}
+
 /** True at the `index`-th feature boundary of one build, false elsewhere. */
 function stopAtBoundary(index: number): () => boolean {
   let boundaries = 0
   return () => boundaries++ === index
 }
 
-export function createRealSolveScheduler(options: RealSolveSchedulerOptions = {}): SolveScheduler<PartDoc> {
+export function createRealSolveScheduler(
+  options: RealSolveSchedulerOptions = {},
+): RealSolveScheduler {
   let generation = 0
   let pendingCount = 0
   let lastError: string | null = null
+  let latestResult: Record<string, unknown> | null = null
   const idleWaiters: Array<() => void> = []
   const abortDraw = options.abortSeed === undefined ? null : makePrng(options.abortSeed)
 
@@ -53,6 +60,7 @@ export function createRealSolveScheduler(options: RealSolveSchedulerOptions = {}
       pendingCount++
       lastError = null
       let error: string | null = null
+      let resultForApply: Record<string, unknown> | null = null
       const trapsBefore = options.trapCount?.() ?? 0
       const solveOptions = {
         bypassCache: opts?.bypassCache,
@@ -79,6 +87,7 @@ export function createRealSolveScheduler(options: RealSolveSchedulerOptions = {}
         if ((options.trapCount?.() ?? 0) > trapsBefore) {
           throw new Error('kernel trap recovered by a reload; the retry passed but the trap is a kernel bug')
         }
+        resultForApply = response.result ?? null
       } catch (e) {
         error = e instanceof Error ? e.message : String(e)
       } finally {
@@ -92,7 +101,14 @@ export function createRealSolveScheduler(options: RealSolveSchedulerOptions = {}
       if (requestGeneration !== generation) {
         return { generation: requestGeneration, status: 'superseded' }
       }
+      latestResult = resultForApply
       return { generation: requestGeneration, status: 'applied' }
+    },
+    solvedSketch(featureId: string): Record<string, number[]> | null {
+      const row = latestResult?.[featureId] as {
+        geometry?: Record<string, number[]>
+      } | undefined
+      return row?.geometry ?? null
     },
     idle(): Promise<void> {
       if (pendingCount === 0) return Promise.resolve()
