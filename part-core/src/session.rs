@@ -97,6 +97,34 @@ impl Mutation<PartDocument> for PartMutation {
         ids: &mut IdSource,
     ) -> Result<Applied, Refusal> {
         let before = doc.0.clone();
+        // A fillet reports one arc id per corner in corners order, repeating a
+        // merged arc's id; the diff cannot know that order or the repeats, so
+        // keep the layout plan from before the write to map corners to arcs.
+        let fillet_plan = match self {
+            PartMutation::FilletCorners {
+                feature_id,
+                radius,
+                corners,
+            } => before
+                .get("features")
+                .and_then(Value::as_array)
+                .and_then(|features| {
+                    features.iter().find(|feature| {
+                        feature.get("id").and_then(Value::as_str) == Some(feature_id.as_str())
+                            && feature.get("kind").and_then(Value::as_str) == Some("sketch")
+                    })
+                })
+                .and_then(Value::as_object)
+                .and_then(|feature| {
+                    crate::mutations::sketch::fillet::plan_fillet_corners(
+                        &crate::mutations::sketch::pieces::SketchView::of(feature),
+                        *radius,
+                        corners,
+                    )
+                    .ok()
+                }),
+            _ => None,
+        };
         // The host's id scope, in Rust: a source whose sequence restarts must
         // draw past an id the document already carries, exactly as
         // `randomId`'s scope does on the TypeScript side.
@@ -112,6 +140,63 @@ impl Mutation<PartDocument> for PartMutation {
             id
         })?;
         let mut applied = Applied::created(created_ids_between(&before, &doc.0));
+        if let Some(plan) = fillet_plan {
+            let before_entities: HashSet<String> = before
+                .get("features")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter(|feature| feature.get("kind").and_then(Value::as_str) == Some("sketch"))
+                .flat_map(|feature| {
+                    feature
+                        .get("entities")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|row| row.get("id").and_then(Value::as_str))
+                        .map(str::to_string)
+                })
+                .collect();
+            let new_ids: Vec<String> = doc
+                .0
+                .get("features")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter(|feature| feature.get("kind").and_then(Value::as_str) == Some("sketch"))
+                .flat_map(|feature| {
+                    feature
+                        .get("entities")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|row| row.get("id").and_then(Value::as_str))
+                        .filter(|id| !before_entities.contains(*id))
+                        .map(str::to_string)
+                })
+                .collect();
+            let mut new_iter = new_ids.into_iter();
+            let mut final_ids: Vec<String> = Vec::new();
+            for arc in &plan.final_arcs {
+                if let Some(id) = &arc.existing_id {
+                    final_ids.push(id.clone());
+                } else if let Some(id) = new_iter.next() {
+                    final_ids.push(id);
+                }
+            }
+            if final_ids.len() == plan.final_arcs.len()
+                && plan
+                    .corner_arcs
+                    .iter()
+                    .all(|&index| index < final_ids.len())
+            {
+                applied.created = plan
+                    .corner_arcs
+                    .iter()
+                    .map(|&index| final_ids[index].clone())
+                    .collect();
+            }
+        }
         // The one report a reducer can hand the view beside its ids: the factor
         // a first length dimension scaled the sketch by.
         applied.scaled = report.get("scaled").and_then(Value::as_f64);

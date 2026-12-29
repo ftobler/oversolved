@@ -1002,16 +1002,27 @@ const FILLET_CORNERS_NOTE =
   'arc joining them; this is geometry, not a live fillet relation, so editing a side later does not move ' +
   'the arc. The joints it leaves are a coincident on each trimmed endpoint and the arc end, plus a tangent ' +
   'between each trimmed side and the arc: the same coincident-plus-tangent pair apply_offset writes at a ' +
-  'tangent joint. The radius must be strictly less than both side lengths, and two corners sharing a line must ' +
-  'leave a segment on it. Both sides must be lines of the same sketch; an arc, circle, spline, ellipse or ' +
-  'projected side is refused, as is a corner whose sides already meet tangentially. The material side is ' +
-  'probed from the whole sketch profile unless `side` names it; a mixed construction/normal corner is ' +
-  'refused, and the arc is construction only when both sides are. ' +
+  'tangent joint. The radius may use a side up exactly (within 0.00001): that side is deleted, arcs of ' +
+  'this step that share centre and radius merge with their summed sweep (a closed 360-degree chain is a ' +
+  'circle entity), two opposite-bulging arcs meeting over a deleted side stay joined by coincident and ' +
+  'tangent, an arc meeting an untouched corner takes over the joint with no tangent, and an arc meeting ' +
+  'an earlier arc of the same centre and radius extends that earlier arc and keeps its id. Beyond that ' +
+  'the radius is refused naming the greatest radius. Both sides must be lines of the same sketch; an ' +
+  'arc, circle, spline, ellipse or projected side is refused, as is a corner whose sides already meet ' +
+  'tangentially. The material side is probed from the whole sketch profile unless `side` names it; a ' +
+  'mixed construction/normal corner is refused, and the arc is construction only when both sides are. ' +
   'A driving `length` dimension on a trimmed side measured the whole side, so it is replaced rather ' +
-  'than left stale: when the two perpendicular sides span exactly that value, the step writes the ' +
-  'overall `line_distance` between them (the rectangle keeps the size the user typed); otherwise it ' +
-  'rewrites the length to the remaining straight run. A driven `length` row only measures and is left ' +
-  'in place to follow the trimmed side. The step reply names both ids in `replacedConstraints`. An ' +
+  'than left stale: when two perpendicular surviving sides span exactly that value, the step writes ' +
+  'the overall `line_distance` between them (the rectangle keeps the size the user typed); otherwise a ' +
+  'surviving side keeps its remaining straight run. A deleted side\'s length goes when the radius ' +
+  'already fixes that size (slot height, circle) or is carried by two surviving sides, else goes with ' +
+  'the side. A driven `length` row on a surviving side only measures and is left in place to follow ' +
+  'the trimmed side; on a deleted side it goes. The step reply names both ids in `replacedConstraints` ' +
+  'for the replaced rows that keep a dimension. Deleted-side direction rows, ties, equal lengths, ' +
+  'joints and tangents go, while a `midpoint` on a deleted side\'s corner endpoint is rewritten to the ' +
+  'arc centre (two ends at one centre become a coincident of centre and point) and kept only when it ' +
+  'holds on the new geometry; any other constraint naming a deleted side, such as a distance from it ' +
+  'to another line, is refused by constraint id. An ' +
   '`equal_length` whose two sides the trim leaves unequal is dropped; it becomes a `parallel` when the ' +
   'pair was parallel and the remaining constraints do not already fix their directions. A corner whose ' +
   'remaining constraints do not hold its relative direction is restated: the matching horizontal/vertical ' +
@@ -1024,8 +1035,9 @@ const FILLET_CORNERS_NOTE =
   'so a fully constrained sketch stays fully constrained (the arcs introduce no free radius degree of freedom). ' +
   'The coincident joint between the two trimmed endpoints is consumed. A second coincident, a tangent ' +
   'between the sides, or a `fixed` or dimension that anchors a trimmed endpoint is refused by constraint ' +
-  'id. Arc params are `[cx, cy, r, a0_deg, a1_deg]` and keep the CCW sweep. The step reply reports one ' +
-  'new arc id per corner in `corners` order.' + CREATED_IDS_REPLY_NOTE
+  'id. Arc params are `[cx, cy, r, a0_deg, a1_deg]` and keep the CCW sweep, while a circle is ' +
+  '`[cx, cy, r]`. The step reply reports one new arc id per corner in `corners` order, repeating a ' +
+  'merged arc\'s id.' + CREATED_IDS_REPLY_NOTE
 
 // The run's end caps: an authored line meets its neighbour only by coordinate,
 // so a solve that nudges either one leaves the profile open. add_entity stays
@@ -1855,7 +1867,7 @@ export const MUTATION_CATALOG = {
     note: FILLET_CORNERS_NOTE,
     fields: {
       featureId: str(),
-      radius: num('The fillet radius, strictly less than both side lengths at every corner.'),
+      radius: num('The fillet radius; a side may be used up exactly (within 0.00001), beyond which the corner is refused naming the greatest radius.'),
       corners: arr('Non-empty list of { a, aVertex, b, bVertex, side? }: bare entity ids of two line entities in the featureId sketch, each with the endpoint key that meets at the corner; side is convex or concave and skips the material probe.'),
     },
   },

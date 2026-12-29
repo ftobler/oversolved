@@ -710,6 +710,354 @@ fn a_valueless_direction_row_does_not_suppress_a_corner_angle() {
     }
 }
 
+fn center_rect_doc(w: f64, h: f64) -> Value {
+    let mut doc = json!({ "features": [{ "id": "s", "kind": "sketch", "entities": [], "initial": {}, "constraints": [] }] });
+    apply(
+        &mut doc,
+        json!({
+            "type": "add_center_rect", "featureId": "s", "center": [0, 0], "corner": [w / 2.0, h / 2.0],
+            "centerRef": "@builtin_origin", "dimensions": true,
+            "entityIds": ["la", "lb", "lc", "ld", "pc"],
+        }),
+    );
+    doc
+}
+
+fn all_corners() -> Value {
+    json!([
+        { "a": "la", "aVertex": "end", "b": "lb", "bVertex": "start" },
+        { "a": "lb", "aVertex": "end", "b": "lc", "bVertex": "start" },
+        { "a": "lc", "aVertex": "end", "b": "ld", "bVertex": "start" },
+        { "a": "ld", "aVertex": "end", "b": "la", "bVertex": "start" },
+    ])
+}
+
+fn plain_square() -> Value {
+    json!({ "features": [{ "id": "s", "kind": "sketch",
+        "entities": [
+            { "id": "la", "kind": "line" }, { "id": "lb", "kind": "line" },
+            { "id": "lc", "kind": "line" }, { "id": "ld", "kind": "line" },
+        ],
+        "initial": {
+            "la": [-5, -5, 5, -5], "lb": [5, -5, 5, 5],
+            "lc": [5, 5, -5, 5], "ld": [-5, 5, -5, -5],
+        },
+        "constraints": [
+            { "id": "k0", "kind": "coincident", "a": "$laend", "b": "$lbstart" },
+            { "id": "k1", "kind": "coincident", "a": "$lbend", "b": "$lcstart" },
+            { "id": "k2", "kind": "coincident", "a": "$lcend", "b": "$ldstart" },
+            { "id": "k3", "kind": "coincident", "a": "$ldend", "b": "$lastart" },
+        ],
+    }] })
+}
+
+#[test]
+fn a_fillet_that_uses_every_side_up_writes_one_circle_at_the_origin() {
+    let mut doc = center_rect_doc(10.0, 10.0);
+    let report = apply(
+        &mut doc,
+        json!({ "type": "fillet_corners", "featureId": "s", "radius": 5, "corners": all_corners() }),
+    );
+    assert_eq!(report, json!({ "warnings": [] }));
+    let f = feature(&doc);
+    assert_eq!(
+        f["entities"],
+        json!([
+            { "id": "pc", "kind": "point" },
+            { "id": "m1", "kind": "circle" },
+        ])
+    );
+    assert_eq!(f["initial"]["m1"], json!([0, 0, 5]));
+    let constraints = f["constraints"].as_array().unwrap();
+    assert_eq!(constraints.len(), 3);
+    assert!(constraints
+        .iter()
+        .any(|c| c["kind"] == "radius" && c["target"] == "$m1" && c["value"] == 5));
+    assert!(constraints
+        .iter()
+        .any(|c| c["kind"] == "coincident" && c["a"] == "$m1center" && c["b"] == "$pcxy"));
+    assert!(!constraints
+        .iter()
+        .any(|c| c["kind"] == "midpoint" || c["kind"] == "length" || c["kind"] == "equal_length"));
+}
+
+#[test]
+fn a_slot_fillet_deletes_the_short_sides_and_rewrites_its_midpoint() {
+    let mut doc = center_rect_doc(20.0, 10.0);
+    apply(
+        &mut doc,
+        json!({ "type": "fillet_corners", "featureId": "s", "radius": 5, "corners": all_corners() }),
+    );
+    let f = feature(&doc);
+    let entities = f["entities"].as_array().unwrap();
+    let lines: Vec<&str> = entities
+        .iter()
+        .filter(|e| e["kind"] == "line")
+        .map(|e| e["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(lines, vec!["la", "lc"]);
+    let arcs: Vec<&Value> = entities.iter().filter(|e| e["kind"] == "arc").collect();
+    assert_eq!(arcs.len(), 2);
+    for arc in arcs {
+        let p = &f["initial"][arc["id"].as_str().unwrap()];
+        assert_eq!(p[2], json!(5));
+        assert_eq!(p[4].as_f64().unwrap() - p[3].as_f64().unwrap(), 180.0);
+    }
+    let constraints = f["constraints"].as_array().unwrap();
+    let midpoint = constraints
+        .iter()
+        .find(|c| c["kind"] == "midpoint")
+        .unwrap();
+    assert!(midpoint["point_a"].as_str().unwrap().ends_with("center"));
+    assert!(midpoint["point_b"].as_str().unwrap().ends_with("center"));
+    assert!(!constraints.iter().any(|c| c["kind"] == "equal_length"));
+    assert!(constraints
+        .iter()
+        .any(|c| c["kind"] == "length" && c["value"] == 10));
+    assert!(!constraints
+        .iter()
+        .any(|c| c["kind"] == "length" && c["value"] == 20));
+}
+
+#[test]
+fn a_fillet_refuses_a_distance_dimension_on_a_deleted_side() {
+    let mut doc = center_rect_doc(10.0, 10.0);
+    if let Some(constraints) = feature(&doc)["constraints"].as_array() {
+        let _ = constraints;
+    }
+    let features = doc["features"][0].as_object_mut().unwrap();
+    features
+        .get_mut("constraints")
+        .unwrap()
+        .as_array_mut()
+        .unwrap()
+        .push(
+            json!({ "id": "k_dist", "kind": "line_distance", "a": "$la", "b": "$lb", "value": 10 }),
+        );
+    let before = doc.clone();
+    let report = apply(
+        &mut doc,
+        json!({ "type": "fillet_corners", "featureId": "s", "radius": 5, "corners": all_corners() }),
+    );
+    let reason = report["refused"].as_str().unwrap();
+    assert!(reason.contains("\"k_dist\""), "{reason}");
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn corners_rounded_one_after_the_other_extend_one_arc_into_the_circle() {
+    let mut one_by_one = plain_square();
+    let mut first_arc_id = None;
+    for corner in all_corners().as_array().unwrap() {
+        apply(
+            &mut one_by_one,
+            json!({
+                "type": "fillet_corners", "featureId": "s", "radius": 5,
+                "corners": [corner.clone()],
+            }),
+        );
+        if first_arc_id.is_none() {
+            first_arc_id = feature(&one_by_one)["entities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["kind"] == "arc")
+                .and_then(|row| row["id"].as_str())
+                .map(str::to_string);
+        }
+    }
+    let f = feature(&one_by_one);
+    let entities = f["entities"].as_array().unwrap();
+    assert_eq!(entities.len(), 1);
+    assert_eq!(entities[0]["kind"], "circle");
+    let circle_id = entities[0]["id"].as_str().unwrap();
+    assert_eq!(Some(circle_id), first_arc_id.as_deref());
+    assert_eq!(f["initial"][circle_id], json!([0, 0, 5]));
+    let constraints = f["constraints"].as_array().unwrap();
+    assert_eq!(constraints.len(), 1);
+    assert_eq!(constraints[0]["kind"], "radius");
+
+    let mut two_by_two = plain_square();
+    for pair in [
+        vec![
+            json!({ "a": "la", "aVertex": "end", "b": "lb", "bVertex": "start" }),
+            json!({ "a": "lc", "aVertex": "end", "b": "ld", "bVertex": "start" }),
+        ],
+        vec![
+            json!({ "a": "lb", "aVertex": "end", "b": "lc", "bVertex": "start" }),
+            json!({ "a": "ld", "aVertex": "end", "b": "la", "bVertex": "start" }),
+        ],
+    ] {
+        apply(
+            &mut two_by_two,
+            json!({ "type": "fillet_corners", "featureId": "s", "radius": 5, "corners": pair }),
+        );
+    }
+    let f = feature(&two_by_two);
+    let entities = f["entities"].as_array().unwrap();
+    assert_eq!(entities.len(), 1);
+    assert_eq!(entities[0]["kind"], "circle");
+    let circle_id = entities[0]["id"].as_str().unwrap();
+    assert_eq!(f["initial"][circle_id], json!([0, 0, 5]));
+}
+
+#[test]
+fn a_fillet_accepts_the_merge_tolerance_around_the_equal_radius_limit() {
+    for (radius, expected_circle) in [(4.999999, true), (4.99, false)] {
+        let mut doc = center_rect_doc(10.0, 10.0);
+        apply(
+            &mut doc,
+            json!({ "type": "fillet_corners", "featureId": "s", "radius": radius, "corners": all_corners() }),
+        );
+        let entities = feature(&doc)["entities"].as_array().unwrap();
+        let circles = entities
+            .iter()
+            .filter(|row| row["kind"] == "circle")
+            .count();
+        assert_eq!(circles == 1, expected_circle, "radius {radius}");
+        if !expected_circle {
+            assert_eq!(
+                entities.iter().filter(|row| row["kind"] == "line").count(),
+                4
+            );
+            assert_eq!(
+                entities.iter().filter(|row| row["kind"] == "arc").count(),
+                4
+            );
+        }
+    }
+    let mut doc = center_rect_doc(10.0, 10.0);
+    let before = doc.clone();
+    let report = apply(
+        &mut doc,
+        json!({ "type": "fillet_corners", "featureId": "s", "radius": 5.1, "corners": all_corners() }),
+    );
+    let reason = report["refused"].as_str().unwrap();
+    assert!(reason.contains("greatest radius is 5"), "{reason}");
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn one_corner_at_radius_ten_deletes_both_its_sides() {
+    let mut doc = plain_square();
+    apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 10,
+            "corners": [{ "a": "la", "aVertex": "end", "b": "lb", "bVertex": "start" }],
+        }),
+    );
+    let f = feature(&doc);
+    let entities = f["entities"].as_array().unwrap();
+    let lines: Vec<&str> = entities
+        .iter()
+        .filter(|row| row["kind"] == "line")
+        .map(|row| row["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(lines, vec!["lc", "ld"]);
+    let arc = entities.iter().find(|row| row["kind"] == "arc").unwrap();
+    let params = &f["initial"][arc["id"].as_str().unwrap()];
+    assert_eq!(params[2], json!(10));
+    assert_eq!(
+        params[4].as_f64().unwrap() - params[3].as_f64().unwrap(),
+        90.0
+    );
+}
+
+#[test]
+fn a_z_shape_keeps_both_arcs_with_a_tangent_between_them() {
+    let mut doc = sketch(
+        json!([
+            { "id": "a", "kind": "line" },
+            { "id": "b", "kind": "line" },
+            { "id": "c", "kind": "line" },
+        ]),
+        json!({ "a": [0, -5, 0, 0], "b": [0, 0, 4, 0], "c": [4, 0, 4, 5] }),
+        json!([
+            { "id": "k1", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            { "id": "k2", "kind": "coincident", "a": "$bend", "b": "$cstart" },
+        ]),
+    );
+    apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 2,
+            "corners": [
+                { "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" },
+                { "a": "b", "aVertex": "end", "b": "c", "bVertex": "start" },
+            ],
+        }),
+    );
+    let f = feature(&doc);
+    let arc_ids: Vec<&str> = f["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["kind"] == "arc")
+        .map(|row| row["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(arc_ids.len(), 2);
+    let arc_tangent = f["constraints"].as_array().unwrap().iter().any(|row| {
+        let target = |field: &str| {
+            row[field]
+                .as_str()
+                .map(|text| text.strip_prefix('$').unwrap_or(text))
+        };
+        row["kind"] == "tangent"
+            && target("a").is_some_and(|id| arc_ids.contains(&id))
+            && target("b").is_some_and(|id| arc_ids.contains(&id))
+    });
+    assert!(arc_tangent);
+}
+
+#[test]
+fn a_hexagon_at_its_inner_radius_becomes_one_circle() {
+    let mut doc = json!({ "features": [{ "id": "s", "kind": "sketch",
+        "entities": [], "initial": {}, "constraints": [] }] });
+    apply(
+        &mut doc,
+        json!({
+            "type": "add_ngon", "featureId": "s", "center": [0, 0], "corner": [6, 0],
+            "sides": 6, "centerRef": "@builtin_origin", "dimensions": true,
+            "entityIds": ["l0", "l1", "l2", "l3", "l4", "l5", "cc"],
+        }),
+    );
+    let inradius = 6.0 * (std::f64::consts::PI / 6.0).cos();
+    let corners: Vec<Value> = (0..6)
+        .map(|i| {
+            json!({
+                "a": format!("l{}", (i + 5) % 6), "aVertex": "end",
+                "b": format!("l{i}"), "bVertex": "start",
+            })
+        })
+        .collect();
+    apply(
+        &mut doc,
+        json!({ "type": "fillet_corners", "featureId": "s", "radius": inradius, "corners": corners }),
+    );
+    let f = feature(&doc);
+    let entities = f["entities"].as_array().unwrap();
+    assert!(!entities
+        .iter()
+        .any(|row| row["kind"] == "line" || row["kind"] == "arc"));
+    let circles: Vec<&Value> = entities
+        .iter()
+        .filter(|row| row["kind"] == "circle")
+        .collect();
+    assert_eq!(circles.len(), 2);
+    let fillet_circle = circles
+        .iter()
+        .find(|row| row.get("construction") != Some(&json!(true)))
+        .unwrap();
+    let params = &f["initial"][fillet_circle["id"].as_str().unwrap()];
+    assert!((params[2].as_f64().unwrap() - inradius).abs() < 1e-4);
+    assert!(!f["constraints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["kind"] == "ngon"));
+}
+
 #[test]
 fn a_missing_sketch_warns_and_writes_nothing() {
     let mut doc = json!({ "features": [] });

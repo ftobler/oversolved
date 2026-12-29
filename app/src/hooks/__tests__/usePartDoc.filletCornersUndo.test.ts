@@ -85,4 +85,53 @@ describe('usePartDoc fillet_corners history', () => {
     expect(arcs(redone)).toBe(4)
     expect(arcs(undone)).toBe(0)
   })
+
+  it('undoes a full-side square fillet back to the four lines in one step', () => {
+    const pre: PartDoc = {
+      features: [{
+        id: 'sk', kind: 'sketch', plane: '@builtin_plane_front',
+        entities: [
+          { id: 'la', kind: 'line' }, { id: 'lb', kind: 'line' },
+          { id: 'lc', kind: 'line' }, { id: 'ld', kind: 'line' },
+        ],
+        initial: {
+          la: [-5, -5, 5, -5], lb: [5, -5, 5, 5],
+          lc: [5, 5, -5, 5], ld: [-5, 5, -5, -5],
+        },
+        constraints: [
+          { id: 'k0', kind: 'coincident', a: '$laend', b: '$lbstart' },
+          { id: 'k1', kind: 'coincident', a: '$lbend', b: '$lcstart' },
+          { id: 'k2', kind: 'coincident', a: '$lcend', b: '$ldstart' },
+          { id: 'k3', kind: 'coincident', a: '$ldend', b: '$lastart' },
+        ],
+      }],
+    }
+    const mutation: TranscriptStep = {
+      kind: 'mutation',
+      mutation: {
+        type: 'fillet_corners', featureId: 'sk', radius: 5,
+        corners: [
+          { a: 'la', aVertex: 'end', b: 'lb', bVertex: 'start' },
+          { a: 'lb', aVertex: 'end', b: 'lc', bVertex: 'start' },
+          { a: 'lc', aVertex: 'end', b: 'ld', bVertex: 'start' },
+          { a: 'ld', aVertex: 'end', b: 'la', bVertex: 'start' },
+        ],
+      },
+    }
+    const snapshots: (PartDoc | null)[] = []
+    const result = runPartTranscript(pre, [
+      mutation,
+      { kind: 'undo' },
+      { kind: 'redo' },
+    ], { onStep: doc => { snapshots.push(doc) } })
+    const [forward, undone, redone] = snapshots
+    expect(forward?.features?.[0].kind).toBe('sketch')
+    const entities = forward?.features?.[0].kind === 'sketch'
+      ? forward.features[0].entities ?? []
+      : []
+    expect(entities.map(entity => entity.kind).sort()).toEqual(['circle'])
+    expect(undone).toEqual(pre)
+    expect(redone).toEqual(forward)
+    expect(result.undoLabels).toHaveLength(1)
+  })
 })

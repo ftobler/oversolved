@@ -123,4 +123,48 @@ describe('fillet_corners drive rule', () => {
       corners: [{ a: 'a', aVertex: 'end', b: 'a', bVertex: 'start' }],
     }, ctx(doc))?.code).toBe('invalid-mutation')
   })
+
+  it('accepts a radius that uses the square up exactly and refuses 5.1 naming 5', () => {
+    const doc = docWith([
+      line('b', [-5, -5, 5, -5]), line('r', [5, -5, 5, 5]),
+      line('t', [5, 5, -5, 5]), line('l', [-5, 5, -5, -5]),
+    ])
+    const corners = [
+      { a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' },
+      { a: 'r', aVertex: 'end', b: 't', bVertex: 'start' },
+      { a: 't', aVertex: 'end', b: 'l', bVertex: 'start' },
+      { a: 'l', aVertex: 'end', b: 'b', bVertex: 'start' },
+    ]
+    expect(mutationValueViolation('fillet_corners', {
+      type: 'fillet_corners', featureId: 'sk', radius: 5, corners,
+    }, ctx(doc))).toBeNull()
+    const refused = mutationValueViolation('fillet_corners', {
+      type: 'fillet_corners', featureId: 'sk', radius: 5.1, corners,
+    }, ctx(doc))
+    expect(refused?.code).toBe('invalid-mutation')
+    expect(refused?.message).toContain('greatest radius is 5')
+  })
+
+  it('refuses a distance on a deleted side by its constraint id', () => {
+    const doc = docWith([
+      line('b', [-5, -5, 5, -5]), line('r', [5, -5, 5, 5]),
+      line('t', [5, 5, -5, 5]), line('l', [-5, 5, -5, -5]),
+    ])
+    if (doc.features![0].kind === 'sketch') {
+      doc.features![0].constraints!.push(
+        { id: 'k_dist', kind: 'line_distance', a: '$b', b: '$t', value: 10 },
+      )
+    }
+    const refused = mutationValueViolation('fillet_corners', {
+      type: 'fillet_corners', featureId: 'sk', radius: 5,
+      corners: [
+        { a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' },
+        { a: 'r', aVertex: 'end', b: 't', bVertex: 'start' },
+        { a: 't', aVertex: 'end', b: 'l', bVertex: 'start' },
+        { a: 'l', aVertex: 'end', b: 'b', bVertex: 'start' },
+      ],
+    }, ctx(doc))
+    expect(refused?.code).toBe('invalid-mutation')
+    expect(refused?.message).toContain('"k_dist"')
+  })
 })

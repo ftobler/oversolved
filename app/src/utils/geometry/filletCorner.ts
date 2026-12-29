@@ -279,7 +279,10 @@ export function planFilletGeometry(
     const tanHalf = Math.tan(theta / 2)
     const sinHalf = Math.sin(theta / 2)
     const tangentDistance = radius / tanHalf
-    if (tangentDistance >= lineLength(a.params) || tangentDistance >= lineLength(b.params)) {
+    // Using a side up exactly is allowed within the topology merge tolerance;
+    // the side is deleted, not left with a zero-length run.
+    if (tangentDistance > lineLength(a.params) + TOL_TOPOLOGY_MERGE
+      || tangentDistance > lineLength(b.params) + TOL_TOPOLOGY_MERGE) {
       const shorter = lineLength(a.params) <= lineLength(b.params) ? a : b
       const maxRadius = lineLength(shorter.params) * tanHalf
       return {
@@ -387,7 +390,7 @@ export function planFilletGeometry(
     const side = byId.get(id)
     if (side === undefined) continue
     const length = lineLength(side.params)
-    if (radius * record.sumCotangent >= length) {
+    if (radius * record.sumCotangent > length + TOL_TOPOLOGY_MERGE) {
       const maxRadius = length / record.sumCotangent
       return {
         reason: `corner ${record.index}: radius ${round(radius)} is too large for line "${id}"; `

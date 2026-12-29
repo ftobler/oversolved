@@ -446,6 +446,43 @@ describe('created ids of the sketch copy sugar', () => {
       ok: true, createdIds: arcs.map(e => e.id), constraints: createdConstraints,
     })
   })
+
+  it('fillet_corners repeats the merged circle id once per corner', () => {
+    const { session } = makeSession(makeDoc(makeSketch('sk1', {
+      entities: [
+        { id: 'b', kind: 'line' }, { id: 'r', kind: 'line' },
+        { id: 't', kind: 'line' }, { id: 'l', kind: 'line' },
+      ],
+      initial: {
+        b: [-5, -5, 5, -5], r: [5, -5, 5, 5],
+        t: [5, 5, -5, 5], l: [-5, 5, -5, -5],
+      },
+      constraints: [
+        { id: 'k0', kind: 'coincident', a: '$bend', b: '$rstart' },
+        { id: 'k1', kind: 'coincident', a: '$rend', b: '$tstart' },
+        { id: 'k2', kind: 'coincident', a: '$tend', b: '$lstart' },
+        { id: 'k3', kind: 'coincident', a: '$lend', b: '$bstart' },
+      ],
+    })))
+    const beforeIds = new Set(sketchAt(session.getDoc()!).constraints!.map(c => c.id))
+    const result = session.execute({
+      type: 'fillet_corners', featureId: 'sk1', radius: 5,
+      corners: [
+        { a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' },
+        { a: 'r', aVertex: 'end', b: 't', bVertex: 'start' },
+        { a: 't', aVertex: 'end', b: 'l', bVertex: 'start' },
+        { a: 'l', aVertex: 'end', b: 'b', bVertex: 'start' },
+      ],
+    })
+    const sketch = sketchAt(session.getDoc()!)
+    const circles = sketch.entities!.filter(e => e.kind === 'circle')
+    expect(circles).toHaveLength(1)
+    expect(result).toEqual({
+      ok: true,
+      createdIds: [circles[0].id, circles[0].id, circles[0].id, circles[0].id],
+      constraints: sketch.constraints!.filter(c => !beforeIds.has(c.id)).length,
+    })
+  })
 })
 
 describe('the no-op guard', () => {

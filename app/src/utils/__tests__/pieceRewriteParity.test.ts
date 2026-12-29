@@ -9,7 +9,7 @@
 // a table of accepted and refused steps over one fixture through both.
 
 import { describe, expect, it } from 'vitest'
-import type { Mutation, PartConstraint, PartDoc, SketchFeature } from '@/types/cad'
+import type { FilletCorner, Mutation, PartConstraint, PartDoc, SketchFeature } from '@/types/cad'
 import { applyPortedMutationReport } from '@/session/partMutationBridge'
 import { CONSTRAINTS } from '@/registry/constraintRegistry'
 import { planExtendEntity, planFilletCorners, planSplitEntity, planTrimEntity } from '@/utils/yamlMutations'
@@ -191,4 +191,57 @@ describe('piece rewrite parity: the Rust reducer and the TypeScript planner', ()
       for (const params of ts.pieces) expect(written).toContainEqual(params)
     })
   }
+})
+
+describe('fillet full-side planner parity', () => {
+  const square = (): PartDoc => makeDoc(makeSketch('sk', {
+    entities: [
+      { id: 'b', kind: 'line' }, { id: 'r', kind: 'line' },
+      { id: 't', kind: 'line' }, { id: 'l', kind: 'line' },
+    ],
+    initial: {
+      b: [-5, -5, 5, -5], r: [5, -5, 5, 5],
+      t: [5, 5, -5, 5], l: [-5, 5, -5, -5],
+    },
+    constraints: [
+      { id: 'k0', kind: 'coincident', a: '$bend', b: '$rstart' },
+      { id: 'k1', kind: 'coincident', a: '$rend', b: '$tstart' },
+      { id: 'k2', kind: 'coincident', a: '$tend', b: '$lstart' },
+      { id: 'k3', kind: 'coincident', a: '$lend', b: '$bstart' },
+    ],
+  }))
+  const corners: FilletCorner[] = [
+    { a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' },
+    { a: 'r', aVertex: 'end', b: 't', bVertex: 'start' },
+    { a: 't', aVertex: 'end', b: 'l', bVertex: 'start' },
+    { a: 'l', aVertex: 'end', b: 'b', bVertex: 'start' },
+  ]
+
+  for (const radius of [4.99, 4.999999, 5, 5.1, 5.00002]) {
+    it(`accepts or refuses radius ${radius} identically`, () => {
+      const doc = square()
+      const step: Mutation = {
+        type: 'fillet_corners', featureId: 'sk', radius, corners,
+      }
+      const ts = tsAnswer(doc, step)
+      const before = structuredClone(doc)
+      const report = applyPortedMutationReport(doc, step) as { refused?: string }
+      expect(report.refused).toBe('reason' in ts ? ts.reason : undefined)
+      if ('reason' in ts) expect(doc).toEqual(before)
+    })
+  }
+
+  it('refuses a deleted-side distance in both planners with the same sentence', () => {
+    const doc = square()
+    featureOf(doc).constraints!.push({
+      id: 'k_dist', kind: 'line_distance', a: '$b', b: '$t', value: 10,
+    } as PartConstraint)
+    const step: Mutation = {
+      type: 'fillet_corners', featureId: 'sk', radius: 5, corners,
+    }
+    const ts = tsAnswer(doc, step)
+    const report = applyPortedMutationReport(doc, step) as { refused?: string }
+    expect(report.refused).toBe('reason' in ts ? ts.reason : undefined)
+    expect(report.refused).toContain('"k_dist"')
+  })
 })

@@ -462,7 +462,11 @@ pub(crate) fn plan_fillet_geometry(
         let sin_half = (theta / 2.0).sin();
         let tangent_distance = radius / tan_half;
         let (len_a, len_b) = (line_length(&a.params), line_length(&b.params));
-        if tangent_distance >= len_a || tangent_distance >= len_b {
+        // Using a side up exactly is allowed within the topology merge
+        // tolerance; the side is deleted, not left with a zero-length run.
+        if tangent_distance > len_a + TOL_TOPOLOGY_MERGE
+            || tangent_distance > len_b + TOL_TOPOLOGY_MERGE
+        {
             let shorter = if len_a <= len_b { a } else { b };
             let max_radius = line_length(&shorter.params) * tan_half;
             return Err(format!(
@@ -572,7 +576,7 @@ pub(crate) fn plan_fillet_geometry(
             continue;
         };
         let length = line_length(&side.params);
-        if radius * sum_cotangent >= length {
+        if radius * sum_cotangent > length + TOL_TOPOLOGY_MERGE {
             let max_radius = length / sum_cotangent;
             return Err(format!(
                 "corner {index}: radius {} is too large for line \"{id}\"; the two fillets on it would leave no segment, and the greatest radius is {}",

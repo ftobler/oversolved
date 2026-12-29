@@ -174,4 +174,29 @@ describe.skipIf(!ready)('fillet_corners extrudes to the analytic volume (real ke
     expect(measured?.ok).toBe(true)
     expect(measured!.measures.volume).toBeCloseTo(184.42035224833364, 6)
   }, 180_000)
+
+  it('a centred square 10 at radius 5 becomes a circle and extrudes to a cylinder', async () => {
+    const built = await run([
+      { mutation: { type: 'add_sketch', featureId: 'sk1', plane: '@builtin_plane_front' } },
+      {
+        mutation: {
+          type: 'add_center_rect', featureId: 'sk1',
+          center: [0, 0], corner: [5, 5],
+          centerRef: '@builtin_origin', dimensions: true,
+          entityIds: ['b', 'r', 't', 'l', 'c'],
+        },
+      },
+      filletStep(5),
+      extrude(6),
+    ])
+    expect(built.ok).toBe(true)
+    expect(nonSketchProblems(built.features)).toEqual([])
+    const circles = (sketchOf(built.doc!).entities ?? []).filter(entity => entity.kind === 'circle')
+    expect(circles).toHaveLength(1)
+    const measured = await measureHeadless(built.doc!)
+    expect(measured?.ok).toBe(true)
+    expect(nonSketchProblems(measured!.features)).toEqual([])
+    expect(measured!.measures.volume).toBeCloseTo(471.239, 3)
+    expect(measured!.measures.volume).toBeCloseTo(Math.PI * 25 * 6, 6)
+  }, 180_000)
 })

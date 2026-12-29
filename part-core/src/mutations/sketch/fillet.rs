@@ -25,13 +25,13 @@ use super::copy_math::js_hypot;
 use super::fillet_geometry::{
     corner_sides, plan_fillet_geometry, FilletCornerPick, FilletGeometry,
 };
-use super::geometry::ref_matches_entity;
-use super::geometry::CONSTRAINT_REF_FIELDS;
+use super::geometry::{is_vertex_point_key, ref_matches_entity, CONSTRAINT_REF_FIELDS};
 use super::ids::mint_entity_id;
 use super::inferred_points::entity_list;
 use super::pattern::number_array;
 use super::pieces::{
-    constraint_id, js_max, js_min, kind_is, Point, SketchView, TOL_TOPOLOGY_MERGE,
+    arc_sweep, constraint_id, entity_point_xy, js_max, js_min, kind_is, Point, SketchView,
+    TOL_TOPOLOGY_MERGE,
 };
 use super::{find_sketch, find_sketch_mut, materialize};
 use crate::mutations::round_stored;
@@ -41,18 +41,29 @@ const PARALLEL_TOL: f64 = 1e-6;
 const OVERALL_TOL_REL: f64 = 1e-4;
 const OVERALL_TOL_ABS: f64 = 1e-4;
 
+/// One operand of a planned constraint. A merged arc's id is minted only when
+/// the step writes, so the plan names it by its final-arc index until then.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum FilletTarget {
+    Entity(String),
+    Vertex(String, String),
+    FinalArc(usize),
+    FinalArcVertex(usize, &'static str),
+    Raw(String),
+}
+
 /// `PlannedFilletConstraint`: one row the step authors after the trims.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FilletConstraint {
     pub kind: &'static str,
-    pub targets: Vec<String>,
+    pub targets: Vec<FilletTarget>,
     pub value: Option<f64>,
     pub pos: Option<Point>,
     pub sign: Option<f64>,
 }
 
 impl FilletConstraint {
-    fn new(kind: &'static str, targets: Vec<String>) -> Self {
+    fn new(kind: &'static str, targets: Vec<FilletTarget>) -> Self {
         Self {
             kind,
             targets,
@@ -69,11 +80,59 @@ pub(crate) struct PlannedCorner {
     pub remove_constraint_ids: Vec<String>,
 }
 
+/// One arc or circle the step leaves: a new one, or an earlier arc extended or
+/// merged with the step's arcs. A merged chain that closes 360 degrees is a
+/// circle entity.
+pub(crate) struct FinalArcPlan {
+    pub existing_id: Option<String>,
+    pub is_circle: bool,
+    pub center: Point,
+    pub radius: f64,
+    pub a0: f64,
+    pub sweep: f64,
+    pub construction: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum NodeMember {
+    NewArc { corner: usize, side: u8 },
+    ExistingArc { id: String, key: &'static str },
+    Line { id: String, key: String },
+}
+
+struct ArcPiece {
+    center: Point,
+    radius: f64,
+    a0: f64,
+    sweep: f64,
+    construction: bool,
+    existing_order: Option<usize>,
+    existing_id: Option<String>,
+    corner: Option<usize>,
+    start_point: Point,
+    end_point: Point,
+    start_member: Option<NodeMember>,
+    end_member: Option<NodeMember>,
+    start_node: Option<usize>,
+    end_node: Option<usize>,
+    start_side: Option<u8>,
+    end_side: Option<u8>,
+}
+
+struct JoinNode {
+    point: Point,
+    members: Vec<NodeMember>,
+}
+
 /// `FilletSketchPlan`'s accepted arm.
 pub(crate) struct FilletPlan {
     pub corners: Vec<PlannedCorner>,
+    pub delete_entities: Vec<String>,
     pub remove_constraint_ids: Vec<String>,
+    pub rewritten_constraints: Vec<Value>,
     pub add_constraints: Vec<FilletConstraint>,
+    pub final_arcs: Vec<FinalArcPlan>,
+    pub corner_arcs: Vec<usize>,
 }
 
 /// Every ref string a constraint carries (`constraintRefs`), with the `refs`
@@ -905,6 +964,99 @@ fn stored_pos(c: &Map<String, Value>) -> Option<Point> {
     Some([slot(0), slot(1)])
 }
 
+fn point_distance(a: Point, b: Point) -> f64 {
+    js_hypot(a[0] - b[0], a[1] - b[1])
+}
+
+fn point_on_circle(center: Point, radius: f64, deg: f64) -> Point {
+    let rad = deg.to_radians();
+    [
+        center[0] + radius * rad.cos(),
+        center[1] + radius * rad.sin(),
+    ]
+}
+
+fn normalize_deg(deg: f64) -> f64 {
+    ((deg % 360.0) + 360.0) % 360.0
+}
+
+fn static_endpoint_key(key: &str) -> &'static str {
+    if key == "start" {
+        "start"
+    } else {
+        "end"
+    }
+}
+
+fn parse_entity_ref_str(text: &str, ids: &BTreeSet<String>) -> Option<(String, Option<String>)> {
+    let bare = text.strip_prefix('$')?;
+    if ids.contains(bare) {
+        return Some((bare.to_string(), None));
+    }
+    for id in ids {
+        if let Some(suffix) = bare.strip_prefix(id.as_str()) {
+            if is_vertex_point_key(suffix) {
+                return Some((id.clone(), Some(suffix.to_string())));
+            }
+        }
+    }
+    None
+}
+
+fn nearest_arc_endpoint_key(arc: &ArcPiece, point: Point) -> &'static str {
+    if point_distance(arc.start_point, point) <= point_distance(arc.end_point, point) {
+        "start"
+    } else {
+        "end"
+    }
+}
+
+fn constraint_names_any_deleted(c: &Map<String, Value>, deleted_sides: &BTreeSet<String>) -> bool {
+    constraint_refs(c).into_iter().any(|reference| {
+        deleted_sides
+            .iter()
+            .any(|id| ref_matches_entity(Some(reference), id))
+    })
+}
+
+fn equal_length_ids(c: &Map<String, Value>) -> Option<(String, String)> {
+    let a = c.get("a").and_then(Value::as_str)?.strip_prefix('$')?;
+    let b = c.get("b").and_then(Value::as_str)?.strip_prefix('$')?;
+    Some((a.to_string(), b.to_string()))
+}
+
+fn constraint_has_any_arc_ref(c: &Map<String, Value>, arc_ids: &BTreeSet<String>) -> bool {
+    constraint_refs(c)
+        .into_iter()
+        .filter_map(Value::as_str)
+        .any(|text| parse_entity_ref_str(text, arc_ids).is_some())
+}
+
+fn same_circle(a: &ArcPiece, b: &ArcPiece) -> bool {
+    point_distance(a.center, b.center) <= TOL_TOPOLOGY_MERGE
+        && (a.radius - b.radius).abs() <= TOL_TOPOLOGY_MERGE
+}
+
+fn uf_find(parent: &mut [usize], x: usize) -> usize {
+    let mut root = x;
+    while parent[root] != root {
+        root = parent[root];
+    }
+    let mut cur = x;
+    while parent[cur] != root {
+        let next = parent[cur];
+        parent[cur] = root;
+        cur = next;
+    }
+    root
+}
+
+fn refuse_deleted_side(kind: &str, id: &str, side: &str) -> String {
+    format!(
+        "the fillet deletes side \"{side}\", which constraint \"{id}\" ({kind}) names; remove or re-anchor it first"
+    )
+}
+
 /// `planFilletCorners`: the geometry plus the constraints to delete and author.
 pub(crate) fn plan_fillet_corners(
     view: &SketchView,
@@ -934,7 +1086,6 @@ pub(crate) fn plan_fillet_corners(
         .collect();
     let sides = corner_sides(view.entities, view.initial, &held_by_projection);
     let geometry = plan_fillet_geometry(&sides, corners, radius)?;
-    let fid = view.id_text();
 
     let mut planned = Vec::new();
     for (index, (corner, geo)) in corners.iter().zip(geometry).enumerate() {
@@ -1036,16 +1187,610 @@ pub(crate) fn plan_fillet_corners(
         }
     }
 
-    let mut remove_constraint_ids = Vec::new();
-    let mut add_constraints = Vec::new();
-    let mut used_pairs = BTreeSet::new();
+    // A side whose two trims use it up is deleted; the tangent points at both
+    // ends are the same point within the topology merge tolerance.
+    let mut deleted_sides = BTreeSet::new();
+    for id in &trimmed_sides {
+        if let Some(line) = line_by_id(id) {
+            if line.length - trim_total(id, &planned) <= TOL_TOPOLOGY_MERGE {
+                deleted_sides.insert(id.clone());
+            }
+        }
+    }
+    let line_ids: BTreeSet<String> = view
+        .entities
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|row| kind_is(row, "line"))
+        .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    let surviving_line_ids: BTreeSet<String> = line_ids
+        .iter()
+        .filter(|id| !deleted_sides.contains(*id))
+        .cloned()
+        .collect();
+    let surviving_lines: Vec<LineInfo> = lines
+        .iter()
+        .filter(|line| !deleted_sides.contains(&line.id))
+        .cloned()
+        .collect();
+    let arc_ids: BTreeSet<String> = view
+        .entities
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|row| kind_is(row, "arc"))
+        .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    let entity_ids: BTreeSet<String> = view
+        .entities
+        .iter()
+        .filter_map(Value::as_object)
+        .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect();
 
-    // A driving `length` measured the side before the trim: replace it with
-    // what the user meant. A driven row only measures, so it stays in place
-    // and follows the shortened side from the solved geometry.
+    // ─── Layout: merge or extend arcs across used-up sides ───
+    let mut existing_arcs: BTreeMap<String, ArcPiece> = BTreeMap::new();
+    for (order, row) in view
+        .entities
+        .iter()
+        .filter_map(Value::as_object)
+        .enumerate()
+    {
+        if !kind_is(row, "arc") {
+            continue;
+        }
+        let Some(id) = row.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let params = view.params(id);
+        if params.len() < 5 || !params[..5].iter().all(|v| v.is_finite()) || params[2] <= 0.0 {
+            continue;
+        }
+        let sweep = arc_sweep(params[3], params[4]);
+        if !sweep.is_finite() || sweep <= 0.0 {
+            continue;
+        }
+        let center = [params[0], params[1]];
+        let radius = params[2];
+        existing_arcs.insert(
+            id.to_string(),
+            ArcPiece {
+                center,
+                radius,
+                a0: normalize_deg(params[3]),
+                sweep,
+                construction: row.get("construction") == Some(&Value::Bool(true)),
+                existing_order: Some(order),
+                existing_id: Some(id.to_string()),
+                corner: None,
+                start_point: point_on_circle(center, radius, params[3]),
+                end_point: point_on_circle(center, radius, params[4]),
+                start_member: Some(NodeMember::ExistingArc {
+                    id: id.to_string(),
+                    key: "start",
+                }),
+                end_member: Some(NodeMember::ExistingArc {
+                    id: id.to_string(),
+                    key: "end",
+                }),
+                start_node: None,
+                end_node: None,
+                start_side: None,
+                end_side: None,
+            },
+        );
+    }
+
+    let mut attachments: Vec<(Point, NodeMember)> = Vec::new();
+    let mut used_existing: BTreeSet<String> = BTreeSet::new();
+    let covered: BTreeSet<(String, String)> = corners
+        .iter()
+        .flat_map(|corner| {
+            [
+                (corner.a.clone(), corner.a_vertex.clone()),
+                (corner.b.clone(), corner.b_vertex.clone()),
+            ]
+        })
+        .collect();
+    for side in &deleted_sides {
+        let params = view.params(side);
+        if params.len() < 4 {
+            continue;
+        }
+        let endpoints = [
+            ("start", [params[0], params[1]]),
+            ("end", [params[2], params[3]]),
+        ];
+        for (key, endpoint_point) in endpoints {
+            let quiet = covered.contains(&(side.clone(), key.to_string()));
+            let sref = format!("${side}{key}");
+            for c in view.constraint_rows() {
+                let Some(kind) = c.get("kind").and_then(Value::as_str) else {
+                    continue;
+                };
+                let refs: Vec<&str> = constraint_refs(c)
+                    .into_iter()
+                    .filter_map(Value::as_str)
+                    .collect();
+                if kind == "coincident" {
+                    if !refs.contains(&sref.as_str()) {
+                        continue;
+                    }
+                    for other in refs {
+                        if other == sref.as_str() {
+                            continue;
+                        }
+                        let Some((eid, ekey)) = parse_entity_ref_str(other, &entity_ids) else {
+                            continue;
+                        };
+                        if let Some(arc) = existing_arcs.get(&eid) {
+                            let key_static = match ekey.as_deref() {
+                                Some(k) => static_endpoint_key(k),
+                                None => nearest_arc_endpoint_key(arc, endpoint_point),
+                            };
+                            attachments.push((
+                                endpoint_point,
+                                NodeMember::ExistingArc {
+                                    id: eid.clone(),
+                                    key: key_static,
+                                },
+                            ));
+                            used_existing.insert(eid);
+                        } else if !quiet && surviving_line_ids.contains(&eid) && eid != *side {
+                            if let Some(key_text) = ekey {
+                                attachments.push((
+                                    endpoint_point,
+                                    NodeMember::Line {
+                                        id: eid,
+                                        key: key_text,
+                                    },
+                                ));
+                            }
+                        }
+                    }
+                } else if kind == "tangent" {
+                    let whole_side = format!("${side}");
+                    if !refs.iter().any(|r| *r == whole_side) {
+                        continue;
+                    }
+                    for other in refs {
+                        if other == whole_side {
+                            continue;
+                        }
+                        let Some((eid, ekey)) = parse_entity_ref_str(other, &entity_ids) else {
+                            continue;
+                        };
+                        if let Some(arc) = existing_arcs.get(&eid) {
+                            let key_static = match ekey.as_deref() {
+                                Some(k) => static_endpoint_key(k),
+                                None => nearest_arc_endpoint_key(arc, endpoint_point),
+                            };
+                            let arc_point = if key_static == "start" {
+                                arc.start_point
+                            } else {
+                                arc.end_point
+                            };
+                            if point_distance(arc_point, endpoint_point) <= TOL_TOPOLOGY_MERGE {
+                                attachments.push((
+                                    endpoint_point,
+                                    NodeMember::ExistingArc {
+                                        id: eid.clone(),
+                                        key: key_static,
+                                    },
+                                ));
+                                used_existing.insert(eid);
+                            }
+                        }
+                    }
+                }
+            }
+            if !quiet {
+                for id in &surviving_line_ids {
+                    if id == side {
+                        continue;
+                    }
+                    let p = view.params(id);
+                    if p.len() < 4 {
+                        continue;
+                    }
+                    if point_distance([p[0], p[1]], endpoint_point) <= TOL_TOPOLOGY_MERGE {
+                        attachments.push((
+                            endpoint_point,
+                            NodeMember::Line {
+                                id: id.clone(),
+                                key: "start".to_string(),
+                            },
+                        ));
+                    }
+                    if point_distance([p[2], p[3]], endpoint_point) <= TOL_TOPOLOGY_MERGE {
+                        attachments.push((
+                            endpoint_point,
+                            NodeMember::Line {
+                                id: id.clone(),
+                                key: "end".to_string(),
+                            },
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    let mut pieces: Vec<ArcPiece> = Vec::new();
+    let mut member_piece: BTreeMap<NodeMember, (usize, bool)> = BTreeMap::new();
+    for (index, corner) in corners.iter().enumerate() {
+        let geom = &planned[index].geometry;
+        let a0 = normalize_deg(geom.arc[3]);
+        let sweep = geom.arc[4] - geom.arc[3];
+        let start_side: u8 = if geom.arc_start == "start" { 0 } else { 1 };
+        let end_side = 1 - start_side;
+        let start_point = if start_side == 0 { geom.ta } else { geom.tb };
+        let end_point = if end_side == 0 { geom.ta } else { geom.tb };
+        let start_member = NodeMember::NewArc {
+            corner: index,
+            side: start_side,
+        };
+        let end_member = NodeMember::NewArc {
+            corner: index,
+            side: end_side,
+        };
+        let piece_index = pieces.len();
+        member_piece.insert(start_member.clone(), (piece_index, true));
+        member_piece.insert(end_member.clone(), (piece_index, false));
+        pieces.push(ArcPiece {
+            center: geom.center,
+            radius: geom.radius,
+            a0,
+            sweep,
+            construction: geom.construction,
+            existing_order: None,
+            existing_id: None,
+            corner: Some(index),
+            start_point,
+            end_point,
+            start_member: Some(start_member),
+            end_member: Some(end_member),
+            start_node: None,
+            end_node: None,
+            start_side: Some(start_side),
+            end_side: Some(end_side),
+        });
+        if deleted_sides.contains(&corner.a) {
+            attachments.push((
+                geom.ta,
+                NodeMember::NewArc {
+                    corner: index,
+                    side: 0,
+                },
+            ));
+        }
+        if deleted_sides.contains(&corner.b) {
+            attachments.push((
+                geom.tb,
+                NodeMember::NewArc {
+                    corner: index,
+                    side: 1,
+                },
+            ));
+        }
+    }
+    let mut used_order: Vec<String> = used_existing.into_iter().collect();
+    used_order.sort_by_key(|id| {
+        existing_arcs
+            .get(id)
+            .and_then(|arc| arc.existing_order)
+            .unwrap_or(usize::MAX)
+    });
+    for id in used_order {
+        if let Some(piece) = existing_arcs.get(&id) {
+            let piece = ArcPiece {
+                center: piece.center,
+                radius: piece.radius,
+                a0: piece.a0,
+                sweep: piece.sweep,
+                construction: piece.construction,
+                existing_order: piece.existing_order,
+                existing_id: piece.existing_id.clone(),
+                corner: None,
+                start_point: piece.start_point,
+                end_point: piece.end_point,
+                start_member: piece.start_member.clone(),
+                end_member: piece.end_member.clone(),
+                start_node: None,
+                end_node: None,
+                start_side: None,
+                end_side: None,
+            };
+            let piece_index = pieces.len();
+            member_piece.insert(
+                NodeMember::ExistingArc {
+                    id: id.clone(),
+                    key: "start",
+                },
+                (piece_index, true),
+            );
+            member_piece.insert(
+                NodeMember::ExistingArc {
+                    id: id.clone(),
+                    key: "end",
+                },
+                (piece_index, false),
+            );
+            pieces.push(piece);
+        }
+    }
+
+    let mut nodes: Vec<JoinNode> = Vec::new();
+    let mut member_node: BTreeMap<NodeMember, usize> = BTreeMap::new();
+    for (point, member) in attachments {
+        if member_node.contains_key(&member) {
+            continue;
+        }
+        let found = nodes
+            .iter()
+            .position(|node| point_distance(node.point, point) <= TOL_TOPOLOGY_MERGE);
+        let node_index = match found {
+            Some(index) => index,
+            None => {
+                nodes.push(JoinNode {
+                    point,
+                    members: Vec::new(),
+                });
+                nodes.len() - 1
+            }
+        };
+        if !nodes[node_index].members.contains(&member) {
+            nodes[node_index].members.push(member.clone());
+        }
+        member_node.insert(member, node_index);
+    }
+    for piece in &mut pieces {
+        piece.start_node = piece
+            .start_member
+            .as_ref()
+            .and_then(|member| member_node.get(member).copied());
+        piece.end_node = piece
+            .end_member
+            .as_ref()
+            .and_then(|member| member_node.get(member).copied());
+    }
+
+    let mut parent: Vec<usize> = (0..pieces.len()).collect();
+    for node in &nodes {
+        let mut arcs: Vec<usize> = Vec::new();
+        for member in &node.members {
+            if let Some((piece_index, _)) = member_piece.get(member) {
+                if !arcs.contains(piece_index) {
+                    arcs.push(*piece_index);
+                }
+            }
+        }
+        for i in 0..arcs.len() {
+            for j in (i + 1)..arcs.len() {
+                let (a, b) = (arcs[i], arcs[j]);
+                if a != b
+                    && same_circle(&pieces[a], &pieces[b])
+                    && pieces[a].construction == pieces[b].construction
+                {
+                    let ra = uf_find(&mut parent, a);
+                    let rb = uf_find(&mut parent, b);
+                    if ra != rb {
+                        parent[rb] = ra;
+                    }
+                }
+            }
+        }
+    }
+    let mut components: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for index in 0..pieces.len() {
+        let root = uf_find(&mut parent, index);
+        components.entry(root).or_default().push(index);
+    }
+    let mut comp_list: Vec<Vec<usize>> = components.into_values().collect();
+    comp_list.sort_by_key(|comp| comp.iter().min().copied().unwrap_or(usize::MAX));
+
+    let mut final_arcs: Vec<FinalArcPlan> = Vec::new();
+    let mut corner_final_arc: Vec<usize> = vec![usize::MAX; corners.len()];
+    let mut corner_endpoint_final: BTreeMap<(usize, u8), Option<&'static str>> = BTreeMap::new();
+    let mut old_arc_survivor: BTreeMap<String, String> = BTreeMap::new();
+    let mut old_endpoint_final: BTreeMap<(String, &'static str), Option<&'static str>> =
+        BTreeMap::new();
+    let mut existing_final_index: BTreeMap<String, usize> = BTreeMap::new();
+    let mut consumed_existing: Vec<String> = Vec::new();
+
+    for comp in comp_list {
+        let final_index = final_arcs.len();
+        let survivor_piece = comp
+            .iter()
+            .copied()
+            .filter(|&piece_index| pieces[piece_index].existing_id.is_some())
+            .min_by_key(|&piece_index| pieces[piece_index].existing_order.unwrap_or(usize::MAX));
+        let survivor_id =
+            survivor_piece.and_then(|piece_index| pieces[piece_index].existing_id.clone());
+        let (chosen_center, chosen_radius) = match survivor_piece {
+            Some(piece_index) => (pieces[piece_index].center, pieces[piece_index].radius),
+            None => {
+                let count = comp.len() as f64;
+                let cx = comp
+                    .iter()
+                    .map(|&piece_index| pieces[piece_index].center[0])
+                    .sum::<f64>()
+                    / count;
+                let cy = comp
+                    .iter()
+                    .map(|&piece_index| pieces[piece_index].center[1])
+                    .sum::<f64>()
+                    / count;
+                let radius = comp
+                    .iter()
+                    .map(|&piece_index| pieces[piece_index].radius)
+                    .sum::<f64>()
+                    / count;
+                ([cx, cy], radius)
+            }
+        };
+        let construction = pieces[comp[0]].construction;
+        let total_sweep: f64 = comp
+            .iter()
+            .map(|&piece_index| pieces[piece_index].sweep)
+            .sum();
+        let is_circle = (total_sweep - 360.0).abs() <= 1e-3;
+        if is_circle {
+            final_arcs.push(FinalArcPlan {
+                existing_id: survivor_id.clone(),
+                is_circle: true,
+                center: chosen_center,
+                radius: chosen_radius,
+                a0: 0.0,
+                sweep: 360.0,
+                construction,
+            });
+            for &piece_index in &comp {
+                if let Some(old_id) = &pieces[piece_index].existing_id {
+                    let sid = survivor_id.clone().expect("an existing arc has a survivor");
+                    old_arc_survivor.insert(old_id.clone(), sid.clone());
+                    if old_id != &sid {
+                        consumed_existing.push(old_id.clone());
+                    }
+                    old_endpoint_final.insert((old_id.clone(), "start"), None);
+                    old_endpoint_final.insert((old_id.clone(), "end"), None);
+                    existing_final_index.insert(old_id.clone(), final_index);
+                }
+                if let Some(corner) = pieces[piece_index].corner {
+                    corner_final_arc[corner] = final_index;
+                    corner_endpoint_final
+                        .insert((corner, pieces[piece_index].start_side.unwrap_or(0)), None);
+                    corner_endpoint_final
+                        .insert((corner, pieces[piece_index].end_side.unwrap_or(1)), None);
+                }
+            }
+            continue;
+        }
+        let mut succ: BTreeMap<usize, usize> = BTreeMap::new();
+        for &piece_index in &comp {
+            if let Some(node_id) = pieces[piece_index].end_node {
+                let candidates: Vec<usize> = comp
+                    .iter()
+                    .copied()
+                    .filter(|&other| {
+                        other != piece_index && pieces[other].start_node == Some(node_id)
+                    })
+                    .collect();
+                if candidates.len() == 1 {
+                    succ.insert(piece_index, candidates[0]);
+                }
+            }
+        }
+        let head = comp
+            .iter()
+            .copied()
+            .find(|piece_index| !succ.values().any(|next| next == piece_index))
+            .unwrap_or(comp[0]);
+        let mut order: Vec<usize> = Vec::new();
+        let mut seen: BTreeSet<usize> = BTreeSet::new();
+        let mut cur = head;
+        loop {
+            if !seen.insert(cur) {
+                break;
+            }
+            order.push(cur);
+            match succ.get(&cur) {
+                Some(&next) if comp.contains(&next) => cur = next,
+                _ => break,
+            }
+        }
+        if order.len() < comp.len() {
+            for &piece_index in &comp {
+                if !seen.contains(&piece_index) {
+                    order.push(piece_index);
+                }
+            }
+        }
+        let first = *order.first().expect("a component has a piece");
+        let ordered_sweep: f64 = order
+            .iter()
+            .map(|&piece_index| pieces[piece_index].sweep)
+            .sum();
+        let a0 = if let Some(survivor) = survivor_piece {
+            let mut before = 0.0;
+            for &piece_index in &order {
+                if piece_index == survivor {
+                    break;
+                }
+                before += pieces[piece_index].sweep;
+            }
+            normalize_deg(pieces[survivor].a0 - before)
+        } else {
+            let head_piece = &pieces[first];
+            normalize_deg(
+                (head_piece.start_point[1] - chosen_center[1])
+                    .atan2(head_piece.start_point[0] - chosen_center[0])
+                    .to_degrees(),
+            )
+        };
+        final_arcs.push(FinalArcPlan {
+            existing_id: survivor_id.clone(),
+            is_circle: false,
+            center: chosen_center,
+            radius: chosen_radius,
+            a0,
+            sweep: ordered_sweep,
+            construction,
+        });
+        for (position, &piece_index) in order.iter().enumerate() {
+            let is_head = position == 0;
+            let is_tail = position == order.len() - 1;
+            let start_final = if is_head { Some("start") } else { None };
+            let end_final = if is_tail { Some("end") } else { None };
+            if let Some(old_id) = &pieces[piece_index].existing_id {
+                let sid = survivor_id.clone().expect("an existing arc has a survivor");
+                old_arc_survivor.insert(old_id.clone(), sid.clone());
+                if old_id != &sid {
+                    consumed_existing.push(old_id.clone());
+                }
+                old_endpoint_final.insert((old_id.clone(), "start"), start_final);
+                old_endpoint_final.insert((old_id.clone(), "end"), end_final);
+                existing_final_index.insert(old_id.clone(), final_index);
+            }
+            if let Some(corner) = pieces[piece_index].corner {
+                corner_final_arc[corner] = final_index;
+                corner_endpoint_final.insert(
+                    (corner, pieces[piece_index].start_side.unwrap_or(0)),
+                    start_final,
+                );
+                corner_endpoint_final.insert(
+                    (corner, pieces[piece_index].end_side.unwrap_or(1)),
+                    end_final,
+                );
+            }
+        }
+    }
+
+    // ─── Constraints ───
+    let mut remove_constraint_ids: Vec<String> = Vec::new();
+    let mut removed_set: BTreeSet<String> = BTreeSet::new();
+    let push_remove = |id: String, ids: &mut Vec<String>, set: &mut BTreeSet<String>| {
+        if set.insert(id.clone()) {
+            ids.push(id);
+        }
+    };
+    for corner in &planned {
+        for id in &corner.remove_constraint_ids {
+            push_remove(id.clone(), &mut remove_constraint_ids, &mut removed_set);
+        }
+    }
+    let mut rewritten_constraints: Vec<Value> = Vec::new();
+    let mut support_constraints: Vec<FilletConstraint> = Vec::new();
+    let mut used_pairs = BTreeSet::new();
+    let no_neighbours = BTreeSet::new();
+
+    // A driving `length` measured the side before the trim. A surviving side
+    // gets the overall size between two surviving perpendicular sides or its
+    // remaining straight run; a deleted side's size is radius-fixed (slot
+    // height) or carried by two surviving sides, else goes with the side.
     let mut sorted_sides = trimmed_sides.clone();
     sorted_sides.sort();
-    let no_neighbours = BTreeSet::new();
+    let mut handled_length_ids: BTreeSet<String> = BTreeSet::new();
     for id in &sorted_sides {
         for dimension in view.constraint_rows() {
             if !kind_is(dimension, "length")
@@ -1057,6 +1802,11 @@ pub(crate) fn plan_fillet_corners(
             if !touches_entity(dimension, id) {
                 continue;
             }
+            let cid = constraint_id(dimension);
+            if handled_length_ids.contains(&cid) {
+                continue;
+            }
+            handled_length_ids.insert(cid.clone());
             let value = match dimension.get("value") {
                 Some(Value::Number(number)) => number.as_f64().unwrap_or(f64::NAN),
                 Some(Value::String(text)) => {
@@ -1084,75 +1834,91 @@ pub(crate) fn plan_fillet_corners(
             let pair = overall_pair(
                 side,
                 value,
-                &lines,
+                &surviving_lines,
                 neighbours.get(id).unwrap_or(&no_neighbours),
                 &used_pairs,
             );
+            if deleted_sides.contains(id) {
+                if let Some((line, point, sign)) = pair {
+                    let radius_fixed = (value.abs() - 2.0 * radius).abs() <= TOL_TOPOLOGY_MERGE;
+                    if !radius_fixed {
+                        used_pairs.insert(pair_key(&line.id, &point.id));
+                        support_constraints.push(FilletConstraint {
+                            value: Some(round_stored(value.abs())),
+                            sign: Some(sign),
+                            pos,
+                            ..FilletConstraint::new(
+                                "line_distance",
+                                vec![
+                                    FilletTarget::Entity(line.id.clone()),
+                                    FilletTarget::Vertex(point.id.clone(), "start".into()),
+                                ],
+                            )
+                        });
+                    }
+                }
+                push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                continue;
+            }
             if let Some((line, point, sign)) = pair {
                 used_pairs.insert(pair_key(&line.id, &point.id));
-                add_constraints.push(FilletConstraint {
+                support_constraints.push(FilletConstraint {
                     value: Some(round_stored(value.abs())),
                     sign: Some(sign),
                     pos,
                     ..FilletConstraint::new(
                         "line_distance",
                         vec![
-                            format!("entity:{fid}:{}", line.id),
-                            format!("vertex:{fid}:{}:start", point.id),
+                            FilletTarget::Entity(line.id.clone()),
+                            FilletTarget::Vertex(point.id.clone(), "start".into()),
                         ],
                     )
                 });
             } else {
                 let straight = round_stored(value - trim_total(id, &planned));
-                // The geometry plan already refuses a radius that consumes the
-                // line; the guard keeps a rounding edge from a zero length.
                 let value = if straight > 0.0 {
                     straight
                 } else {
                     round_stored(side.length)
                 };
-                add_constraints.push(FilletConstraint {
+                support_constraints.push(FilletConstraint {
                     value: Some(value),
                     pos,
-                    ..FilletConstraint::new("length", vec![format!("entity:{fid}:{id}")])
+                    ..FilletConstraint::new("length", vec![FilletTarget::Entity(id.clone())])
                 });
             }
-            remove_constraint_ids.push(constraint_id(dimension));
+            push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
         }
     }
 
-    // An `equal_length` between differently trimmed sides keeps its direction
-    // as a `parallel` when the pair was parallel and no remaining tie already
-    // fixes their directions, and is dropped either way.
     let trim_total_by_id: BTreeMap<&str, f64> = trimmed_sides
         .iter()
         .map(|id| (id.as_str(), trim_total(id, &planned)))
         .collect();
-    let equal_length_lines = |c: &Map<String, Value>| -> Option<(String, String)> {
-        let a = c.get("a").and_then(Value::as_str)?.strip_prefix('$')?;
-        let b = c.get("b").and_then(Value::as_str)?.strip_prefix('$')?;
-        Some((a.to_string(), b.to_string()))
-    };
-    let line_ids: BTreeSet<String> = view
-        .entities
-        .iter()
-        .filter_map(Value::as_object)
-        .filter(|row| kind_is(row, "line"))
-        .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string))
-        .collect();
-    let arc_ids: BTreeSet<String> = view
-        .entities
-        .iter()
-        .filter_map(Value::as_object)
-        .filter(|row| kind_is(row, "arc"))
-        .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string))
-        .collect();
+    // Two surviving sides tangent to the same final arc of this step have
+    // equal lengths already: the equal_length row would only restate it.
+    let mut line_arc_tangents: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+    for (index, corner) in corners.iter().enumerate() {
+        let final_index = corner_final_arc[index];
+        for side_id in [&corner.a, &corner.b] {
+            if !deleted_sides.contains(side_id) {
+                line_arc_tangents
+                    .entry(side_id.clone())
+                    .or_default()
+                    .insert(final_index);
+            }
+        }
+    }
     let mut broken_equal_ids = BTreeSet::new();
+    let mut redundant_equal_ids = BTreeSet::new();
     for c in view.constraint_rows() {
         if !kind_is(c, "equal_length") || c.get("driven") == Some(&Value::Bool(true)) {
             continue;
         }
-        let Some((left_id, right_id)) = equal_length_lines(c) else {
+        if constraint_names_any_deleted(c, &deleted_sides) {
+            continue;
+        }
+        let Some((left_id, right_id)) = equal_length_ids(c) else {
             continue;
         };
         let left = trim_total_by_id.get(left_id.as_str()).copied();
@@ -1160,29 +1926,69 @@ pub(crate) fn plan_fillet_corners(
         if left.is_none() && right.is_none() {
             continue;
         }
-        if (left.unwrap_or(0.0) - right.unwrap_or(0.0)).abs() <= 1e-6 {
+        if (left.unwrap_or(0.0) - right.unwrap_or(0.0)).abs() > 1e-6 {
+            broken_equal_ids.insert(constraint_id(c));
             continue;
         }
-        broken_equal_ids.insert(constraint_id(c));
+        let parallel_sides = line_by_id(&left_id)
+            .zip(line_by_id(&right_id))
+            .is_some_and(|(left, right)| cross(left.dir, right.dir).abs() <= PARALLEL_TOL);
+        let shared_tangent = parallel_sides
+            && line_arc_tangents
+                .get(&left_id)
+                .zip(line_arc_tangents.get(&right_id))
+                .is_some_and(|(left_arcs, right_arcs)| {
+                    left_arcs.iter().any(|arc| right_arcs.contains(arc))
+                });
+        if shared_tangent {
+            redundant_equal_ids.insert(constraint_id(c));
+        }
     }
-    let mut graph = direction_graph(view, &line_ids, &broken_equal_ids);
+    let mut removed_graph_ids = broken_equal_ids.clone();
+    removed_graph_ids.extend(redundant_equal_ids.iter().cloned());
+    for c in view.constraint_rows() {
+        if constraint_names_any_deleted(c, &deleted_sides) {
+            removed_graph_ids.insert(constraint_id(c));
+        }
+    }
+    // A surviving line only loses a direction tie when a removed row names it;
+    // unrelated axis-aligned geometry keeps whatever freedom it already had.
+    let mut lost_direction_lines: BTreeSet<String> = BTreeSet::new();
+    for c in view.constraint_rows() {
+        if !removed_graph_ids.contains(&constraint_id(c)) {
+            continue;
+        }
+        for id in &surviving_line_ids {
+            if touches_entity(c, id) {
+                lost_direction_lines.insert(id.clone());
+            }
+        }
+    }
+    for id in &redundant_equal_ids {
+        push_remove(id.clone(), &mut remove_constraint_ids, &mut removed_set);
+    }
+    let mut graph = direction_graph(view, &surviving_line_ids, &removed_graph_ids);
     for c in view.constraint_rows() {
         if !kind_is(c, "equal_length") || !broken_equal_ids.contains(&constraint_id(c)) {
             continue;
         }
-        let Some((left_id, right_id)) = equal_length_lines(c) else {
+        let Some((left_id, right_id)) = equal_length_ids(c) else {
             continue;
         };
-        remove_constraint_ids.push(constraint_id(c));
+        push_remove(
+            constraint_id(c),
+            &mut remove_constraint_ids,
+            &mut removed_set,
+        );
         let (Some(la), Some(lb)) = (line_by_id(&left_id), line_by_id(&right_id)) else {
             continue;
         };
         if cross(la.dir, lb.dir).abs() <= PARALLEL_TOL && !graph.related(&left_id, &right_id) {
-            add_constraints.push(FilletConstraint::new(
+            support_constraints.push(FilletConstraint::new(
                 "parallel",
                 vec![
-                    format!("entity:{fid}:{left_id}"),
-                    format!("entity:{fid}:{right_id}"),
+                    FilletTarget::Entity(left_id.clone()),
+                    FilletTarget::Entity(right_id.clone()),
                 ],
             ));
             graph.connect(&left_id, &right_id, true, true);
@@ -1196,17 +2002,26 @@ pub(crate) fn plan_fillet_corners(
     for corner in &planned {
         topology_removed.extend(corner.remove_constraint_ids.iter().cloned());
     }
-    let adjacency = line_corner_adjacency(view, &line_ids, &arc_ids, &topology_removed, &planned);
+    let adjacency = line_corner_adjacency(
+        view,
+        &surviving_line_ids,
+        &arc_ids,
+        &topology_removed,
+        &planned,
+    );
     let surviving_equal_pairs: BTreeSet<(String, String)> = view
         .constraint_rows()
         .filter(|c| {
             kind_is(c, "equal_length")
                 && c.get("driven") != Some(&Value::Bool(true))
                 && !broken_equal_ids.contains(&constraint_id(c))
+                && !redundant_equal_ids.contains(&constraint_id(c))
+                && !constraint_names_any_deleted(c, &deleted_sides)
         })
         .filter_map(|c| {
-            let (a, b) = equal_length_lines(c)?;
-            (line_ids.contains(&a) && line_ids.contains(&b)).then(|| pair_key_tuple(&a, &b))
+            let (a, b) = equal_length_ids(c)?;
+            (surviving_line_ids.contains(&a) && surviving_line_ids.contains(&b))
+                .then(|| pair_key_tuple(&a, &b))
         })
         .collect();
     let line_dirs: BTreeMap<String, Point> = lines
@@ -1219,7 +2034,11 @@ pub(crate) fn plan_fillet_corners(
     // relative direction with the smallest constraint that fixes it.
     for corner in &planned {
         let g = &corner.geometry;
-        if g.a == g.b || graph.related(&g.a, &g.b) {
+        if g.a == g.b
+            || deleted_sides.contains(&g.a)
+            || deleted_sides.contains(&g.b)
+            || graph.related(&g.a, &g.b)
+        {
             continue;
         }
         let a_dir = graph.is_directed(&g.a);
@@ -1231,9 +2050,9 @@ pub(crate) fn plan_fillet_corners(
         if let (Some(free_axis), Some(named_axis)) = (free_axis, named_axis) {
             if named_axis != free_axis {
                 graph.anchor(free, Some(free_axis));
-                add_constraints.push(FilletConstraint::new(
+                support_constraints.push(FilletConstraint::new(
                     free_axis,
-                    vec![format!("entity:{fid}:{free}")],
+                    vec![FilletTarget::Entity(free.clone())],
                 ));
                 continue;
             }
@@ -1243,7 +2062,7 @@ pub(crate) fn plan_fillet_corners(
         };
         if let Some(theta) = direction_angle(a, b) {
             let pos = angle_label_pos(g);
-            add_constraints.push(FilletConstraint {
+            support_constraints.push(FilletConstraint {
                 value: Some(match pos {
                     Some(pos) => displayed_corner_angle(a, b, theta, pos),
                     None => theta,
@@ -1252,19 +2071,698 @@ pub(crate) fn plan_fillet_corners(
                 ..FilletConstraint::new(
                     "angle",
                     vec![
-                        format!("entity:{fid}:{}", g.a),
-                        format!("entity:{fid}:{}", g.b),
+                        FilletTarget::Entity(g.a.clone()),
+                        FilletTarget::Entity(g.b.clone()),
                     ],
                 )
             });
             graph.connect(&g.a, &g.b, true, false);
         }
     }
+    if !deleted_sides.is_empty() {
+        let corner_surviving_sides: BTreeSet<String> = planned
+            .iter()
+            .flat_map(|corner| [&corner.geometry.a, &corner.geometry.b])
+            .filter(|id| !deleted_sides.contains(*id))
+            .cloned()
+            .collect();
+        for line in &lines {
+            let id = &line.id;
+            if deleted_sides.contains(id)
+                || graph.is_directed(id)
+                || !lost_direction_lines.contains(id)
+            {
+                continue;
+            }
+            let tangent_to_arc = corner_surviving_sides.contains(id)
+                || view.constraint_rows().any(|c| {
+                    kind_is(c, "tangent")
+                        && touches_entity(c, id)
+                        && constraint_refs(c).into_iter().any(|reference| {
+                            reference
+                                .as_str()
+                                .and_then(|text| text.strip_prefix('$'))
+                                .is_some_and(|bare| arc_ids.contains(bare))
+                        })
+                });
+            if tangent_to_arc {
+                continue;
+            }
+            if let Some(axis) = axis_of(line) {
+                graph.anchor(id, Some(axis));
+                support_constraints.push(FilletConstraint::new(
+                    axis,
+                    vec![FilletTarget::Entity(id.clone())],
+                ));
+            }
+        }
+    }
 
+    // A deleted side's endpoint in a midpoint row is replaced by the centre of
+    // the arc that took it in; two ends at one centre become a coincident of
+    // the centre and the point. Keep the rewrite only when it holds on the new
+    // geometry.
+    let deleted_vertex_center = |text: &str| -> Option<FilletTarget> {
+        let (eid, key) = parse_entity_ref_str(text, &entity_ids)?;
+        let key = key?;
+        let mut final_index = None;
+        // The referenced vertex is a corner of a used-up side when the fillet
+        // corner at it deletes at least one of its two sides.
+        for (index, corner) in corners.iter().enumerate() {
+            let at_corner = (corner.a == eid && corner.a_vertex == key)
+                || (corner.b == eid && corner.b_vertex == key);
+            if at_corner && (deleted_sides.contains(&corner.a) || deleted_sides.contains(&corner.b))
+            {
+                final_index = Some(corner_final_arc[index]);
+                break;
+            }
+        }
+        // The other end of a deleted side: the arc that took the side in.
+        if final_index.is_none() && deleted_sides.contains(&eid) {
+            for (index, corner) in corners.iter().enumerate() {
+                if corner.a == eid || corner.b == eid {
+                    final_index = Some(corner_final_arc[index]);
+                    break;
+                }
+            }
+        }
+        final_index.map(|index| FilletTarget::FinalArcVertex(index, "center"))
+    };
+    let target_from_ref = |text: &str| -> FilletTarget {
+        if let Some((eid, key)) = parse_entity_ref_str(text, &entity_ids) {
+            if let Some(key) = key {
+                return FilletTarget::Vertex(eid, key);
+            }
+            let kind = view
+                .entity(&eid)
+                .and_then(|row| row.get("kind"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if kind == "point" {
+                return FilletTarget::Vertex(eid, "xy".to_string());
+            }
+            return FilletTarget::Entity(eid);
+        }
+        FilletTarget::Raw(text.to_string())
+    };
+    let eval_line_midpoint = |line_id: &str| -> Option<Point> {
+        let params = view.params(line_id);
+        if params.len() < 4 {
+            return None;
+        }
+        let mut start = [params[0], params[1]];
+        let mut end = [params[2], params[3]];
+        for (index, corner) in corners.iter().enumerate() {
+            let geom = &planned[index].geometry;
+            if corner.a == line_id {
+                if corner.a_vertex == "start" {
+                    start = geom.ta;
+                } else {
+                    end = geom.ta;
+                }
+            }
+            if corner.b == line_id {
+                if corner.b_vertex == "start" {
+                    start = geom.tb;
+                } else {
+                    end = geom.tb;
+                }
+            }
+        }
+        Some([(start[0] + end[0]) / 2.0, (start[1] + end[1]) / 2.0])
+    };
+    let eval_target_point = |target: &FilletTarget| -> Option<Point> {
+        match target {
+            FilletTarget::FinalArcVertex(index, key) if *key == "center" => {
+                Some(final_arcs[*index].center)
+            }
+            FilletTarget::FinalArcVertex(index, key) => {
+                let arc = &final_arcs[*index];
+                let deg = if *key == "start" {
+                    arc.a0
+                } else {
+                    arc.a0 + arc.sweep
+                };
+                Some(point_on_circle(arc.center, arc.radius, deg))
+            }
+            FilletTarget::FinalArc(index) => Some(final_arcs[*index].center),
+            FilletTarget::Vertex(eid, key) => {
+                let row = view.entity(eid)?;
+                let kind = row.get("kind").and_then(Value::as_str).unwrap_or("");
+                if kind == "line" {
+                    let params = view.params(eid);
+                    if params.len() < 4 {
+                        return None;
+                    }
+                    let mut point = if key == "start" {
+                        [params[0], params[1]]
+                    } else if key == "end" {
+                        [params[2], params[3]]
+                    } else {
+                        return None;
+                    };
+                    for (index, corner) in corners.iter().enumerate() {
+                        let geom = &planned[index].geometry;
+                        if corner.a == *eid && corner.a_vertex == *key {
+                            point = geom.ta;
+                        }
+                        if corner.b == *eid && corner.b_vertex == *key {
+                            point = geom.tb;
+                        }
+                    }
+                    Some(point)
+                } else {
+                    let params = view.params(eid);
+                    entity_point_xy(kind, &params, key)
+                }
+            }
+            FilletTarget::Entity(eid) => {
+                let kind = view
+                    .entity(eid)
+                    .and_then(|row| row.get("kind"))
+                    .and_then(Value::as_str)?;
+                let params = view.params(eid);
+                entity_point_xy(kind, &params, "xy")
+                    .or_else(|| (params.len() >= 2).then(|| [params[0], params[1]]))
+            }
+            FilletTarget::Raw(text) => {
+                if text == "@builtin_origin" {
+                    Some([0.0, 0.0])
+                } else {
+                    None
+                }
+            }
+        }
+    };
+    let hold_tol = 1e-4;
+    let check_rewritten_midpoint = |kind: &str,
+                                    left: &FilletTarget,
+                                    right: Option<&FilletTarget>,
+                                    point: &FilletTarget,
+                                    cid: &str|
+     -> Result<(), String> {
+        let failure = || {
+            format!(
+                    "constraint \"{cid}\" is a midpoint on a side the fillet deletes, and its rewrite does not hold on the new geometry; remove or re-anchor it first"
+                )
+        };
+        let Some(pt) = eval_target_point(point) else {
+            return Err(failure());
+        };
+        if kind == "coincident" {
+            let Some(left_pt) = eval_target_point(left) else {
+                return Err(failure());
+            };
+            if point_distance(left_pt, pt) <= hold_tol {
+                Ok(())
+            } else {
+                Err(failure())
+            }
+        } else {
+            let Some(right) = right else {
+                return Err(failure());
+            };
+            let (Some(pa), Some(pb)) = (eval_target_point(left), eval_target_point(right)) else {
+                return Err(failure());
+            };
+            let mid = [(pa[0] + pb[0]) / 2.0, (pa[1] + pb[1]) / 2.0];
+            if point_distance(mid, pt) <= hold_tol {
+                Ok(())
+            } else {
+                Err(failure())
+            }
+        }
+    };
+
+    for c in view.constraint_rows() {
+        let cid = constraint_id(c);
+        if removed_set.contains(&cid)
+            || handled_length_ids.contains(&cid)
+            || broken_equal_ids.contains(&cid)
+            || redundant_equal_ids.contains(&cid)
+        {
+            continue;
+        }
+        let kind = c.get("kind").and_then(Value::as_str).unwrap_or("");
+        let midpoint_touches_deleted = kind == "midpoint"
+            && ["point", "point_a", "point_b"].iter().any(|field| {
+                c.get(*field)
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| deleted_vertex_center(text).is_some())
+            });
+        if constraint_names_any_deleted(c, &deleted_sides) || midpoint_touches_deleted {
+            match kind {
+                "coincident" | "tangent" | "horizontal" | "vertical" | "parallel" | "normal"
+                | "angle" | "colinear" | "concentric" | "ngon" | "dock" => {
+                    push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                }
+                "equal_length" => {
+                    push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                }
+                "midpoint" => {
+                    if c.get("driven") == Some(&Value::Bool(true)) {
+                        push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                        continue;
+                    }
+                    let raw =
+                        |field: &str| c.get(field).and_then(Value::as_str).map(str::to_string);
+                    let point_raw = raw("point");
+                    let Some(point_raw) = point_raw else {
+                        push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                        continue;
+                    };
+                    let map_point_ref = |text: &str| -> FilletTarget {
+                        deleted_vertex_center(text).unwrap_or_else(|| target_from_ref(text))
+                    };
+                    let point_target = map_point_ref(&point_raw);
+                    if let Some(line_raw) = raw("line") {
+                        let line_id = line_raw.strip_prefix('$').unwrap_or(&line_raw);
+                        if deleted_sides.contains(line_id) {
+                            let start_ref = format!("${line_id}start");
+                            let end_ref = format!("${line_id}end");
+                            let target_a = deleted_vertex_center(&start_ref)
+                                .unwrap_or_else(|| target_from_ref(&start_ref));
+                            let target_b = deleted_vertex_center(&end_ref)
+                                .unwrap_or_else(|| target_from_ref(&end_ref));
+                            let same = target_a == target_b;
+                            if same {
+                                check_rewritten_midpoint(
+                                    "coincident",
+                                    &target_a,
+                                    None,
+                                    &point_target,
+                                    &cid,
+                                )?;
+                                support_constraints.push(FilletConstraint::new(
+                                    "coincident",
+                                    vec![target_a, point_target],
+                                ));
+                            } else {
+                                check_rewritten_midpoint(
+                                    "midpoint",
+                                    &target_a,
+                                    Some(&target_b),
+                                    &point_target,
+                                    &cid,
+                                )?;
+                                support_constraints.push(FilletConstraint::new(
+                                    "midpoint",
+                                    vec![target_a, target_b, point_target],
+                                ));
+                            }
+                        } else {
+                            let failure = || {
+                                format!(
+                                    "constraint \"{cid}\" is a midpoint on a side the fillet deletes, and its rewrite does not hold on the new geometry; remove or re-anchor it first"
+                                )
+                            };
+                            let (Some(line_mid), Some(point_pt)) = (
+                                eval_line_midpoint(line_id),
+                                eval_target_point(&point_target),
+                            ) else {
+                                return Err(failure());
+                            };
+                            if point_distance(line_mid, point_pt) > hold_tol {
+                                return Err(failure());
+                            }
+                            support_constraints.push(FilletConstraint::new(
+                                "midpoint",
+                                vec![FilletTarget::Entity(line_id.to_string()), point_target],
+                            ));
+                        }
+                        push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                        continue;
+                    }
+                    let Some(pa_raw) = raw("point_a") else {
+                        push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                        continue;
+                    };
+                    let Some(pb_raw) = raw("point_b") else {
+                        push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                        continue;
+                    };
+                    let pa_target = map_point_ref(&pa_raw);
+                    let pb_target = map_point_ref(&pb_raw);
+                    if pa_target == pb_target {
+                        check_rewritten_midpoint(
+                            "coincident",
+                            &pa_target,
+                            None,
+                            &point_target,
+                            &cid,
+                        )?;
+                        support_constraints.push(FilletConstraint::new(
+                            "coincident",
+                            vec![pa_target, point_target],
+                        ));
+                    } else {
+                        check_rewritten_midpoint(
+                            "midpoint",
+                            &pa_target,
+                            Some(&pb_target),
+                            &point_target,
+                            &cid,
+                        )?;
+                        support_constraints.push(FilletConstraint::new(
+                            "midpoint",
+                            vec![pa_target, pb_target, point_target],
+                        ));
+                    }
+                    push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                }
+                "length" => {
+                    push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                }
+                "line_distance" | "point_distance" | "point_distance_x" | "point_distance_y"
+                | "radius_difference" => {
+                    if c.get("driven") == Some(&Value::Bool(true)) {
+                        push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                    } else {
+                        let side = deleted_sides
+                            .iter()
+                            .find(|side| touches_entity(c, side))
+                            .cloned()
+                            .unwrap_or_default();
+                        return Err(refuse_deleted_side(kind, &cid, &side));
+                    }
+                }
+                _ => {
+                    if c.get("driven") == Some(&Value::Bool(true)) {
+                        push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                    } else {
+                        let side = deleted_sides
+                            .iter()
+                            .find(|side| touches_entity(c, side))
+                            .cloned()
+                            .unwrap_or_default();
+                        return Err(refuse_deleted_side(kind, &cid, &side));
+                    }
+                }
+            }
+            continue;
+        }
+
+        // A row naming an earlier arc that this step extends or merges into
+        // another rewrites its refs to the surviving arc and its final
+        // endpoint key; an interior endpoint carries no join.
+        let old_arc_ids: BTreeSet<String> = old_arc_survivor.keys().cloned().collect();
+        if !old_arc_ids.is_empty() && constraint_has_any_arc_ref(c, &old_arc_ids) {
+            let mut row = c.clone();
+            let mut drop = false;
+            let mut changed = false;
+            if kind == "radius" || kind == "diameter" {
+                let target = row.get("target").and_then(Value::as_str).unwrap_or("");
+                if let Some((old_id, _)) = parse_entity_ref_str(target, &old_arc_ids) {
+                    let survivor = &old_arc_survivor[&old_id];
+                    if old_id != *survivor {
+                        push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+                        continue;
+                    }
+                }
+            }
+            let rewrite_one = |text: &str| -> Option<Option<String>> {
+                let (old_id, key) = parse_entity_ref_str(text, &old_arc_ids)?;
+                let survivor = old_arc_survivor.get(&old_id)?;
+                match key {
+                    None => Some(Some(format!("${survivor}"))),
+                    Some(key_text) if key_text == "center" => {
+                        Some(Some(format!("${survivor}center")))
+                    }
+                    Some(key_text) if key_text == "start" || key_text == "end" => {
+                        let stat = static_endpoint_key(&key_text);
+                        match old_endpoint_final.get(&(old_id, stat)) {
+                            Some(Some(final_key)) => Some(Some(format!("${survivor}{final_key}"))),
+                            _ => Some(None),
+                        }
+                    }
+                    Some(_) => Some(Some(text.to_string())),
+                }
+            };
+            for field in CONSTRAINT_REF_FIELDS {
+                if let Some(Value::String(text)) = row.get(field).cloned() {
+                    if let Some(action) = rewrite_one(&text) {
+                        match action {
+                            Some(next) if next != text => {
+                                row.insert(field.to_string(), Value::String(next));
+                                changed = true;
+                            }
+                            Some(_) => {}
+                            None => drop = true,
+                        }
+                    }
+                }
+            }
+            if let Some(Value::Array(refs)) = row.get("refs").cloned() {
+                let mut next_refs = Vec::new();
+                for value in refs {
+                    if let Value::String(text) = &value {
+                        if let Some(action) = rewrite_one(text) {
+                            match action {
+                                Some(next) => {
+                                    if next != *text {
+                                        changed = true;
+                                    }
+                                    next_refs.push(Value::String(next));
+                                }
+                                None => drop = true,
+                            }
+                            continue;
+                        }
+                    }
+                    next_refs.push(value);
+                }
+                if changed && !drop {
+                    row.insert("refs".to_string(), Value::Array(next_refs));
+                }
+            }
+            if let Some(Value::String(text)) = row.get("circle").cloned() {
+                if let Some(action) = rewrite_one(&text) {
+                    match action {
+                        Some(next) => {
+                            if next != text {
+                                row.insert("circle".to_string(), Value::String(next));
+                                changed = true;
+                            }
+                        }
+                        None => drop = true,
+                    }
+                }
+            }
+            if drop {
+                push_remove(cid, &mut remove_constraint_ids, &mut removed_set);
+            } else if changed {
+                rewritten_constraints.push(Value::Object(row));
+            }
+        }
+    }
+
+    // ─── Arc joins and radius rows ───
+    let mut arc_constraints: Vec<FilletConstraint> = Vec::new();
+    for (index, corner) in corners.iter().enumerate() {
+        let final_index = corner_final_arc[index];
+        let mut side_joins: Vec<(u8, String)> = Vec::new();
+        if !deleted_sides.contains(&corner.a) {
+            if let Some(&Some(key)) = corner_endpoint_final.get(&(index, 0)) {
+                arc_constraints.push(FilletConstraint::new(
+                    "coincident",
+                    vec![
+                        FilletTarget::Vertex(corner.a.clone(), corner.a_vertex.clone()),
+                        FilletTarget::FinalArcVertex(final_index, key),
+                    ],
+                ));
+                side_joins.push((0, corner.a.clone()));
+            }
+        }
+        if !deleted_sides.contains(&corner.b) {
+            if let Some(&Some(key)) = corner_endpoint_final.get(&(index, 1)) {
+                arc_constraints.push(FilletConstraint::new(
+                    "coincident",
+                    vec![
+                        FilletTarget::FinalArcVertex(final_index, key),
+                        FilletTarget::Vertex(corner.b.clone(), corner.b_vertex.clone()),
+                    ],
+                ));
+                side_joins.push((1, corner.b.clone()));
+            }
+        }
+        for (label, side_id) in side_joins {
+            if label == 0 {
+                arc_constraints.push(FilletConstraint::new(
+                    "tangent",
+                    vec![
+                        FilletTarget::Entity(side_id),
+                        FilletTarget::FinalArc(final_index),
+                    ],
+                ));
+            } else {
+                arc_constraints.push(FilletConstraint::new(
+                    "tangent",
+                    vec![
+                        FilletTarget::FinalArc(final_index),
+                        FilletTarget::Entity(side_id),
+                    ],
+                ));
+            }
+        }
+    }
+
+    enum FinalEndpoint {
+        Arc {
+            final_index: usize,
+            key: &'static str,
+            target: FilletTarget,
+        },
+        Line {
+            target: FilletTarget,
+        },
+    }
+    let arc_tangent_matches = |a: (usize, &'static str), b: (usize, &'static str)| -> bool {
+        let angle = |final_index: usize, key: &'static str| -> f64 {
+            let arc = &final_arcs[final_index];
+            let deg = if key == "start" {
+                arc.a0
+            } else {
+                arc.a0 + arc.sweep
+            };
+            deg.to_radians()
+        };
+        let tangent = |deg: f64| -> Point { [-deg.sin(), deg.cos()] };
+        let ta = tangent(angle(a.0, a.1));
+        let tb = tangent(angle(b.0, b.1));
+        cross(ta, tb).abs() <= 1e-4
+    };
+    for node in &nodes {
+        let mut endpoints: Vec<FinalEndpoint> = Vec::new();
+        let push_endpoint = |endpoints: &mut Vec<FinalEndpoint>, endpoint: FinalEndpoint| {
+            let duplicate = endpoints.iter().any(|held| match (held, &endpoint) {
+                (
+                    FinalEndpoint::Arc { target: left, .. },
+                    FinalEndpoint::Arc { target: right, .. },
+                ) => left == right,
+                (FinalEndpoint::Line { target: left }, FinalEndpoint::Line { target: right }) => {
+                    left == right
+                }
+                _ => false,
+            });
+            if !duplicate {
+                endpoints.push(endpoint);
+            }
+        };
+        for member in &node.members {
+            match member {
+                NodeMember::NewArc { corner, side } => {
+                    let final_index = corner_final_arc[*corner];
+                    if let Some(&Some(key)) = corner_endpoint_final.get(&(*corner, *side)) {
+                        if final_arcs[final_index].is_circle {
+                            continue;
+                        }
+                        push_endpoint(
+                            &mut endpoints,
+                            FinalEndpoint::Arc {
+                                final_index,
+                                key,
+                                target: FilletTarget::FinalArcVertex(final_index, key),
+                            },
+                        );
+                    }
+                }
+                NodeMember::ExistingArc { id, key } => {
+                    let Some(final_index) = existing_final_index.get(id).copied() else {
+                        continue;
+                    };
+                    if final_arcs[final_index].is_circle {
+                        continue;
+                    }
+                    if let Some(Some(final_key)) =
+                        old_endpoint_final.get(&(id.clone(), *key)).copied()
+                    {
+                        push_endpoint(
+                            &mut endpoints,
+                            FinalEndpoint::Arc {
+                                final_index,
+                                key: final_key,
+                                target: FilletTarget::FinalArcVertex(final_index, final_key),
+                            },
+                        );
+                    }
+                }
+                NodeMember::Line { id, key } => {
+                    push_endpoint(
+                        &mut endpoints,
+                        FinalEndpoint::Line {
+                            target: FilletTarget::Vertex(id.clone(), key.clone()),
+                        },
+                    );
+                }
+            }
+        }
+        if endpoints.len() < 2 {
+            continue;
+        }
+        let pairs: Vec<(usize, usize)> = if endpoints.len() == 2 {
+            vec![(0, 1)]
+        } else {
+            (1..endpoints.len()).map(|index| (0, index)).collect()
+        };
+        let endpoint_target = |endpoint: &FinalEndpoint| -> FilletTarget {
+            match endpoint {
+                FinalEndpoint::Arc { target, .. } => target.clone(),
+                FinalEndpoint::Line { target } => target.clone(),
+            }
+        };
+        for (left, right) in pairs {
+            let (a, b) = (&endpoints[left], &endpoints[right]);
+            arc_constraints.push(FilletConstraint::new(
+                "coincident",
+                vec![endpoint_target(a), endpoint_target(b)],
+            ));
+            if let (
+                FinalEndpoint::Arc {
+                    final_index: ai,
+                    key: ak,
+                    ..
+                },
+                FinalEndpoint::Arc {
+                    final_index: bi,
+                    key: bk,
+                    ..
+                },
+            ) = (a, b)
+            {
+                if ai != bi && arc_tangent_matches((*ai, ak), (*bi, bk)) {
+                    arc_constraints.push(FilletConstraint::new(
+                        "tangent",
+                        vec![FilletTarget::FinalArc(*ai), FilletTarget::FinalArc(*bi)],
+                    ));
+                }
+            }
+        }
+    }
+    for (index, arc) in final_arcs.iter().enumerate() {
+        if arc.existing_id.is_none() {
+            arc_constraints.push(FilletConstraint {
+                value: Some(round_stored(arc.radius)),
+                ..FilletConstraint::new("radius", vec![FilletTarget::FinalArc(index)])
+            });
+        }
+    }
+
+    let mut add_constraints = arc_constraints;
+    add_constraints.extend(support_constraints);
+    let mut delete_entities: Vec<String> = deleted_sides.iter().cloned().collect();
+    for id in consumed_existing {
+        if !delete_entities.contains(&id) {
+            delete_entities.push(id);
+        }
+    }
     Ok(FilletPlan {
         corners: planned,
+        delete_entities,
         remove_constraint_ids,
+        rewritten_constraints,
         add_constraints,
+        final_arcs,
+        corner_arcs: corner_final_arc,
     })
 }
 
@@ -1336,90 +2834,139 @@ pub(crate) fn fillet_corners(
         materialize(feature, &["entities", "initial", "constraints"]);
     }
 
-    let remove_ids: Vec<String> = plan
-        .corners
-        .iter()
-        .flat_map(|corner| corner.remove_constraint_ids.iter().cloned())
-        .chain(plan.remove_constraint_ids.iter().cloned())
-        .collect();
-    if !remove_ids.is_empty() {
-        let targets: Vec<String> = remove_ids
+    if !plan.remove_constraint_ids.is_empty() {
+        let targets: Vec<String> = plan
+            .remove_constraint_ids
             .iter()
             .map(|id| format!("constraint:{feature_id}:{id}"))
             .collect();
         super::delete::delete(doc, &targets, None);
     }
+    if let Some(feature) = find_sketch_mut(doc, feature_id) {
+        if let Some(constraints) = feature.get_mut("constraints").and_then(Value::as_array_mut) {
+            for rewritten in &plan.rewritten_constraints {
+                let Some(id) = rewritten.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
+                let Some(existing) = constraints
+                    .iter_mut()
+                    .find(|row| row.get("id").and_then(Value::as_str) == Some(id))
+                else {
+                    continue;
+                };
+                if let (Some(target), Some(source)) =
+                    (existing.as_object_mut(), rewritten.as_object())
+                {
+                    for (key, value) in source {
+                        target.insert(key.clone(), value.clone());
+                    }
+                }
+            }
+        }
+        let deleted: BTreeSet<String> = plan.delete_entities.iter().cloned().collect();
+        if let Some(rows) = feature.get_mut("entities").and_then(Value::as_array_mut) {
+            rows.retain(|row| {
+                !row.get("id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| deleted.contains(id))
+            });
+        }
+        if let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) {
+            for id in &plan.delete_entities {
+                initial.shift_remove(id);
+            }
+        }
+    }
 
-    for corner in &plan.corners {
-        let g = &corner.geometry;
-        let Some(feature) = find_sketch_mut(doc, feature_id) else {
-            return Ok(None);
+    let mut final_ids: Vec<String> = vec![String::new(); plan.final_arcs.len()];
+    for (index, arc) in plan.final_arcs.iter().enumerate() {
+        let params = if arc.is_circle {
+            vec![arc.center[0], arc.center[1], arc.radius]
+        } else {
+            vec![
+                arc.center[0],
+                arc.center[1],
+                arc.radius,
+                arc.a0,
+                arc.a0 + arc.sweep,
+            ]
         };
+        let kind = if arc.is_circle { "circle" } else { "arc" };
+        if let Some(existing_id) = &arc.existing_id {
+            final_ids[index] = existing_id.clone();
+            if let Some(feature) = find_sketch_mut(doc, feature_id) {
+                if let Some(rows) = feature.get_mut("entities").and_then(Value::as_array_mut) {
+                    if let Some(row) = rows.iter_mut().find(|row| {
+                        row.get("id").and_then(Value::as_str) == Some(existing_id.as_str())
+                    }) {
+                        if let Some(object) = row.as_object_mut() {
+                            object.insert("kind".to_string(), Value::from(kind));
+                        }
+                    }
+                }
+                if let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) {
+                    initial.insert(existing_id.clone(), number_array(&params));
+                }
+            }
+        } else {
+            let new_id = {
+                let Some(feature) = find_sketch(doc, feature_id) else {
+                    return Ok(None);
+                };
+                mint_entity_id(entity_list(feature), None, env.mint)
+            };
+            final_ids[index] = new_id.clone();
+            if let Some(feature) = find_sketch_mut(doc, feature_id) {
+                let mut row = Map::new();
+                row.insert("id".to_string(), Value::from(new_id.clone()));
+                row.insert("kind".to_string(), Value::from(kind));
+                if arc.construction {
+                    row.insert("construction".to_string(), Value::Bool(true));
+                }
+                if let Some(rows) = feature.get_mut("entities").and_then(Value::as_array_mut) {
+                    rows.push(Value::Object(row));
+                }
+                if let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) {
+                    initial.insert(new_id.clone(), number_array(&params));
+                }
+            }
+        }
+    }
+
+    if let Some(feature) = find_sketch_mut(doc, feature_id) {
         let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) else {
             return Ok(None);
         };
-        if !initial.contains_key(&g.a) || !initial.contains_key(&g.b) {
-            continue;
-        }
-        for (side, vertex, to) in [(&g.a, &g.a_vertex, g.ta), (&g.b, &g.b_vertex, g.tb)] {
-            if let Some(block) = initial.get_mut(side).and_then(Value::as_array_mut) {
-                trim_endpoint(block, vertex, to);
+        let deleted: BTreeSet<String> = plan.delete_entities.iter().cloned().collect();
+        for corner in &plan.corners {
+            let g = &corner.geometry;
+            for (side, vertex, to) in [(&g.a, &g.a_vertex, g.ta), (&g.b, &g.b_vertex, g.tb)] {
+                if deleted.contains(side) {
+                    continue;
+                }
+                if let Some(block) = initial.get_mut(side).and_then(Value::as_array_mut) {
+                    trim_endpoint(block, vertex, to);
+                }
             }
         }
-        let arc_id = mint_entity_id(entity_list(feature), None, env.mint);
-        let mut row = Map::new();
-        row.insert("id".to_string(), Value::from(arc_id.clone()));
-        row.insert("kind".to_string(), Value::from("arc"));
-        if g.construction {
-            row.insert("construction".to_string(), Value::Bool(true));
-        }
-        if let Some(rows) = feature.get_mut("entities").and_then(Value::as_array_mut) {
-            rows.push(Value::Object(row));
-        }
-        if let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) {
-            initial.insert(arc_id.clone(), number_array(&g.arc));
-        }
-
-        let vertex = |entity: &str, key: &str| format!("vertex:{feature_id}:{entity}:{key}");
-        let entity = |id: &str| format!("entity:{feature_id}:{id}");
-        add_row(
-            doc,
-            feature_id,
-            ConstraintAdd::plain(
-                "coincident",
-                vec![vertex(&g.a, &g.a_vertex), vertex(&arc_id, g.arc_start)],
-            ),
-            env,
-        )?;
-        add_row(
-            doc,
-            feature_id,
-            ConstraintAdd::plain(
-                "coincident",
-                vec![vertex(&arc_id, g.arc_end), vertex(&g.b, &g.b_vertex)],
-            ),
-            env,
-        )?;
-        add_row(
-            doc,
-            feature_id,
-            ConstraintAdd::plain("tangent", vec![entity(&g.a), entity(&arc_id)]),
-            env,
-        )?;
-        add_row(
-            doc,
-            feature_id,
-            ConstraintAdd::plain("tangent", vec![entity(&arc_id), entity(&g.b)]),
-            env,
-        )?;
-        // One radius dimension per arc keeps the radius the user asked for.
-        let mut radius_row = ConstraintAdd::plain("radius", vec![entity(&arc_id)]);
-        radius_row.value = Some(crate::mutations::ConstraintValue::Number(g.radius));
-        add_row(doc, feature_id, radius_row, env)?;
     }
 
+    let resolve = |target: &FilletTarget| -> String {
+        match target {
+            FilletTarget::Entity(id) => format!("entity:{feature_id}:{id}"),
+            FilletTarget::Vertex(id, key) => format!("vertex:{feature_id}:{id}:{key}"),
+            FilletTarget::FinalArc(index) => {
+                format!("entity:{feature_id}:{}", final_ids[*index])
+            }
+            FilletTarget::FinalArcVertex(index, key) => {
+                format!("vertex:{feature_id}:{}:{key}", final_ids[*index])
+            }
+            FilletTarget::Raw(raw) => raw.clone(),
+        }
+    };
     for planned in &plan.add_constraints {
-        let mut row = ConstraintAdd::plain(planned.kind, planned.targets.clone());
+        let targets = planned.targets.iter().map(&resolve).collect();
+        let mut row = ConstraintAdd::plain(planned.kind, targets);
         row.value = planned.value.map(crate::mutations::ConstraintValue::Number);
         // A non-finite pos or sign is never stored, exactly as if absent.
         row.pos = planned

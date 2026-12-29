@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest'
 import type { FilletCorner, PartDoc, SketchFeature } from '@/types/cad'
 import { applyFilletCorners, planFilletCorners } from '@/utils/yamlMutations'
 import { applyAddConstraint } from '@/utils/yamlMutations/sketch'
-import { applyAddRect } from '@/utils/yamlMutations/sketchSugar'
+import { applyAddCenterRect, applyAddRect } from '@/utils/yamlMutations/sketchSugar'
 import { computeAngleDimension } from '@/utils/geometry/angleDimensionLogic'
 import { sketchAt } from '@/testing/featureAccess'
 
@@ -346,6 +346,69 @@ describe('applyFilletCorners refusals', () => {
     }
     const before = copy(doc)
     applyFilletCorners(doc, 'sk', 2, [{ a: 'a', aVertex: 'end', b: 'b', bVertex: 'start' }])
+    expect(doc).toEqual(before)
+  })
+})
+
+describe('applyFilletCorners full-side use', () => {
+  function centered(w: number, h: number): PartDoc {
+    const doc: PartDoc = {
+      features: [{
+        id: 'sk', kind: 'sketch', plane: '@builtin_plane_front',
+        entities: [], initial: {}, constraints: [],
+      }],
+    }
+    applyAddCenterRect(
+      doc, 'sk', [0, 0], [w / 2, h / 2], '@builtin_origin', null,
+      ['la', 'lb', 'lc', 'ld', 'pc'], true,
+    )
+    return doc
+  }
+  const corners: FilletCorner[] = [
+    { a: 'la', aVertex: 'end', b: 'lb', bVertex: 'start' },
+    { a: 'lb', aVertex: 'end', b: 'lc', bVertex: 'start' },
+    { a: 'lc', aVertex: 'end', b: 'ld', bVertex: 'start' },
+    { a: 'ld', aVertex: 'end', b: 'la', bVertex: 'start' },
+  ]
+
+  it('plans and writes one circle at radius 5 and refuses 5.1', () => {
+    const doc = centered(10, 10)
+    const plan = planFilletCorners(sketchAt(doc) as SketchFeature, 5, corners)
+    expect('corners' in plan).toBe(true)
+    const refused = planFilletCorners(sketchAt(doc) as SketchFeature, 5.1, corners)
+    expect('reason' in refused && refused.reason).toContain('greatest radius is 5')
+
+    applyFilletCorners(doc, 'sk', 5, corners)
+    const f = feat(doc)
+    const entities = f.entities ?? []
+    expect(entities.map(e => e.kind).sort()).toEqual(['circle', 'point'])
+    expect(f.initial![entities.find(e => e.kind === 'circle')!.id]).toEqual([0, 0, 5])
+  })
+
+  it('rewrites the slot midpoint to the arc centres', () => {
+    const doc = centered(20, 10)
+    const plan = planFilletCorners(sketchAt(doc) as SketchFeature, 5, corners)
+    expect('corners' in plan).toBe(true)
+    applyFilletCorners(doc, 'sk', 5, corners)
+    const f = feat(doc)
+    expect((f.entities ?? []).filter(e => e.kind === 'line')).toHaveLength(2)
+    expect((f.entities ?? []).filter(e => e.kind === 'arc')).toHaveLength(2)
+    const midpoint = (f.constraints ?? []).find(c => c.kind === 'midpoint')!
+    expect(String(midpoint.point_a)).toMatch(/center$/)
+    expect(String(midpoint.point_b)).toMatch(/center$/)
+  })
+
+  it('refuses a distance dimension on a deleted side and leaves the document byte-identical', () => {
+    const doc = centered(10, 10)
+    if (doc.features![0].kind === 'sketch') {
+      doc.features![0].constraints!.push(
+        { id: 'k_dist', kind: 'line_distance', a: '$la', b: '$lb', value: 10 },
+      )
+    }
+    const plan = planFilletCorners(sketchAt(doc) as SketchFeature, 5, corners)
+    expect('reason' in plan && plan.reason).toContain('"k_dist"')
+    const before = copy(doc)
+    applyFilletCorners(doc, 'sk', 5, corners)
     expect(doc).toEqual(before)
   })
 })

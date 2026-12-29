@@ -407,11 +407,19 @@ function replacedDimensions(before: PartDoc, after: PartDoc): Array<{ from: stri
     )
     const used = new Set<number>()
     for (const old of removed) {
-      // The overall-size rewrite keeps the value on another kind; the
-      // straight-run rewrite keeps the kind and changes the value.
-      let index = added.findIndex((c, i) =>
-        !used.has(i) && c.kind !== 'length' && Math.abs((c.value as number) - (old.value as number)) < 1e-9)
-      if (index < 0) index = added.findIndex((c, i) => !used.has(i) && c.kind === 'length')
+      // The straight-run rewrite keeps the kind and the target side, changing
+      // only the value; the overall-size rewrite moves the value onto another
+      // kind. A deleted side's dimension with neither replacement goes.
+      const oldTarget = old.target
+      let index = oldTarget === undefined
+        ? -1
+        : added.findIndex((c, i) =>
+            !used.has(i) && c.kind === 'length' && c.target === oldTarget)
+      if (index < 0) {
+        index = added.findIndex((c, i) =>
+          !used.has(i) && c.kind !== 'length'
+          && Math.abs((c.value as number) - (old.value as number)) < 1e-9)
+      }
       if (index < 0) continue
       used.add(index)
       pairs.push({ from: old.id, to: added[index].id })
@@ -839,7 +847,7 @@ export class DocSession {
       nextSolveResults = pruned.next
       if (pruned.restorable) restorable = { ...(restorable ?? {}), ...pruned.restorable }
     }
-    const created = this.createdIdsFor(resolved, before, next)
+    const created = this.createdIdsFor(resolved, before, next, reply.ok ? reply.created : null)
     const withScale = reply.scaled === undefined ? created : { ...created, scaled: reply.scaled }
     this.landApplied(before, next, resolved, nextSolveResults, restorable, unsettled, engineHashes, opts)
     return withScale
@@ -914,7 +922,12 @@ export class DocSession {
     return rollback !== undefined && facts.rollbackPosition !== rollback.position
   }
 
-  private createdIdsFor(mutations: Mutation[], before: PartDoc, after: PartDoc): SessionSuccess {
+  private createdIdsFor(
+    mutations: Mutation[],
+    before: PartDoc,
+    after: PartDoc,
+    replyCreated: string[] | null = null,
+  ): SessionSuccess {
     // A freeze's reply names the fixed constraints that now pin the geometry.
     if (mutations.length > 0 && mutations.every(m => m.type === 'freeze_projection')) {
       return okResult(createdFixedConstraintIds(before, after))
@@ -945,7 +958,13 @@ export class DocSession {
       }
     }
     const ids = entityIds.filter(id => !createdConstraintIds.has(id))
-    return withGroup(okResult(ids, entityIds.length - ids.length, undefined, replacedDimensions(before, after)))
+    // A fillet repeats a merged arc's id so the reply stays one id per corner
+    // in corners order; the engine reports that order.
+    const filletIds = mutations.length === 1 && mutations[0].type === 'fillet_corners'
+      && replyCreated !== null && replyCreated.length > 0
+      ? replyCreated
+      : ids
+    return withGroup(okResult(filletIds, entityIds.length - ids.length, undefined, replacedDimensions(before, after)))
   }
 
   private solveAfterMutation(
