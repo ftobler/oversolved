@@ -172,7 +172,7 @@ fn a_leader_on_an_outline_or_a_section_edge_ends_in_an_arrow() {
     }];
     let case = LeaderCase::new(projection, NamedView::Front, Ratio(1, 1));
     let tip = case.sheet([3.0, 2.0]);
-    let anchor = face(&case, 0, AnchorRole::SectionEdge { extreme: None });
+    let anchor = face(&case, 0, AnchorRole::SectionEdge(Default::default()));
     let deriver = noted(&case, Some(anchor), tip, text_at, None);
     assert_drawn(&deriver, LeaderStyle::Arrow, tip);
 }

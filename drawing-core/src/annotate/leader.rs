@@ -127,7 +127,7 @@ fn drawn_curves<'a>(
         AnchorRole::Outline { .. } => shown_first(projection, placement, |segment| {
             segment.source_kind == 1 && is_face(segment.source)
         }),
-        AnchorRole::SectionEdge { .. } => projection
+        AnchorRole::SectionEdge(_) if !anchor.role.names_point() => projection
             .regions
             .iter()
             .flat_map(|region| &region.loops)
@@ -135,7 +135,8 @@ fn drawn_curves<'a>(
             .filter(|cut| cut.face.is_some_and(is_face))
             .map(|cut| &cut.curve)
             .collect(),
-        AnchorRole::Start
+        AnchorRole::SectionEdge(_)
+        | AnchorRole::Start
         | AnchorRole::End
         | AnchorRole::Mid
         | AnchorRole::Center

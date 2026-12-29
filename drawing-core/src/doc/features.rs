@@ -723,15 +723,9 @@ pub enum AnchorRole {
         extreme: Extreme,
     },
     Axis,
-    /// The cut curve of a face in a section view. The anchor's `ref` names the
-    /// face; a face cut into several curves is ambiguous until an `extreme`
-    /// names the side, the outline rule of step 8.
-    SectionEdge {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(test, ts(optional))]
-        #[cfg_attr(test, schemars(with = "Extreme"))]
-        extreme: Option<Extreme>,
-    },
+    /// The cut curve of a face in a section view or a local cut. The anchor's
+    /// `ref` names the face.
+    SectionEdge(SectionEdgeRole),
     /// A drawn part of a cosmetic thread. The anchor's `ref` names the bore
     /// face the thread belongs to, which carries it through a change of size.
     Thread {
@@ -742,11 +736,57 @@ pub enum AnchorRole {
 impl AnchorRole {
     /// Whether the role names one point of its element and not the element.
     pub(crate) fn names_point(&self) -> bool {
-        matches!(
-            self,
-            Self::Start | Self::End | Self::Mid | Self::Center | Self::Vertex
-        )
+        match self {
+            Self::Start | Self::End | Self::Mid | Self::Center | Self::Vertex => true,
+            // Its centre is what a whole round stands on.
+            Self::SectionEdge(cut) => cut.at.is_some_and(|at| at != CutPoint::Center),
+            _ => false,
+        }
     }
+}
+
+/// Which cut curve of a face a section edge anchor means, and which point of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SectionEdgeRole {
+    /// The side of the view a curve lies outermost on. A face cut into several
+    /// curves is ambiguous until this names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "Extreme"))]
+    pub extreme: Option<Extreme>,
+    /// Which of the face's curves, counted from the side `extreme` names, 0 for
+    /// the outermost. Curves level on that side are counted from the left
+    /// (`y_min`), right (`y_max`), bottom (`x_min`) or top (`x_max`). Only for a
+    /// curve that `extreme` alone does not name; needs `extreme`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "u32"))]
+    pub rank: Option<u32>,
+    /// One point of the curve instead of the whole of it, or `center` for a
+    /// whole round measured from its centre. A round that `extreme` names without
+    /// this is measured from its point on that side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "CutPoint"))]
+    pub at: Option<CutPoint>,
+}
+
+/// A point of a cut curve, by how the curve lies on the view and not by the way
+/// it was made. A curve that a local cut or an end of the section stops short has
+/// no point there, and no middle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum CutPoint {
+    /// The left end, or the lower one of a steep curve.
+    Start,
+    /// The other end.
+    End,
+    Mid,
+    /// The centre of a round.
+    Center,
 }
 
 /// Which line of a thread's representation an anchor names.

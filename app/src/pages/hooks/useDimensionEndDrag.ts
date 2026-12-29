@@ -13,8 +13,9 @@ import type {
   DrawingGrabPoint,
   DrawingGrabShapes,
 } from '@/drawing/engine'
+import { anchorHoverOf } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
-import { dimensionPickOf, sameAnchor, sideTakes } from '@/drawing/dimensionPlacement'
+import { cutEdgeRole, cutPointOf, dimensionPickOf, sameAnchor, sideTakes } from '@/drawing/dimensionPlacement'
 import { holdAngle } from '@/drawing/holdAngle'
 import { dimensionView, featureById } from '@/drawing/viewModel'
 
@@ -134,7 +135,7 @@ export function useDimensionEndDrag(options: DimensionEndDragOptions): Dimension
         land(drag, result.anchor)
       }
     }
-    setAnchorHover(drag.txn === null ? null : { pick, result })
+    setAnchorHover(drag.txn === null ? null : anchorHoverOf(pick, result))
   }, [session, seedAnchors, springBack, land])
 
   const onDragEnd = useCallback((moved: boolean) => {
@@ -173,6 +174,9 @@ function shown(session: DrawingSession, id: string): Shown {
  *  but an angle measures the line. */
 function wholeElement({ kind }: DimensionDef, result: DrawingAnchorResult): DrawingAnchorResult {
   const { role } = result.anchor
+  const cutEdge = kind === 'angle' && cutPointOf(role) !== undefined ? cutEdgeRole(role) : undefined
+  // Its point does not say whether it is straight; the engine refuses a curve.
+  if (cutEdge !== undefined) return { ...result, shape: 'line', anchor: { ...result.anchor, role: cutEdge } }
   const meant = kind === 'angle'
     ? role === 'start' || role === 'end' || role === 'mid'
     : (kind === 'radius' || kind === 'diameter') && role === 'center'
@@ -183,7 +187,8 @@ function wholeElement({ kind }: DimensionDef, result: DrawingAnchorResult): Draw
  *  stores a single anchor, whose two ends are its sides. */
 function sidesOf({ def, point }: DragState): { own?: Anchor; other?: Anchor } {
   if (point.keeps !== undefined) {
-    return { own: { ...def.a, role: point.slot === 'a' ? 'start' : 'end' }, other: point.keeps }
+    const end = point.slot === 'a' ? 'start' : 'end'
+    return { own: { ...def.a, role: cutEdgeRole(def.a.role, end) ?? end }, other: point.keeps }
   }
   return point.slot === 'a' ? { own: def.a, other: def.b } : { own: def.b, other: def.a }
 }

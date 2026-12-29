@@ -53,6 +53,11 @@ impl FlatSets {
         ]
     }
 
+    /// A body direction seen in a panel's flat frame, +z out of the A skin.
+    pub fn panel_direction(&self, panel: usize, v: P3) -> P3 {
+        apply_rot(&self.panel_rot[panel], v)
+    }
+
     /// The flat position of a bend A-face point.
     pub fn map_bend(&self, bend: usize, p: P3) -> P3 {
         let b = &self.bends[bend];

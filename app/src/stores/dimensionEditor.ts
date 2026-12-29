@@ -67,19 +67,20 @@ export interface DimensionEditorOptions {
   placement?: {
     onCommit: () => void
     onCancel: () => void
-    // Runs before every live write. A label edit re-opens its adopting gesture
-    // here: the dialog is non-modal, so a drag or click outside it may have
-    // banked the gesture, and without a reopen each later keystroke would be
-    // its own entry and Cancel would rewind nothing.
-    onBeforeWrite?: () => void
+    // Runs before every live write and returns the gesture's transaction id
+    // when the host has one. A label or fresh placement edit re-opens its
+    // adopting gesture here: the dialog is non-modal, so a drag or click
+    // outside it may have banked the gesture, and without a reopen each later
+    // keystroke would be its own entry and Cancel would rewind nothing.
+    onBeforeWrite?: () => string | null | void
   }
   // A fresh placement only: the sketch-local centre the reducer may scale an
   // otherwise unreferenced sketch about, so the first typed length fits. A
   // label edit leaves it out and is a plain value write.
   rescaleAbout?: [number, number]
   // Runs once on confirm when the live writes scaled the sketch, with the
-  // product of their factors about `centre`: the placement's camera follows the
-  // new size in one move.
+  // overall factor from the dialog's opening about `centre`: the placement's
+  // camera follows the new size in one move.
   onScaled?: (factor: number, centre: [number, number]) => void
   // The reference-dimension toggle. A preset-and-locked switch says the probe
   // found the measurement already implied by the other constraints.
@@ -146,6 +147,14 @@ function scaledFactorOf(result: unknown): number | null {
     : null
 }
 
+/** Whether a live write left the document exactly as it stood (a dead step or
+ *  a refusal), so the camera keeps the last factor it already had. */
+function unchangedWriteOf(result: unknown): boolean {
+  if (typeof result !== 'object' || result === null) return false
+  const report = result as { ok?: unknown; noOp?: unknown }
+  return report.ok === false || (report.ok === true && report.noOp === true)
+}
+
 /** The value that puts the row back exactly as the dialog found it: the stored
  *  text or number (an angle's is the number its label shows, in its authored
  *  wedge), else (a placement) the measurement the insert carried. Null when
@@ -174,10 +183,16 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
   // re-solves inside the open gesture, which banks it as one entry on OK and
   // rewinds it on Cancel. `lastWritten` is the text the row now holds.
   let lastWritten = defaultValue
-  // The product of the factors the live writes scaled the sketch by. The camera
-  // follows once, on confirm: hopping on the "1" of "14" would disorient, and a
-  // cancel rewinds the scale with no camera move at all.
+  // The overall factor from the dialog's opening to the latest write. Within
+  // one gesture the engine reports each factor from that gesture's opening, so
+  // the latest factor is the answer; an outside edit can bank the gesture and
+  // the reopen's factors count from the new opening, so only across that
+  // boundary does the previous overall factor multiply the next one. The
+  // camera follows once, on confirm: hopping on the "1" of "14" would
+  // disorient, and a cancel rewinds the scale with no camera move at all.
   let scaledBy: number | null = null
+  let gestureBase = 1
+  let gestureId: string | null | undefined
   let writtenName = (opts.name ?? '').trim()
   const restoreValue = originalValue(opts)
   const writeDraft = (input: string) => {
@@ -190,15 +205,24 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
     const value = input === defaultValue && restoreValue !== null
       ? restoreValue
       : dimensionInputValue(input)
-    placement?.onBeforeWrite?.()
+    const gesture = placement?.onBeforeWrite?.()
+    if (typeof gesture === 'string') {
+      if (gestureId !== undefined && gestureId !== null && gesture !== gestureId) {
+        gestureBase = scaledBy ?? 1
+      }
+      gestureId = gesture
+    }
     const result = getSketchCallback('onMutation')?.({
       type: 'set_constraint_value', featureId: opts.featureId, constraintId: opts.cid,
       value,
       ...(opts.rescaleAbout !== undefined && { rescale_about: opts.rescaleAbout }),
     })
     lastWritten = input
-    const factor = scaledFactorOf(result)
-    if (factor !== null) scaledBy = (scaledBy ?? 1) * factor
+    if (!unchangedWriteOf(result)) {
+      const factor = scaledFactorOf(result)
+      const overall = factor === null ? gestureBase : gestureBase * factor
+      scaledBy = overall === 1 ? null : overall
+    }
   }
   const writeName = (input: string) => {
     const trimmed = input.trim()

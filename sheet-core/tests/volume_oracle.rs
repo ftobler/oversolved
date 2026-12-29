@@ -24,22 +24,41 @@ fn load(name: &str) -> File {
 }
 
 /// Fixtures with analytic elements only and normal or radial hole walls.
-const ORACLE: &[&str] = &["plate", "l90", "l60", "l135", "u", "z", "l90Hole"];
+/// `cornerRound` and `roundEars` are the ones with open arcs in the outline.
+const ORACLE: &[&str] = &[
+    "plate",
+    "l90",
+    "l60",
+    "l135",
+    "u",
+    "z",
+    "l90Hole",
+    "cornerRound",
+    "roundEars",
+];
 
 #[test]
 fn flat_area_times_thickness_equals_the_solid_volume_at_k_half() {
     for name in ORACLE {
         let mut f = load(name);
         f.facts.seed.k = 0.5;
+        let fixed = f.facts.seed.fixed_face.clone();
         let (out, _) =
             sheet_core::recognize(&f.facts).unwrap_or_else(|r| panic!("{name} refused: {r:?}"));
-        let predicted = out.flat.area * out.model.thickness;
-        let rel = (predicted - f.volume).abs() / f.volume.abs();
-        assert!(
-            rel < 1e-6,
-            "{name}: flat*t {predicted} vs solid volume {} (rel {rel})",
-            f.volume
-        );
+        // The other skin has its own edges, with their own axes.
+        let other = out.model.panels[out.model.fixed_panel as usize].b_faces[0];
+        for face in [fixed, f.facts.uuids[other as usize].clone()] {
+            f.facts.seed.fixed_face = face;
+            let (out, _) =
+                sheet_core::recognize(&f.facts).unwrap_or_else(|r| panic!("{name} refused: {r:?}"));
+            let predicted = out.flat.area * out.model.thickness;
+            let rel = (predicted - f.volume).abs() / f.volume.abs();
+            assert!(
+                rel < 1e-6,
+                "{name}: flat*t {predicted} vs solid volume {} (rel {rel})",
+                f.volume
+            );
+        }
     }
 }
 

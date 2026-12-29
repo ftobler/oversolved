@@ -44,6 +44,8 @@ import {
 } from './viewBox'
 import { cssString, sheetBoundsOf, unionBounds, viewGroupBounds, type SheetBounds } from './sheetBounds'
 import { nearestPick, type PickedLine } from './nearestLine'
+import { RaisedCutEdges } from './RaisedCutEdges'
+import { cutPointOf } from '@/drawing/dimensionPlacement'
 import { detailGrabOf, type DetailGrab } from './detailGrab'
 import { DetailCircleOverlay, DetailMiddles } from './DetailOverlay'
 import { SectionOverlay } from './SectionOverlay'
@@ -1298,8 +1300,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const anchorDot = useMemo(() => {
     const result = anchorHover?.result
     const role = result?.anchor.role
-    // A thread's line is a whole element like an edge.
-    const whole = role === 'whole' || (typeof role === 'object' && 'thread' in role)
+    // A thread's line and a cut edge are whole elements like an edge.
+    const whole = role === 'whole' || (typeof role === 'object'
+      && ('thread' in role || ('section_edge' in role && cutPointOf(role) === undefined)))
     const at = result?.tip ?? (whole ? undefined : result?.point)
     if (at === undefined) return null
     return { at, radius: dotRadius }
@@ -1348,6 +1351,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
           />
         ))}
       </g>
+      <RaisedCutEdges picks={[anchorHover?.pick ?? lit, ...(armedPicks ?? [])]} groups={groups} paperHeight={paper[1]} />
       <g className="drawing-hit" aria-hidden="true">
         {hitGroups.map(group => (
           <g key={`hit:${group.key}:${group.rev}`} dangerouslySetInnerHTML={groupHtml.get(group.key)} />

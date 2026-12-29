@@ -54,6 +54,8 @@ pub enum RefusalCode {
     NoPanel = 21,
     /// A flat loop's kept curves did not close by their shared vertices.
     ChainBreak = 22,
+    /// The flat's area is not the developed area of the folded faces.
+    FlatAreaMismatch = 23,
 }
 
 impl RefusalCode {
@@ -82,6 +84,7 @@ impl RefusalCode {
         RefusalCode::DisconnectedSheet,
         RefusalCode::NoPanel,
         RefusalCode::ChainBreak,
+        RefusalCode::FlatAreaMismatch,
     ];
 
     pub fn as_u16(self) -> u16 {
@@ -103,7 +106,7 @@ pub enum NoteCode {
     FormInsidePanel = 4,
     /// A panel or bend had no UUID and takes a fresh id every build.
     UnnamedElement = 5,
-    /// The flat's minimum web is below the kerf or the thickness.
+    /// A web of the flat, named by its two edges, is thinner than the sheet.
     MinWeb = 6,
     /// A pre-existing gap was recognised as an open rip.
     PreExistingGap = 7,
@@ -149,6 +152,14 @@ impl SheetNote {
             code,
             faces,
             edges: Vec::new(),
+        }
+    }
+
+    pub fn with_edges(code: NoteCode, edges: Vec<u32>) -> SheetNote {
+        SheetNote {
+            code,
+            faces: Vec::new(),
+            edges,
         }
     }
 }
@@ -241,7 +252,8 @@ mod tests {
                 | RefusalCode::UnnamedFixedFace
                 | RefusalCode::DisconnectedSheet
                 | RefusalCode::NoPanel
-                | RefusalCode::ChainBreak => {}
+                | RefusalCode::ChainBreak
+                | RefusalCode::FlatAreaMismatch => {}
             };
             assert!(
                 !seen.contains(&code.as_u16()),

@@ -73,6 +73,10 @@ export interface SessionJournalChange {
   // reach a baked state this entry cannot chain onto. False for every apply of
   // a script or CLI run, which settles each step before the next.
   unsettled: boolean
+  // The placement transaction the apply landed inside, when one was open. A
+  // repro opens the same gesture during replay so its live value writes reset
+  // to the same opening snapshot.
+  placement?: string
   // The engine's own hashes at the apply edges, read synchronously inside the
   // apply before any settle. The journal prefers them and falls back to hashing
   // the docs for a double or an older host. They are equal to
@@ -849,7 +853,8 @@ export class DocSession {
     }
     const created = this.createdIdsFor(resolved, before, next, reply.ok ? reply.created : null)
     const withScale = reply.scaled === undefined ? created : { ...created, scaled: reply.scaled }
-    this.landApplied(before, next, resolved, nextSolveResults, restorable, unsettled, engineHashes, opts)
+    const placement = engine.transactions().find(txn => txn.kind === 'placement')?.id
+    this.landApplied(before, next, resolved, nextSolveResults, restorable, unsettled, engineHashes, placement, opts)
     return withScale
   }
 
@@ -863,6 +868,7 @@ export class DocSession {
     restorable: Record<string, SketchData> | null,
     unsettled: boolean,
     engineHashes: EngineApplyHashes | null,
+    placement: string | undefined,
     opts?: ExecuteOptions,
   ): void {
     // Every doc edit funnels through here, so this is the one place that flags
@@ -877,7 +883,7 @@ export class DocSession {
     // request would be built at the edit pin, and it lands before the exit's
     // request at the restored bar. Only the request is skipped.
     if (opts?.suppressSolve !== true) this.solveAfterMutation(next, mutations, restorable)
-    this.reportDocChange(mutations, before, next, unsettled, engineHashes)
+    this.reportDocChange(mutations, before, next, unsettled, engineHashes, placement)
     this.emit({ type: 'changed' })
   }
 
@@ -889,6 +895,7 @@ export class DocSession {
     after: PartDoc,
     unsettled: boolean,
     engineHashes: EngineApplyHashes | null,
+    placement?: string,
   ): void {
     const journal = this.deps.journal
     if (!journal) return
@@ -903,6 +910,7 @@ export class DocSession {
       afterDoc: after,
       unsettled,
       ...(engineHashes ?? {}),
+      ...(placement !== undefined && { placement }),
     })
   }
 
