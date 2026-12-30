@@ -106,12 +106,12 @@ describe('resolveDrawCursor matches the committed coordinate', () => {
   const compound = ['rect', 'center_rect', 'ngon'].flatMap(tool =>
     snaps.map(([label, snap, sketch]) => [tool, label, snap, sketch] as const))
 
-  it.each(compound)('%s second click with %s', (tool, _label, snap, sketch) => {
+  it.each(compound)('%s second click with %s', (tool, label, snap, sketch) => {
     const raw: [number, number] = [5.2, 4.9]
     const cursor = resolveDrawCursor(tool, [[0, 2]], raw, snap, sketch)
     const click = computeDrawClick(tool, [[0, 2]], raw, snap, FEATURE, () => 'R9', sketch)
-    // An axis-snapped n-gon also appends its spoke constraint.
-    expect(click.mutations.length).toBeGreaterThanOrEqual(1)
+    // Only an axis-snapped n-gon appends a second mutation, its spoke constraint.
+    expect(click.mutations).toHaveLength(tool === 'ngon' && label === 'alignment snap' ? 2 : 1)
     expect(secondCorner(click.mutations[0])).toEqual(cursor)
   })
 

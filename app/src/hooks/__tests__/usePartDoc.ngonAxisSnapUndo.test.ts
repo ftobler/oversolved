@@ -28,7 +28,7 @@ function emptySketchDoc(): PartDoc {
 }
 
 describe('usePartDoc n-gon axis snap history', () => {
-  it('one undo removes the n-gon and its spoke constraint', () => {
+  it('one undo removes the n-gon and its spoke constraint, and redo restores both', () => {
     const pre = emptySketchDoc()
     const snap: DrawSnapState = {
       hoveredVertexId: null,
@@ -49,9 +49,10 @@ describe('usePartDoc n-gon axis snap history', () => {
     const run = runPartTranscript(pre, [
       { kind: 'group', mutations: result.mutations },
       { kind: 'undo' },
+      { kind: 'redo' },
     ], { onStep: doc => { snapshots.push(doc) } })
 
-    const [forward, undone] = snapshots
+    const [forward, undone, redone] = snapshots
     const feature = forward?.features?.[0]
     if (feature?.kind !== 'sketch') throw new Error('expected sketch')
     const entities = feature.entities ?? []
@@ -60,7 +61,8 @@ describe('usePartDoc n-gon axis snap history', () => {
     expect(feature.constraints?.some(constraint => constraint.kind === 'ngon')).toBe(true)
     expect(feature.constraints?.some(constraint => constraint.kind === 'horizontal')).toBe(true)
     expect(undone).toEqual(pre)
-    expect(run.undoLabels).toHaveLength(0)
-    expect(run.redoLabels).toHaveLength(1)
+    expect(redone).toEqual(forward)
+    expect(run.undoLabels).toHaveLength(1)
+    expect(run.redoLabels).toHaveLength(0)
   })
 })

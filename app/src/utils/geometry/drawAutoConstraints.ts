@@ -66,8 +66,10 @@ const SNAPPABLE_PATH_KINDS = new Set(['line', 'circle', 'arc'])
  *  Landing on a curve says "this point lies somewhere on that curve": the locus
  *  form of coincident, which pins one degree of freedom, not two. An alignment
  *  snap says "this segment runs along an axis"; it is measured against the last
- *  draw point, which is the segment's OWN start, so it constrains the entity and
- *  names no second element at all. */
+ *  draw point, which is the segment's OWN start for a line, so a line constrains
+ *  the whole entity and names no second element. A two-point shape instead
+ *  constrains the spoke between its two new vertices (see
+ *  `insertAxisConstraint`), whose level direction no single entity carries. */
 export type InsertSnap =
   | { kind: 'coincident'; vertexId: string; at: [number, number] }
   | { kind: 'point_on_path'; entityRef: string; at: [number, number] }

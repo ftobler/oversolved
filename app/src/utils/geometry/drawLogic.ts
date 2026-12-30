@@ -512,8 +512,9 @@ export const ALIGNMENT_BLIND_TOOLS: ReadonlySet<string> = new Set(['rect', 'cent
  *
  *  Reads the snap through the same insertion helper `computeDrawClick` uses,
  *  so the rubber band ends where the entity will: the preview must not draw to
- *  the raw cursor and then jump on click. Keep the per-tool exceptions here in
- *  step with the branches above. */
+ *  the raw cursor and then jump on click. Its only per-tool rule is
+ *  `ALIGNMENT_BLIND_TOOLS`, the same set `shapeEnd` queries, so the preview and
+ *  the commit cannot drift. */
 export function resolveDrawCursor(
   tool: string,
   drawPoints: readonly [number, number][],
