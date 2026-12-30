@@ -14,6 +14,9 @@ import {
   loopContainment,
   loopGeometryKey,
   loopOutline,
+  loopPts,
+  loopsShareBoundary,
+  pointInLoop,
   sameLoop,
   splineSamplePoints,
   fitSplineSamplePoints,
@@ -298,32 +301,46 @@ export function extractProfileLoops(
 export interface ProfileReferenceLoops {
   sketchId: string
   loops: Dict[][]
+  // `area` is a viewport-picked filled region. A whole sketch and a picked
+  // curve (`entity:`) keep the even/odd curve fill.
+  kind?: 'area' | 'curve' | 'sketch'
 }
 
 /**
  * Join the loops of several profile references into the one list a feature
- * builds, so that the picked areas of a sketch come out as their union.
+ * builds.
  *
- * `classifyLoops` fills a flat list by even/odd nesting and cannot tell a hole of
- * one picked area from the outline of another. A ring and the disc inside it both
- * carry the inner circle, and the flat list had it twice: two holes, so the disc
- * was cut out twice. Each reference is therefore read on its own first:
+ * Picked areas (`?` refs) from more than one sketch that overlap (their filled
+ * regions share material, or their borders cross, match or share a segment) are
+ * refused by name: unioning them needs a real planar boolean, which this path
+ * does not build. Only a pair with a picked area takes this rule; a whole-sketch
+ * pair and picked curves stay on the even/odd fill, and a curve crossing or
+ * touching another sketch's area is refused while one in its empty bore is not.
+ * Picked areas clear of each other, including an area inside another's empty
+ * bore, still combine, and one sketch's picked areas keep their border-dropping
+ * union.
  *
- *  - a loop that is a hole in one reference and filled in another is a border
- *    between two picked areas, so it goes;
- *  - a loop with the same role in several references is kept once.
- *
- * What is left nests even/odd as before, which is what a whole sketch and picked
- * curves mean. A repeat inside ONE reference is malformed and stays, for
- * `sketchLoopsToFace` to refuse. A sketch named once passes through untouched.
- *
- * This is a union only because the areas of one sketch never overlap. Areas of
- * two sketches can, so loops are compared within their own sketch, and when a
- * loop of one sketch lies in a filled area of another, every loop is left as it
- * came: a joined outline there would read as a clean hole of the other sketch.
- * Lying in the other's empty bore is no overlap.
+ * A sketch named once passes through untouched, and references of one sketch
+ * keep the existing border-dropping union. A repeat inside ONE reference is
+ * malformed and stays, for `sketchLoopsToFace` to refuse.
  */
 export function joinProfileReferences(references: ProfileReferenceLoops[]): Dict[][] {
+  const asGiven = references.flatMap((r) => r.loops)
+  if (references.length <= 1) return asGiven
+  const kinds = references.map((r) => r.kind ?? 'sketch')
+  const hasArea = kinds.includes('area')
+  const uses = new Set(references.map((r) => r.sketchId))
+  if (!hasArea || uses.size === 1) return legacyJoinProfileReferences(references)
+  if (areaReferencesOverlap(references, kinds)) throw crossSketchOverlapError()
+  return legacyJoinProfileReferences(references)
+}
+
+/**
+ * The original join for one sketch's references (and for whole-sketch/curve
+ * profiles): merges a loop a reference carries as a hole and another fills, and
+ * drops a loop two references both fill, leaving the rest to even/odd nesting.
+ */
+function legacyJoinProfileReferences(references: ProfileReferenceLoops[]): Dict[][] {
   const asGiven = references.flatMap((r) => r.loops)
   const uses = new Map<string, number>()
   for (const { sketchId } of references) uses.set(sketchId, (uses.get(sketchId) ?? 0) + 1)
@@ -367,6 +384,249 @@ export function joinProfileReferences(references: ProfileReferenceLoops[]): Dict
   return joined.map((j) => (j.filled && (uses.get(j.sketchId) ?? 0) > 1
     ? j.loop.map((e) => ({ ...e, [PICKED_FILL]: true }))
     : j.loop))
+}
+
+type UnionPoint = [number, number]
+type UnionBbox = [number, number, number, number]
+
+// Overlap probes sit off the render and area sampling: a small crossing or
+// sliver between two conics must still read as overlap, not as disjoint.
+const OVERLAP_ARC_SAMPLES = 256
+
+function closedPolygon(loop: LoopEdge[], samples = OVERLAP_ARC_SAMPLES): UnionPoint[] {
+  const raw = loopPts(loop, samples) as number[][]
+  const out: UnionPoint[] = []
+  for (const p of raw) {
+    const prev = out[out.length - 1]
+    if (prev !== undefined && Math.hypot(p[0] - prev[0], p[1] - prev[1]) <= 1e-12) continue
+    out.push([p[0], p[1]])
+  }
+  if (out.length > 1) {
+    const first = out[0]
+    const last = out[out.length - 1]
+    if (Math.hypot(first[0] - last[0], first[1] - last[1]) <= 1e-12) out.pop()
+  }
+  return out
+}
+
+function polygonBbox(poly: UnionPoint[]): UnionBbox {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [x, y] of poly) {
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+  }
+  return [minX, minY, maxX, maxY]
+}
+
+function bboxesOverlap(a: UnionBbox, b: UnionBbox, tol: number): boolean {
+  return a[0] <= b[2] + tol && b[0] <= a[2] + tol && a[1] <= b[3] + tol && b[1] <= a[3] + tol
+}
+
+function pointSegmentDistanceSq(p: UnionPoint, a: UnionPoint, b: UnionPoint): number {
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const len2 = dx * dx + dy * dy
+  if (len2 <= 1e-24) return (p[0] - a[0]) ** 2 + (p[1] - a[1]) ** 2
+  let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2
+  t = Math.max(0, Math.min(1, t))
+  const qx = a[0] + t * dx
+  const qy = a[1] + t * dy
+  return (p[0] - qx) ** 2 + (p[1] - qy) ** 2
+}
+
+function pointPolygonDistance(p: UnionPoint, poly: UnionPoint[]): number {
+  let best = Infinity
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]
+    const b = poly[(i + 1) % poly.length]
+    best = Math.min(best, pointSegmentDistanceSq(p, a, b))
+  }
+  return Math.sqrt(best)
+}
+
+/** Vertices and edge midpoints of a closed polygon. */
+function boundarySamples(poly: UnionPoint[]): UnionPoint[] {
+  const out: UnionPoint[] = []
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]
+    const b = poly[(i + 1) % poly.length]
+    out.push(a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])
+  }
+  return out
+}
+
+function collinearProjectionOverlap(
+  a: UnionPoint, b: UnionPoint, c: UnionPoint, d: UnionPoint,
+): boolean {
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const len = Math.hypot(dx, dy)
+  if (len <= TOL_LOOP_CLOSURE) return false
+  const ux = dx / len
+  const uy = dy / len
+  const tc = (c[0] - a[0]) * ux + (c[1] - a[1]) * uy
+  const td = (d[0] - a[0]) * ux + (d[1] - a[1]) * uy
+  const lo = Math.max(0, Math.min(tc, td))
+  const hi = Math.min(len, Math.max(tc, td))
+  return hi - lo > TOL_LOOP_CLOSURE
+}
+
+/**
+ * Whether two boundary segments properly cross or lie on top of each other
+ * for a positive length. A single shared endpoint is left to the touch and
+ * containment checks, so two merely tangent areas are not called overlapping.
+ */
+function segmentsOverlapOrCross(
+  a: UnionPoint, b: UnionPoint, c: UnionPoint, d: UnionPoint,
+): boolean {
+  const abx = b[0] - a[0]
+  const aby = b[1] - a[1]
+  const cdx = d[0] - c[0]
+  const cdy = d[1] - c[1]
+  const lenAB = Math.hypot(abx, aby)
+  const lenCD = Math.hypot(cdx, cdy)
+  if (lenAB <= TOL_LOOP_CLOSURE || lenCD <= TOL_LOOP_CLOSURE) return false
+  const cross = (ax: number, ay: number, bx: number, by: number): number => ax * by - ay * bx
+  const o1 = cross(abx, aby, c[0] - a[0], c[1] - a[1])
+  const o2 = cross(abx, aby, d[0] - a[0], d[1] - a[1])
+  const o3 = cross(cdx, cdy, a[0] - c[0], a[1] - c[1])
+  const o4 = cross(cdx, cdy, b[0] - c[0], b[1] - c[1])
+  const tol1 = TOL_LOOP_CLOSURE * lenAB
+  const tol2 = TOL_LOOP_CLOSURE * lenCD
+  const sign = (v: number, tol: number): -1 | 0 | 1 => (v > tol ? 1 : v < -tol ? -1 : 0)
+  const s1 = sign(o1, tol1)
+  const s2 = sign(o2, tol1)
+  const s3 = sign(o3, tol2)
+  const s4 = sign(o4, tol2)
+  if (s1 !== 0 && s2 !== 0 && s1 !== s2 && s3 !== 0 && s4 !== 0 && s3 !== s4) return true
+  if (s1 === 0 && s2 === 0 && collinearProjectionOverlap(a, b, c, d)) return true
+  if (s3 === 0 && s4 === 0 && collinearProjectionOverlap(c, d, a, b)) return true
+  return false
+}
+
+function polygonBoundariesCross(a: UnionPoint[], b: UnionPoint[]): boolean {
+  for (let i = 0; i < a.length; i++) {
+    const a0 = a[i]
+    const a1 = a[(i + 1) % a.length]
+    for (let j = 0; j < b.length; j++) {
+      if (segmentsOverlapOrCross(a0, a1, b[j], b[(j + 1) % b.length])) return true
+    }
+  }
+  return false
+}
+
+interface SketchFace {
+  outer: LoopEdge[]
+  holes: LoopEdge[][]
+  outerPoly: UnionPoint[]
+  holePolys: UnionPoint[][]
+  outerBox: UnionBbox
+  holeBoxes: UnionBbox[]
+  boundaryPoints: UnionPoint[]
+}
+
+function referenceFaces(loops: Dict[][]): SketchFace[] {
+  const typed = loops as LoopEdge[][]
+  if (typed.length === 0) return []
+  const { depth, container } = loopContainment(typed, CENTROID_ARC_SAMPLES)
+  return fillGroups(typed, depth, container).map((group) => {
+    const outer = typed[group.outer]
+    const holes = group.holes.map((i) => typed[i])
+    const outerPoly = closedPolygon(outer)
+    const holePolys = holes.map((h) => closedPolygon(h))
+    return {
+      outer,
+      holes,
+      outerPoly,
+      holePolys,
+      outerBox: polygonBbox(outerPoly),
+      holeBoxes: holePolys.map(polygonBbox),
+      boundaryPoints: [outerPoly, ...holePolys].flatMap(boundarySamples),
+    }
+  })
+}
+
+function pointStrictlyInFace(p: UnionPoint, face: SketchFace): boolean {
+  if (!pointInLoop(p, face.outer, OVERLAP_ARC_SAMPLES)) return false
+  if (pointPolygonDistance(p, face.outerPoly) <= TOL_LOOP_CLOSURE) return false
+  for (let i = 0; i < face.holes.length; i++) {
+    if (pointInLoop(p, face.holes[i], OVERLAP_ARC_SAMPLES)) return false
+    if (pointPolygonDistance(p, face.holePolys[i]) <= TOL_LOOP_CLOSURE) return false
+  }
+  return true
+}
+
+function facesOverlap(a: SketchFace, b: SketchFace): boolean {
+  if (!bboxesOverlap(a.outerBox, b.outerBox, TOL_LOOP_CLOSURE)) return false
+  const polysA = [a.outerPoly, ...a.holePolys]
+  const polysB = [b.outerPoly, ...b.holePolys]
+  for (let i = 0; i < polysA.length; i++) {
+    const boxA = i === 0 ? a.outerBox : a.holeBoxes[i - 1]
+    for (let j = 0; j < polysB.length; j++) {
+      const boxB = j === 0 ? b.outerBox : b.holeBoxes[j - 1]
+      if (!bboxesOverlap(boxA, boxB, TOL_LOOP_CLOSURE)) continue
+      if (polygonBoundariesCross(polysA[i], polysB[j])) return true
+    }
+  }
+  for (const p of a.boundaryPoints) {
+    if (pointStrictlyInFace(p, b)) return true
+  }
+  for (const p of b.boundaryPoints) {
+    if (pointStrictlyInFace(p, a)) return true
+  }
+  return false
+}
+
+/**
+ * Whether two references from different sketches take part in the picked-area
+ * overlap rule. A whole sketch and a picked curve keep the even/odd curve fill,
+ * so only a pair with a picked area (`?` ref) can overlap by this rule.
+ */
+function areaOverlapPair(kinds: readonly string[], i: number, j: number): boolean {
+  return kinds[i] === 'area' || kinds[j] === 'area'
+}
+
+/**
+ * Whether a participating pair of references overlaps: filled regions share
+ * material, their borders cross or share a segment, or an outline matches.
+ * Areas lying wholly in another's empty bore do not overlap; matching outlines
+ * do, because the union there needs a real planar boolean.
+ */
+function areaReferencesOverlap(
+  references: ProfileReferenceLoops[],
+  kinds: readonly string[],
+): boolean {
+  const faces = references.map((r) => referenceFaces(r.loops))
+  const outlines = references.map((r) =>
+    r.loops.map((loop) => loopOutline(loop as LoopEdge[])))
+  for (let i = 0; i < references.length; i++) {
+    for (let j = i + 1; j < references.length; j++) {
+      if (references[i].sketchId === references[j].sketchId) continue
+      if (!areaOverlapPair(kinds, i, j)) continue
+      if (outlines[i].some((a) => outlines[j].some((b) => sameLoop(a, b)))) return true
+      const loopsI = references[i].loops as LoopEdge[][]
+      const loopsJ = references[j].loops as LoopEdge[][]
+      if (loopsI.some((a) => loopsJ.some((b) => loopsShareBoundary(a, b)))) return true
+      for (const a of faces[i]) {
+        for (const b of faces[j]) {
+          if (facesOverlap(a, b)) return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+function crossSketchOverlapError(): Error {
+  return new Error(
+    'the profile picks sketch areas from different sketches that overlap; ' +
+      'unioning overlapping picked areas is not supported, build them in separate features',
+  )
 }
 
 /**

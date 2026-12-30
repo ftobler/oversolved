@@ -470,7 +470,7 @@ export function solveExtrude(
     if (resolved.face !== null) {
       cqFaces.push(resolved.face)
     } else {
-      loopsByRef.push({ sketchId: resolved.sketchId, loops: resolved.loops })
+      loopsByRef.push({ sketchId: resolved.sketchId, loops: resolved.loops, kind: resolved.kind })
       if (firstPt === null) {
         firstPt = resolved.plane
         firstSketchId = resolved.sketchId

@@ -2442,11 +2442,20 @@ describe('drawing editor page', () => {
       const svg = screen.getByRole('application')
       canvasRect(svg)
       // The middle of a level edge halves the width the dimension measures.
-      const level = visibleEdges(container, 'v1').find(edge => {
-        const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map(name => Number(edge.getAttribute(name)))
-        return Math.abs(y1! - y2!) < 1e-6 && Math.abs(x1! - x2!) > 30
-      })!
-      const [x1, y1, x2] = ['x1', 'y1', 'x2'].map(name => Number(level.getAttribute(name)))
+      // The dimension value can resolve before the canvas paints the edges,
+      // so poll for the edge instead of reading it once and crashing on an
+      // unpainted view.
+      let level: SVGElement | undefined
+      await waitFor(() => {
+        level = visibleEdges(container, 'v1').find(edge => {
+          if (edge.tagName !== 'line') return false
+          const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2']
+            .map(name => Number(edge.getAttribute(name)))
+          return Math.abs(y1! - y2!) < 1e-6 && Math.abs(x1! - x2!) > 30
+        })
+        expect(level).toBeDefined()
+      })
+      const [x1, y1, x2] = ['x1', 'y1', 'x2'].map(name => Number(level!.getAttribute(name)))
       const middle: [number, number] = [(x1! + x2!) / 2, y1!]
       Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => level })
       const point = (type: string, at: [number, number], target: Element = svg) => {

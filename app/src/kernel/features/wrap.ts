@@ -324,7 +324,7 @@ export function solveWrap(
     if (resolved.face !== null) {
       throw new Error('wrap: a picked part face or edge cannot be wrapped; wrap a sketch profile')
     }
-    loopsByRef.push({ sketchId: resolved.sketchId, loops: resolved.loops })
+    loopsByRef.push({ sketchId: resolved.sketchId, loops: resolved.loops, kind: resolved.kind })
     if (plane === null) {
       plane = resolved.plane
       sketchId = resolved.sketchId

@@ -193,15 +193,17 @@ describe.skipIf(!oc || !solveBytes)('picked areas that touch (real OCC + Rust so
   }
   const path = sketch('skp', FRONT, { p: [0, 0, 0, 5] })
 
-  // The two sketches overlap, so dropping the circle they share would cut the
-  // hole out of the disc that covers it.
+  // The two sketches overlap, so the union needs a planar boolean; refuse it
+  // by name in either pick order.
   it('refuses a disc and a ring of two sketches that share a circle', () => {
     const disc = sketch('s1', TOP, { ca: [0, 0, 10] })
     const ring = sketch('s2', TOP, { ca: [0, 0, 10], cc: [0, 0, 3] })
     const ringArea = areaQueries(ring).find((q) => q.includes('@s2/ca'))!
     for (const picks of [['@s1', ringArea], [ringArea, '@s1']]) {
-      expect(h.res(h.run({ features: [disc, ring, extrude('ex', picks)] }), 'ex').status).toBe('exception')
-      expect(h.res(h.run({ features: [disc, ring, path, sweep('sw', picks)] }), 'sw').status).toBe('exception')
+      expect(String(h.res(h.run({ features: [disc, ring, extrude('ex', picks)] }), 'ex').exception))
+        .toMatch(/overlap/)
+      expect(String(h.res(h.run({ features: [disc, ring, path, sweep('sw', picks)] }), 'sw').exception))
+        .toMatch(/overlap/)
     }
   })
 
@@ -238,8 +240,10 @@ describe.skipIf(!oc || !solveBytes)('picked areas that touch (real OCC + Rust so
     const ring = sketch('s2', TOP, { c: [0, 0, 10], d: [2, 0, 3] })
     const ringArea = areaQueries(ring).find((q) => q.includes('@s2/c'))!
     for (const picks of [['entity:s1:ca', ringArea], [ringArea, 'entity:s1:ca']]) {
-      expect(h.res(h.run({ features: [disc, ring, extrude('ex', picks)] }), 'ex').status).toBe('exception')
-      expect(h.res(h.run({ features: [disc, ring, path, sweep('sw', picks)] }), 'sw').status).toBe('exception')
+      expect(String(h.res(h.run({ features: [disc, ring, extrude('ex', picks)] }), 'ex').exception))
+        .toMatch(/overlap/)
+      expect(String(h.res(h.run({ features: [disc, ring, path, sweep('sw', picks)] }), 'sw').exception))
+        .toMatch(/overlap/)
     }
   })
 
@@ -251,32 +255,117 @@ describe.skipIf(!oc || !solveBytes)('picked areas that touch (real OCC + Rust so
     expect(g.volume).toBeCloseTo(400, 3)
   })
 
-  describe('a sweep carries one connected area', () => {
-    const REFUSAL = 'sweep: the profile is not one connected area; sweep each area in a feature of its own'
+  describe('a sweep carries several separate areas', () => {
+    const pathLength = 5
     const halves = sketch('sk', TOP, { cb: [0, 0, 6], ln: [-6, 0, 6, 0] })
     const run = (profile: Dict, picks: string[]) => h.run({ features: [profile, path, sweep('sw', picks)] })
 
-    it.each<[string, Dict, string[]]>([
-      ['two separate discs', sketch('sk', TOP, { c1: [-3, 0, 2], c2: [3, 0, 2] }), ['@sk']],
-      ['a ring and the disc apart from it', rings, [A, D]],
-      ['a whole sketch with a disc inside its ring', rings, ['@sk']],
-      ['a square whose corner circle cuts off the corner', sketch('sk', TOP, { ...square(0, 20), h: [2, 2, 2] }), ['@sk']],
-    ])('refuses %s', (_name, profile, picks) => {
-      const res = h.res(run(profile, picks), 'sw')
-      expect(res.status).toBe('exception')
-      expect(res.exception).toBe(REFUSAL)
+    // Sum every swept part the feature split into.
+    function sweptParts(result: BuildResponse): number[] {
+      const res = h.res(result, 'sw')
+      expect(res.exception, String(res.exception)).toBeUndefined()
+      expect(res.status).toBe('ok')
+      const store = result._build_state!.checkpoints.sw.body_store_snapshot
+      const scope = new DisposeScope()
+      try {
+        return Object.keys(store)
+          .filter((id) => id.startsWith('body_sw'))
+          .sort()
+          .map((id) => volumeOf(oc!, scope, h.table.get<OccShape>(store[id].shape!)))
+      } finally {
+        scope.dispose()
+      }
+    }
+
+    it('sweeps two separate r2 discs as 8 pi per unit length', () => {
+      const two = sketch('sk', TOP, { c1: [-3, 0, 2], c2: [3, 0, 2] })
+      const vols = sweptParts(run(two, ['@sk']))
+      expect(vols).toHaveLength(2)
+      for (const v of vols) expect(v).toBeCloseTo(4 * PI * pathLength, 3)
+      expect(vols.reduce((a, b) => a + b, 0)).toBeCloseTo(8 * PI * pathLength, 3)
+    })
+
+    it('sweeps a ring and a disc in its bore with each sketch own lineage', () => {
+      const ring = sketch('s1', TOP, { a: [0, 0, 10], b: [0, 0, 6] })
+      const disc = sketch('s2', TOP, { c: [3, 0, 2] })
+      const ringArea = areaQueries(ring).find((q) => q.includes('@s1/a'))!
+      const discArea = areaQueries(disc)[0]
+      const result = h.run({
+        features: [ring, disc, path, sweep('sw', [ringArea, discArea])],
+      })
+      const vols = sweptParts(result)
+      expect(vols).toHaveLength(2)
+      expect(vols.reduce((a, b) => a + b, 0)).toBeCloseTo((64 + 4) * PI * pathLength, 3)
+      const store = result._build_state!.checkpoints.sw.body_store_snapshot
+      const parts = Object.keys(store)
+        .filter((id) => id.startsWith('body_sw'))
+        .map((id) => store[id] as unknown as { face_ancestry?: Record<string, string[]> })
+      const tokens = parts.map((p) => Object.values(p.face_ancestry ?? {}).flat())
+      const ringTokens = tokens.find((t) => t.some((x) => x.startsWith('@s1/'))) ?? []
+      const discTokens = tokens.find((t) => t.some((x) => x.startsWith('@s2/'))) ?? []
+      expect(ringTokens.some((x) => x === '@s1/a')).toBe(true)
+      expect(ringTokens.some((x) => x.startsWith('@s2/'))).toBe(false)
+      expect(discTokens.some((x) => x === '@s2/c')).toBe(true)
+      expect(discTokens.some((x) => x.startsWith('@s1/'))).toBe(false)
+    })
+
+    it('adds and cuts both swept areas into the one target body', () => {
+      const baseSketch = sketch('base', TOP, square(-10, 10))
+      const base = extrude('e0', ['@base'], { distance: 1 })
+      const two = sketch('sk', TOP, { c1: [-3, 0, 2], c2: [3, 0, 2] })
+      for (const [operation, expected] of [
+        ['add', 400 + 32 * PI],
+        ['cut', 400 - 8 * PI],
+      ] as const) {
+        const result = h.run({
+          features: [
+            baseSketch, base, two, path,
+            { id: 'sw', kind: 'sweep', sweep: { sketch: ['@sk'], path: '$skp', operation } },
+          ],
+        })
+        const res = h.res(result, 'sw')
+        expect(res.exception, String(res.exception)).toBeUndefined()
+        expect(res.status).toBe('ok')
+        const store = result._build_state!.checkpoints.sw.body_store_snapshot
+        const ids = Object.keys(store).filter((id) => id.startsWith('body_'))
+        expect(ids).toEqual(['body_e0'])
+        const scope = new DisposeScope()
+        try {
+          expect(volumeOf(oc!, scope, h.table.get<OccShape>(store.body_e0.shape!)))
+            .toBeCloseTo(expected, 2)
+        } finally {
+          scope.dispose()
+        }
+      }
+    })
+
+    it('sweeps a whole sketch with a disc inside its ring', () => {
+      const profile = sketch('sk', TOP, { ca: [0, 0, 10], cb: [0, 0, 6], cc: [3, 0, 2] })
+      const vols = sweptParts(run(profile, ['@sk']))
+      expect(vols.reduce((a, b) => a + b, 0)).toBeCloseTo((64 + 4) * PI * pathLength, 3)
+    })
+
+    it('sweeps a square whose corner circle cuts off the corner', () => {
+      const profile = sketch('sk', TOP, { ...square(0, 20), h: [2, 2, 2] })
+      const vols = sweptParts(run(profile, ['@sk']))
+      expect(vols.reduce((a, b) => a + b, 0)).toBeCloseTo((400 - 4 * PI) * pathLength, 3)
     })
 
     // Each sketch numbers its vertices from the start, so edges of two sketches
     // can carry the same vertex ids without touching.
-    it('refuses separate areas of several sketches whose vertex ids match', () => {
+    it('sweeps separate areas of several sketches whose vertex ids match', () => {
       const profiles = [
         sketch('k1', TOP, { a: [0, 0, 4, 0], b: [4, 0, 0, 4], c: [0, 4, 0, 0] }),
         sketch('k2', TOP, { a: [10, 0, 10, 4], b: [10, 4, 14, 0], c: [14, 0, 10, 0] }),
         sketch('k3', TOP, square(-4, -1)),
       ]
-      const res = h.res(h.run({ features: [...profiles, path, sweep('sw', ['@k1', '@k2', '@k3'])] }), 'sw')
-      expect(res.exception).toBe(REFUSAL)
+      const result = h.run({
+        features: [...profiles, path, sweep('sw', ['@k1', '@k2', '@k3'])],
+      })
+      const vols = sweptParts(result)
+      expect(vols).toHaveLength(3)
+      // Two triangles of area 8 and a 3 x 3 square, each along the 5 mm path.
+      expect(vols.reduce((a, b) => a + b, 0)).toBeCloseTo((8 + 8 + 9) * pathLength, 3)
     })
 
     it('sweeps touching pieces as the one area they form', () => {

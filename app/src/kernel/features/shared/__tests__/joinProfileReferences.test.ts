@@ -163,4 +163,100 @@ describe('joinProfileReferences', () => {
       ]))).toEqual(['b', 'c', 'c', 'a'])
     })
   })
+
+  describe('picked areas across sketches', () => {
+    const area = (sketchId: string, loops: Loops, kind: 'area' | 'curve' | 'sketch' = 'area') =>
+      ({ sketchId, loops, kind })
+    const rectLoop = (id: string, x0: number, y0: number, x1: number, y1: number): LoopEdge[] =>
+      polygon(id, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+    const circleAt = (id: string, cx: number, cy: number, radius: number): LoopEdge[] => [{
+      kind: 'arc', id, center: [cx, cy], radius,
+      angle_start_deg: 0, angle_end_deg: 360, ccw: true,
+      start: [cx + radius, cy], end: [cx + radius, cy],
+    }]
+    const ellipseAt = (id: string, cx: number, cy: number, a: number, b: number): LoopEdge[] => [{
+      kind: 'ellipse', id, center: [cx, cy], a, b, theta: 0,
+    }]
+
+    it('refuses overlapping filled areas from two sketches in either order', () => {
+      const nested = [area('s1', [r10]), area('s2', [r3])]
+      expect(() => joinReferences(nested)).toThrow(/overlap/)
+      expect(() => joinReferences([...nested].reverse())).toThrow(/overlap/)
+      expect(() => joinReferences([area('s1', [r10]), area('s2', [r10])])).toThrow(/overlap/)
+    })
+
+    it('refuses a small sliver overlap between two squares', () => {
+      expect(() => joinReferences([
+        area('s1', [rectLoop('a', 0, 0, 10, 10)]),
+        area('s2', [rectLoop('b', 9.9, 9.9, 19.9, 19.9)]),
+      ])).toThrow(/overlap/)
+    })
+
+    it('refuses crossing areas whose vertices all lie outside each other', () => {
+      expect(() => joinReferences([
+        area('s1', [rectLoop('a', -2, -0.5, 2, 0.5)]),
+        area('s2', [rectLoop('b', -0.5, -2, 0.5, 2)]),
+      ])).toThrow(/overlap/)
+    })
+
+    it('refuses conic and arc overlaps across sketches', () => {
+      expect(() => joinReferences([
+        area('s1', [circleAt('a', 0, 0, 10)]),
+        area('s2', [rectLoop('b', 9.9, -2, 20, 2)]),
+      ])).toThrow(/overlap/)
+      expect(() => joinReferences([
+        area('s1', [circleAt('a', 0, 0, 10)]),
+        area('s2', [circleAt('b', 19.5, 0, 10)]),
+      ])).toThrow(/overlap/)
+      expect(() => joinReferences([
+        area('s1', [ellipseAt('a', 0, 0, 10, 5)]),
+        area('s2', [rectLoop('b', 9.95, -0.5, 20, 0.5)]),
+      ])).toThrow(/overlap/)
+    })
+
+    it('allows an area in the empty bore of another sketch area', () => {
+      expect(ids(joinReferences([area('s2', [r10, r6]), area('s1', [r3])])))
+        .toEqual(['a', 'b', 'c'])
+    })
+
+    it('refuses a picked curve overlapping an area from another sketch', () => {
+      expect(() => joinReferences([
+        area('s1', [r10], 'curve'), area('s2', [r10, r3]),
+      ])).toThrow(/overlap/)
+    })
+
+    it('allows a picked curve in the empty bore of another sketch area', () => {
+      const ring = area('s2', [r10, r6])
+      const curve = area('s1', [r3], 'curve')
+      expect(ids(joinReferences([ring, curve]))).toEqual(['a', 'b', 'c'])
+      const far = area('s3', [rectLoop('f', 50, 50, 60, 60)])
+      expect(ids(joinReferences([ring, curve, far])))
+        .toEqual(['a', 'b', 'c', 'f0+f1+f2+f3'])
+    })
+
+    it('keeps whole sketches on even/odd even beside an unrelated picked area', () => {
+      const wholeA = area('s1', [rectLoop('a', 0, 0, 10, 10)], 'sketch')
+      const wholeB = area('s2', [rectLoop('b', 9.9, 9.9, 19.9, 19.9)], 'sketch')
+      const far = area('s3', [rectLoop('f', 50, 50, 60, 60)])
+      expect(() => joinReferences([wholeA, wholeB])).not.toThrow()
+      const withArea = joinReferences([wholeA, wholeB, far])
+      expect(ids(withArea).slice(0, 2)).toEqual(ids(joinReferences([wholeA, wholeB])))
+    })
+
+    it('still refuses a picked area overlapping a whole sketch from another sketch', () => {
+      expect(() => joinReferences([
+        area('s1', [rectLoop('a', 0, 0, 10, 10)], 'sketch'),
+        area('s2', [rectLoop('b', 9.9, 9.9, 19.9, 19.9)]),
+      ])).toThrow(/overlap/)
+    })
+
+    it('keeps picked curves and whole sketches on the even/odd rule', () => {
+      expect(ids(joinReferences([
+        area('s1', [r10], 'curve'), area('s2', [r6], 'curve'),
+      ]))).toEqual(['a', 'b'])
+      expect(ids(joinReferences([
+        area('s1', [r10], 'sketch'), area('s2', [r6], 'sketch'),
+      ]))).toEqual(['a', 'b'])
+    })
+  })
 })
