@@ -63,6 +63,9 @@ export interface DrawingEditPanelProps {
   onRename: (id: string, currentName: string) => void
   onCommit: () => void
   onCancel: () => void
+  // The editor's refusal toast, shared with the drawing tools so a refused
+  // field write names the engine's reason instead of silently reverting.
+  reject: (message: string) => void
   // The field to focus and select: a note's or text's 'text' (freshly placed
   // or double-clicked), a new local cut's 'depth', or a title-block field named
   // by a double-clicked title cell. `seq` changes on every request, so a
@@ -138,9 +141,23 @@ function scaleValue(value: [number, number] | undefined): string {
   return value ? `${value[0]}:${value[1]}` : 'sheet'
 }
 
+// The sheet scale a view inherits when its own scale is unset; a sheet names
+// itself here too.
+function sheetScaleOf(doc: DrawingDoc, sheetRef: string): [number, number] | undefined {
+  const sheet = featureById(doc, sheetRef)
+  return sheet?.kind === 'sheet' ? sheet.sheet.scale : undefined
+}
+
 function parseRatio(text: string): [number, number] | null {
-  const [num, den] = text.split(':').map(Number)
-  if (!Number.isInteger(num) || !Number.isInteger(den) || num < 1 || den < 1) return null
+  const parts = text.split(':')
+  if (parts.length !== 2) return null
+  const numText = parts[0].trim()
+  const denText = parts[1].trim()
+  if (!/^\d+$/.test(numText) || !/^\d+$/.test(denText)) return null
+  const num = Number(numText)
+  const den = Number(denText)
+  if (!Number.isSafeInteger(num) || !Number.isSafeInteger(den) || num < 1 || den < 1) return null
+  if (num > 0xFFFFFFFF || den > 0xFFFFFFFF) return null
   return [num, den]
 }
 
@@ -304,6 +321,9 @@ function NumberField({
       ? 'cannot be read'
       : validate?.(parsed) ?? null
   const refusal = refusalText('Value', reason)
+  // Leaving the box or pressing Escape drops the local draft so a refused
+  // write (or half-typed text) shows the document value again.
+  const release = () => setText(external)
   return (
     <label className="feature-field-row">
       <span className="feature-field-label">{label}</span>
@@ -317,6 +337,13 @@ function NumberField({
         title={refusal ?? undefined}
         aria-invalid={reason !== null}
         aria-description={refusal ?? undefined}
+        onBlur={release}
+        onKeyDown={event => {
+          if (event.key !== 'Escape') return
+          event.stopPropagation()
+          release()
+          event.currentTarget.blur()
+        }}
         // Half-typed text such as "-" also reads as '', told apart only by
         // badInput. Deleting it moves that flag and not the value, which
         // onChange never reports, so the clear listens to every input.
@@ -352,6 +379,9 @@ function VectorRows({ label, axes, values, onChange }: {
     setSyncedFor(key)
     setText(external)
   }
+  // A refused vector write leaves the document values alone, so the local
+  // draft returns to them on blur or Escape.
+  const release = () => setText(external)
   return (
     <VectorFieldRows
       label={label}
@@ -369,6 +399,13 @@ function VectorRows({ label, axes, values, onChange }: {
       onStep={(index, next) => {
         setText(prev => prev.map((entry, i) => (i === index ? String(next) : entry)))
         onChange(index, next)
+      }}
+      onBlur={release}
+      onKeyDown={(_, event) => {
+        if (event.key !== 'Escape') return
+        event.stopPropagation()
+        release()
+        event.currentTarget.blur()
       }}
     />
   )
@@ -391,6 +428,7 @@ export function DrawingEditPanel({
   onRename,
   onCommit,
   onCancel,
+  reject,
   focus,
   uncutParts,
 }: DrawingEditPanelProps) {
@@ -401,7 +439,16 @@ export function DrawingEditPanel({
   // The same row source the tree reads, so the card and the row mark cannot
   // disagree; pending and note rows carry no mark in the card either.
   const mark = statusMark(rollUpViewStatus(statuses, feature.id, annotationStatusRefs(doc)))
-  const execute = (mutation: unknown) => { session.execute(mutation) }
+  // A refused write leaves the document alone; report it and tell the field
+  // whether it was accepted so a draft does not look committed.
+  const execute = (mutation: unknown): boolean => {
+    const result = session.execute(mutation)
+    if (!result.ok) {
+      reject(result.message)
+      return false
+    }
+    return true
+  }
   const target = `@${feature.id}`
   const quickDoc = quickDocFor(feature.kind)
   // What the view draws with, inherited and defaulted by the engine; the stored
@@ -485,8 +532,9 @@ export function DrawingEditPanel({
         <ScaleFields
           label="Scale"
           value={sheet.scale}
+          sheetScale={sheet.scale}
           allowSheet={false}
-          onChange={value => execute({ type: 'set_sheet_field', target, field: 'scale', value })}
+          onChange={value => value !== null && execute({ type: 'set_sheet_field', target, field: 'scale', value })}
         />
         {TITLE_BLOCK_FIELDS.map(({ field, label, placeholder }) => (
           <TextField
@@ -565,6 +613,7 @@ export function DrawingEditPanel({
         <ScaleFields
           label="Scale"
           value={view.scale}
+          sheetScale={sheetScaleOf(doc, view.sheet)}
           allowSheet
           onChange={value => execute({ type: 'set_view_field', target, field: 'scale', value })}
         />
@@ -701,8 +750,9 @@ export function DrawingEditPanel({
         <ScaleFields
           label="Scale"
           value={view.scale}
+          sheetScale={sheetScaleOf(doc, view.sheet)}
           allowSheet={false}
-          onChange={value => value && execute({ type: 'set_detail_field', target, field: 'scale', value: { scale: value } })}
+          onChange={value => value !== null && execute({ type: 'set_detail_field', target, field: 'scale', value: { scale: value } })}
         />
         <TextField
           label="Label"
@@ -880,36 +930,95 @@ function sheetSideLabel(side: ProjectedSide): string {
   }
 }
 
-function ScaleFields({ label, value, allowSheet, onChange }: {
+function ScaleFields({ label, value, sheetScale, allowSheet, onChange }: {
   label: string
   value: [number, number] | undefined
+  sheetScale?: [number, number]
   allowSheet: boolean
-  onChange: (value: [number, number] | null) => void
+  onChange: (value: [number, number] | null) => boolean
 }) {
-  const text = scaleValue(value)
-  // A draft only while the custom field is being typed: the doc value is the
-  // truth every other moment, so no effect has to copy it into state.
+  // Custom mode is local: choosing Custom starts a draft from the effective
+  // ratio without writing, so a sheet-scale view keeps showing the sheet's
+  // ratio until Enter or blur commits a pair.
+  const [customMode, setCustomMode] = useState(false)
   const [draft, setDraft] = useState<string | null>(null)
-  const custom = draft ?? (text === 'sheet' ? '1:1' : text)
-  const customVisible = !RATIOS.some(([n, d]) => `${n}:${d}` === text) && text !== 'sheet'
+  const committedRef = useRef<string | null>(null)
+  const skipBlurCommit = useRef(false)
+  const ratioRef = useRef<HTMLInputElement>(null)
+  const storedText = scaleValue(value)
+  const storedListed = value !== undefined && RATIOS.some(([n, d]) => n === value[0] && d === value[1])
+  const storedSheet = value === undefined
+  const effectiveText = scaleValue(value ?? sheetScale ?? [1, 1])
+  const valueKey = value ? `${value[0]}:${value[1]}` : `sheet:${sheetScale?.[0] ?? ''}:${sheetScale?.[1] ?? ''}`
+  const [syncedKey, setSyncedKey] = useState(valueKey)
+  if (syncedKey !== valueKey) {
+    // The document moved (an accepted write, undo or a sheet scale change), so
+    // an old draft is stale and the field mirrors the stored value again.
+    setSyncedKey(valueKey)
+    setDraft(null)
+  }
+  useEffect(() => {
+    if (!customMode) return
+    ratioRef.current?.focus()
+    ratioRef.current?.select()
+  }, [customMode])
+  const storedCustom = value !== undefined && !storedListed
+  const customVisible = customMode || storedCustom
+  const ratioText = draft ?? (customMode ? effectiveText : storedCustom ? storedText : effectiveText)
+  const ratioReason = customVisible && parseRatio(ratioText) === null
+    ? 'the scale must be a ratio of whole numbers at least one'
+    : null
+  const ratioRefusal = refusalText('Value', ratioReason)
+
+  const discard = () => {
+    setDraft(null)
+    committedRef.current = null
+    // Leaving custom mode is only safe when the select can show the stored
+    // value: a listed preset or the inherited sheet scale.
+    if (storedSheet ? allowSheet : storedListed) setCustomMode(false)
+  }
+  const commit = () => {
+    const parsed = parseRatio(ratioText)
+    if (parsed === null) return
+    if (committedRef.current === ratioText) return
+    committedRef.current = ratioText
+    if (!onChange(parsed)) discard()
+  }
+  const selectValue = customMode
+    ? 'custom'
+    : storedSheet ? 'sheet' : storedListed ? storedText : 'custom'
   return (
     <>
       <SelectRow
         label={label}
-        value={RATIOS.some(([n, d]) => `${n}:${d}` === text) ? text : text === 'sheet' ? 'sheet' : 'custom'}
+        value={selectValue}
         options={[
           ...(allowSheet ? [{ value: 'sheet', label: 'Sheet scale' }] : []),
           ...RATIOS.map(([n, d]) => ({ value: `${n}:${d}`, label: `${n}:${d}` })),
           { value: 'custom', label: 'Custom' },
         ]}
         onChange={(next) => {
-          if (next === 'sheet') onChange(null)
-          else if (next === 'custom') {
-            const ratio = parseRatio(custom)
-            if (ratio) onChange(ratio)
+          if (next === 'sheet') {
+            // Unmounting the focused Ratio field may fire its blur; the select
+            // choice owns the write, so skip any stale draft commit.
+            skipBlurCommit.current = true
+            setCustomMode(false)
+            setDraft(null)
+            committedRef.current = null
+            onChange(null)
+          } else if (next === 'custom') {
+            skipBlurCommit.current = false
+            setDraft(effectiveText)
+            setCustomMode(true)
+            committedRef.current = null
           } else {
-            const ratio = parseRatio(next)
-            if (ratio) onChange(ratio)
+            const parsed = parseRatio(next)
+            if (!parsed) return
+            skipBlurCommit.current = true
+            setCustomMode(false)
+            setDraft(null)
+            committedRef.current = null
+            onChange(parsed)
           }
         }}
       />
@@ -917,14 +1026,38 @@ function ScaleFields({ label, value, allowSheet, onChange }: {
         <label className="feature-field-row">
           <span className="feature-field-label">Ratio</span>
           <input
+            ref={ratioRef}
             type="text"
-            className="feature-field-input"
-            value={custom}
-            onChange={event => setDraft(event.target.value)}
+            className={`feature-field-input${ratioReason !== null ? ' feature-field-input--error' : ''}`}
+            value={ratioText}
+            title={ratioRefusal ?? undefined}
+            aria-invalid={ratioReason !== null}
+            aria-description={ratioRefusal ?? undefined}
+            onChange={event => {
+              skipBlurCommit.current = false
+              committedRef.current = null
+              setDraft(event.target.value)
+            }}
             onBlur={() => {
-              const ratio = parseRatio(custom)
-              setDraft(null)
-              if (ratio) onChange(ratio)
+              if (skipBlurCommit.current) {
+                skipBlurCommit.current = false
+                return
+              }
+              commit()
+            }}
+            onKeyDown={event => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                event.stopPropagation()
+                commit()
+                skipBlurCommit.current = true
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                skipBlurCommit.current = true
+                discard()
+                event.currentTarget.blur()
+              }
             }}
           />
         </label>

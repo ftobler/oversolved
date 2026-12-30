@@ -28,6 +28,7 @@ function Card({ session }: { session: DrawingSession }) {
       onRename={vi.fn()}
       onCommit={vi.fn()}
       onCancel={vi.fn()}
+      reject={vi.fn()}
     />
   )
 }

@@ -6,7 +6,7 @@
 // Presentational: each box owns its text and the callers own the commit rules, so
 // the document shape (a transform, a mate offset) never has to be known here.
 
-import type { ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import type { Quantity } from '@/utils/fieldUnit'
 import { WheelNumberInput } from '@/components/editors/widgets/WheelNumberInput'
 import '@/components/shared/VectorFieldRows.css'
@@ -26,10 +26,12 @@ interface VectorFieldRowsProps {
   action?: (index: number) => ReactNode
   onChange: (index: number, raw: string) => void
   onStep: (index: number, next: number) => void
+  onBlur?: (index: number) => void
+  onKeyDown?: (index: number, event: KeyboardEvent<HTMLInputElement>) => void
 }
 
 export function VectorFieldRows({
-  label, axes, values, quantity, ariaPrefix, placeholder, action, onChange, onStep,
+  label, axes, values, quantity, ariaPrefix, placeholder, action, onChange, onStep, onBlur, onKeyDown,
 }: VectorFieldRowsProps) {
   return (
     <div className="vector-field-rows">
@@ -45,6 +47,8 @@ export function VectorFieldRows({
             action={action?.(i)}
             onChange={raw => onChange(i, raw)}
             onStep={next => onStep(i, next)}
+            onBlur={() => onBlur?.(i)}
+            onKeyDown={event => onKeyDown?.(i, event)}
           />
         </div>
       ))}
