@@ -14,8 +14,7 @@ import contextCleanupIcon from '@/assets/icons/context-cleanup.svg'
 import contextSuppressIcon from '@/assets/icons/context-suppress.svg'
 import contextUnsuppressIcon from '@/assets/icons/context-unsuppress.svg'
 import contextExitIcon from '@/assets/icons/context-exit.svg'
-import contextCameraIcon from '@/assets/icons/context-camera.svg'
-import contextNormalSketchIcon from '@/assets/icons/context-normal-sketch.svg'
+import contextNormalToIcon from '@/assets/icons/context-normal-to.svg'
 import contextConstraintsShowIcon from '@/assets/icons/context-constraints-show.svg'
 import contextConstraintsHideIcon from '@/assets/icons/context-constraints-hide.svg'
 import contextDeleteIcon from '@/assets/icons/context-delete.svg'
@@ -95,7 +94,7 @@ export interface FaceFrame {
 // What the normal selection lets "Normal to" aim at, resolved by the caller
 // (resolveSelectionNormalTarget) so this module never reads the store or the
 // body registry. A plane is named by feature id for the same reason
-// normalToPlaneItem is. A face carries its selection query for New Sketch.
+// normalToItem is. A face carries its selection query for New Sketch.
 export type NormalTarget =
   | { kind: 'plane'; featureId: string }
   | ({ kind: 'face'; query: string } & FaceFrame)
@@ -108,6 +107,11 @@ export type NormalTarget =
 type SurfaceTarget =
   | { kind: 'plane'; featureId: string; query: string }
   | ({ kind: 'face'; query: string } & FaceFrame)
+
+// What "Normal to" aims at: a resolved surface target or the sketch open in
+// edit. The open sketch stays out of SurfaceTarget so New Sketch can never
+// start on a sketch.
+export type NormalToTarget = SurfaceTarget | { kind: 'sketch' }
 
 // The part a body command acts on. Resolved here from the `body:` target the
 // parts list names, or the `targetPartId` the page resolved from a viewport
@@ -184,9 +188,10 @@ export interface BuildContextMenuCallbacks {
   // part, so the menu and the toolbar share one insertion path.
   onDeletePart: (partId: string) => void
   onRequestRename: (target: RenameTarget) => void
-  onAlignToFace: (normal: [number, number, number], center: [number, number, number]) => void
-  onNormalToPlane: (featureId: string) => void
-  onAlignCameraToSketchPlane: () => void
+  // One camera-align command for every kind of target; the page picks the
+  // frame by kind (the open sketch keeps its own y-up frame, a plane or face
+  // keeps the nearest 90 degree roll).
+  onNormalTo: (target: NormalToTarget) => void
   onToggleConstraintTiles: () => void
   onSetPartColorPopover: (opts: { partId: string; partIds?: readonly string[]; position: [number, number] } | null) => void
   onExportPart: (partId: string, name: string) => void
@@ -245,15 +250,13 @@ function newSketchItem(surfaceTarget: SurfaceTarget | null, callbacks: BuildCont
   }
 }
 
-function normalToItem(surfaceTarget: SurfaceTarget | null, callbacks: BuildContextMenuCallbacks): ContextMenuItem {
+function normalToItem(target: NormalToTarget | null, callbacks: BuildContextMenuCallbacks): ContextMenuItem {
   return {
     label: 'Normal to',
-    icon: contextCameraIcon,
-    disabled: !surfaceTarget,
+    icon: contextNormalToIcon,
+    disabled: !target,
     onClick: () => {
-      if (!surfaceTarget) return
-      if (surfaceTarget.kind === 'plane') callbacks.onNormalToPlane(surfaceTarget.featureId)
-      else callbacks.onAlignToFace(surfaceTarget.normal, surfaceTarget.center)
+      if (target) callbacks.onNormalTo(target)
     },
   }
 }
@@ -636,9 +639,6 @@ export function buildSketchBoard(
   input: BuildContextMenuInput,
   callbacks: BuildContextMenuCallbacks,
 ): BuildContextMenuOutput {
-  const featureId = input.targetId
-  const target = featureId ? input.features.find(f => f.id === featureId) : undefined
-  const surfaceTarget = resolveSurfaceTarget(input, target)
   // buildContextMenu picks this board only when a sketch edit is open, so the id
   // is always there; the guards keep a direct caller honest rather than acting
   // the edited-sketch commands on an empty id.
@@ -669,12 +669,10 @@ export function buildSketchBoard(
         icon: contextExitIcon,
         onClick: callbacks.onExitSketch,
       },
-      {
-        label: 'Normal to sketch',
-        icon: contextNormalSketchIcon,
-        onClick: callbacks.onAlignCameraToSketchPlane,
-      },
-      normalToItem(surfaceTarget, callbacks),
+      // The edited sketch always wins here: a body is nearly always under the
+      // pointer during a sketch edit, and a hovered face must not turn the view
+      // away from the sketch.
+      normalToItem({ kind: 'sketch' }, callbacks),
       renameItem(sketchRename, callbacks),
       {
         label: input.showConstraintTiles ? 'Hide Constraints' : 'Show Constraints',
@@ -739,9 +737,7 @@ function resolvePartTarget(input: BuildContextMenuInput): PartTarget | null {
  * target, then the viewport hover, then the selection. A tree plane wins, then a
  * plane hovered in the viewport, then a flat face hovered there (a plane carries
  * no face frame, a curved face carries none either, so each drops out of the
- * other's branch). Only a bare viewport right-click falls back to the selection,
- * and only outside a sketch edit, where the edited sketch's own plane is the
- * view already offered.
+ * other's branch). Only a bare viewport right-click falls back to the selection.
  */
 function resolveSurfaceTarget(
   input: BuildContextMenuInput,
@@ -754,7 +750,6 @@ function resolveSurfaceTarget(
     hoveredFaceCenter,
     selectedNormalTarget,
     features,
-    activeSketchFeatureId,
     builtInIds,
   } = input
 
@@ -781,7 +776,7 @@ function resolveSurfaceTarget(
     }
     return null
   }
-  if (!targetId && !activeSketchFeatureId && selectedNormalTarget) {
+  if (!targetId && selectedNormalTarget) {
     return selectedNormalTarget.kind === 'plane'
       ? {
           kind: 'plane',

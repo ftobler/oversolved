@@ -33,8 +33,8 @@ const noop = () => {}
 const callbacks: BuildContextMenuCallbacks = {
   onRebuild: noop, onRemoveDanglingContent: noop,
   onToggleSuppression: noop, onExitSketch: noop,
-  onDeleteFeature: noop, onRequestRename: noop, onAlignToFace: noop,
-  onNormalToPlane: noop, onAlignCameraToSketchPlane: noop, onToggleConstraintTiles: noop,
+  onDeleteFeature: noop, onRequestRename: noop,
+  onNormalTo: noop, onToggleConstraintTiles: noop,
   onSetPartColorPopover: noop, onExportPart: noop, onNewSketchOnPlane: noop,
   onFreezeProjection: noop,
   onSetVisibility: noop, onDeletePart: noop, onSetSuppression: noop, onDeleteTargets: noop,

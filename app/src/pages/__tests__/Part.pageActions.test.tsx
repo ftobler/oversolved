@@ -34,7 +34,7 @@ const F = vi.hoisted(() => {
       { id: 'sketch1', kind: 'sketch', label: 'Sketch 1', plane: '@builtin_plane_front', auto_hidden: true, constraints: [{ id: 'c1', kind: 'superfluous' }] },
       { id: 'extrude1', kind: 'extrude', label: 'Extrude 1', extrude: { sketch: '$sketch1', distance: 10 } },
       { id: 'plane1', kind: 'plane', label: 'Plane 1' },
-      // A sketch off the builtin planes: Normal to sketch must frame its solved
+      // A sketch off the builtin planes: Normal to must frame its solved
       // frame, which no builtin-id lookup can know.
       { id: 'sketch2', kind: 'sketch', label: 'Sketch 2', plane: '@plane1',
         constraints: [{ id: 'proj_face', kind: 'projection', source: '?face', members: { 'u|e_aaaa': 'proj_face.aaaaaaaa' } }] },
@@ -722,7 +722,7 @@ describe('Part page actions', () => {
     renderPart()
 
     fireEvent.click(screen.getByTestId('feature-ctx-sketch1'))
-    fireEvent.click(menuItem('Normal to sketch'))
+    fireEvent.click(menuItem('Normal to'))
     // sketch1 has no solved frame, so its builtin plane supplies one.
     expect(h.alignFrame).toHaveBeenCalledWith(builtinPlaneTransform('@builtin_plane_front'))
 
@@ -731,7 +731,7 @@ describe('Part page actions', () => {
     expect(useSketchUiStore.getState().showConstraintTiles).toBe(true)
   })
 
-  it('a viewport right-click in sketch edit offers Normal to sketch', () => {
+  it('a viewport right-click in sketch edit offers Normal to for the sketch', () => {
     useEditorState.setState({
     editingFeatureId: 'sketch1',
     rollbackPosition: F.doc.features!.length,
@@ -739,12 +739,12 @@ describe('Part page actions', () => {
     renderPart()
 
     fireEvent.click(screen.getByTestId('viewport-ctx'))
-    fireEvent.click(menuItem('Normal to sketch'))
+    fireEvent.click(menuItem('Normal to'))
 
     expect(h.alignFrame).toHaveBeenCalledWith(builtinPlaneTransform('@builtin_plane_front'))
   })
 
-  it('Normal to sketch frames a sketch on a user plane by its solved frame', () => {
+  it('Normal to frames a sketch on a user plane by its solved frame', () => {
     useEditorState.setState({
     editingFeatureId: 'sketch2',
     rollbackPosition: F.doc.features!.length,
@@ -752,10 +752,31 @@ describe('Part page actions', () => {
     renderPart()
 
     fireEvent.click(screen.getByTestId('feature-ctx-sketch2'))
-    fireEvent.click(menuItem('Normal to sketch'))
+    fireEvent.click(menuItem('Normal to'))
 
     expect(h.alignFrame).toHaveBeenCalledTimes(1)
     expect(h.alignFrame).toHaveBeenCalledWith(F.solve.sketch2.plane_transform)
+  })
+
+  it('Normal to in sketch edit still frames the sketch under a hovered face or a plane row', () => {
+    useEditorState.setState({
+      editingFeatureId: 'sketch2',
+      rollbackPosition: F.doc.features!.length,
+      hoveredSelectionId: '?face',
+      hoveredFaceNormal: [0, 0, 1],
+      hoveredFaceCenter: [0, 0, 5],
+    })
+    renderPart()
+
+    fireEvent.click(screen.getByTestId('viewport-ctx'))
+    fireEvent.click(menuItem('Normal to'))
+    expect(h.alignFrame).toHaveBeenCalledWith(F.solve.sketch2.plane_transform)
+    expect(h.alignFace).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId('feature-ctx-plane1'))
+    fireEvent.click(menuItem('Normal to'))
+    expect(h.alignFrame).toHaveBeenCalledTimes(2)
+    expect(h.alignFace).not.toHaveBeenCalled()
   })
 
   it('freezes a hovered projection tile to fixed from the sketch menu', () => {

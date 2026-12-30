@@ -6,7 +6,6 @@ export interface PartEditorCallbacks {
   onToggleSelect: (id: string) => void
   onEnterEditSketch: (featureId: string) => void
   onExitEditSketch: () => void
-  onAlignCameraToSketchPlane?: () => void
   onEnterEditFeature: (featureId: string) => void
   onExitEditFeature: () => void
   onEditCommit: () => void
