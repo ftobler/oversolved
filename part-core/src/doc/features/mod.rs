@@ -3,6 +3,7 @@
 
 pub mod derive;
 pub mod hole;
+pub mod mark;
 pub mod patterns;
 pub mod sheet;
 pub mod structs;
@@ -12,7 +13,8 @@ pub mod transform;
 use serde::{Deserialize, Serialize};
 
 pub use derive::DerivePartDef;
-pub use hole::{HoleFeatureDef, ThreadSpec};
+pub use hole::HoleFeatureDef;
+pub use mark::{MarkSpec, SurfaceMarkFeatureDef, ThreadSpec};
 pub use patterns::{CircularPatternDef, CurvePatternDef, InstancePatternDef, LinearPatternDef};
 pub use sheet::{
     SheetBendFeatureDef, SheetEdgeFlangeFeatureDef, SheetMetalEndFeatureDef,
@@ -76,6 +78,7 @@ pub enum PartFeature {
     DerivePart(DerivePartFeature),
     DeleteBody(DeletePartFeature),
     Hole(HoleFeature),
+    SurfaceMark(SurfaceMarkFeature),
     Transform(TransformFeature),
     Mirror(MirrorFeature),
     Split(SplitFeature),
@@ -137,6 +140,7 @@ impl<'de> Deserialize<'de> for PartFeature {
             "derive_part" => DerivePart(DerivePartFeature),
             "delete_body" => DeleteBody(DeletePartFeature),
             "hole" => Hole(HoleFeature),
+            "surface_mark" => SurfaceMark(SurfaceMarkFeature),
             "transform" => Transform(TransformFeature),
             "mirror" => Mirror(MirrorFeature),
             "split" => Split(SplitFeature),

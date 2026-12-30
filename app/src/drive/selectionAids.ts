@@ -181,6 +181,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   add_chamfer: [pick('edges', 'list', EDGE_LIST)],
   add_delete_face: [pick('faces', 'list', FACE_LIST)],
   add_move_face: [pick('faces', 'list', FACE_LIST)],
+  add_surface_mark: [pick('faces', 'list', FACE_LIST)],
   add_instance_pattern: [pick('targets', 'list', ANY_LIST)],
   add_derive_part: [pick('targets', 'list', ANY_LIST)],
   add_wrap: [pick('target', 'single', FACE_PICK)],
@@ -215,6 +216,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   add_sheet_edge_flange_edge: [pick('edgeQuery', 'single', EDGE_PICK)],
   add_delete_face_ref: [pick('faceQuery', 'single', FACE_PICK)],
   add_move_face_ref: [pick('faceQuery', 'single', FACE_PICK)],
+  add_surface_mark_face: [pick('faceQuery', 'single', FACE_PICK)],
   add_instance_pattern_target: [pick('targetQuery', 'single', ANY_PICK)],
   add_derive_part_target: [pick('targetQuery', 'single', ANY_PICK)],
 
@@ -251,6 +253,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
     setter('target_body', 'single', ANY_PICK),
   ],
   set_shell_field: [setter('faces', 'list', FACE_LIST)],
+  set_surface_mark_field: [setter('faces', 'list', FACE_LIST)],
   set_fillet_field: [setter('edges', 'list', EDGE_LIST)],
   set_chamfer_field: [setter('edges', 'list', EDGE_LIST)],
 }

@@ -807,6 +807,7 @@ function addFeatureSpec(id: CommandName, label: string, kind: string, extra?: Re
 
 const addExtrudeSpec = addFeatureSpec('add_extrude', 'Add extrude', 'extrude', { sketchQuery: '', distance: DEFAULT_EXTRUDE_DISTANCE })
 const addHoleSpec = addFeatureSpec('add_hole', 'Add hole', 'hole')
+const addSurfaceMarkSpec = addFeatureSpec('add_surface_mark', 'Add surface mark', 'surface_mark')
 const addTransformSpec = addFeatureSpec('add_transform', 'Add transform', 'transform')
 const addShellSpec = addFeatureSpec('add_shell', 'Add shell', 'shell')
 const addMoveFaceSpec = addFeatureSpec('add_move_face', 'Add move face', 'move_face')
@@ -918,6 +919,7 @@ export const PART_COMMAND_SPECS: readonly ErasedCommandSpec<PartCommandContext>[
   // would have to commit the half-authored sketch to exist.
   partFeatureOnly(addExtrudeSpec),
   partFeatureOnly(addHoleSpec),
+  partFeatureOnly(addSurfaceMarkSpec),
   partFeatureOnly(addTransformSpec),
   partFeatureOnly(addShellSpec),
   partFeatureOnly(addMoveFaceSpec),

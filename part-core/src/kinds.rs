@@ -271,6 +271,7 @@ feature_kind!(InstancePatternFeatureKind => InstancePattern);
 feature_kind!(DerivePartFeatureKind => DerivePart);
 feature_kind!(DeletePartFeatureKind => DeleteBody);
 feature_kind!(HoleFeatureKind => Hole);
+feature_kind!(SurfaceMarkFeatureKind => SurfaceMark);
 feature_kind!(TransformFeatureKind => Transform);
 feature_kind!(MirrorFeatureKind => Mirror);
 feature_kind!(SplitFeatureKind => Split);

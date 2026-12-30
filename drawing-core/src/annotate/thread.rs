@@ -8,10 +8,12 @@
 //! own (`h:<view>:<bore face>:<part>`), so it can be hovered and dimensioned
 //! (see [`super::thread_anchor`]) without passing for a real edge.
 //!
-//! Internal threads only: the thread table has no external entries. A view along
-//! the bore (an end view) draws the major diameter as a three-quarter arc, a view
-//! across it (a side view) as two lines with the thread end, and an oblique view
-//! draws the same arc on the bore's visible mouth, as the ellipse it appears as.
+//! Internal threads draw the bore wall (the minor diameter) as the geometry and
+//! the major diameter thin; external threads on a shaft draw the shaft outside
+//! (the major diameter) as the geometry and the minor diameter thin inside it.
+//! A view along the axis draws the thread circle as a three-quarter arc, a view
+//! across it as two lines with the thread end, and an oblique view draws the
+//! same arc on the visible mouth (a bore) or the visible shaft end.
 
 use std::f64::consts::{FRAC_PI_2, TAU};
 
@@ -190,7 +192,13 @@ impl<'a> SeenThread<'a> {
         let axis = normalised(row.axis)?;
         let view = classify(axis, projection.frame.dir)?;
         let mouth = match view {
-            ThreadView::Oblique => visible_mouth(projection, row, axis, frame.n),
+            ThreadView::Oblique => {
+                if row.external {
+                    visible_end(projection, row, axis, frame.n)
+                } else {
+                    visible_mouth(projection, row, axis, frame.n)
+                }
+            }
             ThreadView::Side | ThreadView::End => None,
         };
         Some(Self {
@@ -309,6 +317,17 @@ impl<'a> SeenThread<'a> {
         }
     }
 
+    /// The radius the thread's thin lines and arc are drawn at: the major
+    /// radius of a bore (outside the minor wall outline) or the minor radius
+    /// of a shaft (inside the major outline).
+    pub(super) fn thread_radius(&self) -> f64 {
+        if self.row.external {
+            self.row.minor
+        } else {
+            self.row.major
+        }
+    }
+
     /// The centre of the major circle a view that shows it as a circle or an
     /// ellipse draws; the thread's start where the view sees no mouth.
     pub(super) fn centre(&self) -> [f64; 3] {
@@ -322,13 +341,25 @@ impl<'a> SeenThread<'a> {
             return None;
         }
         // `n x axis` appears a quarter turn counter-clockwise from the axis.
-        let reach = scale3(normalised(cross(self.frame.n, self.axis))?, self.row.major);
+        // The thin lines sit at the thread radius; the thread end spans the
+        // major diameter on both a bore and a shaft.
+        let across = normalised(cross(self.frame.n, self.axis))?;
+        let reach = |radius: f64| scale3(across, radius);
         let start = self.row.center;
         let end = add3(start, scale3(self.axis, self.row.length));
         Some(match part {
-            ThreadPart::Major => [sub3(start, reach), sub3(end, reach)],
-            ThreadPart::MajorB => [add3(start, reach), add3(end, reach)],
-            ThreadPart::End => [sub3(end, reach), add3(end, reach)],
+            ThreadPart::Major => {
+                let side = reach(self.thread_radius());
+                [sub3(start, side), sub3(end, side)]
+            }
+            ThreadPart::MajorB => {
+                let side = reach(self.thread_radius());
+                [add3(start, side), add3(end, side)]
+            }
+            ThreadPart::End => {
+                let side = reach(self.row.major);
+                [sub3(end, side), add3(end, side)]
+            }
         })
     }
 
@@ -345,7 +376,7 @@ impl<'a> SeenThread<'a> {
             // The open quarter is in the upper right of the sheet.
             (ThreadView::End, _) => Some(Curve2d::Arc {
                 center: project(self.frame, self.centre()),
-                radius: self.row.major,
+                radius: self.thread_radius(),
                 angle_start: FRAC_PI_2,
                 angle_end: TAU,
             }),
@@ -370,10 +401,11 @@ impl<'a> SeenThread<'a> {
         let right = normalised(sub3(frame.x, scale3(self.axis, dot(frame.x, self.axis))))?;
         let open = dot(right, short).atan2(dot(right, long));
         let on_sheet = project(frame, long);
+        let radius = self.thread_radius();
         Some(Curve2d::Ellipse {
             center: project(frame, self.centre()),
-            a: self.row.major,
-            b: self.row.major * lean.abs(),
+            a: radius,
+            b: radius * lean.abs(),
             rotation: on_sheet[1].atan2(on_sheet[0]),
             t0: open + FRAC_PI_2,
             t1: open + TAU,
@@ -511,7 +543,7 @@ fn rims<'a>(
     row: &'a ThreadRow,
     axis: [f64; 3],
 ) -> impl Iterator<Item = Rim> + 'a {
-    let tolerance = 1e-6 * row.minor.max(1.0);
+    let tolerance = 1e-6 * row.wall.max(1.0);
     let body = projection
         .faces
         .get(row.face as usize)
@@ -533,7 +565,7 @@ fn rims<'a>(
         else {
             return None;
         };
-        if (radius - row.minor).abs() > tolerance
+        if (radius - row.wall).abs() > tolerance
             || dot(normalised(*circle_axis)?, axis).abs() < 1.0 - 1e-6
         {
             return None;
@@ -560,7 +592,7 @@ fn visible_mouth(
     axis: [f64; 3],
     toward_viewer: [f64; 3],
 ) -> Option<[f64; 3]> {
-    let slack = 1e-3 * row.minor;
+    let slack = 1e-3 * row.wall;
     // The distance from the run's end on the viewer's side, going away from them.
     let from_front = |rim: &Rim| {
         if dot(axis, toward_viewer) < 0.0 {
@@ -588,6 +620,22 @@ fn visible_mouth(
     rims.iter()
         .filter(|rim| rim.visible && (-slack..row.length - slack).contains(&from_front(rim)))
         .find(|rim| opens(rim))
+        .map(|rim| add3(row.center, scale3(axis, rim.along)))
+}
+
+/// A shaft has no mouth to look into: its oblique view draws the thread arc on
+/// the visible end circle nearest the viewer.
+fn visible_end(
+    projection: &Projection,
+    row: &ThreadRow,
+    axis: [f64; 3],
+    toward_viewer: [f64; 3],
+) -> Option<[f64; 3]> {
+    let view_side = dot(axis, toward_viewer);
+    let slack = 1e-3 * row.wall;
+    rims(projection, row, axis)
+        .filter(|rim| rim.visible && (-slack..=row.length + slack).contains(&rim.along))
+        .max_by(|a, b| (a.along * view_side).total_cmp(&(b.along * view_side)))
         .map(|rim| add3(row.center, scale3(axis, rim.along)))
 }
 
@@ -681,9 +729,39 @@ mod tests {
             center: [10.0, 0.0, 0.0],
             axis,
             length: 8.0,
+            wall: 2.5,
             minor: 2.5,
             major: 3.0,
-            designation: None,
+            external: false,
+            mark: crate::projection::ThreadMark::Thread {
+                nominal: 6.0,
+                pitch: 1.0,
+                name: None,
+            },
+        }
+    }
+
+    /// A marked M6 shaft: the B-rep wall and thread major are radius 3, the
+    /// thin thread lines at the M6 tap drill's radius 2.5.
+    fn shaft_row(axis: [f64; 3]) -> ThreadRow {
+        ThreadRow {
+            wall: 3.0,
+            external: true,
+            ..row(axis)
+        }
+    }
+
+    fn shaft_circle() -> EdgeRow {
+        EdgeRow {
+            geom: EdgeGeom::Circle {
+                center: [10.0, 0.0, 0.0],
+                radius: 3.0,
+                axis: [0.0, 0.0, 1.0],
+                x_axis: [1.0, 0.0, 0.0],
+                angle_start: 0.0,
+                angle_end: TAU,
+            },
+            ..bore_circle()
         }
     }
 
@@ -1228,6 +1306,167 @@ mod tests {
         let mut instanced = placement(true);
         instanced.instances = Some(vec!["inst".to_string()]);
         assert!(thread_marks(&instanced, &projection).is_empty());
+    }
+
+    #[test]
+    fn a_shaft_side_view_draws_thin_minor_lines_inside_the_outline_and_a_major_end() {
+        let mut marked = projection(vec![segment(0x11, 1, 0)], Vec::new(), Vec::new(), ACROSS);
+        marked.threads[0] = shaft_row(ACROSS);
+        let out = thread_marks(&placement(true), &marked);
+        assert_eq!(
+            style_ids(&out),
+            vec![style::THIN, style::THIN, style::VISIBLE]
+        );
+        assert!((length(&out[0]) - 8.0).abs() < 1e-9);
+        assert!((length(&out[1]) - 8.0).abs() < 1e-9);
+        let xs: Vec<f64> = out[..2]
+            .iter()
+            .map(|primitive| match primitive {
+                Primitive::Line { a, b, .. } => {
+                    assert!((a[0] - b[0]).abs() < 1e-9, "parallel to the axis");
+                    a[0]
+                }
+                other => panic!("a line expected, got {other:?}"),
+            })
+            .collect();
+        // The thin lines sit inside the shaft outline: radius 2.5, not 3.
+        assert!((xs[0].min(xs[1]) - 107.5).abs() < 1e-9, "{xs:?}");
+        assert!((xs[0].max(xs[1]) - 112.5).abs() < 1e-9, "{xs:?}");
+        // The thread end still spans the major diameter across the shaft.
+        assert!((length(&out[2]) - 6.0).abs() < 1e-9);
+
+        let mut hidden_projection =
+            projection(vec![segment(0x10, 1, 0)], Vec::new(), Vec::new(), ACROSS);
+        hidden_projection.threads[0] = shaft_row(ACROSS);
+        assert_eq!(
+            style_ids(&thread_marks(&placement(true), &hidden_projection)),
+            vec![style::HIDDEN; 3]
+        );
+        assert!(thread_marks(&placement(false), &hidden_projection).is_empty());
+    }
+
+    #[test]
+    fn a_shaft_end_view_draws_the_three_quarter_arc_at_the_minor_radius() {
+        let mut projection = projection(
+            vec![segment(0x01, 0, 0)],
+            vec![shaft_circle()],
+            Vec::new(),
+            ALONG,
+        );
+        projection.threads[0] = shaft_row(ALONG);
+        let out = thread_marks(&placement(true), &projection);
+        assert_eq!(style_ids(&out), vec![style::THIN]);
+        let Primitive::Arc {
+            radius,
+            start_angle,
+            end_angle,
+            ccw,
+            ..
+        } = &out[0]
+        else {
+            panic!("an arc expected, got {:?}", out[0]);
+        };
+        assert!((radius - 2.5).abs() < 1e-9);
+        assert!(*ccw);
+        assert!((start_angle - FRAC_PI_2).abs() < 1e-12);
+        assert!((end_angle - TAU).abs() < 1e-12);
+
+        let mut hidden = projection.clone();
+        hidden.segments[0].class = 0x00;
+        assert!(thread_marks(&placement(true), &hidden).is_empty());
+    }
+
+    #[test]
+    fn a_shaft_oblique_view_draws_the_arc_on_the_visible_end() {
+        let shaft = |class: u8, along: f64, axis: [f64; 3]| {
+            let mut circle = shaft_circle();
+            if let EdgeGeom::Circle {
+                center,
+                axis: rim_axis,
+                ..
+            } = &mut circle.geom
+            {
+                *center = add3(*center, scale3(axis, along));
+                *rim_axis = axis;
+            }
+            let mut projection =
+                projection(vec![segment(class, 0, 0)], vec![circle], Vec::new(), axis);
+            projection.threads[0] = shaft_row(axis);
+            projection
+        };
+        let out = thread_marks(&placement(true), &shaft(0x01, 0.0, AWAY));
+        assert_eq!(style_ids(&out), vec![style::THIN]);
+        let points = arc_points(&out[0], 3);
+        for (got, want) in points.iter().zip([
+            [110.0, 102.0],
+            [107.5, 100.0],
+            [110.0, 98.0],
+            [112.5, 100.0],
+        ]) {
+            assert!(
+                (got[0] - want[0]).abs() < 1e-9 && (got[1] - want[1]).abs() < 1e-9,
+                "{points:?}"
+            );
+        }
+        // The far end is the visible end when the view looks from that side.
+        let far = thread_marks(&placement(true), &shaft(0x01, 8.0, TOWARD));
+        let [Primitive::EllipseArc { centre, a, b, .. }] = far.as_slice() else {
+            panic!("one ellipse arc expected, got {far:?}");
+        };
+        assert!((centre[0] - 110.0).abs() < 1e-9 && (centre[1] - 104.8).abs() < 1e-9);
+        assert!((a - 2.5).abs() < 1e-9 && (b - 2.0).abs() < 1e-9);
+        // A hidden end shows no arc.
+        assert!(thread_marks(&placement(true), &shaft(0x00, 0.0, AWAY)).is_empty());
+    }
+
+    #[test]
+    fn a_shaft_oblique_view_ignores_a_rim_outside_the_marked_run() {
+        let mut circle = shaft_circle();
+        if let EdgeGeom::Circle {
+            center,
+            axis: rim_axis,
+            ..
+        } = &mut circle.geom
+        {
+            *center = add3(*center, scale3(AWAY, 20.0));
+            *rim_axis = AWAY;
+        }
+        let mut projection = projection(vec![segment(0x01, 0, 0)], vec![circle], Vec::new(), AWAY);
+        projection.threads[0] = shaft_row(AWAY);
+        assert!(thread_marks(&placement(true), &projection).is_empty());
+    }
+
+    #[test]
+    fn a_section_through_a_shaft_keeps_its_thin_lines_inside_the_outline() {
+        let region = Region {
+            body: 0,
+            loops: vec![RegionLoop {
+                outer: true,
+                curves: vec![RegionCurve {
+                    curve: Curve2d::Line {
+                        p0: [0.0, 0.0],
+                        p1: [1.0, 0.0],
+                    },
+                    face: Some(0),
+                }],
+            }],
+        };
+        let mut projection = projection(Vec::new(), Vec::new(), vec![region], ACROSS);
+        projection.threads[0] = shaft_row(ACROSS);
+        let out = thread_marks(&placement(true), &projection);
+        assert_eq!(
+            style_ids(&out),
+            vec![style::THIN, style::THIN, style::VISIBLE]
+        );
+        for line in &out[..2] {
+            let Primitive::Line { a, .. } = line else {
+                panic!("a side view draws lines");
+            };
+            assert!(
+                ((a[0] - 110.0).abs() - 2.5).abs() < 1e-9,
+                "at the minor radius: {a:?}"
+            );
+        }
     }
 
     #[test]

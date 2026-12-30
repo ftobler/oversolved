@@ -389,6 +389,23 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'The tree shows the evaluated value beside the name, and the document keeps the expression.',
     ],
   },
+  surface_mark: {
+    label: 'surface mark',
+    category: 'part',
+    summary: 'Declares a cosmetic thread on picked cylinder faces, a shaft outside or a bore wall, changing no geometry.',
+    steps: [
+      'Pick one or more cylinder faces; the card shows whether each is a shaft or a bore.',
+      'Pick a Size entry, or type a Diameter and Pitch in millimetres.',
+      'Choose Own name for a thread the numbers do not name, such as 1/4-20 UNC or G 1/4.',
+      'Leave Full length on, or turn it off to set a Length from one end and Reverse to count from the other.',
+    ],
+    notes: [
+      'The face decides internal or external: material inside the cylinder is a shaft, outside a bore.',
+      'Any positive nominal and pitch are accepted; the pitch must be smaller than the nominal.',
+      'The diameter warning is a warning only and never changes the geometry.',
+      'Marking a face that already has a thread replaces it; deleting the mark brings an earlier one back.',
+    ],
+  },
   helix: {
     label: 'helix',
     category: 'part',

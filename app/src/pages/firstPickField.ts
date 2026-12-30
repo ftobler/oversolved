@@ -40,6 +40,7 @@ export const FIRST_PICK_FIELD: Record<string, FirstPickEntry> = {
   move_face: { field: 'faces', multi: true },
   delete_face: { field: 'faces', multi: true },
   hole: { field: 'sketch', multi: true },
+  surface_mark: { field: 'faces', multi: true },
   boolean: { field: 'target' },
   transform: { field: 'bodies', multi: true },
   mirror: (data) => mirrorSubject(data) === 'feature'

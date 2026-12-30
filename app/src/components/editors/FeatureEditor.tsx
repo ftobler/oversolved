@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import type { LengthUnit, PartFeature, Mutation } from '@/types/cad'
 import type {
   SchemaData,
@@ -30,6 +31,14 @@ export interface FeatureEditorSchema {
   defaults: SchemaData
   normalize?: (raw: SchemaData) => SchemaData
   fields: EditorFieldDef[]
+  // A pick list filled from empty can propose a document write from the next
+  // solve (the surface mark proposes the size of its first face). The write
+  // lands once per empty-to-filled transition, never when an existing feature
+  // opens or on every later solve.
+  proposeOnFirstPick?: {
+    pickKey: string
+    mutation: (fid: string, data: SchemaData, solved: unknown) => Mutation | null
+  }
 }
 
 interface FeatureEditorProps {
@@ -64,6 +73,41 @@ export function FeatureEditor({
   const data: SchemaData = schema.normalize ? schema.normalize(raw) : raw
   const mutationType = `${schema.mutationPrefix}_field`
   const writeContext = { lengthUnit, variables }
+
+  const proposalRule = schema.proposeOnFirstPick
+  const proposalKey = proposalRule?.pickKey
+  const proposalCount = proposalKey !== undefined && Array.isArray(data[proposalKey])
+    ? (data[proposalKey] as unknown[]).length
+    : 0
+  const proposalRef = useRef<{ id: string; count: number; pending: boolean }>({ id: '', count: 0, pending: false })
+  useEffect(() => {
+    if (proposalRule === undefined) return
+    const state = proposalRef.current
+    if (state.id !== fid) {
+      proposalRef.current = { id: fid, count: proposalCount, pending: false }
+      return
+    }
+    if (proposalCount === 0) {
+      proposalRef.current = { id: fid, count: 0, pending: false }
+      return
+    }
+    if (state.count === 0) {
+      state.count = proposalCount
+      state.pending = true
+    } else {
+      state.count = proposalCount
+    }
+    if (!state.pending) return
+    const write = proposalRule.mutation(fid, data, solved)
+    if (write === null) return
+    state.pending = false
+    if (Array.isArray(write)) {
+      if (onMutationBatch) onMutationBatch(write)
+      else for (const mutation of write) onMutation(mutation)
+    } else {
+      onMutation(write)
+    }
+  }, [fid, proposalCount, proposalRule, data, solved, onMutation, onMutationBatch])
 
   const arrayFieldData: Record<string, (string | number)[]> = {}
   for (const f of schema.fields) {
@@ -102,6 +146,7 @@ export function FeatureEditor({
               arrayData={nf.arrayField != null ? arrayFieldData[nf.arrayField] : undefined}
               fid={fid}
               onMutation={onMutation}
+              onMutationBatch={onMutationBatch}
               mutationType={mutationType}
               lengthUnit={lengthUnit}
               variables={variables}
@@ -198,7 +243,9 @@ export function FeatureEditor({
               features={features}
               fid={fid}
               onMutation={onMutation}
+              onMutationBatch={onMutationBatch}
               mutationType={mutationType}
+              writeContext={writeContext}
             />
           case 'readonly': {
             const rf = field as ReadonlyFieldDef

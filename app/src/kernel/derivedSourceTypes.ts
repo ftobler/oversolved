@@ -31,8 +31,8 @@ export interface ResolvedDerivedSource {
   lengthUnit: LengthUnit
   solids: Record<string, PartSolid> | null
   table: HandleTable | null
-  // The source's tapped bores as its last feature left them, in its own unit.
-  threads?: readonly ThreadSiteData[]
+  // The source's marked walls as its last feature left them, in its own unit.
+  marks?: readonly ThreadSiteData[]
   failure?: string
   missing?: boolean
   error?: string

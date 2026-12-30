@@ -7,7 +7,8 @@ import {
   DEFAULT_WRAP_HEIGHT,
 } from '@/utils/yamlMutations'
 import {
-  THREAD_TABLE, nearestThread, threadEntry, threadLabel, threadDesignations, DRILL_POINT_ANGLE, type ThreadEntry,
+  THREAD_TABLE, nearestThread, matchingThreadEntry, threadName, threadLabel, threadSpecOf,
+  DRILL_POINT_ANGLE, type ThreadEntry, type ThreadLike,
 } from '@/kernel/threadTable'
 import { evalExpr } from '@/kernel/evalExpr'
 import { MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
@@ -17,7 +18,7 @@ import { ENTITY_BY_KIND } from '@/registry/entityRegistry'
 import { circleDrillSiteReason, HOLE_SITE_WORDING } from '@/kernel/features/shared/drillSite'
 import { pickedVertexSiteReason } from '@/kernel/features/shared/sketchPointSites'
 import { sketchDisplayName } from '@/utils/core/displayNames'
-import type { PartFeature, SheetView, ThreadSpec } from '@/types/cad'
+import type { MarkSpec, PartFeature, SheetView, ThreadSpec } from '@/types/cad'
 import { resolvePartPickRef, resolveAxisQuery } from '@/utils/query/resolvePartPickRef'
 import { planePickRefusal } from '@/utils/query/planePickRefusal'
 import { stripSelectionWrapper } from '@/utils/query/selectionId'
@@ -540,11 +541,173 @@ export function sketchOnlyProfilePickRefusal(
   return profilePickRefusal(selectionId, features, data, undefined, { sketchOnly: true })
 }
 
+// ─── thread size controls shared by the hole and the surface mark ───
+
+const DEFAULT_THREAD: ThreadSpec = { nominal: 6, pitch: 1 }
+
+function threadSpecOfRaw(raw: unknown): ThreadSpec | null {
+  if (raw === null || typeof raw !== 'object') return null
+  const spec = raw as Partial<ThreadSpec>
+  const nominal = Number(spec.nominal)
+  const pitch = Number(spec.pitch)
+  if (!Number.isFinite(nominal) || !Number.isFinite(pitch)) return null
+  const name = typeof spec.name === 'string' && spec.name !== '' ? spec.name : undefined
+  return name === undefined ? { nominal, pitch } : { nominal, pitch, name }
+}
+
+function threadSpecOfMark(raw: unknown): ThreadSpec | null {
+  if (raw === null || typeof raw !== 'object') return null
+  const mark = raw as Partial<ThreadSpec> & { type?: unknown }
+  if (mark.type !== 'thread') return null
+  return threadSpecOfRaw(mark)
+}
+
+function markWithThread(spec: ThreadSpec): MarkSpec {
+  return {
+    type: 'thread',
+    nominal: spec.nominal,
+    pitch: spec.pitch,
+    ...(spec.name !== undefined && { name: spec.name }),
+  }
+}
+
+type ThreadHost = 'hole' | 'surface_mark'
+
+function threadWrite(host: ThreadHost, spec: ThreadSpec): FieldWrite {
+  return host === 'hole'
+    ? { field: 'thread', value: spec }
+    : { field: 'mark', value: markWithThread(spec) }
+}
+
+/** The list's selected text for a stored thread: its matching table entry only
+ *  when the stored name matches that entry's (an unnamed spec matches an
+ *  unnamed entry), else `Own size` (no name) or `Own name` (a name present). */
+function threadSizeValue(spec: ThreadSpec): string {
+  const entry = matchingThreadEntry(spec)
+  if (entry !== null && spec.name === entry.name) return threadName(entry)
+  if (spec.name !== undefined) return 'own_name'
+  return 'own_size'
+}
+
+const THREAD_SIZE_OPTIONS = [
+  ...THREAD_TABLE.map((entry) => ({ value: threadName(entry), label: threadLabel(entry) })),
+  { value: 'own_size', label: 'Own size' },
+  { value: 'own_name', label: 'Own name' },
+]
+
+function writeThreadSize(
+  host: ThreadHost,
+  option: string,
+  current: ThreadSpec,
+  context: WriteContext,
+): FieldWrite | FieldWrite[] {
+  const entry = THREAD_TABLE.find((candidate) => threadName(candidate) === option)
+  if (entry !== undefined) {
+    const writes: FieldWrite[] = [threadWrite(host, threadSpecOf(entry))]
+    if (host === 'hole') {
+      writes.push({ field: 'diameter', value: entry.tapDrill / MM_PER_LENGTH_UNIT[context.lengthUnit] })
+    }
+    return writes
+  }
+  if (option === 'own_name') {
+    return threadWrite(host, {
+      nominal: current.nominal,
+      pitch: current.pitch,
+      name: current.name ?? threadName(current),
+    })
+  }
+  return threadWrite(host, { nominal: current.nominal, pitch: current.pitch })
+}
+
+function writeThreadNumber(
+  host: ThreadHost,
+  field: 'nominal' | 'pitch',
+  value: number | string,
+  current: ThreadSpec,
+  context: WriteContext,
+): FieldWrite {
+  const resolved = typeof value === 'number' ? value : evalExpr(String(value), context.variables)
+  if (!Number.isFinite(resolved)) return threadWrite(host, current)
+  const entry = matchingThreadEntry(current)
+  // A name a table entry gave is wrong once a number changes; one the user
+  // typed stays.
+  const name = entry !== null && current.name === entry.name ? undefined : current.name
+  return threadWrite(host, {
+    nominal: field === 'nominal' ? resolved : current.nominal,
+    pitch: field === 'pitch' ? resolved : current.pitch,
+    ...(name !== undefined && { name }),
+  })
+}
+
+function writeThreadName(host: ThreadHost, value: string, current: ThreadSpec): FieldWrite {
+  const name = value.trim()
+  return threadWrite(host, {
+    nominal: current.nominal,
+    pitch: current.pitch,
+    ...(name !== '' && { name }),
+  })
+}
+
+/** The size, number and name controls both cards offer. `specOf` reads the
+ *  stored spec, and `prefix` keeps the hole's own bore diameter distinct. */
+function threadControls(
+  host: ThreadHost,
+  specOf: (data: SchemaData) => ThreadSpec,
+  showWhen: (data: SchemaData) => boolean,
+): EditorFieldDef[] {
+  const prefix = host === 'hole' ? '_thread_' : '_mark_'
+  const diameterKey = `${prefix}diameter`
+  const pitchKey = `${prefix}pitch`
+  return [
+    {
+      type: 'select', key: `${prefix}size`, label: 'Size',
+      showWhen,
+      valueFrom: (d) => threadSizeValue(specOf(d)),
+      getMutation: (option, d, context) => writeThreadSize(host, option, specOf(d), context),
+      options: THREAD_SIZE_OPTIONS,
+    },
+    {
+      type: 'number', key: `${prefix}diameter`, label: host === 'hole' ? 'Thread dia.' : 'Diameter',
+      showWhen, quantity: 'none', validate: positive,
+      validateWith: (v, d) => (v > Number(d[pitchKey]) ? null : 'must be larger than the pitch'),
+      getMutation: (value, d, context) => writeThreadNumber(host, 'nominal', value, specOf(d), context),
+    },
+    {
+      type: 'number', key: `${prefix}pitch`, label: host === 'hole' ? 'Thread pitch' : 'Pitch',
+      showWhen, quantity: 'none', validate: positive,
+      validateWith: (v, d) => (v < Number(d[diameterKey]) ? null : 'must be smaller than the diameter'),
+      getMutation: (value, d, context) => writeThreadNumber(host, 'pitch', value, specOf(d), context),
+    },
+    {
+      type: 'text', key: `${prefix}name`, label: 'Name',
+      // Only the Own name entry opens the name field: a named table entry
+      // already carries its name without offering it for editing.
+      showWhen: (d) => showWhen(d) && threadSizeValue(specOf(d)) === 'own_name',
+      getMutation: (value, d) => writeThreadName(host, value, specOf(d)),
+    },
+  ]
+}
+
+function withThreadDraftData(raw: SchemaData, spec: ThreadSpec | null): SchemaData {
+  return {
+    ...raw,
+    _thread_diameter: spec?.nominal ?? DEFAULT_THREAD.nominal,
+    _thread_pitch: spec?.pitch ?? DEFAULT_THREAD.pitch,
+    _thread_name: spec?.name ?? '',
+    _mark_diameter: spec?.nominal ?? DEFAULT_THREAD.nominal,
+    _mark_pitch: spec?.pitch ?? DEFAULT_THREAD.pitch,
+    _mark_name: spec?.name ?? '',
+  }
+}
+
 export const HOLE_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_hole',
   subKey: 'hole',
   defaults: { sketch: [], diameter: 10, depth_mode: 'blind', depth: 20, direction: 'reverse', style: 'simple' },
-  normalize: (raw) => ({ ...raw, sketch: normalizeRefList(raw.sketch) }),
+  normalize: (raw) => withThreadDraftData(
+    { ...raw, sketch: normalizeRefList(raw.sketch) },
+    threadSpecOfRaw(raw.thread),
+  ),
   fields: [
     { type: 'pick', key: 'sketch', label: 'Locations', multi: true,
       addMutationType: 'add_hole_location', addValueKey: 'locationQuery',
@@ -577,21 +740,20 @@ export const HOLE_SCHEMA: FeatureEditorSchema = {
     { type: 'number', key: 'tip_angle', label: 'Point angle', default: DRILL_POINT_ANGLE,
       showWhen: (d) => d.depth_mode === 'blind' && d.tip === 'drill_point', validate: between(0, 180), quantity: 'angle' },
     // The cosmetic thread: metadata shown on the bore. The checkbox writes (or
-    // clears) the whole spec and the select looks the designation up in the
-    // table, so neither writes a field of its own. Both also set the diameter to
-    // the entry's tap drill: a thread on a bore of its own nominal has nowhere to
-    // show. The user can still change the diameter afterwards.
+    // clears) the whole spec, and the shared size controls edit its numbers and
+    // optional name. Picking a table entry also sets the bore to its tap drill:
+    // a thread on a bore of its own nominal has nowhere to show. The user can
+    // still change the diameter afterwards.
     { type: 'checkbox', key: '_threaded', label: 'Threaded', default: false,
       isChecked: (d) => d.thread != null,
       getMutation: (checked, d, context) => checked
         ? threadWrites(nearestThread(boreInMillimetres(d, context)), context)
         : { field: 'thread', value: null } },
-    { type: 'select', key: '_thread_designation', label: 'Thread',
-      default: threadDesignations()[0],
-      showWhen: (d) => d._threaded === true || d.thread != null,
-      valueFrom: (d) => String(d.thread?.designation ?? d._thread_designation ?? threadDesignations()[0]),
-      getMutation: (option, _d, context) => threadWrites(threadEntry(option) ?? THREAD_TABLE[0], context),
-      options: THREAD_TABLE.map((entry) => ({ value: entry.designation, label: threadLabel(entry) })) },
+    ...threadControls(
+      'hole',
+      (d) => threadSpecOfRaw(d.thread) ?? DEFAULT_THREAD,
+      (d) => d._threaded === true || d.thread != null,
+    ),
     // The tapped depth (drill 20, tap 15). The number widget has no empty
     // state, so "the whole bore" (no thread_depth stored) is its own checkbox:
     // checking it clears the field, unchecking seeds the blind depth so the
@@ -626,11 +788,89 @@ function boreInMillimetres(d: SchemaData, { lengthUnit, variables }: WriteContex
 /** What picking a thread writes: the doc's spec of the table entry, and its tap
  *  drill as the bore, in the document's unit. */
 function threadWrites(entry: ThreadEntry, { lengthUnit }: WriteContext): FieldWrite[] {
-  const spec: ThreadSpec = { designation: entry.designation, nominal: entry.nominal, pitch: entry.pitch }
+  const spec: ThreadLike = threadSpecOf(entry)
   return [
     { field: 'thread', value: spec },
     { field: 'diameter', value: entry.tapDrill / MM_PER_LENGTH_UNIT[lengthUnit] },
   ]
+}
+
+function solvedSurfaceMarkProposal(solved: unknown): ThreadSpec | null {
+  const reports = (solved as { surface_mark?: { faces?: Array<{ proposed?: unknown }> } } | null)
+    ?.surface_mark?.faces
+  const first = Array.isArray(reports) ? reports[0] : undefined
+  return first === undefined ? null : threadSpecOfRaw(first.proposed)
+}
+
+const cylinderFacePickRefusal = (id: string): string | null => {
+  const reason = facePickRefusal(id)
+  if (reason !== null) return reason
+  for (const bad of ['flatface', 'coneface', 'sphereface', 'torusface']) {
+    if (id.includes(':' + bad)) return 'a surface mark sits on cylinder faces only'
+  }
+  if (id.endsWith(':face')) return 'a surface mark sits on cylinder faces only'
+  return null
+}
+
+/** The surface mark card's fields: picked cylinder faces, the shared thread
+ *  size controls, and the run length. Detected side comes from the last solve. */
+export const SURFACE_MARK_SCHEMA: FeatureEditorSchema = {
+  mutationPrefix: 'set_surface_mark',
+  subKey: 'surface_mark',
+  defaults: {
+    faces: [],
+    full_length: true,
+    length: 10,
+    reverse: false,
+    mark: { type: 'thread', nominal: DEFAULT_THREAD.nominal, pitch: DEFAULT_THREAD.pitch },
+  },
+  normalize: (raw) => {
+    const mark = threadSpecOfMark(raw.mark) ?? DEFAULT_THREAD
+    return withThreadDraftData({
+      ...raw,
+      faces: normalizeRefList(raw.faces),
+      mark: markWithThread(mark),
+    }, mark)
+  },
+  fields: [
+    { type: 'pick', key: 'faces', label: 'Faces', multi: true,
+      addMutationType: 'add_surface_mark_face', addValueKey: 'faceQuery',
+      removeMutationType: 'remove_surface_mark_face',
+      validatePick: cylinderFacePickRefusal,
+      emptyText: '(pick cylinder faces)' },
+    { type: 'readonly', key: '_detected', label: 'Detected', quantity: 'none',
+      value: (solved) => {
+        const reports = (solved as { surface_mark?: { faces?: Array<{ external?: boolean; diameter?: number }> } } | null)
+          ?.surface_mark?.faces
+        if (!Array.isArray(reports) || reports.length === 0) return null
+        return reports.map((report) => {
+          const side = report.external === true ? 'Shaft' : 'Bore'
+          return typeof report.diameter === 'number' ? `${side}, ${Math.round(report.diameter * 1e3) / 1e3} mm` : side
+        }).join('; ')
+      } },
+    ...threadControls(
+      'surface_mark',
+      (d) => threadSpecOfMark(d.mark) ?? DEFAULT_THREAD,
+      () => true,
+    ),
+    { type: 'checkbox', key: 'full_length', label: 'Full length', default: true,
+      isChecked: (d) => d.full_length !== false,
+      getMutation: (checked) => ({ field: 'full_length', value: checked }) },
+    { type: 'number', key: 'length', label: 'Length', default: 10,
+      showWhen: (d) => d.full_length === false, validate: positive, quantity: 'length' },
+    { type: 'checkbox', key: 'reverse', label: 'Reverse', default: false,
+      showWhen: (d) => d.full_length === false },
+  ],
+  proposeOnFirstPick: {
+    pickKey: 'faces',
+    mutation: (featureId, _data, solved) => {
+      const proposed = solvedSurfaceMarkProposal(solved)
+      if (proposed === null) return null
+      return {
+        type: 'set_surface_mark_field', featureId, field: 'mark', value: markWithThread(proposed),
+      }
+    },
+  },
 }
 
 export const TRANSFORM_SCHEMA: FeatureEditorSchema = {
@@ -1415,6 +1655,7 @@ export const EDITOR_SCHEMAS: Record<string, FeatureEditorSchema> = {
   delete_face: DELETE_FACE_SCHEMA,
   boolean: BOOLEAN_SCHEMA,
   hole: HOLE_SCHEMA,
+  surface_mark: SURFACE_MARK_SCHEMA,
   transform: TRANSFORM_SCHEMA,
   mirror: MIRROR_SCHEMA,
   split: SPLIT_SCHEMA,

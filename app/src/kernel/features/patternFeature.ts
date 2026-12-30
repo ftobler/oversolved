@@ -47,7 +47,7 @@ import { extractErrorMessage, NeedsPickError, swallowUnlessTrap } from '../error
 import { stripRefSigil } from '@/utils/refSigil'
 import { solidCentroid, type Vec3 } from '../occ/primitives'
 import { arrayInstancePath, mintCopyUuid } from '../constructionName'
-import { carryThreadSites, FoldedWalls, tappedBores, threadResult, transformedPoint } from './threadCarry'
+import { carryMarkSites, FoldedWalls, markedWalls, markResult, transformedPoint } from './markCarry'
 import type { ThreadDisplayData } from '@/types/cad'
 import type { Dict, PatternCopy } from './pattern'
 import type { FeatureHandle } from './featureHandles'
@@ -262,7 +262,7 @@ interface SourceTool {
   shape: OccShape
   rows: ReturnType<typeof readSourceFaceRows>
   order: number
-  // A threaded hole's tapped runs, in the source's own coordinates. The copies
+  // A threaded hole's marks, in the source's own coordinates. The copies
   // transform them, so a patterned bore shades as threaded.
   thread?: ThreadDisplayData
   // A through_all hole's resolved drill axis. Its tool was sized with one span
@@ -789,7 +789,7 @@ export function solveFeaturePattern(
     const resultIds = new Set<string>()
     const coincident: string[] = []
     const appliedInstances: CopyInstance[] = []
-    const foldedWalls = new FoldedWalls(tappedBores(globalRepo))
+    const foldedWalls = new FoldedWalls(markedWalls(globalRepo))
     let appliedCopies = 0
     const totalCopies = copies.length * sources.length
     for (const plan of plans) {
@@ -904,7 +904,7 @@ export function solveFeaturePattern(
     // A threaded hole's copies shade their own walls. Only the copies that really
     // applied appear here: the source's own run stays on the source hole's
     // result, and a skipped or missed copy left no bore.
-    Object.assign(result, threadResult(foldedWalls.carry(appliedInstances.flatMap((copy) => carryThreadSites(
+    Object.assign(result, markResult(foldedWalls.carry(appliedInstances.flatMap((copy) => carryMarkSites(
       oc, scope, copy.thread?.sites ?? [], copy.trsf,
       (uuid) => mintCopyUuid(uuid, (source) => arrayInstancePath(source, featureId, copy.nameKey)),
     )))))

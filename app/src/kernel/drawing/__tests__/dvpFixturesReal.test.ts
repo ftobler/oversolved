@@ -54,8 +54,8 @@ function twinJson(projection: DvpProjection): string {
     })),
     threads: (projection.threads ?? []).map((thread) => ({
       face: thread.face, center: thread.center, axis: thread.axis,
-      length: thread.length, minor: thread.minor, major: thread.major,
-      designation: thread.designation,
+      length: thread.length, wall: thread.wall, minor: thread.minor, major: thread.major,
+      external: thread.external, mark: thread.mark,
     })),
     depth_near: projection.depthNear,
     depth_far: projection.depthFar,

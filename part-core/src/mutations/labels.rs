@@ -107,6 +107,7 @@ fn is_add(kind: &str) -> bool {
             | "add_pattern"
             | "add_delete_body"
             | "add_hole"
+            | "add_surface_mark"
             | "add_transform"
             | "add_mirror"
             | "add_split"
@@ -140,6 +141,7 @@ fn feature_word(kind: &str) -> &'static str {
         "add_pattern" => "deprecated pattern",
         "add_delete_body" => "delete part",
         "add_hole" | "set_hole_field" => "hole",
+        "add_surface_mark" | "set_surface_mark_field" => "surface mark",
         "add_transform" | "set_transform_field" => "transform",
         "add_mirror" | "set_mirror_field" => "mirror",
         "add_split" | "set_split_field" => "split",
@@ -318,6 +320,15 @@ pub(crate) fn describe(payload: &Map<String, Value>) -> String {
         "add_hole_location" => format!("add hole location {}", text(payload, "locationQuery")),
         "remove_hole_location" => {
             format!("remove hole location at index {}", number(payload, "index"))
+        }
+        "add_surface_mark_face" => {
+            format!("add surface mark face {}", text(payload, "faceQuery"))
+        }
+        "remove_surface_mark_face" => {
+            format!(
+                "remove surface mark face at index {}",
+                number(payload, "index")
+            )
         }
         "add_revolve_profile" => format!("add revolve profile {}", text(payload, "sketchQuery")),
         "remove_revolve_profile" => {

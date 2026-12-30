@@ -46,7 +46,7 @@ import { ENV_HDR_URL } from '@/components/Viewport/envMap'
 import { captureThumbnail } from '@/components/Viewport/captureThumbnail'
 import UserDefinedPlane from '@/components/Viewport/UserDefinedPlane'
 import HelixCurve from '@/components/Viewport/HelixCurve'
-import { collectThreadSites, threadSitesFromKey, threadSitesKey } from '@/components/Geometry3D/threadShading'
+import { collectMarkSites, threadSitesFromKey, threadSitesKey } from '@/components/Geometry3D/threadShading'
 import { lengthUnitOf, MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
 import { BUILTIN_PLANE_ROTATIONS } from '@/utils/builtinPlanes'
 import { VIEWPORT_BACKGROUND_CSS } from '@/components/Viewport/viewportColor'
@@ -735,12 +735,12 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     return sizes
   }, [features, parts])
 
-  // The tapped bores each body shades. The hide/rollback filter runs on the
-  // feature list first, so a hidden hole takes its thread shading with it. The
-  // pitch is scaled to the document unit here, the one place that knows it.
+  // The marked walls each body shades. The hide/rollback filter runs on the
+  // feature list first, so a hidden hole or mark takes its thread shading with
+  // it. The pitch is scaled to the document unit here, the one place that knows it.
   const lengthUnit = lengthUnitOf(doc?.length_unit)
   const threadKey = useMemo(
-    () => threadSitesKey(collectThreadSites(
+    () => threadSitesKey(collectMarkSites(
       (features ?? []).filter(f => isActive(f.id, features, rollbackPosition, visibleFeatures)),
       solveResults,
       lengthUnit,

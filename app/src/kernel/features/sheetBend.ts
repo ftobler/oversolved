@@ -22,7 +22,7 @@ import { mintFaceUuid, sheetFacePath, sheetSplitFacePath } from '../construction
 import { copiedCapSides } from '../capSideTags'
 import { transferBooleanNames } from './booleanLineage'
 import { resplitPart } from './partSplit'
-import { carryThreadSites, threadResult, threadSitesOfPart } from './threadCarry'
+import { carryMarkSites, markResult, markSitesOfPart } from './markCarry'
 import { parseSketchLocationRef, entityKindPhrase } from './shared/partRef'
 import { sketchToWorld2d, type PlaneLike } from './shared/planes'
 import { requireTracked, sheetParams } from '../sheet/sheetFeature'
@@ -464,10 +464,10 @@ export function solveSheetBend(
 
   // The moving side's tapped bores swing with it. One the fixed side has a piece
   // of stays put there and is not restated.
-  const movedThreads = carryThreadSites(
+  const movedThreads = carryMarkSites(
     oc, scope,
-    threadSitesOfPart(globalRepo, part)
-      .filter((site) => !site.bore_uuids.some((uuid) => fixedSourceUuids.has(uuid))),
+    markSitesOfPart(globalRepo, part)
+      .filter((site) => !site.wall_uuids.some((uuid) => fixedSourceUuids.has(uuid))),
     combined, (uuid) => uuid,
   )
 
@@ -521,6 +521,6 @@ export function solveSheetBend(
     // The form shows this as the deduced radius when its field is empty; with
     // an authored override it is the radius this build actually used.
     bend_radius: radius,
-    ...threadResult(movedThreads),
+    ...markResult(movedThreads),
   }
 }

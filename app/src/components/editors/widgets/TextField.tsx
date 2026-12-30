@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import type { Mutation } from '@/types/cad'
+import { commitFieldWrites } from './commitFieldWrites'
 import type { TextFieldWidgetProps } from './fieldTypes'
 import { InlineFieldHint } from './InlineFieldHint'
 import { refusalText } from '@/utils/core/statusMark'
@@ -22,7 +23,7 @@ interface DraftState {
  *  field's own title) and accessible description, so typing does not reflow the
  *  card. */
 export function TextFieldWidget({
-  field, value, data, features, fid, onMutation, mutationType,
+  field, value, data, features, fid, onMutation, onMutationBatch, mutationType, writeContext = { lengthUnit: 'mm' },
 }: TextFieldWidgetProps) {
   const dv = field.default ?? ''
   // null = mirror external value; a held draft keeps the user's text.
@@ -68,7 +69,15 @@ export function TextFieldWidget({
       return
     }
     // A field whose rule accepts empty (Skip Instances, Sheet start) commits it.
-    onMutation({ type: mutationType, featureId: fid, field: field.key, value: parsed } as Mutation)
+    if (field.getMutation) {
+      commitFieldWrites(
+        field.getMutation(parsed as string, data ?? {}, writeContext),
+        mutationType,
+        { fid, onMutation, onMutationBatch },
+      )
+    } else {
+      onMutation({ type: mutationType, featureId: fid, field: field.key, value: parsed } as Mutation)
+    }
     setDraft(null)  // back to idle: mirror the (possibly updated) external value
   }
 

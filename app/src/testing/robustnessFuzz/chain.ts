@@ -41,7 +41,7 @@ import { solveSheetEdgeFlange } from '@/kernel/features/sheetEdgeFlange'
 import { solveLeafWithSheets } from '@/kernel/sheet/sheetTransaction'
 import { extractOccErrorMessage } from '@/kernel/errors'
 import { noProgress } from '@/kernel/occ/defaultArgs'
-import { threadEntry } from '@/kernel/threadTable'
+import { THREAD_TABLE, threadName, threadSpecOf } from '@/kernel/threadTable'
 import { constructionUuidToken, makeAncestryQuery, type Repository } from '@/kernel/query'
 import type { PartSolid } from '@/kernel/types3d'
 import type { LoopEdge } from '@/kernel/profileLoops'
@@ -58,13 +58,13 @@ const PLANE_XZ: PlaneLike = { origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 
  *  assuming `<target>_1`, which an earlier disjoint resplit may already own. */
 const SPLIT_SIBLING_KEY = '_fuzz_split_sibling'
 
-// The table entry a drawn designation names, as the document stores it. A
-// designation the table lost is a generator bug, so it throws rather than
-// silently dropping the thread.
-function threadSpec(designation: string): { designation: string; nominal: number; pitch: number } {
-  const entry = threadEntry(designation)
-  if (entry === null) throw new Error(`fuzz: '${designation}' is not in the thread table`)
-  return { designation: entry.designation, nominal: entry.nominal, pitch: entry.pitch }
+// The table entry a drawn thread name names, as the document stores it. A
+// name the table lost is a generator bug, so it throws rather than silently
+// dropping the thread.
+function threadSpec(name: string): ReturnType<typeof threadSpecOf> {
+  const entry = THREAD_TABLE.find(candidate => threadName(candidate) === name)
+  if (entry === undefined) throw new Error(`fuzz: '${name}' is not in the thread table`)
+  return threadSpecOf(entry)
 }
 
 function axisVec(axis: AxisName): Vec3 {

@@ -37,7 +37,7 @@ const mesh = (boreUuid: string): Mesh3D => ({
   face_queries: [query(boreUuid), query('u_top')],
 })
 
-const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1, minor: 2.5, major: 3, designation: 'M6x1' }]])
+const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1, wall: 2.5, minor: 2.5, major: 3, name: 'M6x1', mark: { type: 'thread', nominal: 6, pitch: 1 }, external: false }]])
 
 beforeEach(() => {
   surfaces.length = 0

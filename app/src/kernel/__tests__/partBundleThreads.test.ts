@@ -29,7 +29,10 @@ const results = (pitch = 1): Record<string, SketchData> => ({
   h1: {
     solved: true,
     thread: {
-      sites: [{ designation: 'M6x1', nominal: 6, pitch, center: [0, 0, 10], axis: [0, 0, -1], radius: 2.5, length: 6, bore_uuids: ['u_bore'] }],
+      sites: [{
+        mark: { type: 'thread', nominal: 6, pitch }, center: [0, 0, 10], axis: [0, 0, -1], radius: 2.5,
+        length: 6, external: false, wall_uuids: ['u_bore'],
+      }],
     },
   } as unknown as SketchData,
 })

@@ -98,9 +98,21 @@ struct TwinThread {
     center: [f64; 3],
     axis: [f64; 3],
     length: f64,
+    wall: f64,
     minor: f64,
     major: f64,
-    designation: String,
+    external: bool,
+    mark: TwinThreadMark,
+}
+
+#[derive(Debug, Deserialize)]
+struct TwinThreadMark {
+    #[serde(rename = "type")]
+    kind: String,
+    nominal: f64,
+    pitch: f64,
+    #[serde(default)]
+    name: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -490,12 +502,19 @@ fn assert_matches_twin(stem: &str, decoded: &Projection, twin: &Twin) {
         assert_eq!(got.center, want.center, "{stem}: thread {row} center");
         assert_eq!(got.axis, want.axis, "{stem}: thread {row} axis");
         assert_eq!(got.length, want.length, "{stem}: thread {row} length");
+        assert_eq!(got.wall, want.wall, "{stem}: thread {row} wall");
         assert_eq!(got.minor, want.minor, "{stem}: thread {row} minor");
         assert_eq!(got.major, want.major, "{stem}: thread {row} major");
+        assert_eq!(got.external, want.external, "{stem}: thread {row} external");
+        assert_eq!(want.mark.kind, "thread");
         assert_eq!(
-            decoded.thread_designation(got),
-            Some(want.designation.as_str()),
-            "{stem}: thread {row} designation"
+            got.mark,
+            crate::projection::ThreadMark::Thread {
+                nominal: want.mark.nominal,
+                pitch: want.mark.pitch,
+                name: want.mark.name.clone(),
+            },
+            "{stem}: thread {row} mark"
         );
     }
 }
@@ -843,8 +862,41 @@ fn a_version_two_buffer_still_decodes_without_threads() {
 }
 
 /// The current-version bytes of a thread-free test projection with one thread
-/// row spliced in before `hlr_ms`.
-fn bytes_with_thread(face: u32, designation: u32) -> Vec<u8> {
+/// row spliced in before `hlr_ms`. `name_index` is the string-table index of
+/// the thread's optional name; `u32::MAX` writes no name.
+fn bytes_with_thread(face: u32, name_index: u32) -> Vec<u8> {
+    let mut wire = TestProjection {
+        strings: vec![b"q".to_vec(), b"G 1/4".to_vec()],
+        ..Default::default()
+    };
+    wire.faces.push(TestFace {
+        body: 0,
+        query: 0,
+        surface: 1,
+        params: vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.5],
+    });
+    let mut bytes = wire.encode();
+    // The tail is the depth extent and `hlr_ms`, after the empty thread count.
+    let tail = bytes.split_off(bytes.len() - 24);
+    let _ = bytes.split_off(bytes.len() - 4);
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&face.to_le_bytes());
+    for value in [1.0f64, 2.0, 3.0, 0.0, 0.0, 1.0, 8.0, 1.5, 1.5, 2.0] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes.push(1); // external
+    bytes.push(0); // mark kind: thread
+    for value in [4.0f64, 0.7] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes.extend_from_slice(&name_index.to_le_bytes());
+    bytes.extend_from_slice(&tail);
+    bytes
+}
+
+/// An older buffer's thread row: minor, major and (from version 5) a
+/// designation string index.
+fn older_bytes_with_thread(version: u8, face: u32, designation: u32) -> Vec<u8> {
     let mut wire = TestProjection {
         strings: vec![b"q".to_vec(), b"M4x0.7".to_vec()],
         ..Default::default()
@@ -864,15 +916,43 @@ fn bytes_with_thread(face: u32, designation: u32) -> Vec<u8> {
     for value in [1.0f64, 2.0, 3.0, 0.0, 0.0, 1.0, 8.0, 1.5, 2.0] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
-    bytes.extend_from_slice(&designation.to_le_bytes());
-    bytes.extend_from_slice(&depth);
+    if version >= 5 {
+        bytes.extend_from_slice(&designation.to_le_bytes());
+    }
+    if version >= 7 {
+        bytes.extend_from_slice(&depth);
+    }
     bytes.extend_from_slice(&hlr);
+    bytes[4] = version;
     bytes
 }
 
 #[test]
-fn a_thread_table_decodes_with_its_designation() {
-    let decoded = decode(&bytes_with_thread(0, 1)).expect("a thread table decodes");
+fn a_version_seven_buffer_decodes_its_depth_extent_and_legacy_thread_row() {
+    // Version 7 predates the tagged mark: the thread row is the legacy
+    // minor/major/designation shape, and the depth extent follows it.
+    let decoded = decode(&older_bytes_with_thread(7, 0, 1)).expect("a version 7 buffer decodes");
+    assert_eq!(decoded.version, 7);
+    assert_eq!(
+        decoded.depth_extent,
+        Some(crate::projection::DepthExtent {
+            near: 0.0,
+            far: 0.0
+        })
+    );
+    assert_eq!(decoded.threads.len(), 1);
+    assert_eq!(decoded.threads[0].major, 2.0);
+    assert_eq!(decoded.threads[0].wall, decoded.threads[0].minor);
+    assert!(!decoded.threads[0].external);
+    assert_eq!(
+        decoded.thread_name(&decoded.threads[0]),
+        Some("M4x0.7".to_string())
+    );
+}
+
+#[test]
+fn a_thread_table_decodes_with_its_wall_external_flag_and_mark() {
+    let decoded = decode(&bytes_with_thread(0, u32::MAX)).expect("a thread table decodes");
     assert_eq!(decoded.threads.len(), 1);
     assert_eq!(
         decoded.threads[0],
@@ -881,29 +961,44 @@ fn a_thread_table_decodes_with_its_designation() {
             center: [1.0, 2.0, 3.0],
             axis: [0.0, 0.0, 1.0],
             length: 8.0,
+            wall: 1.5,
             minor: 1.5,
             major: 2.0,
-            designation: Some(1),
+            external: true,
+            mark: crate::projection::ThreadMark::Thread {
+                nominal: 4.0,
+                pitch: 0.7,
+                name: None,
+            },
         }
     );
     assert_eq!(
-        decoded.thread_designation(&decoded.threads[0]),
-        Some("M4x0.7")
+        decoded.thread_name(&decoded.threads[0]),
+        Some("M4x0.7".to_string())
+    );
+
+    let named = decode(&bytes_with_thread(0, 1)).expect("a named thread decodes");
+    assert_eq!(
+        named.thread_name(&named.threads[0]),
+        Some("G 1/4".to_string())
     );
 }
 
 #[test]
-fn a_thread_table_older_than_the_designation_still_decodes() {
-    // The designation is the row's last four bytes, right before `hlr_ms`.
-    let bytes = bytes_with_thread(0, 1);
-    let mut older = bytes[..bytes.len() - 28].to_vec();
-    older.extend_from_slice(&bytes[bytes.len() - 8..]);
-    for version in [3, 4] {
-        older[4] = version;
-        let decoded = decode(&older).expect("an older thread table decodes");
+fn a_thread_table_older_than_the_mark_still_decodes() {
+    for version in [3, 4, 5, 6] {
+        let decoded =
+            decode(&older_bytes_with_thread(version, 0, 1)).expect("an older thread table decodes");
         assert_eq!(decoded.threads.len(), 1);
-        assert_eq!(decoded.threads[0].major, 2.0);
-        assert_eq!(decoded.thread_designation(&decoded.threads[0]), None);
+        let row = &decoded.threads[0];
+        assert_eq!(row.major, 2.0);
+        assert_eq!(row.wall, row.minor);
+        assert!(!row.external);
+        if version >= 5 {
+            assert_eq!(decoded.thread_name(row), Some("M4x0.7".to_string()));
+        } else {
+            assert_eq!(decoded.thread_name(row), None);
+        }
     }
 }
 

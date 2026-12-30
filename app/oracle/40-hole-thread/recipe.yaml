@@ -119,6 +119,5 @@ features:
       direction: normal
       target: "@body_ex1"
       thread:
-        designation: M6x1
         nominal: 6
         pitch: 1

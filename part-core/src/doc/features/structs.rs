@@ -14,13 +14,14 @@ use crate::kinds::{
     InstancePatternFeatureKind, LinearPatternFeatureKind, MirrorFeatureKind, MoveFaceFeatureKind,
     OriginFeatureKind, PlaneFeatureKind, RevolveFeatureKind, SheetBendFeatureKind,
     SheetEdgeFlangeFeatureKind, SheetMetalEndFeatureKind, SheetMetalStartFeatureKind,
-    ShellFeatureKind, SketchFeatureKind, SplitFeatureKind, SweepFeatureKind, TransformFeatureKind,
-    VariableFeatureKind, WrapFeatureKind,
+    ShellFeatureKind, SketchFeatureKind, SplitFeatureKind, SurfaceMarkFeatureKind,
+    SweepFeatureKind, TransformFeatureKind, VariableFeatureKind, WrapFeatureKind,
 };
 use crate::shared::{NumberOrExpr, Ref};
 
 use super::derive::DerivePartDef;
 use super::hole::HoleFeatureDef;
+use super::mark::SurfaceMarkFeatureDef;
 use super::patterns::{CircularPatternDef, CurvePatternDef, InstancePatternDef, LinearPatternDef};
 use super::sheet::{
     SheetBendFeatureDef, SheetEdgeFlangeFeatureDef, SheetMetalEndFeatureDef,
@@ -180,6 +181,7 @@ payload_feature!(InstancePatternFeature, InstancePatternFeatureKind, instance_pa
 payload_feature!(DerivePartFeature, DerivePartFeatureKind, derive_part: DerivePartDef);
 payload_feature!(DeletePartFeature, DeletePartFeatureKind, delete_body: DeletePartFeatureDef);
 payload_feature!(HoleFeature, HoleFeatureKind, hole: HoleFeatureDef);
+payload_feature!(SurfaceMarkFeature, SurfaceMarkFeatureKind, surface_mark: SurfaceMarkFeatureDef);
 payload_feature!(TransformFeature, TransformFeatureKind, transform: TransformFeatureDef);
 payload_feature!(MirrorFeature, MirrorFeatureKind, mirror: MirrorFeatureDef);
 payload_feature!(SplitFeature, SplitFeatureKind, split: SplitFeatureDef);

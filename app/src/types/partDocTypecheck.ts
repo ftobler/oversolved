@@ -46,6 +46,10 @@ type ReExportPairs = {
   HoleTip: [Cad.HoleTip, Generated.HoleTip]
   HoleFeatureDef: [Cad.HoleFeatureDef, Generated.HoleFeatureDef]
   ThreadSpec: [Cad.ThreadSpec, Generated.ThreadSpec]
+  MarkSpec: [Cad.MarkSpec, Generated.MarkSpec]
+  SurfaceMarkFeatureDef: [Cad.SurfaceMarkFeatureDef, Generated.SurfaceMarkFeatureDef]
+  SurfaceMarkFeatureKind: [Cad.SurfaceMarkFeatureKind, Generated.SurfaceMarkFeatureKind]
+  SurfaceMarkFeature: [Cad.SurfaceMarkFeature, Generated.SurfaceMarkFeature]
   MirrorFeatureDef: [Cad.MirrorFeatureDef, Generated.MirrorFeatureDef]
   SplitKeep: [Cad.SplitKeep, Generated.SplitKeep]
   SplitFeatureDef: [Cad.SplitFeatureDef, Generated.SplitFeatureDef]
@@ -237,6 +241,7 @@ type FeatureKindsHold =
   | Expect<Equal<Generated.DerivePartFeature['kind'], 'derive_part'>>
   | Expect<Equal<Generated.DeletePartFeature['kind'], 'delete_body'>>
   | Expect<Equal<Generated.HoleFeature['kind'], 'hole'>>
+  | Expect<Equal<Generated.SurfaceMarkFeature['kind'], 'surface_mark'>>
   | Expect<Equal<Generated.TransformFeature['kind'], 'transform'>>
   | Expect<Equal<Generated.MirrorFeature['kind'], 'mirror'>>
   | Expect<Equal<Generated.SplitFeature['kind'], 'split'>>

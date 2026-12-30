@@ -5,17 +5,17 @@ import { describe, it, expect } from 'vitest'
 import type { FaceData, Mesh3D, SketchData } from '@/types/cad'
 import { constructionUuidToken, makeAncestryQuery } from '@/kernel/queryWire'
 import {
-  buildThreadAttributes, collectThreadSites, perFaceFromBundle, tappedFaces, threadSitesFromKey, threadSitesKey,
+  buildThreadAttributes, collectMarkSites, perFaceFromBundle, markedFaces, threadSitesFromKey, threadSitesKey,
   writeThreadAttributes, type ThreadSiteIndex,
 } from '../threadShading'
 import { buildPartGeometry } from '../partGeometry'
 
 const solved = { solved: true } as unknown as SketchData
-const holeResult = (sites: object[], pitch = 1): SketchData =>
-  ({ ...solved, thread: { sites: sites.map(site => ({ pitch, ...site })) } }) as unknown as SketchData
+const holeResult = (sites: object[]): SketchData =>
+  ({ ...solved, thread: { sites } }) as unknown as SketchData
 const boreSite = (uuid: string | string[], over: Record<string, unknown> = {}) => ({
-  designation: 'M6x1', nominal: 6, center: [0, 0, 10], axis: [0, 0, -1], radius: 2.5, length: 6,
-  bore_uuids: Array.isArray(uuid) ? uuid : [uuid], ...over,
+  mark: { type: 'thread', nominal: 6, pitch: 1 }, center: [0, 0, 10], axis: [0, 0, -1], radius: 2.5,
+  length: 6, external: false, wall_uuids: Array.isArray(uuid) ? uuid : [uuid], ...over,
 })
 
 /** A face query naming one construction uuid plus the drill entity, the shape
@@ -25,9 +25,9 @@ const faceQuery = (uuid: string) => makeAncestryQuery([constructionUuidToken(uui
 const cylinder: FaceData = { centroid: [0, 0, 7], normal: [1, 0, 0], surface_type: 'cylinderface' }
 const plane: FaceData = { centroid: [0, 0, 10], normal: [0, 0, 1], surface_type: 'flatface' }
 
-describe('collectThreadSites', () => {
+describe('collectMarkSites', () => {
   it('indexes every tapped bore of every hole by its uuid', () => {
-    const sites = collectThreadSites(
+    const sites = collectMarkSites(
       [{ id: 'h1', kind: 'hole' }, { id: 'h2', kind: 'hole' }, { id: 'e1', kind: 'extrude' }],
       { h1: holeResult([boreSite('u_a'), boreSite('u_b')]), h2: holeResult([boreSite('u_c')]), e1: solved },
       'mm',
@@ -39,7 +39,7 @@ describe('collectThreadSites', () => {
   it('indexes a pattern result that carries its own thread block', () => {
     // A hole as a pattern source gives the pattern result the copies' runs; the
     // shading reads the block, not the feature kind.
-    const sites = collectThreadSites(
+    const sites = collectMarkSites(
       [{ id: 'h1', kind: 'hole' }, { id: 'pt1', kind: 'circular_pattern' }],
       { h1: holeResult([boreSite('u_src')]), pt1: holeResult([boreSite('u_copy')]) },
       'mm',
@@ -48,15 +48,15 @@ describe('collectThreadSites', () => {
   })
 
   it('indexes every piece of a split bore as the one site', () => {
-    const sites = collectThreadSites([{ id: 'h1', kind: 'hole' }], { h1: holeResult([boreSite(['u_p0', 'u_p1'])]) }, 'mm')
+    const sites = collectMarkSites([{ id: 'h1', kind: 'hole' }], { h1: holeResult([boreSite(['u_p0', 'u_p1'])]) }, 'mm')
     expect(sites!.get('u_p0')).toBe(sites!.get('u_p1'))
   })
 
   it('round-trips through its content key, so equal threads keep one identity downstream', () => {
     const results = { h1: holeResult([boreSite(['u_p0', 'u_p1']), boreSite('u_b')]) }
-    const a = threadSitesKey(collectThreadSites([{ id: 'h1', kind: 'hole' }], results, 'mm'))
+    const a = threadSitesKey(collectMarkSites([{ id: 'h1', kind: 'hole' }], results, 'mm'))
     // A second solve hands a new result object with the same content.
-    const b = threadSitesKey(collectThreadSites([{ id: 'h1', kind: 'hole' }], structuredClone(results), 'mm'))
+    const b = threadSitesKey(collectMarkSites([{ id: 'h1', kind: 'hole' }], structuredClone(results), 'mm'))
     expect(b).toBe(a)
     expect([...threadSitesFromKey(a)!.keys()]).toEqual(['u_p0', 'u_p1', 'u_b'])
     expect(threadSitesKey(null)).toBe('')
@@ -69,57 +69,61 @@ describe('collectThreadSites', () => {
       h1: holeResult([boreSite(['u_a', 'u_b'])]),
       t1: holeResult([boreSite('u_a', { center: [50, 0, 10] })]),
     }
-    const sites = collectThreadSites(features, results, 'mm')
+    const sites = collectMarkSites(features, results, 'mm')
     expect(sites!.get('u_a')!.center).toEqual([50, 0, 10])
     // The piece the later feature did not touch stays with the hole.
     expect(sites!.get('u_b')!.center).toEqual([0, 0, 10])
     // The feature order decides, not the order of the results object.
-    const swapped = collectThreadSites([...features].reverse(), results, 'mm')
+    const swapped = collectMarkSites([...features].reverse(), results, 'mm')
     expect(swapped!.get('u_a')!.center).toEqual([0, 0, 10])
   })
 
   it('forgets a bore a later feature dropped', () => {
     const scaled = { ...solved, thread: { sites: [], dropped: ['u_a'] } } as unknown as SketchData
     const features = [{ id: 'h1' }, { id: 't1' }]
-    expect([...collectThreadSites(features, { h1: holeResult([boreSite('u_a'), boreSite('u_b')]), t1: scaled }, 'mm')!.keys()])
+    expect([...collectMarkSites(features, { h1: holeResult([boreSite('u_a'), boreSite('u_b')]), t1: scaled }, 'mm')!.keys()])
       .toEqual(['u_b'])
   })
 
   it('gives each bore of one feature its own thread size', () => {
-    const block = holeResult([boreSite('u_a'), boreSite('u_b', { designation: 'M4x0.7', nominal: 4, pitch: 0.7 })])
-    const sites = collectThreadSites([{ id: 'm1', kind: 'mirror' }], { m1: block }, 'mm')!
+    const block = holeResult([boreSite('u_a'), boreSite('u_b', { mark: { type: 'thread', nominal: 4, pitch: 0.7 } })])
+    const sites = collectMarkSites([{ id: 'm1', kind: 'mirror' }], { m1: block }, 'mm')!
     expect(sites.get('u_a')).toMatchObject({ major: 3, pitch: 1 })
     expect(sites.get('u_b')).toMatchObject({ major: 2, pitch: 0.7 })
   })
 
   it('scales the millimetre pitch to an inch document', () => {
-    const sites = collectThreadSites([{ id: 'h1', kind: 'hole' }], { h1: holeResult([boreSite('u_a')], 1.27) }, 'inch')
+    const sites = collectMarkSites(
+      [{ id: 'h1', kind: 'hole' }],
+      { h1: holeResult([boreSite('u_a', { mark: { type: 'thread', nominal: 6.35, pitch: 1.27 } })]) },
+      'inch',
+    )
     expect(sites!.get('u_a')!.pitch).toBeCloseTo(0.05, 12)
   })
 
   it('is null with no threads, for a hidden hole, and for a payload without sites', () => {
-    expect(collectThreadSites([{ id: 'h1', kind: 'hole' }], { h1: solved }, 'mm')).toBeNull()
+    expect(collectMarkSites([{ id: 'h1', kind: 'hole' }], { h1: solved }, 'mm')).toBeNull()
     // The viewport filters hidden and rolled-back features out before the call.
-    expect(collectThreadSites([], { h1: holeResult([boreSite('u_a')]) }, 'mm')).toBeNull()
+    expect(collectMarkSites([], { h1: holeResult([boreSite('u_a')]) }, 'mm')).toBeNull()
     // A result cached by an older build carried `helices`, not `sites`.
-    const legacy = { ...solved, thread: { designation: 'M6x1', nominal: 6, pitch: 1, helices: [] } } as unknown as SketchData
-    expect(collectThreadSites([{ id: 'h1', kind: 'hole' }], { h1: legacy }, 'mm')).toBeNull()
-    expect(collectThreadSites([{ id: 'h1', kind: 'hole' }], undefined, 'mm')).toBeNull()
+    const legacy = { ...solved, thread: { mark: { type: 'thread', nominal: 6, pitch: 1 }, helices: [] } } as unknown as SketchData
+    expect(collectMarkSites([{ id: 'h1', kind: 'hole' }], { h1: legacy }, 'mm')).toBeNull()
+    expect(collectMarkSites([{ id: 'h1', kind: 'hole' }], undefined, 'mm')).toBeNull()
   })
 })
 
-/** A mesh of named faces with no geometry: tappedFaces reads metadata only. */
+/** A mesh of named faces with no geometry: markedFaces reads metadata only. */
 const faceMesh = (faces: Array<{ data: FaceData; query: string }>): Mesh3D => ({
   vertices: [], faces: [],
   face_data: faces.map(f => f.data),
   face_queries: faces.map(f => f.query),
 })
 
-describe('tappedFaces', () => {
-  const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1, minor: 2.5, major: 3, designation: 'M6x1' }]])
+describe('markedFaces', () => {
+  const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1, wall: 2.5, minor: 2.5, major: 3, name: 'M6x1', mark: { type: 'thread', nominal: 6, pitch: 1 }, external: false }]])
 
   it('shades the cylinder carrying the bore uuid and nothing that only looks like it', () => {
-    const perFace = tappedFaces(faceMesh([
+    const perFace = markedFaces(faceMesh([
       { data: cylinder, query: faceQuery('u_bore') },
       // Same radius, same axis, a different feature's face: not threaded.
       { data: cylinder, query: faceQuery('u_other') },
@@ -131,7 +135,7 @@ describe('tappedFaces', () => {
   it('shades both pieces of a bore that crossed a gap, each under its own split uuid', () => {
     const shared = sites.get('u_bore')!
     const split: ThreadSiteIndex = new Map([['u_piece0', shared], ['u_piece1', shared]])
-    const perFace = tappedFaces(faceMesh([
+    const perFace = markedFaces(faceMesh([
       { data: cylinder, query: faceQuery('u_piece0') },
       { data: cylinder, query: faceQuery('u_piece1') },
     ]), split)
@@ -139,21 +143,21 @@ describe('tappedFaces', () => {
   })
 
   it('ignores a non-cylinder face even when it carries the uuid', () => {
-    expect(tappedFaces(faceMesh([{ data: plane, query: faceQuery('u_bore') }]), sites)).toBeNull()
+    expect(markedFaces(faceMesh([{ data: plane, query: faceQuery('u_bore') }]), sites)).toBeNull()
   })
 
   it('degrades a malformed or unnamed query to plain', () => {
-    expect(tappedFaces(faceMesh([
+    expect(markedFaces(faceMesh([
       { data: cylinder, query: '?zz;broken' },
       { data: cylinder, query: '@body_1/face3' },
     ]), sites)).toBeNull()
-    expect(tappedFaces(faceMesh([{ data: cylinder, query: faceQuery('u_bore') }]), null)).toBeNull()
+    expect(markedFaces(faceMesh([{ data: cylinder, query: faceQuery('u_bore') }]), null)).toBeNull()
   })
 })
 
 describe('buildThreadAttributes', () => {
   // Bore of radius 2.5 down the -Z axis from z=10, tapped 6 deep at pitch 1.
-  const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1, minor: 2.5, major: 3, designation: 'M6x1' }]])
+  const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1, wall: 2.5, minor: 2.5, major: 3, name: 'M6x1', mark: { type: 'thread', nominal: 6, pitch: 1 }, external: false }]])
   // Face 0: one bore triangle straddling the +X direction (where a seam would
   // sit), face 1: one triangle of the top plane.
   const mesh: Mesh3D = {

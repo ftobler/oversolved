@@ -54,7 +54,7 @@ import {
   type DvpThread,
   type DvpVertex,
 } from './dvpCodec'
-import { collectThreadSites, type ThreadSiteIndex } from '../threadSites'
+import { collectMarkSites, type ThreadSiteIndex } from '../markSites'
 import { lengthUnitOf, partToAssemblyScale } from '../../utils/lengthUnit'
 import { partDisplayName, storedPartNames } from '../../utils/core/partDisplayName'
 import type { SketchData } from '../../types/cad'
@@ -759,7 +759,7 @@ function requestAnchors(anchors: readonly (string | RequestAnchor)[]): RequestAn
  * none. Every feature result is read: a pattern's copies carry their own block.
  */
 function threadSitesOf(result: Record<string, SketchData>, spec: { length_unit?: unknown }): ThreadSiteIndex | null {
-  return collectThreadSites(
+  return collectMarkSites(
     Object.keys(result).map(id => ({ id })),
     result,
     lengthUnitOf(spec.length_unit),

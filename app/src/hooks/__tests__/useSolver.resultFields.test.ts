@@ -187,8 +187,8 @@ describe('applySolveResult -- fields the feature tree reads', () => {
     const result = setupHook()
     const thread = {
       sites: [{
-        designation: 'M6x1', nominal: 6, pitch: 1,
-        center: [0, 0, 0], axis: [0, 1, 0], radius: 2.5, length: 15, bore_uuids: ['u_bore'],
+        mark: { type: 'thread', nominal: 6, pitch: 1 },
+        center: [0, 0, 0], axis: [0, 1, 0], radius: 2.5, length: 15, external: false, wall_uuids: ['u_bore'],
       }],
     }
     await solveWith(result, { ex1: { status: 'ok', body_id: 'body_ex1', thread } })

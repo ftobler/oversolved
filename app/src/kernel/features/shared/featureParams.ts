@@ -38,6 +38,7 @@ export const FEATURE_DEF_SUBKEY = {
   derive_part: 'derive_part',
   delete_body: 'delete_body',
   hole: 'hole',
+  surface_mark: 'surface_mark',
   transform: 'transform',
   mirror: 'mirror',
   split: 'split',

@@ -12,14 +12,14 @@
 // also what makes the recipe the unit the minimiser drops steps from.
 
 import { makePrng } from '@/utils/core/prng'
-import { threadDesignations } from '@/kernel/threadTable'
+import { THREAD_TABLE, threadName } from '@/kernel/threadTable'
 
 // The thread designations a fuzz hole's cosmetic thread is picked from. The
 // pick is derived from the already-drawn face index (0..3), so the sweep
 // exercises the first four entries (M2x0.4 .. M4x0.7), not the whole table: the
 // threaded PATH is what this step covers, and the table's rows are pinned by its
 // own test plus the M6x1 leaf and oracle cases.
-const DESIGNATIONS = threadDesignations()
+const DESIGNATIONS = THREAD_TABLE.map(threadName)
 
 // Every placement and size is authored in grid steps and emitted in mm, so the
 // recipe reads in the same units the document does while the seed still

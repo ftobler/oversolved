@@ -10,7 +10,7 @@ import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid, BrepDiff } from '../types3d'
 import type { PatternCopy } from './pattern'
 import type { FeatureHandle } from './featureHandles'
-import { carryThreadSites, FoldedWalls, threadResult } from './threadCarry'
+import { carryMarkSites, FoldedWalls, markResult } from './markCarry'
 import { arrayInstancePath, mintCopyUuid } from '../constructionName'
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import { resolvePart, AmbiguousPartRefError } from './shared/partResolution'
@@ -42,7 +42,7 @@ export interface PartPatternResult {
   // Viewport drag arrows (pitch for a linear pattern, angle for a circular
   // one; a linear grid adds pitch_2).
   handles?: FeatureHandle[]
-  // The copies' tapped bores; the source keeps its own on its own feature.
+  // The copies' marked walls; the source keeps its own on its own feature.
   thread?: ThreadDisplayData
 }
 
@@ -97,7 +97,7 @@ export function applyPartPattern(
   const sourceNames = (): NameMaps => (sourceNamesRead ??= readPartNames(oc, scope, sourceShape, part))
 
   const resultPartId = 'body_' + featureId
-  const copiedThreads = copies.flatMap((copy) => carryThreadSites(
+  const copiedThreads = copies.flatMap((copy) => carryMarkSites(
     oc, scope, threadSites, copy.trsf,
     (uuid) => mintCopyUuid(uuid, (source) => arrayInstancePath(source, featureId, copy.key)),
   ))
@@ -136,7 +136,7 @@ export function applyPartPattern(
         precision: part.precision, ...inst.names,
       }))
     }
-    return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'new', ...threadResult(copiedThreads) }
+    return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'new', ...markResult(copiedThreads) }
   }
 
   // operation === "add": fuse incrementally and rebuild construction names
@@ -315,6 +315,6 @@ export function applyPartPattern(
   // The source is a tool as well when it goes into another part, so its own
   // bores can end up on that part's walls. One that kept its name is on record.
   const sourceThreads = foldedWalls.carry(threadSites).filter((site, i) => site !== threadSites[i])
-  const thread = threadResult([...sourceThreads, ...foldedWalls.carry(copiedThreads)])
+  const thread = markResult([...sourceThreads, ...foldedWalls.carry(copiedThreads)])
   return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'add', ...thread }
 }

@@ -38,6 +38,7 @@ import type {
   SheetEdgeFlangeFeature,
   SheetBendFeature,
   SheetMetalEndFeature,
+  SurfaceMarkFeature,
   SweepFeature,
   TransformFeature,
   WrapFeature,
@@ -71,6 +72,7 @@ describe('the part feature union is closed', () => {
       | 'derive_part'
       | 'delete_body'
       | 'hole'
+      | 'surface_mark'
       | 'transform'
       | 'mirror'
       | 'split'
@@ -105,6 +107,7 @@ describe('solver dispatch maps each kind to its variant', () => {
     expectTypeOf<FeatureParam<'derive_part'>>().toEqualTypeOf<DerivePartFeature>()
     expectTypeOf<FeatureParam<'delete_body'>>().toEqualTypeOf<DeletePartFeature>()
     expectTypeOf<FeatureParam<'hole'>>().toEqualTypeOf<HoleFeature>()
+    expectTypeOf<FeatureParam<'surface_mark'>>().toEqualTypeOf<SurfaceMarkFeature>()
     expectTypeOf<FeatureParam<'transform'>>().toEqualTypeOf<TransformFeature>()
     expectTypeOf<FeatureParam<'mirror'>>().toEqualTypeOf<MirrorFeature>()
     expectTypeOf<FeatureParam<'split'>>().toEqualTypeOf<SplitFeature>()

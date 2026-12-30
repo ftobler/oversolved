@@ -24,6 +24,7 @@ export const EDIT_LABELS: Record<string, string> = {
   derive_part: 'derive part',
   delete_body: 'delete part',
   hole: 'hole',
+  surface_mark: 'surface mark',
   transform: 'transform',
   mirror: 'mirror',
   split: 'split',

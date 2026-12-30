@@ -697,6 +697,7 @@ fn pick_field_array<'a>(feature: &'a mut Value, field: &str) -> Option<&'a mut V
                 Some("shell") => "shell",
                 Some("move_face") => "move_face",
                 Some("delete_face") => "delete_face",
+                Some("surface_mark") => "surface_mark",
                 _ => return None,
             };
             sub_mut(feature, key)?.get_mut("faces")?.as_array_mut()

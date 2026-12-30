@@ -148,7 +148,7 @@ describe.skipIf(!oc)('a through hole with material on both sides of its plane (r
     // plate under the block.
     const pitch = 0.5
     const { result } = drill({
-      direction: 'normal', ...COUNTERBORE, thread: { designation: 'M2.5x0.45', nominal: 2.5, pitch },
+      direction: 'normal', ...COUNTERBORE, thread: { nominal: 2.5, pitch },
     })
     const thread = result.thread as { sites: Array<{ center: number[]; length: number }> }
     expect(thread.sites).toHaveLength(2)

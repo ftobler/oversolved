@@ -25,6 +25,7 @@ const PROGRAMMATIC_ONLY = new Set([
   'apply_offset',   // selection action triggered from the toolbar
   'freeze_projection',  // context menu and command palette only (no shortcut)
   'add_hole',
+  'add_surface_mark',  // toolbar-only (no keyboard shortcut)
   'add_transform',
   'add_shell',  // toolbar-only (no keyboard shortcut)
   'add_move_face',  // toolbar-only (no keyboard shortcut)

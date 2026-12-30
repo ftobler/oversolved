@@ -115,6 +115,9 @@
           "$ref": "#/$defs/HoleFeature"
         },
         {
+          "$ref": "#/$defs/SurfaceMarkFeature"
+        },
+        {
           "$ref": "#/$defs/TransformFeature"
         },
         {
@@ -2134,25 +2137,126 @@
       ]
     },
     "ThreadSpec": {
-      "description": "The thread table metadata, copied at pick time so a later table edit cannot\nsilently re-describe an old document.",
+      "description": "A thread's two numbers and, only when the numbers do not say it, its name.",
       "type": "object",
       "properties": {
-        "designation": {
-          "description": "The table entry's designation, such as `M6x1`.",
-          "type": "string"
-        },
         "nominal": {
+          "description": "The major diameter in millimetres (the M number), whatever the document\nunit is.",
           "type": "number"
         },
         "pitch": {
+          "description": "The pitch in millimetres per turn.",
           "type": "number"
+        },
+        "name": {
+          "description": "A non-M thread's name, such as `1/4-20 UNC` or `G 1/4`. Absent for an M\nthread, whose text is derived from the two numbers.",
+          "type": "string"
         }
       },
       "additionalProperties": false,
       "required": [
-        "designation",
         "nominal",
         "pitch"
+      ]
+    },
+    "SurfaceMarkFeature": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/SurfaceMarkFeatureKind"
+        },
+        "surface_mark": {
+          "$ref": "#/$defs/SurfaceMarkFeatureDef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "surface_mark"
+      ]
+    },
+    "SurfaceMarkFeatureKind": {
+      "type": "string",
+      "const": "surface_mark"
+    },
+    "SurfaceMarkFeatureDef": {
+      "description": "A cosmetic mark on one or more cylinder faces. It never changes geometry.",
+      "type": "object",
+      "properties": {
+        "faces": {
+          "description": "The cylinder faces the mark declares.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Ref"
+          }
+        },
+        "full_length": {
+          "description": "Mark the whole face and follow it as later features reshape it. Absent\nmeans true; false counts `length` from one end.",
+          "type": "boolean"
+        },
+        "length": {
+          "description": "The run length from one end of the face when not full length.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "reverse": {
+          "description": "Count the length from the other end of the face.",
+          "type": "boolean"
+        },
+        "mark": {
+          "description": "The mark itself, currently only a thread.",
+          "$ref": "#/$defs/MarkSpec"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "faces",
+        "mark"
+      ]
+    },
+    "MarkSpec": {
+      "description": "What a surface mark declares, tagged so a second mark type needs no format\nchange.",
+      "oneOf": [
+        {
+          "description": "A thread's two numbers and, only when the numbers do not say it, its name.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "thread"
+            },
+            "nominal": {
+              "description": "The major diameter in millimetres (the M number), whatever the document\nunit is.",
+              "type": "number"
+            },
+            "pitch": {
+              "description": "The pitch in millimetres per turn.",
+              "type": "number"
+            },
+            "name": {
+              "description": "A non-M thread's name, such as `1/4-20 UNC` or `G 1/4`. Absent for an M\nthread, whose text is derived from the two numbers.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "nominal",
+            "pitch"
+          ]
+        }
       ]
     },
     "TransformFeature": {

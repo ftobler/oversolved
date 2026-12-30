@@ -328,6 +328,10 @@ pub(crate) fn apply(doc: &mut Value, payload: &Bag) -> Result<(), Refusal> {
         "set_hole_field" => set_hole_field(doc, payload),
         "add_hole_location" => toggle_ref(doc, payload, "hole", "sketch", "locationQuery"),
         "remove_hole_location" => remove_ref_at(doc, payload, "hole", "sketch"),
+        "add_surface_mark" => add_surface_mark(doc, payload),
+        "set_surface_mark_field" => set_surface_mark_field(doc, payload),
+        "add_surface_mark_face" => toggle_list(doc, payload, "surface_mark", "faces", "faceQuery"),
+        "remove_surface_mark_face" => remove_list_at(doc, payload, "surface_mark", "faces"),
         "add_transform" => add_transform(doc, payload),
         "set_transform_field" => plain_setter(doc, payload, "transform", None),
         "add_transform_body" => toggle_parts(doc, payload, "transform"),
@@ -858,6 +862,7 @@ fn set_shell_field(doc: &mut Value, payload: &Bag) {
 }
 
 const MOVE_FACE_FIELDS: [&str; 2] = ["faces", "distance"];
+const SURFACE_MARK_FIELDS: [&str; 5] = ["faces", "full_length", "length", "reverse", "mark"];
 
 fn add_move_face(doc: &mut Value, payload: &Bag) {
     let mut move_face = Bag::new();
@@ -936,6 +941,48 @@ fn set_hole_field(doc: &mut Value, payload: &Bag) {
             }
             Some(Value::Array(items)) => {
                 sub.insert("sketch".to_string(), Value::Array(items.clone()));
+                return;
+            }
+            _ => {}
+        }
+    }
+    set_feature_field(sub, field, value);
+}
+
+fn add_surface_mark(doc: &mut Value, payload: &Bag) {
+    let mut mark = Bag::new();
+    mark.insert("faces".to_string(), pick_list(payload, "faces"));
+    mark.insert("full_length".to_string(), Value::Bool(true));
+    let accepted = accepted_of(payload, &SURFACE_MARK_FIELDS);
+    merge_inline(&mut mark, &accepted);
+    if !mark.contains_key("mark") {
+        mark.insert(
+            "mark".to_string(),
+            serde_json::json!({ "type": "thread", "nominal": 6.0, "pitch": 1.0 }),
+        );
+    }
+    round_numeric_fields(&mut mark);
+    push_def(doc, payload, "surface_mark", "Surface mark", mark);
+}
+
+fn set_surface_mark_field(doc: &mut Value, payload: &Bag) {
+    let (id, field, value) = setter_parts(payload);
+    let Some(sub) = kind_sub_mut(doc, id, "surface_mark") else {
+        return;
+    };
+    if field == "faces" {
+        match value {
+            Some(Value::String(reference)) => {
+                let list = if reference.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![Value::String(reference.clone())]
+                };
+                sub.insert("faces".to_string(), Value::Array(list));
+                return;
+            }
+            Some(Value::Array(items)) => {
+                sub.insert("faces".to_string(), Value::Array(items.clone()));
                 return;
             }
             _ => {}

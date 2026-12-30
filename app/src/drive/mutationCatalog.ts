@@ -351,6 +351,7 @@ export const FIELD_SETTER_KIND = {
   set_instance_pattern_field: 'instance_pattern',
   set_derive_part_field: 'derive_part',
   set_hole_field: 'hole',
+  set_surface_mark_field: 'surface_mark',
   set_transform_field: 'transform',
   set_mirror_field: 'mirror',
   set_split_field: 'split',
@@ -495,8 +496,28 @@ const holeAddFields = () => {
     cs_angle: optScalar(),
     tip: optStr('flat | drill_point (absent means flat; blind holes only).'),
     tip_angle: optScalar(),
-    thread: thread === undefined ? optObj() : shapedObj(thread, 'The cosmetic thread spec: designation, nominal and pitch.'),
+    thread: thread === undefined ? optObj() : shapedObj(thread, 'The cosmetic thread spec: nominal and pitch in millimetres, plus an optional name for a non-M thread.'),
     thread_depth: optScalar(),
+  }
+}
+
+// The surface mark payload an `add_surface_mark` may carry, the same fields a
+// `set_surface_mark_field` sets.
+const surfaceMarkAddFields = () => {
+  const properties = (featureParamsSchema('surface_mark')?.properties ?? {}) as Record<string, JsonSchema>
+  const mark = properties.mark
+  return {
+    ...featureAddFields(),
+    faces: optArr(
+      'Cylinder face queries from `select`, or `{selector}` entries the drive resolves; the same array the ' +
+      'document stores as surface_mark.faces. ' + SELECTOR_SHAPE_NOTE,
+    ),
+    full_length: optBool('Mark the whole face and follow it as later features trim it; defaults to true.'),
+    length: optScalar('Run length from one end of the face when full_length is false.'),
+    reverse: optBool('Count the length from the other end of the face; defaults to false.'),
+    mark: mark === undefined
+      ? optObj()
+      : shapedObj(mark, 'The tagged mark: {"type":"thread","nominal":M,"pitch":P,"name"?:text}.'),
   }
 }
 
@@ -2549,6 +2570,29 @@ export const MUTATION_CATALOG = {
     summary: 'Remove a hole location by index.',
     fields: { featureId: str(), index: num() },
   },
+  add_surface_mark: {
+    summary: 'Add a surface mark feature, declaring a cosmetic mark on picked cylinder faces.',
+    note: 'The mark never changes geometry: the body, its volume and its mesh stay. Each face reports its ' +
+      'centre, axis, wall radius, extent, whether it is a shaft or a bore, and its construction UUIDs. ' +
+      'The mark is tagged: {"type":"thread","nominal":M,"pitch":P,"name"?:text}. Any positive nominal and ' +
+      'pitch are accepted, with pitch smaller than nominal; the numbers are millimetres whatever the ' +
+      'document unit. A diameter outside the tap drill to nominal range warns without changing the geometry. ' +
+      'The optional `faces` entries also take `{selector}` the drive resolves. ' + SELECTOR_SHAPE_NOTE,
+    fields: surfaceMarkAddFields(),
+  },
+  set_surface_mark_field: {
+    summary: 'Set one surface mark field, e.g. length or mark.',
+    note: 'A null value clears an optional field. ' + selectorSetterNote('set_surface_mark_field'),
+    fields: { featureId: str(), field: fieldOf('surface mark', 'set_surface_mark_field'), value: setterValue('surface_mark') },
+  },
+  add_surface_mark_face: {
+    summary: 'Add one face to a surface mark (toggles an already-listed face out).',
+    fields: { featureId: str(), faceQuery: faceQuery() },
+  },
+  remove_surface_mark_face: {
+    summary: 'Remove a surface mark face pick by index.',
+    fields: { featureId: str(), index: num() },
+  },
   add_transform: {
     summary: 'Add a transform feature, optionally with its parts, operation, translation, rotation and scale in the same call.',
     note: TRANSFORM_NOTE,
@@ -3052,6 +3096,10 @@ export const MUTATION_FAMILY: Record<Mutation['type'], MutationFamily> = {
   set_hole_field: 'features',
   add_hole_location: 'features',
   remove_hole_location: 'features',
+  add_surface_mark: 'features',
+  set_surface_mark_field: 'features',
+  add_surface_mark_face: 'picks',
+  remove_surface_mark_face: 'picks',
   add_transform: 'features',
   set_transform_field: 'features',
   add_transform_body: 'picks',

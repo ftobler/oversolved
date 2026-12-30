@@ -16,6 +16,12 @@ const NUMBER_ONLY_KEYS = new Set([
   // cells; only its scalar rotation_angle and scale take expressions today.
   'transform.translation',
   'transform.rotation_euler',
+  // The thread draft cells are evaluated by the write handler itself and
+  // stored nested in the thread or mark spec, never as sub-dict keys.
+  'hole._thread_diameter',
+  'hole._thread_pitch',
+  'surface_mark._mark_diameter',
+  'surface_mark._mark_pitch',
 ])
 
 describe('editor number fields and the expression table', () => {

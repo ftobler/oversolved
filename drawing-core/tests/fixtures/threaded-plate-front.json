@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "unit_to_mm": 1,
   "frame": {
     "origin": [
@@ -49,8 +49,7 @@
     "?15,4,9,b,9,a,8,e,7;@u|u_f38db052aaf9026c@ex1@body_ex1@sk1/bottom@sk1/left@sk1/right@sk1/top@ex1/cap|start@cls_zp:flatface",
     "?15,4,9,8,7;@u|u_932d212db340bde9@ex1@body_ex1@sk1/top@cls_yp:flatface",
     "?15,4,9,a,7;@u|u_7212a00867d6d7db@ex1@body_ex1@sk1/right@cls_xp:flatface",
-    "?15,3,9,c;@u|u_042c1ac176eccbe4@h1@body_ex1@skHole/hole:cylinderface",
-    "M6x1"
+    "?15,3,9,c;@u|u_042c1ac176eccbe4@h1@body_ex1@skHole/hole:cylinderface"
   ],
   "bodies": [
     {
@@ -664,9 +663,15 @@
         -1
       ],
       "length": 8,
+      "wall": 2.5,
       "minor": 2.5,
       "major": 3,
-      "designation": "M6x1"
+      "external": false,
+      "mark": {
+        "type": "thread",
+        "nominal": 6,
+        "pitch": 1
+      }
     }
   ],
   "depth_near": 0,

@@ -1355,6 +1355,39 @@ pub enum PartMutation {
     },
     /// Remove a hole location by index.
     RemoveHoleLocation { feature_id: String, index: Lenient },
+    /// Add a surface mark feature, declaring a cosmetic mark on picked faces.
+    #[serde(rename_all = "snake_case")]
+    AddSurfaceMark {
+        #[serde(rename = "featureId")]
+        feature_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, rename = "insertAt", skip_serializing_if = "Option::is_none")]
+        insert_at: Option<f64>,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        faces: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        full_length: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        length: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        reverse: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        mark: Given,
+    },
+    /// Set one surface mark field, e.g. length or mark.
+    SetSurfaceMarkField {
+        feature_id: String,
+        field: String,
+        value: Lenient,
+    },
+    /// Add one face to a surface mark (toggles an already-listed face out).
+    AddSurfaceMarkFace {
+        feature_id: String,
+        face_query: String,
+    },
+    /// Remove a surface mark face pick by index.
+    RemoveSurfaceMarkFace { feature_id: String, index: Lenient },
     /// Add a transform feature, optionally with its parts, operation, translation, rotation and scale in the same call.
     #[serde(rename_all = "snake_case")]
     AddTransform {
@@ -2134,6 +2167,7 @@ impl PartMutation {
             | Self::SetInstancePatternField { .. }
             | Self::SetDerivePartField { .. }
             | Self::SetHoleField { .. }
+            | Self::SetSurfaceMarkField { .. }
             | Self::SetTransformField { .. }
             | Self::SetMirrorField { .. }
             | Self::SetSplitField { .. }
@@ -2152,6 +2186,7 @@ impl PartMutation {
             | Self::RemoveExtrudeProfile { .. }
             | Self::RemoveRevolveProfile { .. }
             | Self::RemoveHoleLocation { .. }
+            | Self::RemoveSurfaceMarkFace { .. }
             | Self::RemoveSweepProfile { .. }
             | Self::RemoveSweepPath { .. }
             | Self::RemoveCurvePatternPath { .. }
@@ -2174,6 +2209,7 @@ impl PartMutation {
             Self::AddExtrude { .. }
             | Self::AddExtrudeProfile { .. }
             | Self::AddHoleLocation { .. }
+            | Self::AddSurfaceMarkFace { .. }
             | Self::AddRevolve { .. }
             | Self::AddRevolveProfile { .. }
             | Self::AddWrap { .. }
@@ -2207,6 +2243,7 @@ impl PartMutation {
             | Self::AddDeleteBody { .. }
             | Self::AddDeleteBodyRef { .. }
             | Self::AddHole { .. }
+            | Self::AddSurfaceMark { .. }
             | Self::AddTransform { .. }
             | Self::AddTransformBody { .. }
             | Self::AddMirror { .. }

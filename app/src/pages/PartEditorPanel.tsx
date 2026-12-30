@@ -32,6 +32,7 @@ import featureMirrorIcon from '@/assets/icons/feature-mirror.svg'
 import featureSplitIcon from '@/assets/icons/feature-split.svg'
 import featureVariableIcon from '@/assets/icons/feature-variable.svg'
 import featureHelixIcon from '@/assets/icons/feature-helix.svg'
+import featureSurfaceMarkIcon from '@/assets/icons/feature-surface-mark.svg'
 import featureSheetMetalIcon from '@/assets/icons/feature-sheet-metal.svg'
 import featureEdgeFlangeIcon from '@/assets/icons/feature-edge-flange.svg'
 import featureSheetBendIcon from '@/assets/icons/feature-sheet-bend.svg'
@@ -185,6 +186,7 @@ export default function PartEditorPanel({
               <button className="editor-btn" title="Move Face" disabled={partEditLocked} onClick={() => handleAddFeature('move_face')}><Icon src={featureMoveFaceIcon} label="Move Face" /></button>
               <button className="editor-btn" title="Delete Face" disabled={partEditLocked} onClick={() => handleAddFeature('delete_face')}><Icon src={featureDeleteFaceIcon} label="Delete Face" /></button>
               <button className="editor-btn" title="Add Hole" disabled={partEditLocked} onClick={() => handleAddFeature('hole')}><Icon src={featureHoleIcon} label="Add Hole" /></button>
+              <button className="editor-btn" title="Add Surface Mark" disabled={partEditLocked} onClick={() => handleAddFeature('surface_mark')}><Icon src={featureSurfaceMarkIcon} label="Add Surface Mark" /></button>
               <button className="editor-btn" title={derivePart.title} disabled={derivePart.disabled} onClick={handleOpenDerivePicker} {...domHandleProps('toolbar:derive_part')}><Icon src={featureDerivePartIcon} label="Derive Part" /></button>
               <button className="editor-btn" title="Add Boolean" disabled={partEditLocked} onClick={() => handleAddFeature('boolean')}><Icon src={featureBooleanIcon} label="Add Boolean" /></button>
               <button className="editor-btn" title="Add Transform" disabled={partEditLocked} onClick={() => handleAddFeature('transform')}><Icon src={featureTransformIcon} label="Add Transform" /></button>

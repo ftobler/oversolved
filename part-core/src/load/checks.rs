@@ -243,13 +243,6 @@ pub(crate) fn check_finite(value: &Value, field: &str) -> R<()> {
     }
 }
 
-pub(crate) fn check_finite_opt(value: Option<&Value>, field: &str) -> R<()> {
-    match value {
-        Some(value) => check_finite(value, field),
-        None => fail(field, "must be a finite number, got a undefined"),
-    }
-}
-
 pub(crate) fn check_integer(value: &Value, field: &str, min: f64) -> R<()> {
     check_finite(value, field)?;
     let number = value.as_f64().unwrap_or_default();

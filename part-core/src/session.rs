@@ -566,6 +566,8 @@ fn no_op_on_equal(mutation: &PartMutation) -> bool {
             | PartMutation::AddInstancePattern { .. }
             | PartMutation::AddDeleteBody { .. }
             | PartMutation::AddHole { .. }
+            | PartMutation::AddSurfaceMark { .. }
+            | PartMutation::AddSurfaceMarkFace { .. }
             | PartMutation::AddTransform { .. }
             | PartMutation::AddMirror { .. }
             | PartMutation::AddSplit { .. }

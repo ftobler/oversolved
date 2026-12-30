@@ -28,6 +28,7 @@ export const EXPR_SUBKEY_BY_KIND: { [K in ExprFieldKind]: ExprSubKey<K> } = {
   shell: 'shell',
   move_face: 'move_face',
   hole: 'hole',
+  surface_mark: 'surface_mark',
   linear_pattern: 'linear_pattern',
   circular_pattern: 'circular_pattern',
   curve_pattern: 'curve_pattern',

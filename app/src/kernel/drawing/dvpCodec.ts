@@ -94,23 +94,33 @@ export interface DvpRegion {
   loops: DvpRegionLoop[]
 }
 
-/**
- * One tapped bore (a cosmetic thread), in the frame the HLR ran in. The drawing
- * derives the thread representation from it; no geometry carries it. `minor` is
- * the bore radius, `major` the thread's nominal radius, `length` the tapped run
- * from `center` along `axis`.
- */
+/** A thread mark as the projection wire carries it: its two millimetre numbers
+ *  and the optional non-M name. */
+export interface DvpThreadMark {
+  type: 'thread'
+  nominal: number
+  pitch: number
+  name?: string
+}
+
+/** One marked wall (a cosmetic thread), in the frame the HLR ran in. The
+ *  drawing derives the thread representation from it; no geometry carries it.
+ *  `wall` is the real face radius (bore wall or shaft outside), `minor` the
+ *  thread's tap-drill radius, `major` the nominal radius, `length` the run from
+ *  `center` along `axis`. */
 export interface DvpThread {
-  // The face row of the bore wall (the first piece when a gap split the bore).
+  // The face row of the wall (the first piece when a gap split it).
   face: number
   center: Vec3
   axis: Vec3
   length: number
+  wall: number
   minor: number
   major: number
-  // The thread as the part names it (`M6x1`). Empty on a buffer older than
-  // version 5, which carried none.
-  designation: string
+  // True on a shaft (material inside the cylinder), false in a bore.
+  external: boolean
+  // The tagged mark the wall carries; only a thread today.
+  mark: DvpThreadMark
 }
 
 export interface DvpProjection {
@@ -227,8 +237,7 @@ class ByteWriter {
 /** One frame's projection as `DVP1` bytes. */
 export function encodeDvp(projection: DvpProjection): Uint8Array {
   // The string table is first-occurrence order over every string a row names:
-  // bodies, instance paths, edge, vertex and face queries, then thread
-  // designations.
+  // bodies, instance paths, edge, vertex and face queries, then thread names.
   const strings: string[] = []
   const stringIndex = new Map<string, number>()
   const intern = (s: string): number => {
@@ -247,7 +256,9 @@ export function encodeDvp(projection: DvpProjection): Uint8Array {
   for (const vertex of projection.vertices) intern(vertex.query)
   for (const face of projection.faces) intern(face.query)
   const threads = projection.threads ?? []
-  for (const thread of threads) intern(thread.designation)
+  for (const thread of threads) {
+    if (thread.mark.type === 'thread' && thread.mark.name !== undefined) intern(thread.mark.name)
+  }
 
   const w = new ByteWriter()
   for (const ch of DVP_MAGIC) w.u8(ch.charCodeAt(0))
@@ -326,8 +337,12 @@ export function encodeDvp(projection: DvpProjection): Uint8Array {
   w.u32(threads.length)
   for (const thread of threads) {
     w.u32(thread.face)
-    for (const v of [...thread.center, ...thread.axis, thread.length, thread.minor, thread.major]) w.f64(v)
-    w.u32(intern(thread.designation))
+    for (const v of [...thread.center, ...thread.axis, thread.length, thread.wall, thread.minor, thread.major]) w.f64(v)
+    w.u8(thread.external ? 1 : 0)
+    w.u8(0)  // mark kind: thread
+    w.f64(thread.mark.nominal)
+    w.f64(thread.mark.pitch)
+    w.u32(thread.mark.name === undefined ? 0xFFFFFFFF : intern(thread.mark.name))
   }
 
   w.f64(projection.depthNear)
@@ -422,8 +437,8 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
   const version = reader.u8()
   // Version 1 is the section-less layout; version 2 adds the region table and
   // version 3 the thread table. Version 4 has the layout of 3, version 5 names
-  // each thread, version 6 has the layout of 5 and version 7 adds the depth
-  // extent.
+  // each thread, version 7 adds the depth extent, and version 8 writes the
+  // wall radius, external flag and tagged mark on each thread row.
   if (version < 1 || version > DVP_VERSION) throw new Error(`DVP1: unknown version ${version}`)
   for (let i = 0; i < 3; i++) reader.u8()
   const unitToMm = reader.f64()
@@ -511,10 +526,34 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
       const face = reader.u32()
       const center = three(reader)
       const axis = three(reader)
-      threads.push({
-        face, center, axis, length: reader.f64(), minor: reader.f64(), major: reader.f64(),
-        designation: version >= 5 ? str(reader.u32()) : '',
-      })
+      const length = reader.f64()
+      if (version >= 8) {
+        const wall = reader.f64()
+        const minor = reader.f64()
+        const major = reader.f64()
+        const external = reader.u8() !== 0
+        const markKind = reader.u8()
+        if (markKind !== 0) throw new Error(`DVP1: unknown mark kind ${markKind}`)
+        const nominal = reader.f64()
+        const pitch = reader.f64()
+        const nameIndex = reader.u32()
+        const name = nameIndex === 0xFFFFFFFF ? undefined : str(nameIndex)
+        threads.push({
+          face, center, axis, length, wall, minor, major, external,
+          mark: { type: 'thread', nominal, pitch, ...(name !== undefined && { name }) },
+        })
+      } else {
+        const minor = reader.f64()
+        const major = reader.f64()
+        const designation = version >= 5 ? str(reader.u32()) : ''
+        threads.push({
+          face, center, axis, length, wall: minor, minor, major, external: false,
+          mark: {
+            type: 'thread', nominal: 0, pitch: 0,
+            ...(designation !== '' && { name: designation }),
+          },
+        })
+      }
     }
   }
 

@@ -16,9 +16,11 @@ import { createProjectionHost, type ProjectionJob } from '@/drawing/projectionHo
 import { OCC_PIN_TAG } from '@/drawing/occPin'
 import { resetProjectionCacheConnection } from '@/drawing/projectionCache'
 import { projectViews } from '@/kernel/drawing/projectViews'
-import { installProjectionKernel, oc, rectSketch, solveBytes, threadedPlate } from '@/kernel/drawing/__tests__/projectTestUtils'
+import { circleSketch, extrude, installProjectionKernel, oc, rectSketch, solveBytes, threadedPlate } from '@/kernel/drawing/__tests__/projectTestUtils'
+import { runEphemeralBuild } from '@/kernel/solveLocally'
 import { dimensionPickOf, inferDrawingDimension, type DrawingDimensionPick } from '@/drawing/dimensionPlacement'
 import type { CompositeSolvePayload } from '@/kernel/assemblyComposite'
+import type { PartResult } from '@/types/cad'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import { makeTransform } from '@/utils/transform3d'
 
@@ -27,8 +29,8 @@ const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 type Dict = Record<string, unknown>
 
-const M6 = { designation: 'M6x1', nominal: 6, pitch: 1 }
-const M8 = { designation: 'M8x1.25', nominal: 8, pitch: 1.25 }
+const M6 = { nominal: 6, pitch: 1 }
+const M8 = { nominal: 8, pitch: 1.25 }
 
 /** The reported flange: M10x1.5 on an 8.5 tap drill, blind, below a 15
  *  counterbore. Its hole is drilled at (20, 15) of a 40 x 30 x 30 plate. */
@@ -42,7 +44,7 @@ function flange(): Dict[] {
       hole: {
         sketch: '@skHole', diameter: 8.5, depth_mode: 'blind', depth: 24, direction: 'reverse', target: '@body_ex1',
         style: 'counterbore', cb_diameter: 15, cb_depth: 6,
-        thread: { designation: 'M10x1.5', nominal: 10, pitch: 1.5 }, thread_depth: 20,
+        thread: { nominal: 10, pitch: 1.5 }, thread_depth: 20,
       },
     },
   ]
@@ -61,6 +63,59 @@ function mirroredPlate(): Dict[] {
     id: 'm1', kind: 'mirror',
     mirror: { body: '@body_ex1', plane: '@builtin_plane_right', keep_original: false },
   }]
+}
+
+/** The cylindrical face of radius `radius` on `body_ex1`, as a face query. */
+async function cylinderFace(features: Dict[], radius: number): Promise<string> {
+  const query = await runEphemeralBuild({ features }, undefined, (built) => {
+    const part = (built.response.bodies as Record<string, PartResult>).body_ex1
+    const mesh = part.mesh as {
+      face_data: Array<{ surface_type?: string; surface_frame?: { radius?: number } }>
+      face_queries: Array<string | null>
+    }
+    const at = mesh.face_data.findIndex((face) =>
+      face.surface_type === 'cylinderface' && Math.abs((face.surface_frame?.radius ?? -1) - radius) < 1e-6)
+    return at < 0 ? '' : (mesh.face_queries[at] ?? '')
+  })
+  if (!query) throw new Error(`no cylinder face of radius ${radius}`)
+  return query
+}
+
+/** A plate with an extrude-cut bore (radius 2.5) carrying a surface mark M6x1. */
+async function markedBorePlate(): Promise<Dict[]> {
+  const features: Dict[] = [
+    rectSketch('sk1', 40, 30),
+    extrude('sk1', 'ex1', 20),
+    circleSketch('skBore', 20, 15, 5, '@builtin_plane_front'),
+    extrude('skBore', 'cut1', 25, 'cut'),
+  ]
+  const face = await cylinderFace(features, 2.5)
+  return [
+    ...features,
+    {
+      id: 'sm1', kind: 'surface_mark',
+      surface_mark: { faces: [face], mark: { type: 'thread', nominal: 6, pitch: 1 } },
+    },
+  ]
+}
+
+/** A 20 long, radius 5 shaft along +Y with a 10 long M10x1.5 seen thread. */
+async function markedShaft(): Promise<Dict[]> {
+  const features: Dict[] = [
+    circleSketch('sk1', 0, 0, 10),
+    extrude('sk1', 'ex1', 20),
+  ]
+  const face = await cylinderFace(features, 5)
+  return [
+    ...features,
+    {
+      id: 'sm1', kind: 'surface_mark',
+      surface_mark: {
+        faces: [face], full_length: false, length: 10,
+        mark: { type: 'thread', nominal: 10, pitch: 1.5 },
+      },
+    },
+  ]
 }
 
 class MemoryWorkspace {
@@ -316,6 +371,50 @@ describeReal('dimensions on cosmetic threads (real OCC + doc-wasm)', () => {
     ])
     reads(dimension(session, host, [threadLines(session, 'v1').major!], FAR, 'd1'), 6, 'M6x1')
     reads(dimension(session, host, [threadLines(session, 'v2').major_b!], FAR, 'd2'), 6, 'M6x1')
+    host.dispose()
+    session.dispose()
+  }, 180_000)
+
+  it('draws and dimensions a surface-marked bore from an extrude cut', async () => {
+    const workspace = new MemoryWorkspace()
+    workspace.set('part-1', 'part', { kind: 'part', features: await markedBorePlate() })
+    const { session, host } = await drawing(workspace, { doc_id: 'part-1', kind: 'part' }, [
+      base('v1', 'front', [100, 180]), base('v2', 'top', [250, 180]),
+    ])
+    const arc = threadLines(session, 'v1')
+    expect(Object.keys(arc)).toEqual(['major'])
+    reads(dimension(session, host, [arc.major!], FAR, 'd1'), 6, 'M6x1')
+    const side = threadLines(session, 'v2')
+    expect(Object.keys(side).sort()).toEqual(['end', 'major', 'major_b'])
+    reads(dimension(session, host, [side.major!, side.major_b!], FAR, 'd2'), 6, 'M6x1')
+    host.dispose()
+    session.dispose()
+  }, 180_000)
+
+  it('dimensions the thread end of a surface-marked shaft', async () => {
+    const workspace = new MemoryWorkspace()
+    workspace.set('part-1', 'part', { kind: 'part', features: await markedShaft() })
+    const { session, host } = await drawing(workspace, { doc_id: 'part-1', kind: 'part' }, [
+      base('v1', 'front', [100, 180]),
+    ])
+    const lines = threadLines(session, 'v1')
+    expect(Object.keys(lines).sort()).toEqual(['end', 'major', 'major_b'])
+    reads(dimension(session, host, [lines.major!], FAR, 'diameter'), 10, 'M10x1.5')
+    const end = lines.end!
+    const endY = (end.span![0][1] + end.span![1][1]) / 2
+    const cap = [
+      ...answers(session, 'o:v1:').values(),
+      ...answers(session, 'e:v1:').values(),
+    ].find((answer) => {
+      const span = answer.span
+      if (span === undefined) return false
+      const horizontal = Math.abs(span[1][1] - span[0][1]) < 1e-6
+      const y = (span[0][1] + span[1][1]) / 2
+      return horizontal && Math.abs(y - endY) > 1
+    })
+    expect(cap, 'a shaft end outline beside the thread end').toBeDefined()
+    const row = dimension(session, host, [end, cap!], FAR, 'thread-end')
+    expect(row.value).toBeCloseTo(10, 6)
     host.dispose()
     session.dispose()
   }, 180_000)

@@ -27,7 +27,7 @@ const FEATURE_TITLES = [
   'Sketch', 'Add plane',
   'Add Extrude (E)', 'Add Revolve', 'Add Sweep', 'Add Wrap', 'Add Helix',
   'Add Fillet', 'Add Chamfer', 'Add Shell', 'Move Face', 'Delete Face',
-  'Add Hole', 'Derive Part', 'Add Boolean', 'Add Transform', 'Add Mirror',
+  'Add Hole', 'Add Surface Mark', 'Derive Part', 'Add Boolean', 'Add Transform', 'Add Mirror',
   'Add Split', 'Add Linear Pattern', 'Add Circular Pattern', 'Add Curve Pattern',
   'Add Instance Pattern', 'Delete Part', 'Add Expression',
 ]

@@ -18,7 +18,7 @@ import { volumeOf } from '../../occ/volume'
 import { canonicalFaces } from '../../occ/partNames'
 import { Repository } from '../../query'
 import { resolveFeatureExpressions } from '../../featureExpressions'
-import { THREAD_TABLE, threadEntry } from '../../threadTable'
+import { THREAD_TABLE, tapDrill, threadEntryFor, threadName } from '../../threadTable'
 import { boreRangeNote, solveHole } from '../hole'
 import type { PartSolid } from '../../types3d'
 import type { OccModule, OccShape } from '../../occ/occTypes'
@@ -39,7 +39,7 @@ interface HoleCase {
 
 // The note is plain arithmetic, so its limits run without the kernel.
 describe('the bore range of a thread', () => {
-  const M10 = threadEntry('M10x1.5')!
+  const M10 = threadEntryFor(10, 1.5)!
 
   it.each([
     { diameter: 8.4, note: 'hole: the bore is narrower than the tap drill of M10x1.5, which is 8.5' },
@@ -57,7 +57,7 @@ describe('the bore range of a thread', () => {
     for (const entry of THREAD_TABLE) {
       for (const size of [entry.tapDrill, entry.nominal]) {
         const stored = round(size / MM_PER_LENGTH_UNIT[unit])
-        expect(boreRangeNote(entry, stored, unit), `${entry.designation} at ${stored}`).toBeNull()
+        expect(boreRangeNote(entry, stored, unit), `${threadName(entry)} at ${stored}`).toBeNull()
       }
     }
   })
@@ -68,17 +68,19 @@ describe('the bore range of a thread', () => {
       for (const diameter of [entry.tapDrill * 0.9, entry.nominal * 1.1]) {
         const note = boreRangeNote(entry, diameter / MM_PER_LENGTH_UNIT[unit], unit)
         const named = /(?:which|tap drill) is ([\d.]+)$/.exec(note ?? '')
-        expect(named, `${entry.designation}: ${note}`).not.toBeNull()
+        expect(named, `${threadName(entry)}: ${note}`).not.toBeNull()
         expect(boreRangeNote(entry, Number(named![1]), unit), `${note}`).toBeNull()
       }
     }
   })
 
-  it('holds a thread the table does not know to its nominal alone', () => {
-    const unknown = { designation: 'M7x1', nominal: 7, pitch: 1 }
-    expect(boreRangeNote(unknown, 1, 'mm')).toBeNull()
+  it('gives an own size the nominal-minus-pitch tap drill', () => {
+    const unknown = { nominal: 7, pitch: 1 }
+    expect(tapDrill(unknown)).toBe(6)
+    expect(boreRangeNote(unknown, 5.9, 'mm')).toBe('hole: the bore is narrower than the tap drill of M7x1, which is 6')
+    expect(boreRangeNote(unknown, 6, 'mm')).toBeNull()
     expect(boreRangeNote(unknown, 7, 'mm')).toBeNull()
-    expect(boreRangeNote(unknown, 7.1, 'mm')).toBe('hole: the bore is wider than M7x1')
+    expect(boreRangeNote(unknown, 7.1, 'mm')).toBe('hole: the bore is wider than M7x1; its tap drill is 6')
   })
 })
 
@@ -118,7 +120,7 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
       const a = drill(plain, t1, { diameter: 5, depth_mode: 'blind', depth: 6 })
       const b = drill(threaded, t2, {
         diameter: 5, depth_mode: 'blind', depth: 6,
-        thread: { designation: 'M6x1', nominal: 6, pitch: 1 },
+        thread: { nominal: 6, pitch: 1 },
       })
       expect(a.result.status).toBe('ok')
       expect(b.result.status).toBe('ok')
@@ -143,13 +145,13 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
     try {
       const { bodies, result } = drill(scope, table, {
         diameter: 5, depth_mode: 'blind', depth: 6,
-        thread: { designation: 'M6x1', nominal: 6, pitch: 1 },
+        thread: { nominal: 6, pitch: 1 },
       })
       const thread = result.thread as ThreadDisplayData
       expect(thread).toBeDefined()
       expect(thread.sites).toHaveLength(1)
       const [site] = thread.sites
-      expect(site).toMatchObject({ designation: 'M6x1', nominal: 6, pitch: 1 })
+      expect(site).toMatchObject({ mark: { type: 'thread', nominal: 6, pitch: 1 }, external: false })
       // The bore wall: the drilled radius, not the thread's nominal.
       expect(site.radius).toBe(2.5)
       // No thread_depth: the whole bore is tapped.
@@ -160,8 +162,8 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
       expect(site.center[2]).toBeCloseTo(10, 9)
       // The viewport finds the bore by the uuid the hole minted for it, so the
       // reported uuid must be one the drilled body actually carries.
-      expect(site.bore_uuids).toHaveLength(1)
-      expect(bodies.body_b.face_uuids).toContain(site.bore_uuids[0])
+      expect(site.wall_uuids).toHaveLength(1)
+      expect(bodies.body_b.face_uuids).toContain(site.wall_uuids[0])
     } finally {
       scope.dispose()
     }
@@ -182,7 +184,7 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
     const table = new HandleTable()
     try {
       const { result } = drill(scope, table, {
-        diameter, depth_mode: 'blind', depth: 6, thread: { designation: 'M6x1', nominal: 6, pitch: 1 },
+        diameter, depth_mode: 'blind', depth: 6, thread: { nominal: 6, pitch: 1 },
       }, unit)
       expect(result.status).toBe('ok')
       expect(result.solver_warning).toBe(warning)
@@ -197,7 +199,7 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
     try {
       const resolved = resolveFeatureExpressions({
         id: 'h1', kind: 'hole',
-        hole: { diameter: 'drill - 1', depth_mode: 'blind', depth: 6, thread: { designation: 'M6x1', nominal: 6, pitch: 1 } },
+        hole: { diameter: 'drill - 1', depth_mode: 'blind', depth: 6, thread: { nominal: 6, pitch: 1 } },
       }, { drill: 5 })
       if (!('feature' in resolved)) throw new Error(resolved.exception)
       const { result } = drill(scope, table, resolved.feature.hole as Record<string, unknown>)
@@ -214,7 +216,7 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
     try {
       const { result } = drill(scope, table, {
         diameter: 5, depth_mode: 'through_all', depth: 6,
-        thread: { designation: 'M6x1', nominal: 6, pitch: 1 },
+        thread: { nominal: 6, pitch: 1 },
       })
       const thread = result.thread as ThreadDisplayData
       // The body is 10 deep along the axis.
@@ -224,14 +226,14 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
     }
   })
 
-  describe('bore_uuids: the faces the viewport shades', () => {
-    const M6 = { designation: 'M6x1', nominal: 6, pitch: 1 }
+  describe('wall_uuids: the faces the viewport shades', () => {
+    const M6 = { nominal: 6, pitch: 1 }
 
     // Every cylinder face of the drilled body whose uuid the thread names.
     function namedBoreFaces(scope: DisposeScope, table: HandleTable, c: HoleCase): number {
       const shape = table.get<OccShape>(c.bodies.body_b.shape!)
       const uuids = c.bodies.body_b.face_uuids ?? []
-      const named = new Set((c.result.thread as ThreadDisplayData).sites.flatMap(s => s.bore_uuids))
+      const named = new Set((c.result.thread as ThreadDisplayData).sites.flatMap(s => s.wall_uuids))
       return (canonicalFaces(occ, scope, shape) as OccShape[])
         .filter((face, i) => faceSurfaceType(occ, scope, face) === 'cylinderface' && named.has(uuids[i] ?? ''))
         .length
@@ -249,10 +251,10 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
         try {
           const c = drill(scope, table, { diameter: 5, thread: M6, ...hole })
           const [site] = (c.result.thread as ThreadDisplayData).sites
-          expect(site.bore_uuids.length).toBeGreaterThan(0)
-          for (const uuid of site.bore_uuids) expect(c.bodies.body_b.face_uuids).toContain(uuid)
+          expect(site.wall_uuids.length).toBeGreaterThan(0)
+          for (const uuid of site.wall_uuids) expect(c.bodies.body_b.face_uuids).toContain(uuid)
           // The counterbore wall is a cylinder too; it must not be named.
-          expect(namedBoreFaces(scope, table, c)).toBe(site.bore_uuids.length)
+          expect(namedBoreFaces(scope, table, c)).toBe(site.wall_uuids.length)
         } finally {
           scope.dispose()
         }
@@ -283,8 +285,8 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
           hole: { sketch: '@sketchXyZ0123456789', direction: 'reverse', target: 'body_b', diameter: 3, depth_mode: 'through_all', thread: M6 },
         }, repo, parts, { sketchXyZ0123456789: { entities: [{ id: 'pointXyZ0123456789', kind: 'point' }] } })
         const [site] = (result.thread as ThreadDisplayData).sites
-        expect(site.bore_uuids).toHaveLength(2)
-        for (const uuid of site.bore_uuids) expect(parts.body_b.face_uuids).toContain(uuid)
+        expect(site.wall_uuids).toHaveLength(2)
+        for (const uuid of site.wall_uuids) expect(parts.body_b.face_uuids).toContain(uuid)
         expect(namedBoreFaces(scope, table, { bodies: parts, result })).toBe(2)
       } finally {
         scope.dispose()
@@ -293,7 +295,7 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
   })
 
   describe('thread_depth: a tapped run shorter than the drill', () => {
-    const M6 = { designation: 'M6x1', nominal: 6, pitch: 1 }
+    const M6 = { nominal: 6, pitch: 1 }
 
     it('taps the first thread_depth of a deeper blind bore, geometry unchanged', () => {
       const plain = new DisposeScope()
@@ -428,15 +430,21 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
       expect(() =>
         drill(scope, table, {
           diameter: 5, depth_mode: 'blind', depth: 6,
-          thread: { designation: '', nominal: 6, pitch: 1 },
+          thread: { designation: 'M6x1', nominal: 6, pitch: 1 },
         }),
-      ).toThrow(/needs a designation/)
+      ).toThrow(/designation is gone/)
       expect(() =>
         drill(scope, table, {
           diameter: 5, depth_mode: 'blind', depth: 6,
-          thread: { designation: 'M6x1', nominal: 6, pitch: 0 },
+          thread: { nominal: 6, pitch: 0 },
         }),
       ).toThrow(/pitch must be positive/)
+      expect(() =>
+        drill(scope, table, {
+          diameter: 5, depth_mode: 'blind', depth: 6,
+          thread: { nominal: 6, pitch: 6 },
+        }),
+      ).toThrow(/smaller than its nominal/)
     } finally {
       scope.dispose()
     }
@@ -464,7 +472,7 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
         hole: {
           sketch: '@sketchXyZ0123456789', direction: 'reverse', target: 'body_b',
           diameter: 5, depth_mode: 'blind', depth: 6,
-          thread: { designation: 'M6x1', nominal: 6, pitch: 1 },
+          thread: { nominal: 6, pitch: 1 },
         },
       }, repo, parts, { sketchXyZ0123456789: { entities: [{ id: 'pointXyZ0123456789', kind: 'point' }] } })
       expect(result.thread).toBeUndefined()
@@ -480,7 +488,7 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
     try {
       const { bodies } = drill(scope, table, {
         diameter: 5, depth_mode: 'blind', depth: 6,
-        thread: { designation: 'M6x1', nominal: 6, pitch: 1 },
+        thread: { nominal: 6, pitch: 1 },
       })
       const faces = canonicalFaces(occ, scope, table.get<OccShape>(bodies.body_b.shape!)) as OccShape[]
       const top = faces.reduce((best, f) =>

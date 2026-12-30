@@ -68,7 +68,7 @@ pub(super) fn thread(
     };
     let major = (part != ThreadPart::End).then(|| ThreadMajor {
         row,
-        designation: projection.thread_designation(seen.row).map(str::to_string),
+        designation: projection.thread_name(seen.row),
         radius: seen.row.major,
         lines: ends(ThreadPart::Major)
             .zip(ends(ThreadPart::MajorB))
@@ -102,12 +102,13 @@ pub(super) fn thread(
             "its thread end is not drawn in this view",
         ));
     };
-    // The major circle is whole; only its picture leaves a quarter open.
+    // The thread circle is whole; only its picture leaves a quarter open. An
+    // external thread's arc sits at the minor radius, inside the shaft outline.
     let mut answer = circle_geometry(
         frame,
         body,
         seen.centre(),
-        seen.row.major,
+        seen.thread_radius(),
         seen.axis,
         frame.x,
         0.0,

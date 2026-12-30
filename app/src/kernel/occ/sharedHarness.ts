@@ -20,6 +20,7 @@ import type { BuildState } from '../types3d'
 import { initGlobalRepo } from '../query'
 import { createFeatureSolver } from '../solverRegistry'
 import type { DerivedSourceLookup } from '../derivedSourceTypes'
+import type { LengthUnit } from '@/types/cad'
 import { postRegister } from '../features/postRegister'
 import { solidToMesh, solidToEdges, solidToVertices, solidToFaceEdgeQueries, hiddenSubShapeIndices } from '../occ/tessellation'
 import { extractBrepMetadata } from '../solveLocally'
@@ -49,10 +50,11 @@ export class SharedHarness {
       rollbackPosition?: number | null
       files?: ReadonlyMap<string, Uint8Array>
       derivedSources?: DerivedSourceLookup
+      lengthUnit?: LengthUnit
     },
   ): BuildResponse {
     const scope = new DisposeScope()
-    const deps = this.makeDeps(scope, this.table, opts?.files, opts?.derivedSources)
+    const deps = this.makeDeps(scope, this.table, opts?.files, opts?.derivedSources, opts?.lengthUnit)
     const solved: string[] = []
     this.lastSolved = solved
     try {
@@ -89,10 +91,15 @@ export class SharedHarness {
     table: HandleTable,
     files?: ReadonlyMap<string, Uint8Array>,
     derivedSources?: DerivedSourceLookup,
+    lengthUnit?: LengthUnit,
   ): BuildDeps {
+    const context = {
+      ...(derivedSources !== undefined && { derivedSources }),
+      ...(lengthUnit !== undefined && { lengthUnit }),
+    }
     return {
       trySolveFeature: createFeatureSolver(
-        this.oc, scope, table, files, derivedSources !== undefined ? { derivedSources } : {},
+        this.oc, scope, table, files, context,
       ),
       postRegister, initGlobalRepo,
       tessellateParts: (partStore) => {
@@ -192,7 +199,7 @@ export class SharedHarness {
         const isoScope = new DisposeScope()
         const isoTable = new HandleTable()
         return {
-          deps: this.makeDeps(isoScope, isoTable, files, derivedSources),
+          deps: this.makeDeps(isoScope, isoTable, files, derivedSources, lengthUnit),
           dispose: () => {
             isoScope.dispose()
             isoTable.disposeAll()

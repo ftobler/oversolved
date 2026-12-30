@@ -8,7 +8,7 @@ import type {
   EdgeData, PartResult, PartStyleEntry, PartLook, FaceData, MateAnchorDescriptor, Mesh3D, LengthUnit, SketchData,
 } from '../types/cad'
 import type { PartSolid } from './types3d'
-import { collectThreadSites, tappedFaces, type ThreadSiteIndex } from './threadSites'
+import { collectMarkSites, markedFaces, type ThreadSiteIndex } from './markSites'
 import type { BendTableRow, FlatCurve, FlatLoop, FlatPattern } from './sheet/sheetTypes'
 import type { SheetResult } from './sheet/sheetState'
 import { sha256Hex } from './sha256'
@@ -119,7 +119,7 @@ export interface BundleSheet {
   k: number
 }
 
-/** One tapped bore face of a body: the face index (as `faceIdsPerTriangle`
+/** One threaded wall face of a body: the face index (as `faceIdsPerTriangle`
  *  names it) and its run. Center, length and pitch share the bundle's length
  *  unit (millimetres once `scaleBundleToMillimetres` has run); the axis is a
  *  unit vector. */
@@ -172,7 +172,7 @@ export interface PartMesh {
   look?: PartLook
   // A tracked body's flat pattern (phase 5). An ended body carries no sheet.
   sheet?: BundleSheet
-  // The body's tapped bore faces (cosmetic thread shading). Absent when the body
+  // The body's marked thread faces (cosmetic thread shading). Absent when the body
   // has none, and for a bundle cached before schema 9.
   threads?: BundleThreadFace[]
 }
@@ -207,7 +207,7 @@ export interface PartBundle {
  * cached schema-6 bundle would keep every instance in the default grey. Schema
  * 8 adds the per-body `sheet` flat payload, so a cached schema-7 bundle would
  * keep every sheet instance folded. Schema 9 adds the per-body `threads`, so a
- * cached schema-8 bundle would keep every tapped bore plain. Schema 10 adds the
+ * cached schema-8 bundle would keep every marked wall plain. Schema 10 adds the
  * per-body `finish`, so a cached schema-9 bundle would keep every finished body
  * smooth. Schema 11 adds the ellipse edge anchors, so a cached schema-10 bundle
  * would keep offering no mate target on a slanted cut's end curves. Schema 12
@@ -673,7 +673,7 @@ export function toPartBundle(
   // reference overlay, and the assembly shows the part as built.
   const threadSites = featureResults === undefined
     ? null
-    : collectThreadSites(
+    : collectMarkSites(
       Object.keys(featureResults).map(id => ({ id })),
       featureResults,
       lengthUnit,
@@ -722,13 +722,13 @@ export function toPartBundle(
 }
 
 /**
- * The body's tapped faces as a sparse list, matched once here by construction
+ * The body's marked faces as a sparse list, matched once here by construction
  * UUID where the face queries still exist. Copied, so the bundle owns them.
  */
 function bundleThreadFaces(part: PartResult, sites: ThreadSiteIndex | null): BundleThreadFace[] | undefined {
   const mesh = part.mesh
   if (!mesh) return undefined
-  const perFace = tappedFaces(mesh, sites)
+  const perFace = markedFaces(mesh, sites)
   if (perFace === null) return undefined
   const out: BundleThreadFace[] = []
   perFace.forEach((site, face) => {

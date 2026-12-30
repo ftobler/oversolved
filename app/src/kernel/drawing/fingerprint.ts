@@ -32,8 +32,9 @@ import { DVP_VERSION } from './types'
  *    end points, and a disc tangent to the areas around it is cut as the hole it
  *    is even when an arc's middle lies on a sketch axis. A part can gain or lose
  *    material at an unchanged document.
+ * 8: a thread row carries the wall radius, the external flag and its mark.
  */
-export const PROJECTION_BUILD_ID = 7
+export const PROJECTION_BUILD_ID = 8
 
 /** Deterministic short hash of the wire version and build id (djb2, base36). */
 export function projectionBuildFingerprint(dvpVersion: number, buildId: number): string {

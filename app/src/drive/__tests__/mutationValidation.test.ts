@@ -260,6 +260,7 @@ describe('set_*_field field names', () => {
     set_instance_pattern_field: 'orientation',
     set_derive_part_field: 'operation',
     set_hole_field: 'diameter',
+    set_surface_mark_field: 'length',
     set_transform_field: 'rotation_axis',
     set_mirror_field: 'keep_original',
     set_split_field: 'keep',

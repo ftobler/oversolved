@@ -4,7 +4,7 @@
 // naming, including a piece that a later site split again.
 import { describe, it, expect } from 'vitest'
 import { mintFaceUuid, mintPieceUuid } from '../../constructionName'
-import { boreFamily } from '../threadCarry'
+import { wallFamily as boreFamily } from '../markCarry'
 
 const child = (parent: string, i: number) => mintPieceUuid(parent, `u_${i}`)
 const BORE = mintFaceUuid('bore')

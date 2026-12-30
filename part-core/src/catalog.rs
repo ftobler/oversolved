@@ -90,6 +90,7 @@ const BASE_DOC: &str = r#"{
     {"id": "pat1", "kind": "pattern", "pattern": {"subject": "body", "source_body": "body_ex1", "mode": "linear", "count": 2, "pitch": 10}},
     {"id": "db1", "kind": "delete_body", "delete_body": {"bodies": ["body_ex2"]}},
     {"id": "ho1", "kind": "hole", "hole": {"sketch": ["$sk2"], "diameter": 6, "depth_mode": "blind", "depth": 10, "direction": "normal"}},
+    {"id": "sm1", "kind": "surface_mark", "surface_mark": {"faces": ["?f1"], "full_length": true, "mark": {"type": "thread", "nominal": 6, "pitch": 1}}},
     {"id": "tr1", "kind": "transform", "transform": {"bodies": ["body_ex1"], "operation": "translate", "translation": [10, 0, 0]}},
     {"id": "mi1", "kind": "mirror", "mirror": {"subject": "body", "body": "body_ex1", "plane": "@builtin_plane_right", "keep_original": true}},
     {"id": "sp1", "kind": "split", "split": {"bodies": ["body_ex1"], "plane": "@builtin_plane_top", "keep": "above"}},
@@ -494,6 +495,22 @@ const EXAMPLES: &[(&str, &str)] = &[
     (
         "remove_hole_location",
         r#"{"type":"remove_hole_location","featureId":"ho2","index":3}"#,
+    ),
+    (
+        "add_surface_mark",
+        r#"{"type":"add_surface_mark","featureId":"sm2","label":"Thread","faces":["?f1"],"full_length":true,"mark":{"type":"thread","nominal":8,"pitch":1.25}}"#,
+    ),
+    (
+        "set_surface_mark_field",
+        r#"{"type":"set_surface_mark_field","featureId":"sm1","field":"length","value":8}"#,
+    ),
+    (
+        "add_surface_mark_face",
+        r#"{"type":"add_surface_mark_face","featureId":"sm1","faceQuery":"?f2"}"#,
+    ),
+    (
+        "remove_surface_mark_face",
+        r#"{"type":"remove_surface_mark_face","featureId":"sm1","index":0}"#,
     ),
     (
         "add_transform",

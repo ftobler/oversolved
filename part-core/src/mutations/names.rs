@@ -415,6 +415,7 @@ fn expression_fields(kind: &str) -> Option<(&'static str, &'static [&'static str
                 "thread_depth",
             ],
         ),
+        "surface_mark" => ("surface_mark", &["length"]),
         "linear_pattern" => (
             "linear_pattern",
             &[

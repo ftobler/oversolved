@@ -1,8 +1,6 @@
-// The hole thread spec's boundary checks: a well-formed spec loads, and a spec
-// whose numbers contradict the thread table (or that is missing a piece) is
-// refused by field. An unknown designation still loads: the thread is metadata
-// and changes no geometry, so a doc naming a thread this build's table does not
-// carry is a legal document.
+// The hole thread spec's boundary checks: a well-formed spec loads with its
+// two numbers and optional name, any positive pair with pitch below nominal is
+// accepted, and the retired `designation` field is refused by name.
 import { describe, it, expect } from 'vitest'
 import { loadPartDoc } from '@/persistence/docSchema'
 
@@ -17,10 +15,10 @@ function doc(thread: unknown): Record<string, unknown> {
   }
 }
 
-const M6 = { designation: 'M6x1', nominal: 6, pitch: 1 }
+const M6 = { nominal: 6, pitch: 1 }
 
 describe('hole thread document validation', () => {
-  it('accepts a table thread and keeps its payload', () => {
+  it('accepts a thread spec and keeps its payload', () => {
     const result = loadPartDoc(doc(M6))
     expect(result.ok).toBe(true)
     if (!result.ok) return
@@ -28,35 +26,35 @@ describe('hole thread document validation', () => {
     expect(hole.thread).toEqual(M6)
   })
 
-  it('accepts an unknown designation with its own numbers', () => {
-    const result = loadPartDoc(doc({ designation: 'M7x1', nominal: 7, pitch: 1 }))
-    expect(result.ok).toBe(true)
+  it('accepts an own size and a non-M name', () => {
+    expect(loadPartDoc(doc({ nominal: 7, pitch: 1 })).ok).toBe(true)
+    expect(loadPartDoc(doc({ nominal: 6.35, pitch: 1.27, name: '1/4-20 UNC' })).ok).toBe(true)
   })
 
-  it('rejects a number the table contradicts', () => {
-    const result = loadPartDoc(doc({ ...M6, nominal: 8 }))
+  it('refuses the retired designation field by its own name', () => {
+    const result = loadPartDoc(doc({ designation: 'M6x1', nominal: 6, pitch: 1 }))
     expect(result.ok).toBe(false)
     if (result.ok) return
-    expect(result.error.field).toBe('features[0].hole.thread.nominal')
+    expect(result.error.field).toBe('features[0].hole.thread.designation')
+    expect(result.error.message).toContain('designation')
   })
 
-  it('rejects a pitch the table contradicts', () => {
-    const result = loadPartDoc(doc({ ...M6, pitch: 1.25 }))
-    expect(result.ok).toBe(false)
-    if (result.ok) return
-    expect(result.error.field).toBe('features[0].hole.thread.pitch')
-  })
-
-  it('rejects a missing designation and a non-positive pitch', () => {
-    const missing = loadPartDoc(doc({ nominal: 6, pitch: 1 }))
-    expect(missing.ok).toBe(false)
-    if (!missing.ok) expect(missing.error.field).toBe('features[0].hole.thread.designation')
-    const zero = loadPartDoc(doc({ designation: 'M7x1', nominal: 7, pitch: 0 }))
+  it('rejects non-positive numbers and a pitch not below the nominal', () => {
+    const zeroNominal = loadPartDoc(doc({ nominal: 0, pitch: 0.5 }))
+    expect(zeroNominal.ok).toBe(false)
+    if (!zeroNominal.ok) expect(zeroNominal.error.field).toBe('features[0].hole.thread.nominal')
+    const zero = loadPartDoc(doc({ nominal: 7, pitch: 0 }))
     expect(zero.ok).toBe(false)
     if (!zero.ok) expect(zero.error.field).toBe('features[0].hole.thread.pitch')
+    const tooFine = loadPartDoc(doc({ nominal: 7, pitch: 7 }))
+    expect(tooFine.ok).toBe(false)
+    if (!tooFine.ok) expect(tooFine.error.field).toBe('features[0].hole.thread.pitch')
   })
 
-  it('rejects a non-record spec', () => {
+  it('rejects a missing nominal and a non-record spec', () => {
+    const missing = loadPartDoc(doc({ pitch: 1 }))
+    expect(missing.ok).toBe(false)
+    if (!missing.ok) expect(missing.error.field).toBe('features[0].hole.thread.nominal')
     const result = loadPartDoc(doc('M6x1'))
     expect(result.ok).toBe(false)
     if (result.ok) return

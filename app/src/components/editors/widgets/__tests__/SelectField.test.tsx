@@ -46,7 +46,7 @@ describe('SelectFieldWidget', () => {
     render(
       <SelectFieldWidget
         fid="hole1"
-        field={{ ...FIELD, getMutation: option => ({ field: 'thread', value: { designation: option } }) }}
+        field={{ ...FIELD, getMutation: option => ({ field: 'thread', value: { name: option } }) }}
         value="blind"
         data={{}}
         mutationType="set_hole_field"
@@ -55,7 +55,7 @@ describe('SelectFieldWidget', () => {
     )
     pick('Up to')
     expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
-      type: 'set_hole_field', featureId: 'hole1', field: 'thread', value: { designation: 'up_to' },
+      type: 'set_hole_field', featureId: 'hole1', field: 'thread', value: { name: 'up_to' },
     })
   })
 

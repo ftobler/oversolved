@@ -489,7 +489,7 @@ describe.skipIf(!oc || !solveBytes)('a hole as a pattern source (real OCC + Rust
         pointSketch('sk_hole', 10, 10, '@pl_top'),
         hole('h_bores', '$sk_hole', {
           diameter: 4.2, depth_mode: 'blind', depth: 4, direction: 'reverse', target: '@body_ex_plate',
-          thread: { designation: 'M5x0.8', nominal: 5, pitch: 0.8 },
+          thread: { nominal: 5, pitch: 0.8 },
         }),
         pattern('pt1', ['h_bores'], {
           mode: 'circular', count: 5, axis_origin: [0, 0, 0], axis_direction: [0, 0, 1],
@@ -508,7 +508,7 @@ describe.skipIf(!oc || !solveBytes)('a hole as a pattern source (real OCC + Rust
     // its axis stays the drill direction.
     const uuids = partFaceUuids(r, 'pt1', 'body_ex_plate')
     thread.sites.forEach((site, index) => {
-      expect(site).toMatchObject({ designation: 'M5x0.8', nominal: 5, pitch: 0.8 })
+      expect(site).toMatchObject({ mark: { type: 'thread', nominal: 5, pitch: 0.8 }, external: false })
       const angle = ((index + 1) * 72 * Math.PI) / 180
       const x = 10 * Math.cos(angle) - 10 * Math.sin(angle)
       const y = 10 * Math.sin(angle) + 10 * Math.cos(angle)
@@ -518,8 +518,8 @@ describe.skipIf(!oc || !solveBytes)('a hole as a pattern source (real OCC + Rust
       expect(site.axis.map((n) => n + 0)).toEqual([0, 0, -1])
       expect(site.length).toBeCloseTo(4, 6)
       // The run names the bore face the copy actually left on the body.
-      expect(site.bore_uuids).toHaveLength(1)
-      expect(uuids).toContain(site.bore_uuids[0])
+      expect(site.wall_uuids).toHaveLength(1)
+      expect(uuids).toContain(site.wall_uuids[0])
     })
 
     const skipped = h.run(plate([2]))

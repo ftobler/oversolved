@@ -9,7 +9,8 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { loadOcc } from '@/kernel/occ/loadOcc'
-import { setSolveLocalsForTest } from '@/kernel/solveLocally'
+import { runEphemeralBuild, setSolveLocalsForTest } from '@/kernel/solveLocally'
+import { partSolvePayload } from '../solveWriteBack'
 import { setSketchSolver, setSketchTopology, resetSketchSolver } from '@/kernel/features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
@@ -37,7 +38,7 @@ const PART_STEPS: ScriptStep[] = [
   step({ type: 'add_entity', featureId: 'sk_hole', kind: 'point', params: [20, 20] }),
   step({
     type: 'add_hole', featureId: 'ho1', sketch: '@sk_hole', diameter: 5, depth_mode: 'blind', depth: 20,
-    direction: 'normal', thread: { designation: 'M6x1', nominal: 6, pitch: 1 }, thread_depth: 15,
+    direction: 'normal', thread: { nominal: 6, pitch: 1 }, thread_depth: 15,
   }),
 ]
 
@@ -86,6 +87,59 @@ describeReal('cosmetic thread through an assembly instance (real OCC and mate so
       expect(Math.abs(dot)).toBeCloseTo(1, 6)
       // The instance sits 100 along +X, and the bore is 20 in from the plate edge.
       expect(threads[0].center[0]).toBeCloseTo(100 + 20, 3)
+    } finally {
+      session.dispose()
+    }
+  }, 120_000)
+
+  it('shades a surface-marked shaft through an assembly instance', async () => {
+    const shaftSteps: ScriptStep[] = [
+      step({ type: 'add_sketch', featureId: 'sk_shaft', plane: '@builtin_plane_top' }),
+      step({ type: 'add_entity', featureId: 'sk_shaft', kind: 'circle', params: [0, 0, 5], dimensions: true }),
+      step({ type: 'add_extrude', featureId: 'ex_shaft', sketchQuery: '$sk_shaft', distance: 20, operation: 'new' }),
+    ]
+    const base = await runHeadless({
+      doc: seedBuiltins({ version: 1, kind: 'part', features: [] } as PartDoc),
+      steps: shaftSteps,
+    })
+    expect(base.ok, JSON.stringify(base.features)).toBe(true)
+    const cylinder = await runEphemeralBuild(partSolvePayload(base.doc!, 'probe'), undefined, (built) => {
+      const parts = built.response.bodies as Record<string, {
+        mesh?: { face_data: Array<{ surface_type?: string }>; face_queries: string[] }
+      }>
+      const part = Object.values(parts)[0]
+      const at = part?.mesh?.face_data.findIndex(face => face.surface_type === 'cylinderface') ?? -1
+      return at < 0 ? '' : part!.mesh!.face_queries[at]
+    })
+    expect(cylinder).toBeTruthy()
+    const marked = {
+      ...base.doc!,
+      features: [
+        ...(base.doc!.features ?? []),
+        {
+          id: 'sm1', kind: 'surface_mark', label: 'Surface mark',
+          surface_mark: { faces: [cylinder], mark: { type: 'thread', nominal: 10, pitch: 1.5 } },
+        },
+      ],
+    } as PartDoc
+
+    const session = createHeadlessAssembly({ doc: emptyDriveAssemblyDoc(), parts: new Map([['shaft', marked]]) })
+    try {
+      const run = await session.run([{ mutation: { type: 'add_part', handle: 'p1', part: 'shaft', position: [100, 0, 0] } }])
+      expect(run.ok, JSON.stringify(run)).toBe(true)
+      const response = await session.solve()
+
+      const faces = toThreadFaces(response.bodies)
+      const entries = Object.entries(faces)
+      expect(entries.length, 'a body with a marked shaft').toBe(1)
+      const [bodyId, { threads, faceIds }] = entries[0]
+      const drawn = response.bodies.p1[Number(bodyId.split('body_')[1])]
+      expect(threads).toHaveLength(1)
+      expect(drawn.faces![threads[0].face].surface_type).toBe('cylinderface')
+      expect(faceIds.includes(threads[0].face)).toBe(true)
+      expect(threads[0].length).toBeCloseTo(20, 6)
+      expect(threads[0].pitch).toBeCloseTo(1.5, 6)
+      expect(threads[0].center[0]).toBeCloseTo(100, 3)
     } finally {
       session.dispose()
     }

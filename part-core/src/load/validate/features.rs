@@ -9,7 +9,7 @@ use super::super::checks::{
     check_ref, check_ref_list, check_ref_or_ref_list, check_string, check_string_opt, check_vec3,
     each_entry, fail, js_json, js_number, MAX_ARRAY_COUNT, MAX_FEATURE_LIST, R,
 };
-use super::super::tables::{array_cells_problem, skip_problem, thread_entry};
+use super::super::tables::{array_cells_problem, skip_problem};
 use super::sketch;
 
 const DIRECTIONS: [&str; 3] = ["normal", "reverse", "symmetric"];
@@ -97,6 +97,7 @@ fn check_defs(feature: &Map<String, Value>, field: &str) -> R<()> {
             "derive_part" => Some(check_derive_part),
             "delete_body" => Some(check_delete_part),
             "hole" => Some(check_hole),
+            "surface_mark" => Some(check_surface_mark),
             "transform" => Some(check_transform),
             "mirror" => Some(check_mirror),
             "split" => Some(check_split),
@@ -285,55 +286,81 @@ fn check_delete_face(sub: &Map<String, Value>, field: &str) -> R<()> {
     check_optional(sub, "faces", field, check_ref_list)
 }
 
+/// A thread is its two numbers and an optional name; any other key (the
+/// retired `designation` included) is refused by name so an old document says
+/// which field it carried.
 fn check_thread(value: &Value, field: &str) -> R<()> {
     let thread = super::super::checks::check_record(value, field)?;
-    match thread.get("designation").and_then(Value::as_str) {
-        Some(designation) if !designation.is_empty() => {}
-        _ => {
+    for key in thread.keys() {
+        if !matches!(key.as_str(), "nominal" | "pitch" | "name") {
             return fail(
-                &format!("{field}.designation"),
-                "must be a non-empty thread designation",
-            )
+                &format!("{field}.{key}"),
+                format!(
+                    "is not a thread field; a thread carries nominal, pitch and an optional name, got `{key}`"
+                ),
+            );
         }
     }
-    let Some(designation) = thread.get("designation").and_then(Value::as_str) else {
-        return Ok(());
-    };
     let nominal = thread.get("nominal").unwrap_or(&Value::Null);
     let pitch = thread.get("pitch").unwrap_or(&Value::Null);
-    super::super::checks::check_finite_opt(thread.get("nominal"), &format!("{field}.nominal"))?;
-    super::super::checks::check_finite_opt(thread.get("pitch"), &format!("{field}.pitch"))?;
-    if nominal.as_f64().unwrap_or_default() <= 0.0 {
+    super::super::checks::check_finite(nominal, &format!("{field}.nominal"))?;
+    super::super::checks::check_finite(pitch, &format!("{field}.pitch"))?;
+    let nominal_value = nominal.as_f64().unwrap_or_default();
+    let pitch_value = pitch.as_f64().unwrap_or_default();
+    if nominal_value <= 0.0 {
         return fail(&format!("{field}.nominal"), "must be positive");
     }
-    if pitch.as_f64().unwrap_or_default() <= 0.0 {
+    if pitch_value <= 0.0 {
         return fail(&format!("{field}.pitch"), "must be positive");
     }
-    if let Some(entry) = thread_entry(designation) {
-        let nominal_value = nominal.as_f64().unwrap_or_default();
-        let pitch_value = pitch.as_f64().unwrap_or_default();
-        if (nominal_value - entry.nominal).abs() > 1e-9 {
-            return fail(
-                &format!("{field}.nominal"),
-                format!(
-                    "{designation} names {} mm, got {}",
-                    js_number(entry.nominal),
-                    js_number(nominal_value)
-                ),
-            );
-        }
-        if (pitch_value - entry.pitch).abs() > 1e-9 {
-            return fail(
-                &format!("{field}.pitch"),
-                format!(
-                    "{designation} has a {} mm pitch, got {}",
-                    js_number(entry.pitch),
-                    js_number(pitch_value)
-                ),
-            );
-        }
+    if pitch_value >= nominal_value {
+        return fail(
+            &format!("{field}.pitch"),
+            format!(
+                "must be smaller than nominal {} mm, got {}",
+                js_number(nominal_value),
+                js_number(pitch_value)
+            ),
+        );
+    }
+    if let Some(name) = thread.get("name") {
+        check_string(name, &format!("{field}.name"))?;
     }
     Ok(())
+}
+
+fn check_surface_mark(sub: &Map<String, Value>, field: &str) -> R<()> {
+    check_optional(sub, "faces", field, check_ref_list)?;
+    check_optional(sub, "full_length", field, check_boolean)?;
+    check_optional(sub, "length", field, check_positive_expr)?;
+    check_optional(sub, "reverse", field, check_boolean)?;
+    let Some(mark) = sub.get("mark") else {
+        return fail(&format!("{field}.mark"), "is required");
+    };
+    let mark_field = format!("{field}.mark");
+    let mark = super::super::checks::check_record(mark, &mark_field)?;
+    match mark.get("type").and_then(Value::as_str) {
+        Some("thread") => {
+            let mut thread = Map::new();
+            for (key, value) in mark {
+                if key != "type" {
+                    thread.insert(key.clone(), value.clone());
+                }
+            }
+            check_thread(&Value::Object(thread), &mark_field)
+        }
+        other => fail(
+            &format!("{mark_field}.type"),
+            format!("must be \"thread\", got {}", js_string_value(other)),
+        ),
+    }
+}
+
+fn js_string_value(value: Option<&str>) -> String {
+    match value {
+        Some(text) => serde_json::Value::String(text.to_string()).to_string(),
+        None => "a missing value".to_string(),
+    }
 }
 
 fn check_hole(sub: &Map<String, Value>, field: &str) -> R<()> {
