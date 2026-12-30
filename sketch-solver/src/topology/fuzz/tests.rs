@@ -722,10 +722,6 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
         classes: &["structure"],
     },
     KnownSeed {
-        seed: 247,
-        classes: &["euler"],
-    },
-    KnownSeed {
         seed: 249,
         classes: &["stability"],
     },
