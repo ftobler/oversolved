@@ -83,7 +83,13 @@ function renderPanel(doc: DrawingDoc, feature: DrawingFeature) {
 }
 
 function chooseScale(panel: HTMLElement, label: string) {
-  fireEvent.click(within(panel).getByRole('combobox', { name: 'Scale' }))
+  const trigger = within(panel).getByRole('combobox', { name: 'Scale' })
+  const focused = document.activeElement
+  // A real pointer press focuses the trigger and blurs the Ratio field before
+  // the menu choice runs; mirror that ordering.
+  fireEvent.pointerDown(trigger)
+  if (focused instanceof HTMLElement && focused !== trigger) focused.blur()
+  fireEvent.click(trigger)
   fireEvent.click(screen.getByRole('option', { name: label }))
 }
 
@@ -240,17 +246,66 @@ describe('DrawingEditPanel custom scale', () => {
     const sheet = sheetFeature([2, 1])
     const { panel, execute } = renderPanel(docWith(sheet, BASE_ON_SHEET), BASE_ON_SHEET)
     chooseScale(panel, 'Custom')
-    expect(ratioInput(panel)).toBeInTheDocument()
+    const ratio = ratioInput(panel)
+    fireEvent.change(ratio, { target: { value: '3:2' } })
+    expect(execute).not.toHaveBeenCalled()
     chooseScale(panel, 'Sheet scale')
+    expect(execute).toHaveBeenCalledTimes(1)
     expect(execute).toHaveBeenLastCalledWith({
       type: 'set_view_field', target: '@v1', field: 'scale', value: null,
     })
     expect(within(panel).queryByLabelText('Ratio')).toBeNull()
 
     chooseScale(panel, '1:5')
+    expect(execute).toHaveBeenCalledTimes(2)
     expect(execute).toHaveBeenLastCalledWith({
       type: 'set_view_field', target: '@v1', field: 'scale', value: [1, 5],
     })
     expect(within(panel).queryByLabelText('Ratio')).toBeNull()
+  })
+
+  it('does not carry custom mode when switching directly to another feature of the same kind', () => {
+    const sheet = sheetFeature([1, 1])
+    const first: Extract<DrawingFeature, { kind: 'base_view' }> = { ...BASE_AT_2_1, id: 'v1' }
+    const second: Extract<DrawingFeature, { kind: 'base_view' }> = { ...BASE_ON_SHEET, id: 'v2' }
+    const third: Extract<DrawingFeature, { kind: 'base_view' }> = {
+      ...BASE_AT_2_1,
+      id: 'v3',
+      base_view: { ...BASE_AT_2_1.base_view, scale: [1, 5] },
+    }
+    const doc: DrawingDoc = { oversolved: 1, kind: 'drawing', features: [sheet, first, second, third] }
+    const execute = vi.fn(() => ({ ok: true }))
+    const session = {
+      execute,
+      handle: { dimensions: () => [], notes: () => [], viewLineOptions: () => [] },
+    } as unknown as DrawingSession
+    const props = (editingId: string) => ({
+      doc,
+      editingId,
+      session,
+      statuses: [],
+      parts: [],
+      nameOf: () => undefined,
+      onPickPart: vi.fn(),
+      onRename: vi.fn(),
+      onCommit: vi.fn(),
+      onCancel: vi.fn(),
+      reject: vi.fn(),
+    })
+    const { container, rerender } = render(<DrawingEditPanel {...props('v1')} />)
+    const panel = () => container.querySelector('.drawing-edit-panel') as HTMLElement
+
+    chooseScale(panel(), 'Custom')
+    expect(ratioInput(panel())).toBeInTheDocument()
+    rerender(<DrawingEditPanel {...props('v2')} />)
+    expect(within(panel()).queryByLabelText('Ratio')).toBeNull()
+    expect(within(panel()).getByRole('combobox', { name: 'Scale' })).toHaveTextContent('Sheet scale')
+
+    chooseScale(panel(), 'Custom')
+    expect(ratioInput(panel())).toBeInTheDocument()
+    rerender(<DrawingEditPanel {...props('v3')} />)
+    expect(within(panel()).queryByLabelText('Ratio')).toBeNull()
+    expect(within(panel()).getByRole('combobox', { name: 'Scale' })).toHaveTextContent('1:5')
+    expect(execute).not.toHaveBeenCalled()
   })
 })

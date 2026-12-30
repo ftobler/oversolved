@@ -161,14 +161,15 @@ function parseRatio(text: string): [number, number] | null {
   return [num, den]
 }
 
-function SelectRow({ label, value, options, onChange }: {
+function SelectRow({ label, value, options, onChange, onPointerDown }: {
   label: string
   value: string
   options: readonly SelectMenuOption[]
   onChange: (value: string) => void
+  onPointerDown?: () => void
 }) {
   return (
-    <div className="feature-field-row">
+    <div className="feature-field-row" onPointerDown={onPointerDown}>
       <span className="feature-field-label">{label}</span>
       <SelectMenu label={label} value={value} options={options} onChange={onChange} />
     </div>
@@ -530,6 +531,7 @@ export function DrawingEditPanel({
           onChange={value => execute({ type: 'set_sheet_field', target, field: 'orientation', value })}
         />
         <ScaleFields
+          key={feature.id}
           label="Scale"
           value={sheet.scale}
           sheetScale={sheet.scale}
@@ -611,6 +613,7 @@ export function DrawingEditPanel({
           </>
         )}
         <ScaleFields
+          key={feature.id}
           label="Scale"
           value={view.scale}
           sheetScale={sheetScaleOf(doc, view.sheet)}
@@ -748,6 +751,7 @@ export function DrawingEditPanel({
     return header(
       <div className="plane-editor">
         <ScaleFields
+          key={feature.id}
           label="Scale"
           value={view.scale}
           sheetScale={sheetScaleOf(doc, view.sheet)}
@@ -997,6 +1001,12 @@ function ScaleFields({ label, value, sheetScale, allowSheet, onChange }: {
           ...RATIOS.map(([n, d]) => ({ value: `${n}:${d}`, label: `${n}:${d}` })),
           { value: 'custom', label: 'Custom' },
         ]}
+        // A real pointer press blurs the focused Ratio field before the menu
+        // choice runs; skip that blur commit so choosing a preset or sheet
+        // scale writes once, not twice.
+        onPointerDown={() => {
+          if (document.activeElement === ratioRef.current) skipBlurCommit.current = true
+        }}
         onChange={(next) => {
           if (next === 'sheet') {
             // Unmounting the focused Ratio field may fire its blur; the select
