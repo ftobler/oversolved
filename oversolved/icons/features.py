@@ -485,9 +485,16 @@ def feature_mirror(ctx):
     ctx.save()
     ctx.set_line_join(cairo.LineJoin.MITER)
     bracket(-1)
-    stroke(ctx, 2.0)
+    stroke(ctx, 1.5)
 
-    ctx.set_dash([0.06, 0.045])
+    # The copy's dashes fit the bracket: half the back gives two periods along
+    # the back and one along each arm. Starting half a dash in puts both
+    # corners and both arm ends at the middle of a dash, so the pattern reads
+    # the same from either end.
+    period = (bottom - top) / 2
+    dash = period * 7 / 12
+    gap = period - dash
+    ctx.set_dash([dash, gap], dash / 2)
     bracket(1)
     stroke(ctx, 1.5)
     ctx.restore()
