@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { buildContextMenu, canManageFeature, canRenameFeature } from '@/pages/buildContextMenu'
-import type { BuildContextMenuInput, BuildContextMenuCallbacks, RenameTarget } from '@/pages/buildContextMenu'
+import type { BuildContextMenuInput, BuildContextMenuCallbacks, NormalToTarget, RenameTarget } from '@/pages/buildContextMenu'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
 import type { PartFeature } from '@/types/cad'
 
@@ -44,9 +44,7 @@ function defaultCallbacks(): BuildContextMenuCallbacks {
     onDeleteFeature: () => {},
     onDeletePart: () => {},
     onRequestRename: () => {},
-    onAlignToFace: () => {},
-    onNormalToPlane: () => {},
-    onAlignCameraToSketchPlane: () => {},
+    onNormalTo: () => {},
     onSetPartColorPopover: () => {},
     onToggleConstraintTiles: () => {},
     onExportPart: () => {},
@@ -103,7 +101,6 @@ const PARTS_BOARD = [
 
 const SKETCH_BOARD = [
   'Exit Sketch',
-  'Normal to sketch',
   'Normal to',
   'Rename',
   'Hide Constraints',
@@ -569,7 +566,9 @@ describe('part board viewport body target', () => {
     const seen: string[] = []
     const callbacks = defaultCallbacks()
     callbacks.onNewSketchOnPlane = query => { seen.push(`sketch:${query}`) }
-    callbacks.onAlignToFace = (normal, center) => { seen.push(`face:${normal.join(',')}:${center.join(',')}`) }
+    callbacks.onNormalTo = target => {
+      if (target.kind === 'face') seen.push(`face:${target.normal.join(',')}:${target.center.join(',')}`)
+    }
     callbacks.onSetVisibility = (targets, visible) => { seen.push(`visibility:${targets.parts.join(',')}:${visible}`) }
     callbacks.onSetPartColorPopover = opts => { seen.push(`color:${opts?.partId}`) }
     callbacks.onExportPart = (partId, name) => { seen.push(`export:${partId}:${name}`) }
@@ -720,6 +719,21 @@ describe('part board surface target', () => {
     expect(findLabel(result.items, 'New Sketch')!.disabled).toBe(true)
   })
 
+  it('never makes a sketch a surface target on the boards outside sketch edit', () => {
+    const features = [makeFeature({ id: 'sketch1', kind: 'sketch' })]
+    const inputs: BuildContextMenuInput[] = [
+      defaultInput({ hoveredSelectionId: '@sketch1', features }),
+      defaultInput({ targetId: 'sketch1', features }),
+      defaultInput({ surface: 'tree', targetId: 'sketch1', features }),
+      defaultInput({ selectedNormalTarget: null, features }),
+    ]
+    for (const input of inputs) {
+      const result = buildContextMenu(input, defaultCallbacks())
+      expect(findLabel(result.items, 'New Sketch')!.disabled).toBe(true)
+      expect(findLabel(result.items, 'Normal to')!.disabled).toBe(true)
+    }
+  })
+
   it('enables New Sketch and Normal to when a hovered surface is present', () => {
     const result = buildContextMenu(
       defaultInput({
@@ -732,10 +746,10 @@ describe('part board surface target', () => {
     expect(enabledLabels(result.items)).toEqual(['New Sketch', 'Normal to', 'Rebuild'])
   })
 
-  it('passes the hovered face normal and center to onAlignToFace', () => {
-    let args: [number[], number[]] | undefined
+  it('passes the hovered face normal and center to onNormalTo', () => {
+    let target: NormalToTarget | undefined
     const callbacks = defaultCallbacks()
-    callbacks.onAlignToFace = (normal, center) => { args = [normal, center] }
+    callbacks.onNormalTo = t => { target = t }
     const result = buildContextMenu(
       defaultInput({
         hoveredSelectionId: 'face:xyz',
@@ -745,14 +759,14 @@ describe('part board surface target', () => {
       callbacks,
     )
     findLabel(result.items, 'Normal to')!.onClick()
-    expect(args).toEqual([[0, 1, 0], [1, 2, 3]])
+    expect(target).toEqual({ kind: 'face', query: 'face:xyz', normal: [0, 1, 0], center: [1, 2, 3] })
   })
 
   it('offers Normal to on a plane hovered in the viewport, keyed by feature id', () => {
     const features = [makeFeature({ id: 'Top', kind: 'plane' })]
-    let plane: string | undefined
+    let target: NormalToTarget | undefined
     const callbacks = defaultCallbacks()
-    callbacks.onNormalToPlane = (id) => { plane = id }
+    callbacks.onNormalTo = t => { target = t }
     const result = buildContextMenu(
       defaultInput({
         hoveredSelectionId: '@builtin_plane_top',
@@ -762,17 +776,17 @@ describe('part board surface target', () => {
       callbacks,
     )
     findLabel(result.items, 'Normal to')!.onClick()
-    expect(plane).toBe('Top')
+    expect(target).toEqual({ kind: 'plane', featureId: 'Top', query: '@builtin_plane_top' })
   })
 
   it('offers Normal to on a plane targeted in the feature tree', () => {
     const features = [makeFeature({ id: 'plane1', kind: 'plane' })]
-    let plane: string | undefined
+    let target: NormalToTarget | undefined
     const callbacks = defaultCallbacks()
-    callbacks.onNormalToPlane = (id) => { plane = id }
+    callbacks.onNormalTo = t => { target = t }
     const result = buildContextMenu(defaultInput({ targetId: 'plane1', features }), callbacks)
     findLabel(result.items, 'Normal to')!.onClick()
-    expect(plane).toBe('plane1')
+    expect(target).toEqual({ kind: 'plane', featureId: 'plane1', query: '@plane1' })
   })
 
   it('lets a feature-tree target win over a stale viewport hover', () => {
@@ -806,35 +820,34 @@ describe('part board surface target', () => {
   })
 
   it('offers New Sketch and Normal to for one selected plane, keyed by its feature id', () => {
-    let plane: string | undefined
+    let target: NormalToTarget | undefined
     const callbacks = defaultCallbacks()
-    callbacks.onNormalToPlane = (id) => { plane = id }
+    callbacks.onNormalTo = t => { target = t }
     const result = buildContextMenu(
       defaultInput({ features: planeAndSketch, selectedNormalTarget: { kind: 'plane', featureId: 'plane1' } }),
       callbacks,
     )
     expect(enabledLabels(result.items)).toEqual(['New Sketch', 'Normal to', 'Rebuild'])
     findLabel(result.items, 'Normal to')!.onClick()
-    expect(plane).toBe('plane1')
+    expect(target).toEqual({ kind: 'plane', featureId: 'plane1', query: '@plane1' })
   })
 
   it('offers Normal to for one selected planar face with its resolved frame', () => {
-    let args: [number[], number[]] | undefined
+    let target: NormalToTarget | undefined
     const callbacks = defaultCallbacks()
-    callbacks.onAlignToFace = (normal, center) => { args = [normal, center] }
+    callbacks.onNormalTo = t => { target = t }
     const result = buildContextMenu(
       defaultInput({ selectedNormalTarget: { kind: 'face', query: '?faceQ', normal: [1, 0, 0], center: [4, 5, 6] } }),
       callbacks,
     )
     findLabel(result.items, 'Normal to')!.onClick()
-    expect(args).toEqual([[1, 0, 0], [4, 5, 6]])
+    expect(target).toEqual({ kind: 'face', query: '?faceQ', normal: [1, 0, 0], center: [4, 5, 6] })
   })
 
   it('lets a hovered face win over a different selected plane', () => {
     const seen: string[] = []
     const callbacks = defaultCallbacks()
-    callbacks.onAlignToFace = () => { seen.push('face') }
-    callbacks.onNormalToPlane = () => { seen.push('plane') }
+    callbacks.onNormalTo = target => { seen.push(target.kind) }
     const result = buildContextMenu(
       defaultInput({
         features: planeAndSketch,
@@ -928,7 +941,7 @@ describe('part board surface target', () => {
     const align = vi.fn()
     const callbacks = defaultCallbacks()
     callbacks.onNewSketchOnPlane = newSketch
-    callbacks.onAlignToFace = align
+    callbacks.onNormalTo = align
     const result = buildContextMenu(
       defaultInput({
         features: [makeFeature({ id: 'plane1', kind: 'plane' })],
@@ -950,18 +963,27 @@ describe('part board surface target', () => {
 })
 
 describe('sketch board commands', () => {
-  it('keeps Exit Sketch, Normal to sketch, the Sketch Rename and the constraint toggle live', () => {
+  it('keeps Exit Sketch, Normal to, the Sketch Rename and the constraint toggle live', () => {
     const result = buildContextMenu(
       defaultInput({ features: planeAndSketch, visibleFeatures: new Set(['sketch1']), activeSketchFeatureId: 'sketch1' }),
       defaultCallbacks(),
     )
     expect(enabledLabels(result.items)).toEqual([
       'Exit Sketch',
-      'Normal to sketch',
+      'Normal to',
       'Rename',
       'Hide Constraints',
       'Rebuild',
     ])
+  })
+
+  it('has one Normal to and no separate Normal to sketch slot', () => {
+    const result = buildContextMenu(
+      defaultInput({ features: planeAndSketch, activeSketchFeatureId: 'sketch1' }),
+      defaultCallbacks(),
+    )
+    expect(result.items.filter(i => i.label === 'Normal to')).toHaveLength(1)
+    expect(findLabel(result.items, 'Normal to sketch')).toBeUndefined()
   })
 
   it('puts the open-sketch Rename after Normal to and before the constraint toggle', () => {
@@ -1027,22 +1049,41 @@ describe('sketch board commands', () => {
     expect(findLabel(result.items, 'Show')).toBeUndefined()
   })
 
-  it('offers Normal to on a plane hovered during sketch edit, without New Sketch', () => {
-    const result = buildContextMenu(
+  it('names the edited sketch on Normal to despite a hovered plane, face or plane tree row', () => {
+    const fixtures: BuildContextMenuInput[] = [
       defaultInput({
         features: planeAndSketch,
         activeSketchFeatureId: 'sketch1',
         hoveredSelectionId: '@plane1',
       }),
-      defaultCallbacks(),
-    )
-    expect(findLabel(result.items, 'Normal to')!.disabled).toBeFalsy()
-    expect(findLabel(result.items, 'New Sketch')).toBeUndefined()
+      defaultInput({
+        features: planeAndSketch,
+        activeSketchFeatureId: 'sketch1',
+        hoveredSelectionId: '?faceQ',
+        hoveredFaceNormal: [0, 0, 1],
+        hoveredFaceCenter: [0, 0, 5],
+      }),
+      defaultInput({
+        surface: 'tree',
+        targetId: 'plane1',
+        features: planeAndSketch,
+        activeSketchFeatureId: 'sketch1',
+      }),
+    ]
+    for (const input of fixtures) {
+      let target: NormalToTarget | undefined
+      const callbacks = defaultCallbacks()
+      callbacks.onNormalTo = t => { target = t }
+      const result = buildContextMenu(input, callbacks)
+      const item = findLabel(result.items, 'Normal to')!
+      expect(item.disabled).toBeFalsy()
+      expect(findLabel(result.items, 'New Sketch')).toBeUndefined()
+      item.onClick()
+      expect(target).toEqual({ kind: 'sketch' })
+    }
   })
 
-  it('greys Normal to on a plane hovered while the selection names another plane', () => {
-    // No selection fallback inside a sketch edit: the edited sketch's own plane
-    // is the view already offered by Normal to sketch.
+  it('ignores a selected plane during sketch edit', () => {
     const result = buildContextMenu(
       defaultInput({
         features: planeAndSketch,
@@ -1051,20 +1092,19 @@ describe('sketch board commands', () => {
       }),
       defaultCallbacks(),
     )
-    expect(findLabel(result.items, 'Normal to sketch')!.disabled).toBeFalsy()
-    expect(findLabel(result.items, 'Normal to')!.disabled).toBe(true)
+    expect(findLabel(result.items, 'Normal to')!.disabled).toBeFalsy()
   })
 
-  it('offers Normal to sketch on a viewport right-click in sketch edit', () => {
-    let called = false
+  it('offers Normal to for the edited sketch on a viewport right-click in sketch edit', () => {
+    let target: NormalToTarget | undefined
     const callbacks = defaultCallbacks()
-    callbacks.onAlignCameraToSketchPlane = () => { called = true }
+    callbacks.onNormalTo = t => { target = t }
     const result = buildContextMenu(
       defaultInput({ features: planeAndSketch, activeSketchFeatureId: 'sketch1' }),
       callbacks,
     )
-    findLabel(result.items, 'Normal to sketch')!.onClick()
-    expect(called).toBe(true)
+    findLabel(result.items, 'Normal to')!.onClick()
+    expect(target).toEqual({ kind: 'sketch' })
   })
 
   it('contains the Hide Constraints toggle during sketch edit', () => {
@@ -1287,6 +1327,7 @@ describe('board icons', () => {
     ['visible body', defaultInput({ targetId: 'body:b1', partLabels: { b1: 'Body 1' } })],
     ['hidden body', defaultInput({ targetId: 'body:b1', partLabels: { b1: 'Body 1' }, visibleParts: new Set() })],
     ['parts row', defaultInput({ surface: 'parts', targetId: 'body:b1', partLabels: { b1: 'Body 1' } })],
+    ['tree plane row', defaultInput({ surface: 'tree', targetId: 'plane1', features: [makeFeature({ id: 'plane1', kind: 'plane' })] })],
     ['empty viewport', defaultInput()],
   ]
 
@@ -1379,9 +1420,13 @@ describe('board icons', () => {
       .not.toBe(findLabel(hidden.items, 'Show Constraints')!.icon)
   })
 
-  it('keeps a command on the same icon in both boards', () => {
-    const part = buildContextMenu(
+  it('keeps a command on the same icon on every board', () => {
+    const viewport = buildContextMenu(
       defaultInput({ targetId: 'sketch1', features: visibleSketch, visibleFeatures: new Set(['sketch1']) }),
+      defaultCallbacks(),
+    )
+    const tree = buildContextMenu(
+      defaultInput({ surface: 'tree', targetId: 'sketch1', features: visibleSketch, visibleFeatures: new Set(['sketch1']) }),
       defaultCallbacks(),
     )
     const sketch = buildContextMenu(
@@ -1394,7 +1439,9 @@ describe('board icons', () => {
       defaultCallbacks(),
     )
     for (const label of ['Rebuild', 'Normal to']) {
-      expect(findLabel(sketch.items, label)!.icon).toBe(findLabel(part.items, label)!.icon)
+      const icon = findLabel(viewport.items, label)!.icon
+      expect(findLabel(tree.items, label)!.icon).toBe(icon)
+      expect(findLabel(sketch.items, label)!.icon).toBe(icon)
     }
   })
 })

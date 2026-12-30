@@ -615,33 +615,10 @@ def feature_helix(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("app/src/assets/icons/context-camera.svg")
-def context_camera(ctx):
-    """Camera body, lens and hot shoe. The bezel around the lens is a hole cut
-    through the body rather than a white fill, so the icon stays single ink and
-    the app can tint it as a mask."""
-    ctx.rectangle(0.125, 0.25, 0.75, 0.583333)
-    # Wound against the rectangle, so the nonzero fill leaves the disc open.
-    ctx.new_sub_path()
-    # Centred on the body (y 0.25 to 0.833), not on the icon's lower half.
-    ctx.arc_negative(0.5, 0.541667, 0.208333, 2 * math.pi, 0)
-    ctx.fill()
-
-    ctx.arc(0.5, 0.541667, 0.125, 0, 2 * math.pi)
-    ctx.fill()
-
-    ctx.move_to(0.416667, 0.125)
-    ctx.line_to(0.583333, 0.125)
-    ctx.line_to(0.666667, 0.25)
-    ctx.line_to(0.333333, 0.25)
-    ctx.close_path()
-    ctx.fill()
-
-
-@icon("app/src/assets/icons/context-normal-sketch.svg")
-def context_normal_sketch(ctx):
-    """Icon for Normal to sketch: the sketch plane at a slant with its normal
-    coming out toward the viewer, so it cannot read as the camera."""
+@icon("app/src/assets/icons/context-normal-to.svg")
+def context_normal_to(ctx):
+    """Icon for Normal to: the sketch plane at a slant with its normal coming
+    out toward the viewer."""
     _draw_plane_grid(ctx, 0.10, 0.78, 0.60, 0.86, 0.88, 0.58, 0.38, 0.50)
 
     ctx.move_to(0.50, 0.64)

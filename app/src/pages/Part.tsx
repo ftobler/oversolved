@@ -90,7 +90,7 @@ import ViewOptionsButton from '@/components/Viewport/ViewOptionsButton'
 import { showGroupStates, showGroupToggleMutations, type ShowGroup } from '@/components/Viewport/viewOptionsShow'
 
 import { buildContextMenu } from './buildContextMenu'
-import type { BuildContextMenuInput, BuildContextMenuCallbacks, ContextMenuSurface, RenameTarget } from './buildContextMenu'
+import type { BuildContextMenuInput, BuildContextMenuCallbacks, ContextMenuSurface, NormalToTarget, RenameTarget } from './buildContextMenu'
 import { resolveSelectionNormalTarget } from './selectionNormalTarget'
 import { resolveVisibilityTargets } from './visibilityTargets'
 import { resolveColorTargets, resolveDeleteTargets, resolveSuppressionTargets, planDeleteTargets } from './selectionTargets'
@@ -1840,38 +1840,45 @@ export default function Part() {
     }
   }, [docRef, startPreviewMode, handleColorCancel, setPartColorPopover])
 
-  const handleAlignCameraToSketchPlane = useCallback(() => {
-    if (!activeSketchFeatureId || !features) return
+  // "Normal to" picks its frame by target kind: the open sketch keeps its own
+  // y-up frame, while a plane or flat face keeps the nearest 90 degree roll.
+  const handleNormalTo = useCallback((target: NormalToTarget) => {
+    if (target.kind === 'sketch') {
+      if (!activeSketchFeatureId || !features) return
 
-    const activeSketch = features.find(f => f.id === activeSketchFeatureId)
-    if (!activeSketch || activeSketch.kind !== 'sketch') return
+      const activeSketch = features.find(f => f.id === activeSketchFeatureId)
+      if (!activeSketch || activeSketch.kind !== 'sketch') return
 
-    // The sketch's own solved frame covers every plane kind (builtin, user
-    // plane, face); the remembered frame keeps a sketch framable after its
-    // result was pruned, and the builtin fallback covers one the solve has no
-    // frame for yet. No frame at all means no camera move.
-    const frame = sketchFrame(
-      solveResults?.[activeSketchFeatureId],
-      sketchFrames?.[activeSketchFeatureId],
-      activeSketch.plane,
-      activeSketch.edit_frame,
-      true,
-    )
-    if (!frame) return
+      // The sketch's own solved frame covers every plane kind (builtin, user
+      // plane, face); the remembered frame keeps a sketch framable after its
+      // result was pruned, and the builtin fallback covers one the solve has no
+      // frame for yet. No frame at all means no camera move.
+      const frame = sketchFrame(
+        solveResults?.[activeSketchFeatureId],
+        sketchFrames?.[activeSketchFeatureId],
+        activeSketch.plane,
+        activeSketch.edit_frame,
+        true,
+      )
+      if (!frame) return
 
-    viewportRef.current?.alignCameraToFrame(frame.plane_transform)  // camera-only; intentional no-op when Viewport absent
-  }, [activeSketchFeatureId, features, solveResults, sketchFrames])
+      viewportRef.current?.alignCameraToFrame(frame.plane_transform)  // camera-only; intentional no-op when Viewport absent
+      return
+    }
+    if (target.kind === 'face') {
+      viewportRef.current?.alignCameraToFace(target.normal, target.center)
+      return
+    }
 
-  // Built-in planes never reach the kernel, so only user-defined ones carry a
-  // solved plane_transform; the built-ins are derived locally from their query.
-  const handleNormalToPlane = useCallback((planeFeatureId: string) => {
-    const transform = BUILT_IN_IDS.has(planeFeatureId)
-      ? builtinPlaneTransform(builtinSelectionId(planeFeatureId))
-      : solveResults?.[planeFeatureId]?.plane_transform
+    // Built-in planes never reach the kernel, so only user-defined ones carry a
+    // solved plane_transform; the built-ins are derived locally from their query.
+    const transform = BUILT_IN_IDS.has(target.featureId)
+      ? builtinPlaneTransform(builtinSelectionId(target.featureId))
+      : solveResults?.[target.featureId]?.plane_transform
     if (!transform) return
     const [ox, oy, oz] = transform.origin
     viewportRef.current?.alignCameraToFace(planeTransformNormal(transform), [ox, oy, oz])
-  }, [solveResults])
+  }, [activeSketchFeatureId, features, solveResults, sketchFrames])
 
   useEffect(() => {
     if (planeSelectionFeatureId) {
@@ -2059,9 +2066,7 @@ export default function Part() {
         setContextMenu(null)
       },
       onRequestRename: setRenameTarget,
-      onAlignToFace: (normal, center) => viewportRef.current?.alignCameraToFace(normal, center),
-      onNormalToPlane: handleNormalToPlane,
-      onAlignCameraToSketchPlane: handleAlignCameraToSketchPlane,
+      onNormalTo: handleNormalTo,
       onToggleConstraintTiles: () => {
         const s = useSketchUiStore.getState()
         s.setShowConstraintTiles(!s.showConstraintTiles)
@@ -2147,7 +2152,7 @@ export default function Part() {
     const { items } = buildContextMenu(input, callbacks)
     setContextMenu({ position: pos, items })
   }, [handleRebuild, handleRemoveDanglingContent, toggleSuppression, applySuppression, handleExitSketch,
-    handleDeleteFeature, handleDeleteSelectedFeatures, handleAddFeature, handleAlignCameraToSketchPlane, handleNormalToPlane,
+    handleDeleteFeature, handleDeleteSelectedFeatures, handleAddFeature, handleNormalTo,
     handleNewSketchOnPlane, handleOpenDeriveSource, handleDeriveRelink, features, visibleFeaturesWithEdit, activeSketchFeatureId, partLabels, hasDanglingContent, bodies,
     effectiveVisibleParts, viewportRef, handleSetPartColorPopover, handleMutation, commitMutationGroup,
     solveResults, docRef, toast])
@@ -2168,7 +2173,6 @@ export default function Part() {
     onToggleSelect: toggleNormalSelection,
     onEnterEditSketch: enterEditSketch,
     onExitEditSketch: exitEditSketch,
-    onAlignCameraToSketchPlane: handleAlignCameraToSketchPlane,
     onEnterEditFeature: enterEditFeature,
     onExitEditFeature: exitEditFeature,
     onEditCommit: commitEditFeature,
@@ -2184,7 +2188,7 @@ export default function Part() {
     onRebuild: handleClearCacheAndRebuild,
     onDeriveRelink: handleDeriveRelink,
     onOpenDeriveSource: handleOpenDeriveSource,
-  }), [toggleNormalSelection, enterEditSketch, exitEditSketch, handleAlignCameraToSketchPlane,
+  }), [toggleNormalSelection, enterEditSketch, exitEditSketch,
     enterEditFeature, exitEditFeature, commitEditFeature, cancelEditFeature,
     toggleVisibility, toggleSuppression, handleRightClick, handleFeatureRename,
     handleMutation, commitMutationGroup, handleUserRollbackChange,
