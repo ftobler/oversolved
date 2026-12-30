@@ -83,6 +83,36 @@ describe.skipIf(!bytes)('n-gon construction circumcircle on the real solver', ()
     })
   }
 
+  for (const sides of [3, 4, 5, 6, 8]) {
+    it(`${sides}-gon with an axis-snapped corner solves one DOF tighter`, () => {
+      for (const centerRef of [null, '@builtin_origin'] as const) {
+        const base = emptySketch()
+        applyAddNgon(base, 'sk', [0, 0], [10, 0], sides, null, centerRef)
+        const baseDof = solve(base).out.diagnostics.dof
+        for (const kind of ['horizontal', 'vertical'] as const) {
+          const doc = emptySketch()
+          // Seed the corner on the axis the snap chose, as the draw click does.
+          const seedCorner: [number, number] = kind === 'horizontal' ? [10, 0] : [0, 10]
+          applyAddNgon(doc, 'sk', [0, 0], seedCorner, sides, null, centerRef)
+          const cid = circleId(doc)
+          const lid = lineIds(doc)[0]
+          applyAddConstraint(doc, 'sk', kind, [
+            `vertex:sk:${cid}:center`, `vertex:sk:${lid}:start`,
+          ])
+          const s = solve(doc)
+          expect(s.out.diagnostics.dof).toBe(baseDof - 1)
+          expect(s.out.diagnostics.rank).toBe(s.rows)
+          expect(s.out.overallStatus).toBe(Status.underconstrained)
+          expect(s.out.diagnostics.residualNorm).toBeLessThan(1e-4)
+          const c = s.params[cid]
+          const corner = s.params[lid]
+          if (kind === 'horizontal') expect(corner[1]).toBeCloseTo(c[1], 3)
+          else expect(corner[0]).toBeCloseTo(c[0], 3)
+        }
+      }
+    })
+  }
+
   it('the circle without the coupling would be 3 extra DOF (the coupling is what binds it)', () => {
     const doc = emptySketch()
     applyAddNgon(doc, 'sk', [0, 0], [10, 0], 6)

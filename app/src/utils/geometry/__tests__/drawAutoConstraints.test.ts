@@ -236,6 +236,14 @@ describe('insert primitives', () => {
         targets: ['entity:S1:E4'] }])
   })
 
+  it('insertAxisConstraint authors the two-target form for a vertex pair', () => {
+    expect(insertAxisConstraint('vertical', {
+      featureId: FEATURE,
+      vertexPair: ['vertex:S1:C:center', 'vertex:S1:L0:start'],
+    })).toEqual([{ type: 'add_constraint', featureId: FEATURE, kind: 'vertical',
+      targets: ['vertex:S1:C:center', 'vertex:S1:L0:start'] }])
+  })
+
   it('authors nothing when the entity being inserted has no ref for that snap', () => {
     expect(insertAxisConstraint('horizontal', { featureId: FEATURE, vertexRef: 'vertex:S1:E4:xy' }))
       .toEqual([])

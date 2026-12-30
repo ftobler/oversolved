@@ -74,16 +74,21 @@ export type InsertSnap =
   | { kind: 'horizontal' | 'vertical' }
 
 /** Where the entity being inserted accepts a constraint. A tool fills in the
- *  refs it has: its own vertex for a point pair or a locus, itself for an axis
- *  constraint. A snap with no matching ref authors nothing, which is how a
- *  `point` entity declines a horizontal without either side knowing about the
- *  other. */
+ *  refs it has: its own vertex for a point pair or a locus, itself for a line's
+ *  axis constraint, or the pair of vertices whose alignment is the axis for a
+ *  shape with no single entity to constrain. A snap with no matching ref
+ *  authors nothing, which is how a `point` entity declines a horizontal without
+ *  either side knowing about the other. */
 export interface InsertTarget {
   featureId: string
   // The new entity's own vertex, e.g. `vertex:S1:E4:center`.
   vertexRef?: string
   // The new entity itself, e.g. `entity:S1:E4`.
   entityRef?: string
+  // Two vertices whose connecting direction is the axis, e.g. an n-gon's
+  // centre and the corner on the axis: the level relation lives on that spoke
+  // rather than on a side, whose angle changes with the side count.
+  vertexPair?: readonly [string, string]
 }
 
 /** The named vertex's real position, read from the sketch geometry the caller
@@ -294,15 +299,22 @@ export function insertCoincidentPoint(
     targets: [target.vertexRef, snappedElement] }]
 }
 
-/** An axis alignment describes the whole entity, so it takes the single-target
- *  form of horizontal/vertical and names no second element. */
+/** An axis alignment takes the single-target form of horizontal/vertical when
+ *  the inserted entity is a line, and the two-target vertex pair when the
+ *  direction belongs to a spoke between two new vertices. */
 export function insertAxisConstraint(
   kind: 'horizontal' | 'vertical',
   target: InsertTarget,
 ): Mutation[] {
-  if (!target.entityRef) return []
-  return [{ type: 'add_constraint', featureId: target.featureId, kind,
-    targets: [target.entityRef] }]
+  if (target.entityRef) {
+    return [{ type: 'add_constraint', featureId: target.featureId, kind,
+      targets: [target.entityRef] }]
+  }
+  if (target.vertexPair) {
+    return [{ type: 'add_constraint', featureId: target.featureId, kind,
+      targets: [target.vertexPair[0], target.vertexPair[1]] }]
+  }
+  return []
 }
 
 /** The `add_entity_with_constraint` fields for a snap carried from an earlier

@@ -130,14 +130,15 @@ describe('alignment snap for draw tool', () => {
     })
   })
 
-  // A guide is a promise that the click will honour it. The rect, center rect
-  // and n-gon commits drop alignment, so they must not show the guide either.
+  // A guide is a promise that the click will honour it. The rect and center
+  // rect commits drop alignment, so they must not show the guide either; the
+  // n-gon honours it on its centre-to-corner spoke.
   describe('toolTakesAlignmentSnap', () => {
-    it.each(['rect', 'center_rect', 'ngon'])('%s gets no alignment snap', (tool) => {
+    it.each(['rect', 'center_rect'])('%s gets no alignment snap', (tool) => {
       expect(toolTakesAlignmentSnap(tool)).toBe(false)
     })
 
-    it.each(['line', 'circle', 'arc', 'spline'])('%s keeps the alignment snap', (tool) => {
+    it.each(['line', 'circle', 'arc', 'spline', 'ngon'])('%s keeps the alignment snap', (tool) => {
       expect(toolTakesAlignmentSnap(tool)).toBe(true)
     })
   })

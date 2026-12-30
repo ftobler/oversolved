@@ -942,18 +942,54 @@ describe('computeDrawClick - ngon tool', () => {
     }
   })
 
-  it('second click with alignment snap keeps the raw corner and no ref', () => {
-    const snap = emptySnap()
+  it.each([
+    ['horizontal', 'kinda_horizontal', [8, 1] as [number, number], [8, 0] as [number, number]],
+    ['vertical', 'kinda_vertical', [1, 8] as [number, number], [0, 8] as [number, number]],
+  ] as const)(
+    'second click with %s alignment snap lands on the axis and constrains the spoke',
+    (axis, snapKind, raw, corner) => {
+      const snap = emptySnap()
+      snap.alignmentSnapPoint = [0, 0]
+      snap.alignmentSnapKind = snapKind
+      const ids = ['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'C']
+      let next = 0
+      const result = computeDrawClick('ngon', [[0, 0]], raw, snap, FEATURE, () => ids[next++])
+      expect(result.mutations).toHaveLength(2)
+      const [ngon, constraint] = result.mutations
+      expect(ngon.type).toBe('add_ngon')
+      if (ngon.type === 'add_ngon') {
+        expect(ngon.corner).toEqual(corner)
+        expect(ngon.cornerRef).toBeNull()
+        expect(ngon.entityIds).toEqual(ids)
+      }
+      expect(constraint).toEqual({
+        type: 'add_constraint', featureId: FEATURE, kind: axis,
+        targets: [`vertex:${FEATURE}:C:center`, `vertex:${FEATURE}:L0:start`],
+      })
+    },
+  )
+
+  it('a hovered vertex still beats the axis and authors no axis constraint', () => {
+    const snap = onVertex('vertex:S1:L2:end', [0, 8])
     snap.alignmentSnapPoint = [0, 0]
     snap.alignmentSnapKind = 'kinda_horizontal'
-    const result = computeDrawClick('ngon', [[0, 0]], [8, 1], snap, FEATURE, newId)
+    const result = computeDrawClick('ngon', [[0, 0]], [0.1, 7.9], snap, FEATURE, newId)
     expect(result.mutations).toHaveLength(1)
     const m = result.mutations[0]
     expect(m.type).toBe('add_ngon')
     if (m.type === 'add_ngon') {
-      expect(m.corner).toEqual([8, 1])
-      expect(m.cornerRef).toBeNull()
+      expect(m.corner).toEqual([0, 8])
+      expect(m.cornerRef).toBe('vertex:S1:L2:end')
+      expect(m.entityIds).toBeUndefined()
     }
+  })
+
+  it('without an axis snap the mutation stays a plain add_ngon', () => {
+    const result = computeDrawClick('ngon', [[0, 0]], [8, 1], emptySnap(), FEATURE, newId)
+    expect(result.mutations).toEqual([
+      { type: 'add_ngon', featureId: FEATURE, center: [0, 0], corner: [8, 1], sides: 6,
+        centerRef: null, cornerRef: null },
+    ])
   })
 
   // The construction circumcircle's center is the n-gon's center vertex, so a

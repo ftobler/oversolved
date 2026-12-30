@@ -66,6 +66,7 @@ import { DrawPlane } from '@/components/Geometry3D/Drawing'
 import { createDrawingTool } from '@/tools/DrawingTool'
 import { useEditorState } from '@/hooks/useEditorState'
 import { SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME } from '@/picking/layerNames'
+import type { Mutation } from '@/types/cad'
 
 function makeCanvas(): HTMLCanvasElement {
   const c = document.createElement('canvas')
@@ -141,9 +142,10 @@ beforeEach(() => {
 })
 
 describe('DrawPlane alignment guide', () => {
-  // The n-gon commit ignores alignment like the rectangles do, so its guide
-  // would be a false promise: the effect gets no cursor and shows nothing.
-  it.each(['rect', 'center_rect', 'ngon'])('%s hands the alignment effect no cursor', (tool) => {
+  // The rectangles keep the raw cursor when an axis snap is active, so their
+  // guide would be a false promise: the effect gets no cursor and shows
+  // nothing. The n-gon honours it on the centre-to-corner spoke.
+  it.each(['rect', 'center_rect'])('%s hands the alignment effect no cursor', (tool) => {
     toolRegistry.register(stubTool(tool))
     useEditorState.setState({
     activeTool: tool as Tool['id'],
@@ -156,10 +158,10 @@ describe('DrawPlane alignment guide', () => {
     expect(align.cursors.every(c => c === null)).toBe(true)
   })
 
-  it('line hands the alignment effect the draw hover', () => {
-    toolRegistry.register(stubTool('line'))
+  it.each(['line', 'ngon'])('%s hands the alignment effect the draw hover', (tool) => {
+    toolRegistry.register(stubTool(tool))
     useEditorState.setState({
-    activeTool: 'line',
+    activeTool: tool as Tool['id'],
     drawPoints: [[0, 0]],
     drawHover: [4, 1],
   })
@@ -183,6 +185,60 @@ describe('DrawPlane alignment guide', () => {
 
     expect(align.cursors.length).toBeGreaterThan(0)
     expect(align.cursors.every(c => c === null)).toBe(true)
+  })
+})
+
+describe('DrawPlane press alignment snap', () => {
+  // A touch press (or a click with no move before it) never runs the hover
+  // effect, so the press itself must resolve the axis from its own pixel
+  // instead of reading a missing or stale store snap.
+  it.each([
+    { tool: 'line', first: [0, 0] as [number, number], second: [10, 0.05] as [number, number] },
+    { tool: 'ngon', first: [0, 0] as [number, number], second: [8, 1] as [number, number] },
+  ])('$tool snaps to the axis without a move before the press', ({ tool, first, second }) => {
+    toolRegistry.register(createDrawingTool({ entityKind: tool as Tool['id'], paramCount: 4 }))
+    const onMutation = vi.fn()
+    const onMutationBatch = vi.fn()
+    setSketchCallback('onMutation', onMutation)
+    setSketchCallback('onMutationBatch', onMutationBatch)
+    useEditorState.setState({
+      activeTool: tool as Tool['id'],
+      modeStack: [`tool:${tool}`],
+      drawPoints: [],
+      drawSnapRefs: [],
+      drawHover: null,
+      alignmentSnapPoint: null,
+      alignmentSnapKind: null,
+      hoveredVertexId: null,
+      hoveredVertexPosition: null,
+      hoveredSnapKind: null,
+      hoveredSelectionId: null,
+    })
+    const { container } = render(<DrawPlane featureId="S1" activeFeatureId="S1" sketchGroupRef={groupRef} />)
+    const mesh = container.querySelector('mesh')!
+
+    act(() => {
+      pick.hit = null
+      proj.point = { x: first[0], y: first[1], z: 0 }
+      mesh.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100, clientY: 100, bubbles: true, button: 0 }))
+    })
+    act(() => {
+      pick.hit = null
+      proj.point = { x: second[0], y: second[1], z: 0 }
+      mesh.dispatchEvent(new MouseEvent('pointerdown', { clientX: 101, clientY: 101, bubbles: true, button: 0 }))
+    })
+
+    expect(onMutation).not.toHaveBeenCalled()
+    expect(onMutationBatch).toHaveBeenCalledOnce()
+    const ms = onMutationBatch.mock.calls[0][0] as Mutation[]
+    expect(ms[0].type).toBe(tool === 'line' ? 'add_entity' : 'add_ngon')
+    expect(ms[1]).toMatchObject({ type: 'add_constraint', kind: 'horizontal' })
+    const corner = ms[0].type === 'add_entity'
+      ? [ms[0].params[2], ms[0].params[3]]
+      : ms[0].type === 'add_ngon'
+        ? ms[0].corner
+        : null
+    expect(corner).toEqual([second[0], 0])
   })
 })
 
@@ -605,7 +661,7 @@ describe('DrawPlane commit click', () => {
 
     act(() => {
       pick.hit = null
-      proj.point = { x: 5, y: 0, z: 0 }
+      proj.point = { x: 5, y: 3, z: 0 }
       mesh.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100, clientY: 100, bubbles: true, button: 0 }))
     })
 
