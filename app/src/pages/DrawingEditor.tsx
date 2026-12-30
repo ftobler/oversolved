@@ -1645,6 +1645,7 @@ export default function DrawingEditor({
                     onRename={(id, name) => setRenameTarget({ id, name })}
                     onCommit={() => closeEdit(true)}
                     onCancel={() => closeEdit(false)}
+                    reject={reject}
                     uncutParts={{ picking: uncutPick.armed, onTogglePick: toggleUncutPick, nameOf: partNameOf }}
                     focus={openFocus !== null && openFocus.id === shownEditingId ? openFocus : null}
                   />

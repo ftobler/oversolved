@@ -125,7 +125,7 @@ function renderPanel(
   lines: Omit<DrawingViewLineOptions, 'view'> = { hidden_lines: true, tangent_edges: 'thin' },
   noteRows: DrawingNoteRow[] = [],
 ) {
-  const execute = vi.fn()
+  const execute = vi.fn(() => ({ ok: true }))
   const session = {
     execute,
     handle: {
@@ -135,6 +135,7 @@ function renderPanel(
     },
   } as unknown as DrawingSession
   const onPickPart = vi.fn()
+  const reject = vi.fn()
   const utils = render(
     <DrawingEditPanel
       doc={docWith(feature)}
@@ -147,10 +148,11 @@ function renderPanel(
       onRename={vi.fn()}
       onCommit={vi.fn()}
       onCancel={vi.fn()}
+      reject={reject}
     />,
   )
   const panel = utils.container.querySelector('.drawing-edit-panel') as HTMLElement
-  return { ...utils, panel, execute, onPickPart }
+  return { ...utils, panel, execute, reject, onPickPart }
 }
 
 afterEach(() => { vi.useRealTimers() })
@@ -375,7 +377,7 @@ describe('DrawingEditPanel property rows', () => {
   it('lists the parts that are not cut, and removes one', () => {
     const names: Record<string, string> = { a: 'Housing', b: 'Bolt' }
     const mount = (uncut: string[], paths: string[] | null) => {
-      const execute = vi.fn()
+      const execute = vi.fn(() => ({ ok: true }))
       const onTogglePick = vi.fn()
       const feature = { ...SECTION_VIEW, section_view: { ...SECTION_VIEW.section_view, uncut } }
       const utils = render(
@@ -393,6 +395,7 @@ describe('DrawingEditPanel property rows', () => {
           onRename={vi.fn()}
           onCommit={vi.fn()}
           onCancel={vi.fn()}
+          reject={vi.fn()}
           uncutParts={{ picking: false, onTogglePick, nameOf: (_section, path) => names[path] }}
         />,
       )
@@ -694,7 +697,7 @@ describe('DrawingEditPanel property rows', () => {
   it('snaps the reused segmented thumb without a transition when the edited feature changes', async () => {
     const sheet2: DrawingFeature = { ...SHEET, id: 's2' }
     const session = {
-      execute: vi.fn(),
+      execute: vi.fn(() => ({ ok: true })),
       handle: { dimensions: () => [], notes: () => [] },
     } as unknown as DrawingSession
     const props = (feature: DrawingFeature) => ({
@@ -708,6 +711,7 @@ describe('DrawingEditPanel property rows', () => {
       onRename: vi.fn(),
       onCommit: vi.fn(),
       onCancel: vi.fn(),
+      reject: vi.fn(),
     })
     const { container, rerender } = render(<DrawingEditPanel {...props(SHEET)} />)
     const track = container.querySelector('.segment-track')!
@@ -723,7 +727,10 @@ describe('DrawingEditPanel property rows', () => {
 
 describe('DrawingEditPanel focus on open', () => {
   function panelFor(feature: DrawingFeature, focus: { field: string; seq: number } | null) {
-    const session = { execute: vi.fn(), handle: { dimensions: () => [], notes: () => [] } } as unknown as DrawingSession
+    const session = {
+      execute: vi.fn(() => ({ ok: true })),
+      handle: { dimensions: () => [], notes: () => [] },
+    } as unknown as DrawingSession
     return (
       <DrawingEditPanel
         doc={docWith(feature)}
@@ -736,6 +743,7 @@ describe('DrawingEditPanel focus on open', () => {
         onRename={vi.fn()}
         onCommit={vi.fn()}
         onCancel={vi.fn()}
+        reject={vi.fn()}
         focus={focus}
       />
     )

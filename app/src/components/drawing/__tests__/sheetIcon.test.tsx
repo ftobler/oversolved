@@ -88,7 +88,7 @@ describe('sheet icon', () => {
 
   it('is the drawing icon on the sheet card', () => {
     const session = {
-      execute: vi.fn(),
+      execute: vi.fn(() => ({ ok: true })),
       handle: { dimensions: () => [], viewLineOptions: () => [] },
     } as unknown as DrawingSession
     const { container } = render(
@@ -103,6 +103,7 @@ describe('sheet icon', () => {
         onRename={vi.fn()}
         onCommit={vi.fn()}
         onCancel={vi.fn()}
+        reject={vi.fn()}
       />,
     )
     // The card's own icon leads its header, ahead of the action buttons.
