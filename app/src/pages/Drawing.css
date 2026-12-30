@@ -51,6 +51,13 @@
   gap: 6px;
 }
 
+/* The focused row reads as the hovered one: the app draws no focus ring, so
+   the fill alone marks where the keyboard is. */
+.drawing-row:focus-visible {
+  background: var(--raised);
+  color: var(--text);
+}
+
 .feature-name-pending {
   color: var(--text-3);
 }

@@ -319,15 +319,25 @@ function shapeOf(grab: Grab, shapesOf: (id: string) => DrawingGrabShapes | null)
 // drops the status titles DrawingCanvas stamps onto its nodes. A group's HTML
 // object is kept by key and reused while its rev and markup are unchanged, so
 // unrelated rerenders leave the group DOM alone and only changed groups are
-// replaced.
-const GROUP_HTML_CACHE = new Map<string, { rev: string; svg: string; html: { __html: string } }>()
+// replaced. The cache belongs to one canvas instance, not the module, so
+// closing a drawing releases its strings; it is pruned to the live groups, so
+// its size is bounded by the groups on screen with no arbitrary cap that
+// could evict a live group and lose its stamped titles.
+export type GroupHtmlCache = Map<string, { rev: string; svg: string; html: { __html: string } }>
 
-function stableGroupHtml(group: DrawingEngineGroup): { __html: string } {
-  const cached = GROUP_HTML_CACHE.get(group.key)
+export function stableGroupHtml(cache: GroupHtmlCache, group: DrawingEngineGroup): { __html: string } {
+  const cached = cache.get(group.key)
   if (cached !== undefined && cached.rev === group.rev && cached.svg === group.svg) return cached.html
   const html = { __html: group.svg }
-  GROUP_HTML_CACHE.set(group.key, { rev: group.rev, svg: group.svg, html })
+  cache.set(group.key, { rev: group.rev, svg: group.svg, html })
   return html
+}
+
+export function pruneGroupHtmlCache(cache: GroupHtmlCache, groups: readonly DrawingEngineGroup[]): void {
+  const live = new Set(groups.map(group => group.key))
+  for (const key of [...cache.keys()]) {
+    if (!live.has(key)) cache.delete(key)
+  }
 }
 
 /** One snap guide segment in sheet millimetres; an alignment guide is
@@ -479,9 +489,11 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   ref,
 ) {
   const svgRef = useRef<SVGSVGElement>(null)
+  const groupHtmlCache = useRef<GroupHtmlCache>(new Map())
   const groupHtml = useMemo(() => {
+    pruneGroupHtmlCache(groupHtmlCache.current, groups)
     const live = new Map<string, { __html: string }>()
-    for (const group of groups) live.set(group.key, stableGroupHtml(group))
+    for (const group of groups) live.set(group.key, stableGroupHtml(groupHtmlCache.current, group))
     return live
   }, [groups])
   // The sheet's own group is hit last: its notes and title cells would otherwise

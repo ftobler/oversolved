@@ -20,6 +20,7 @@ import {
 } from '@/drawing/viewModel'
 import { useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
 import { useListRangeSelect } from '@/components/layout/useRangeSelect'
+import { useRovingFocus } from '@/components/layout/useRovingFocus'
 import TileMenu from '@/components/dialogs/TileMenu'
 import { drawingContextMenuItems } from '@/drawing/contextMenuItems'
 import contextEditIcon from '@/assets/icons/context-edit.svg'
@@ -180,6 +181,10 @@ export function DrawingTree({
     },
   }), [selectedSet, onSelectRange])
   const rowRange = useListRangeSelect(rowOrder, rangeTarget)
+  // Focus roves through the visible rows, separate from the selection, so a
+  // Shift+Arrow range can leave focus on its end while the selection spans
+  // from the anchor. The tab stop follows focus once the list is entered.
+  const roving = useRovingFocus(rowOrder, selectedSet)
 
   const openMenu = (event: ReactMouseEvent, id: string) => {
     event.stopPropagation()
@@ -215,10 +220,17 @@ export function DrawingTree({
     return (
       <li
         key={id}
+        ref={roving.rowRef(id)}
         className={`feature-item drawing-row${isSheet ? ' drawing-sheet-row' : ''}${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${hidden ? ' invisible' : ''}${reorder.draggedId === id ? ' dragging' : ''}${isSheet && !editing ? ' draggable' : ''}`}
         role="option"
-        tabIndex={0}
+        tabIndex={id === roving.tabStopId ? 0 : -1}
         aria-selected={selected}
+        onFocus={event => {
+          // A button inside the row taking focus must not move the tab stop:
+          // only the row itself reports focus, like the key handling below.
+          if (event.target !== event.currentTarget) return
+          roving.handleRowFocus(id)
+        }}
         style={{ paddingLeft: `${Math.min(depth, 4) * 14}px` }}
         onClick={event => {
           event.stopPropagation()
@@ -235,6 +247,39 @@ export function DrawingTree({
         }}
         onKeyDown={event => {
           if (event.target !== event.currentTarget) return
+          const index = rowOrder.indexOf(id)
+          if (index === -1) return
+          // A plain move names the target as the range anchor before the
+          // single select, so a following Shift+Arrow spans from it.
+          const plainSelect = (targetId: string) => {
+            rowRange.plainClick(targetId)
+            onSelect(targetId, false)
+            roving.focusRow(targetId)
+          }
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            const next = Math.min(Math.max(index + (event.key === 'ArrowDown' ? 1 : -1), 0), rowOrder.length - 1)
+            const target = rowOrder[next]
+            if (target === undefined || target === id) {
+              roving.focusRow(id)
+              return
+            }
+            if (event.shiftKey && rowRange.extendTo(target)) {
+              roving.focusRow(target)
+              return
+            }
+            plainSelect(target)
+            return
+          }
+          // Home and End are plain moves to the first and last row; the
+          // Ctrl-modified forms are not needed for a flat visible order.
+          if (event.key === 'Home' || event.key === 'End') {
+            event.preventDefault()
+            const target = event.key === 'Home' ? rowOrder[0] : rowOrder[rowOrder.length - 1]
+            if (target !== undefined && target !== id) plainSelect(target)
+            else if (target !== undefined) roving.focusRow(id)
+            return
+          }
           if (event.key !== 'Enter' && event.key !== ' ') return
           event.preventDefault()
           rowRange.plainClick(id)
