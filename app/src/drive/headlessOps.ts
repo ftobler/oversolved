@@ -1233,6 +1233,12 @@ export interface HeadlessDrawingSelectResult {
   error?: string
 }
 
+// The four feature kinds the engine plans selectors for: base, projected,
+// section and detail. Every other kind, and a missing id, is not a view.
+function isViewKind(kind: string): boolean {
+  return kind === 'base_view' || kind === 'projected_view' || kind === 'section_view' || kind === 'detail_view'
+}
+
 /** The anchors a predicate matches in one view of a drawing: MCP `select` on a
  *  drawing, ready for `add_dimension` or a note leader. `add_centre_mark`
  *  requires role `center` or `axis`, so a selected circle anchor's `whole` role
@@ -1247,11 +1253,12 @@ export async function selectDrawingAnchors(
     doc,
     sources: opts.sources,
     ...(opts.occPinTag !== undefined && { occPinTag: opts.occPinTag }),
+    ...(opts.projector !== undefined && { projector: opts.projector }),
     cache: opts.cache ?? drawingProjectionCache,
   })
   try {
     const known = session.doc().features.some(feature =>
-      feature.id === view && (feature.kind === 'base_view' || feature.kind === 'projected_view'))
+      feature.id === view && isViewKind(feature.kind))
     if (!known) {
       return {
         ok: false,
@@ -1273,6 +1280,8 @@ export interface HeadlessDrawingMeasureOptions {
   sources: ReadonlyMap<string, import('./headlessDrawing').DrawingSourceDoc>
   cache?: ProjectionCache
   occPinTag?: string
+  // Test seam, never set across the kernel worker boundary.
+  projector?: ProjectionProjector
 }
 
 /** Measure a drawing: the per-view rows plus each view's frame. */
@@ -1284,6 +1293,7 @@ export async function measureDrawing(
     doc,
     sources: opts.sources,
     ...(opts.occPinTag !== undefined && { occPinTag: opts.occPinTag }),
+    ...(opts.projector !== undefined && { projector: opts.projector }),
     cache: opts.cache ?? drawingProjectionCache,
   })
   try {
