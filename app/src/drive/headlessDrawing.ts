@@ -518,12 +518,18 @@ const HLR_SHARP = 0x02
 const HLR_SMOOTH = 0x04
 const HLR_SEWN = 0x08
 const HLR_OUTLINE = 0x10
+const HLR_BREAK = 0x20
 
-function segmentStyle(
+export function segmentStyle(
   cls: number,
   options: { hidden: boolean; tangent: TangentEdges },
 ): keyof DrawingSegmentCounts | null {
   const visible = (cls & HLR_VISIBLE) !== 0
+  // A break line is no line of the part: thin when visible, dropped when
+  // hidden, ahead of every other class bit as drawing-core's style table does.
+  if ((cls & HLR_BREAK) !== 0) {
+    return visible ? 'thin' : null
+  }
   if ((cls & (HLR_SEWN | HLR_OUTLINE)) !== 0) {
     if (visible) return 'visible'
     return options.hidden ? 'hidden' : null
