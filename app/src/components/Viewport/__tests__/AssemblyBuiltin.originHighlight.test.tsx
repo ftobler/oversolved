@@ -63,12 +63,12 @@ describe('AssemblyBuiltin origin highlight', () => {
     expect(props.px).toBe(4)
   })
 
-  it('uses the hover colour and grows the dot while hovered', () => {
+  it('uses the hover colour at the resting size while hovered', () => {
     useAssemblyStore.setState({ hoveredEntity: key })
     render(<AssemblyBuiltin item={originItem} />)
     const props = dotProps()
     expect(props.color).toBe(COLOR_HOVER)
-    expect(props.px).toBe(6)
+    expect(props.px).toBe(4)
   })
 
   it('uses the selected colour at the resting size when selected', () => {
@@ -82,13 +82,17 @@ describe('AssemblyBuiltin origin highlight', () => {
   it('is the pick pink while a mate editor is open, its picks feeding the mate', () => {
     useAssemblyStore.setState({ entitySelection: new Set([key]), editingSubject: { kind: 'mate', id: 'm1' } })
     render(<AssemblyBuiltin item={originItem} />)
-    expect(dotProps().color).toEqual(markColor(COLOR_SELECTED_EDITING))
+    const props = dotProps()
+    expect(props.color).toEqual(markColor(COLOR_SELECTED_EDITING))
+    expect(props.px).toBe(4)
   })
 
   it('lets selection win over hover, as the shared highlight state does', () => {
     useAssemblyStore.setState({ entitySelection: new Set([key]), hoveredEntity: key })
     render(<AssemblyBuiltin item={originItem} />)
-    expect(dotProps().color).toEqual(markColor(COLOR_SELECTED))
+    const props = dotProps()
+    expect(props.color).toEqual(markColor(COLOR_SELECTED))
+    expect(props.px).toBe(4)
   })
 
   it('ignores a highlight aimed at another entity', () => {

@@ -30,7 +30,7 @@ function AssemblyOriginMarker({ id }: { id: string }) {
   const color = state === 'selected' ? selectedColor
     : state === 'hovered' ? COLOR_HOVER
     : COLOR_INACTIVE
-  return <Dot x={0} y={0} px={state === 'hovered' ? 6 : 4} color={color} billboard renderOrder={RENDER_ORDER_HIGHLIGHT} depthTest={false} />
+  return <Dot x={0} y={0} px={4} color={color} billboard renderOrder={RENDER_ORDER_HIGHLIGHT} depthTest={false} />
 }
 
 function AssemblyBuiltinPlane({ item }: { item: AssemblyBuiltinItem }) {

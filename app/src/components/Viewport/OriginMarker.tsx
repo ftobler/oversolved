@@ -34,7 +34,7 @@ export default function OriginMarker() {
 
   return (
     <group>
-      <Dot x={0} y={0} px={hovered ? 6 : 4} color={color} billboard renderOrder={RENDER_ORDER_HIGHLIGHT} depthTest={false} />
+      <Dot x={0} y={0} px={4} color={color} billboard renderOrder={RENDER_ORDER_HIGHLIGHT} depthTest={false} />
     </group>
   )
 }
