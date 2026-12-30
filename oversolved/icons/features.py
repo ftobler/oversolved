@@ -351,24 +351,68 @@ def feature_chamfer(ctx):
 
 @icon("app/src/assets/icons/feature-shell.svg")
 def feature_shell(ctx):
-    """Icon for Shell: a box hollowed to a wall, with the top face open."""
-    left, right = 0.18, 0.82
-    top, bottom = 0.18, 0.82
-    wall = 0.16
+    """Icon for Shell: a nautilus shell.
 
-    # The wall section as one closed outline: outside, across the rims, and the
-    # cavity inside. No edge spans the cavity, so the removed face reads open;
-    # one path keeps the rim corners joined.
-    ctx.move_to(left + wall, top)
-    ctx.line_to(left, top)
-    ctx.line_to(left, bottom)
-    ctx.line_to(right, bottom)
-    ctx.line_to(right, top)
-    ctx.line_to(right - wall, top)
-    ctx.line_to(right - wall, bottom - wall)
-    ctx.line_to(left + wall, bottom - wall)
-    ctx.close_path()
-    stroke(ctx, 2.0)
+    One open logarithmic coil sweeps from the lip at the lower left over
+    the top and right and curls inward, with a second short inner curl
+    continuing the spiral. Three chamber ribs cross the whorl to the
+    outer rim, upper, right and lower, so the shell stays readable at
+    toolbar size instead of turning into a hatched disc.
+    """
+    cx, cy = 0.56, 0.48
+    start_angle = math.radians(135)
+    r_start = 0.48
+    r_outer_end = 0.16
+    decay_per_turn = r_outer_end / r_start
+
+    def spiral_point(angle):
+        # Radius falls by the same factor each turn, the logarithmic
+        # decay that keeps the coil shrinking evenly toward the centre.
+        turns = (angle - start_angle) / (2 * math.pi)
+        radius = r_start * decay_per_turn**turns
+        return (cx + radius * math.cos(angle), cy + radius * math.sin(angle))
+
+    # The outer whorl: one open path, sampled deterministically, from
+    # the lip round the outside and inward to the inner whorl.
+    steps = 96
+    for i in range(steps + 1):
+        x, y = spiral_point(start_angle + 2 * math.pi * i / steps)
+        if i == 0:
+            ctx.move_to(x, y)
+        else:
+            ctx.line_to(x, y)
+    stroke(ctx, 1.75)
+
+    # The second short inner curl continues the same spiral inward.
+    inner_turns = 0.9
+    steps = 48
+    for i in range(1, steps + 1):
+        angle = start_angle + 2 * math.pi * (1 + inner_turns * i / steps)
+        x, y = spiral_point(angle)
+        if i == 1:
+            ctx.move_to(*spiral_point(start_angle + 2 * math.pi))
+        ctx.line_to(x, y)
+    stroke(ctx, 1.75)
+
+    # Chamber ribs: curved lines from the inner whorl to the outer rim,
+    # at the top, right and bottom of the whorl.
+    for angle_deg in (270, 0, 90):
+        # The first pass at each direction, after the lip, is the outer
+        # rim; one turn further round the same direction is the inner whorl.
+        outer_angle = math.radians(angle_deg + (360 if angle_deg < 135 else 0))
+        outer = spiral_point(outer_angle)
+        inner = spiral_point(outer_angle + 2 * math.pi)
+        mid = ((outer[0] + inner[0]) / 2, (outer[1] + inner[1]) / 2)
+        ctx.move_to(*outer)
+        ctx.curve_to(mid[0] + 0.04, mid[1] - 0.04, mid[0], mid[1], *inner)
+    stroke(ctx, 1.2)
+
+    # The lip: an open mouth line at the lower left, ending at the
+    # coil's start, so the aperture reads as a gap, not a closed loop.
+    lip_start = (0.13, 0.72)
+    ctx.move_to(*lip_start)
+    ctx.curve_to(0.15, 0.80, 0.19, 0.83, *spiral_point(start_angle))
+    stroke(ctx, 1.5)
 
 
 @icon("app/src/assets/icons/feature-move-face.svg")
