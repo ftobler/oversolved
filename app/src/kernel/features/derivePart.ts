@@ -1,13 +1,12 @@
 // The derive_part leaf: copies another workspace part's live solids into the
 // host at one location per picked target (or one copy at the origin), oriented
-// and scaled into the host's frame. A `new` operation registers each copy as
-// its own body; add, subtract and intersect boolean the copies into the named
-// target body through the same chunked boolean-name path a pattern add takes.
+// and scaled into the host's frame. A derive is only new: each copy registers
+// as its own body beside the source bodies.
 
 import type { DisposeScope } from '../occ/disposeScope'
-import type { OccModule, OccShape, OccSubShape, OccTrsf } from '../occ/occTypes'
+import type { OccModule, OccShape, OccTrsf } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
-import type { PartSolid, BrepDiff } from '../types3d'
+import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
 import type { Vec3 } from '@/utils/vec3'
 import type { DerivedSourceLookup } from '../derivedSourceTypes'
@@ -16,15 +15,11 @@ import { makeRigidTrsf, makeScaleTrsf } from '../occ/transforms'
 import {
   rebuildNamesForTransformedCopy, readSourceFaceRows, transformCopyWithMapping, type NameMaps,
 } from '../occ/transformLineage'
-import { emptyShapeNames, mergeShapeNames, readPartNames } from '../occ/partNames'
-import { booleanWithDiffMany } from '../occ/booleans'
-import { SubShapeDedup } from '../occ/primitives'
-import { transferBooleanNames } from './booleanLineage'
-import { registerSplitParts, resplitPart, solidHoldingFaces } from './partSplit'
+import { readPartNames } from '../occ/partNames'
+import { registerSplitParts } from './partSplit'
 import { derivedFacePath, mintCopyUuid } from '../constructionName'
-import { carryThreadSites, FoldedWalls, sitesOnPart, tappedBores, threadResult } from './threadCarry'
+import { carryThreadSites, sitesOnPart, threadResult } from './threadCarry'
 import type { ThreadSiteData } from '@/types/cad'
-import { resolvePatternTargetPart } from './patternTarget'
 import { markFeatureStart } from '../featureProgress'
 import { NeedsPickError, extractErrorMessage } from '../errors'
 import { placeOnTarget } from './instancePatternPlacement'
@@ -39,7 +34,6 @@ import { resolveSketchPlane } from './postRegister'
 import { sketchToWorld2d, type PlaneLike } from './shared/planes'
 import { featureRows } from '@/utils/core/displayNames'
 import { pickPhrase } from '@/utils/query/pickName'
-import { maxPrecision, type KernelPrecision } from '../precision'
 import { INSTANCE_FUSE_CHUNK } from './patternPart'
 
 type Dict = Record<string, unknown>
@@ -218,12 +212,6 @@ function copyTransform(
   return scaledRigidTrsf(oc, scope, placed, unitScale)
 }
 
-function sourcePartPrecision(sources: readonly SourcePartCopyData[]): KernelPrecision | null {
-  let precision: KernelPrecision | null = null
-  for (const source of sources) precision = maxPrecision(precision, source.part.precision)
-  return precision
-}
-
 interface SourcePartCopyData {
   partId: string
   part: PartSolid
@@ -359,8 +347,6 @@ export function solveDerivePart(
     ? sub.rotation
     : Number(sub.rotation ?? 0) || 0
   const flip = sub.flip === true
-  const operation = typeof sub.operation === 'string' && sub.operation !== '' ? sub.operation : 'new'
-  const targetRef = typeof sub.target_body === 'string' ? sub.target_body : ''
 
   // One logical copy per target and source body. An empty target list has the
   // single identity placement at the origin (the derive-a-base case).
@@ -381,9 +367,8 @@ export function solveDerivePart(
   }
 
   // The unit factor in the transform is a change of unit, not of size, so the
-  // threads come along whatever it is. A subtracted bore leaves a post, which is
-  // no tapped hole.
-  const threads = operation === 'subtract' ? [] : specs.flatMap(spec => carryThreadSites(
+  // threads come along whatever it is.
+  const threads = specs.flatMap(spec => carryThreadSites(
     oc, scope, spec.source.threads, spec.trsf,
     uuid => mintCopyUuid(uuid, source => derivedFacePath(featureId, spec.key, source)),
   ))
@@ -393,128 +378,36 @@ export function solveDerivePart(
     resolved_targets: resolved.targets.map(target => target.label),
     target_count: resolved.targets.length,
     orientation,
-    operation,
     ...(warnings.length > 0 && { solver_warning: warnings.join('; ') }),
   }
 
-  if (operation === 'new') {
-    const partIds: string[] = []
-    for (let start = 0; start < specs.length; start += INSTANCE_FUSE_CHUNK) {
-      markFeatureStart(featureId)
-      const chunk = specs.slice(start, start + INSTANCE_FUSE_CHUNK)
-      const built = chunk.map(spec => ({ spec, ...copyNames(oc, scope, spec, featureId) }))
-      for (const copy of built) {
-        const baseId = `body_${featureId}_${copy.spec.key}_${copy.spec.source.partId}`
-        const ids = registerSplitParts(oc, scope, table, partStore, copy.shape, {
-          id: baseId,
-          createdBy: featureId,
-          profileQueries: copy.spec.source.part.profile_queries,
-          precision: copy.spec.source.part.precision ?? null,
-          imported: copy.spec.source.part.imported === true,
-          ...copy.names,
-        })
-        const importColor = copy.spec.source.part.import_color
-        for (const id of ids) {
-          if (importColor !== undefined) partStore[id].import_color = importColor
-        }
-        partIds.push(...ids)
-      }
-    }
-    return {
-      status: 'ok',
-      body_id: partIds[0] ?? '',
-      body_ids: partIds,
-      ...baseResult,
-      ...threadResult(threads),
-    }
-  }
-
-  if (targetRef.trim() === '') {
-    throw new NeedsPickError(`derive_part: operation '${operation}' needs a target part`)
-  }
-  if (operation !== 'add' && operation !== 'subtract' && operation !== 'intersect') {
-    throw new Error(`derive_part: unknown operation '${operation}'`)
-  }
-  const receiver = resolvePatternTargetPart(targetRef, partStore, 'derive_part')
-  if (receiver.shape === null) throw new Error('derive_part: the target part has no shape')
-  const booleanOp = operation === 'add' ? 'fuse' : operation === 'subtract' ? 'cut' : 'common'
-
-  let fused: OccShape = table.get<OccShape>(receiver.shape)
-  let fusedNames: NameMaps = readPartNames(oc, scope, fused, receiver)
-  let receiverFaces: OccShape[] = []
-  const precision = maxPrecision(receiver.precision, sourcePartPrecision(sourcePartData))
-  let lastDiff: BrepDiff | null = null
-  const foldedWalls = new FoldedWalls(tappedBores(globalRepo))
-
+  const partIds: string[] = []
   for (let start = 0; start < specs.length; start += INSTANCE_FUSE_CHUNK) {
-    // Covers building this chunk's copies and the fuse below.
     markFeatureStart(featureId)
     const chunk = specs.slice(start, start + INSTANCE_FUSE_CHUNK)
-    const built = chunk.map(spec => copyNames(oc, scope, spec, featureId))
-    const firstUnion = start === 0
-    const toolShapes = built.map(copy => copy.shape)
-    const toolNames = emptyShapeNames()
-    for (const copy of built) mergeShapeNames(toolNames, copy.names)
-    const r = booleanWithDiffMany(oc, scope, fused, toolShapes, booleanOp, {
-      unifyFaces: !receiver.imported,
-      precision,
-    })
-    const nextFused = scope.track(r.shape)
-    const next: OccShape[] = []
-    const seen = new SubShapeDedup()
-    for (const origin of r.faceOrigin) {
-      if (origin.fromTool) continue
-      const fromReceiver = firstUnion
-        || receiverFaces.some(face => (origin.source as OccSubShape).IsSame(face as OccSubShape))
-      if (fromReceiver && seen.add(origin.output as OccSubShape)) next.push(origin.output as OccShape)
-    }
-    if (next.length > 0) receiverFaces = next
-    const names = transferBooleanNames(oc, scope, {
-      partShape: nextFused,
-      faceOrigin: r.faceOrigin,
-      targetFaceNames: fusedNames.faceNames,
-      targetFaceAncestry: fusedNames.faceAncestry,
-      targetCapAncestry: fusedNames.capAncestry,
-      targetFaceOwner: fusedNames.faceOwner,
-      targetEdgeOwner: fusedNames.edgeOwner,
-      toolFaceNames: toolNames.faceNames,
-      toolFaceAncestry: toolNames.faceAncestry,
-      toolCapAncestry: toolNames.capAncestry,
-      toolFaceOwner: toolNames.faceOwner,
-      toolEdgeOwner: toolNames.edgeOwner,
-      toolCreatedBy: featureId,
-      toolUuidScope: null,
-    })
-    foldedWalls.note(r.faceOrigin, toolNames.faceNames, names.faceNames)
-    fusedNames = names
-    lastDiff = r.diff
-    if (!firstUnion) scope.release(fused)
-    for (const copy of built) scope.release(copy.shape)
-    fused = nextFused
-  }
-  receiver.modified_by.push(featureId)
-  receiver.brep_diff = lastDiff
-  const partIds = resplitPart(
-    oc, scope, table, partStore, receiver, fused, featureId, fusedNames,
-    solidHoldingFaces(oc, scope, fused, receiverFaces), precision,
-  )
-  if (partIds.length === 0) {
-    return {
-      status: 'ok',
-      body_id: receiver.id,
-      body_ids: [],
-      ...baseResult,
-      solver_warning: [
-        warnings.length > 0 ? warnings.join('; ') : '',
-        `derive_part: the ${operation} removed all of part '${receiver.id}'; the part was deleted`,
-      ].filter(Boolean).join('; '),
+    const built = chunk.map(spec => ({ spec, ...copyNames(oc, scope, spec, featureId) }))
+    for (const copy of built) {
+      const baseId = `body_${featureId}_${copy.spec.key}_${copy.spec.source.partId}`
+      const ids = registerSplitParts(oc, scope, table, partStore, copy.shape, {
+        id: baseId,
+        createdBy: featureId,
+        profileQueries: copy.spec.source.part.profile_queries,
+        precision: copy.spec.source.part.precision ?? null,
+        imported: copy.spec.source.part.imported === true,
+        ...copy.names,
+      })
+      const importColor = copy.spec.source.part.import_color
+      for (const id of ids) {
+        if (importColor !== undefined) partStore[id].import_color = importColor
+      }
+      partIds.push(...ids)
     }
   }
   return {
     status: 'ok',
-    body_id: partIds[0],
+    body_id: partIds[0] ?? '',
     body_ids: partIds,
     ...baseResult,
-    ...threadResult(foldedWalls.carry(threads)),
+    ...threadResult(threads),
   }
 }

@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
 // The MCP part-run derive binding over stdio with the real kernel: a bound
-// source part is resolved by docHash, the host derives it with a subtract, the
+// source part is resolved by docHash, the host derives it as new bodies, the
 // reply docHash reopens with the same binding, and an unbound run is refused
 // by name before a solve starts.
 import { describe, it, expect } from 'vitest'
@@ -42,14 +42,14 @@ const HOST_STEPS = [
   },
   {
     mutation: {
-      type: 'add_derive_part', featureId: 'dv1', label: 'Punch', source: 'cutter',
-      targets: ['@skPts'], operation: 'subtract', target_body: '@body_exPlate',
+      type: 'add_derive_part', featureId: 'dv1', label: 'Copy', source: 'cutter',
+      targets: ['@skPts'],
     },
   },
 ]
 
 describe.skipIf(driveUnavailable)('MCP derive part run (real OCC + Rust solver)', () => {
-  it('binds a source part, subtracts it, reopens by docHash and refuses an unbound source', async () => {
+  it('binds a source part, copies it as new bodies, reopens by docHash and refuses an unbound source', async () => {
     const client = spawnMcp()
     try {
       const source = toolPayload(await client.request('tools/call', {
@@ -75,7 +75,7 @@ describe.skipIf(driveUnavailable)('MCP derive part run (real OCC + Rust solver)'
       expect(measured.ok).toBe(true)
       expect((measured.features as Array<{ id: string; status: string }>)
         .filter(feature => !(feature.id === 'skPts' && feature.status === 'underconstrained'))).toEqual([])
-      expect(measured.volume as number).toBeCloseTo(4000 - 4 * 4 * 5, 4)
+      expect(measured.volume as number).toBeCloseTo(4000 + 4 * 4 * 20, 4)
 
       const unbound = errorPayload(await client.request('tools/call', {
         name: 'measure',

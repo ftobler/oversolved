@@ -235,7 +235,7 @@ describe.skipIf(!oc || !solveBytes)('cosmetic threads on copied and moved bores 
     const sources = await resolveDerivedSources([{ docId: 'src', key: `threaded-${inch}`, name: 'Plate', spec: source as never }])
     expect(sources.get('src')!.failure).toBeUndefined()
     const lookup = lookupOfSources(sources)
-    const spec = { features: [{ id: 'd1', kind: 'derive_part', derive_part: { source: 'src', operation: 'new', targets: [] } }] }
+    const spec = { features: [{ id: 'd1', kind: 'derive_part', derive_part: { source: 'src', targets: [] } }] }
     const dvp = await project(spec, lookup)
     // The unit factor is a unit change, so an inch source keeps its M6.
     expect(centres(dvp)).toEqual([HOME])
@@ -245,8 +245,8 @@ describe.skipIf(!oc || !solveBytes)('cosmetic threads on copied and moved bores 
     expect(dvp.threads![0].length).toBeCloseTo(8, 6)
   }, 60_000)
 
-  // The derived bore continues a plain one of the host, which keeps its name.
-  it('draws the thread of a part derived onto a plain bore', async () => {
+  // A new-body derive keeps its own thread rows beside the host's plain bore.
+  it('draws the thread of a part derived as a new body beside a plain bore', async () => {
     const sources = await resolveDerivedSources([{ docId: 'src', key: 'threaded-add', name: 'Plate', spec: { ...threadedPlate(), id: 'src' } as never }])
     const spec = { features: [
       rectSketch('sk1', 40, 30), extrude('sk1', 'ex1', 10),
@@ -255,7 +255,7 @@ describe.skipIf(!oc || !solveBytes)('cosmetic threads on copied and moved bores 
         entities: [{ id: 'hole', kind: 'point' }], initial: { hole: [20, 15] }, constraints: [],
       },
       { id: 'h1', kind: 'hole', hole: { sketch: '@skHole', diameter: 5, depth_mode: 'through_all', direction: 'normal', target: '@body_ex1' } },
-      { id: 'd1', kind: 'derive_part', derive_part: { source: 'src', operation: 'add', target_body: '@body_ex1', targets: [] } },
+      { id: 'd1', kind: 'derive_part', derive_part: { source: 'src', targets: [] } },
     ] }
     const dvp = await project(spec, lookupOfSources(sources))
     expect(centres(dvp)).toEqual([HOME])

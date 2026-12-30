@@ -213,7 +213,7 @@ describeReal('part-core parity', () => {
         id: 'dv1', kind: 'derive_part', label: 'Cutter',
         derive_part: {
           source: 'cutter-part', targets: ['@sk1', '?v1'], orientation: 'fixed',
-          rotation: 90, flip: true, operation: 'subtract', target_body: '@body_ex1',
+          rotation: 90, flip: true,
         },
       }],
     }

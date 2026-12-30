@@ -1912,29 +1912,11 @@
         "flip": {
           "description": "Whether the target normal is reversed; absent means false.",
           "type": "boolean"
-        },
-        "operation": {
-          "description": "What the copies do in the host; absent means new.",
-          "$ref": "#/$defs/DeriveOperation"
-        },
-        "target_body": {
-          "description": "The host part a boolean operation merges into.",
-          "$ref": "#/$defs/Ref"
         }
       },
       "additionalProperties": false,
       "required": [
         "source"
-      ]
-    },
-    "DeriveOperation": {
-      "description": "What a derive does with its copies in the host part.",
-      "type": "string",
-      "enum": [
-        "new",
-        "add",
-        "subtract",
-        "intersect"
       ]
     },
     "DeletePartFeature": {

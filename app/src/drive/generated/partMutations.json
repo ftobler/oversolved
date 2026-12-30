@@ -2507,12 +2507,6 @@
           },
           "flip": {
             "type": "boolean"
-          },
-          "operation": {
-            "$ref": "#/$defs/DeriveOperation"
-          },
-          "target_body": {
-            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -2528,14 +2522,12 @@
         "source": "cutter-part",
         "targets": [
           "@sk1"
-        ],
-        "operation": "subtract",
-        "target_body": "@body_ex1"
+        ]
       }
     },
     {
       "type": "set_derive_part_field",
-      "description": "Set one derive part field, e.g. targets, orientation or operation.",
+      "description": "Set one derive part field, e.g. targets, orientation or rotation.",
       "schema": {
         "type": "object",
         "properties": {
@@ -5765,16 +5757,6 @@
         {
           "type": "string"
         }
-      ]
-    },
-    "DeriveOperation": {
-      "description": "What a derive does with its copies in the host part.",
-      "type": "string",
-      "enum": [
-        "new",
-        "add",
-        "subtract",
-        "intersect"
       ]
     },
     "ConstraintValue": {

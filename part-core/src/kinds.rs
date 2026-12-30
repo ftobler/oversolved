@@ -82,11 +82,6 @@ wire_enum! {
 }
 
 wire_enum! {
-    /// What a derive does with its copies in the host part.
-    DeriveOperation { New, Add, Subtract, Intersect }
-}
-
-wire_enum! {
     RevolveDirection { Normal, Reverse, Symmetric }
 }
 

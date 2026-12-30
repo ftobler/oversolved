@@ -437,7 +437,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     // The catalog example for the derive cutter.
     (
         "add_derive_part",
-        r#"{"type":"add_derive_part","featureId":"dv1","label":"Cutter","source":"cutter-part","targets":["@sk1"],"operation":"subtract","target_body":"@body_ex1"}"#,
+        r#"{"type":"add_derive_part","featureId":"dv1","label":"Cutter","source":"cutter-part","targets":["@sk1"]}"#,
     ),
     (
         "set_derive_part_field",

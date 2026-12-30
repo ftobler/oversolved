@@ -29,8 +29,6 @@ features:
     derive_part:
       source: part-src
       targets: ['@sk1']
-      operation: subtract
-      target_body: '@body_ex1'
 `
 
 const entries: EntryMeta[] = [
@@ -145,7 +143,6 @@ describe('Part derive flow', () => {
     expect(await screen.findByText('Other', { selector: '.derive-source-name' })).toBeInTheDocument()
     const feature = usePartEditorStore.getState().features.find(f => f.id === 'dv1')!
     expect(feature.kind === 'derive_part' && feature.derive_part.targets).toEqual(['@sk1'])
-    expect(feature.kind === 'derive_part' && feature.derive_part.operation).toBe('subtract')
 
     const undoBefore = usePartEditorStore.getState().undoStack.length
     fireEvent.click(document.querySelector('.feature-edit-panel .feature-ok-btn')!)

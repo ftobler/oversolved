@@ -526,10 +526,21 @@ fn check_derive_part(sub: &Map<String, Value>, field: &str) -> R<()> {
     })?;
     check_optional(sub, "rotation", field, check_expr)?;
     check_optional(sub, "flip", field, check_boolean)?;
-    check_optional(sub, "operation", field, |value, field| {
-        check_enum(value, field, &["new", "add", "subtract", "intersect"])
-    })?;
-    check_optional(sub, "target_body", field, check_ref)
+    // normalize_part_value strips a `new` (or absent) operation together with
+    // any target_body; a leftover operation is a retired non-new one.
+    if let Some(operation) = sub.get("operation") {
+        let name = operation
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| js_json(operation));
+        return fail(
+            &format!("{field}.operation"),
+            format!(
+                "derive is always 'new', got '{name}'; a derive only makes new bodies and never names a target part"
+            ),
+        );
+    }
+    Ok(())
 }
 
 fn check_instance_pattern(sub: &Map<String, Value>, field: &str) -> R<()> {

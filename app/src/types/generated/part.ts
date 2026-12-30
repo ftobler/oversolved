@@ -62,11 +62,6 @@ export type CurveOrientation = "tangent" | "normal_to" | "fixed";
 
 export type InstanceOrientation = "normal" | "fixed";
 
-/**
- * What a derive does with its copies in the host part.
- */
-export type DeriveOperation = "new" | "add" | "subtract" | "intersect";
-
 export type RevolveDirection = "normal" | "reverse" | "symmetric";
 
 /**
@@ -722,15 +717,7 @@ rotation?: NumberOrExpr,
 /**
  * Whether the target normal is reversed; absent means false.
  */
-flip?: boolean,
-/**
- * What the copies do in the host; absent means new.
- */
-operation?: DeriveOperation,
-/**
- * The host part a boolean operation merges into.
- */
-target_body?: Ref, };
+flip?: boolean, };
 
 /**
  * The rip targets a Convert stores.

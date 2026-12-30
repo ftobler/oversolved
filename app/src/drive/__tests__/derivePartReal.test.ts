@@ -70,7 +70,7 @@ describe.skipIf(!ready)('derive part real', () => {
     expect(measured!.measures.volume).toBeCloseTo(500, 4)
   }, 240_000)
 
-  it('subtracts a cutter at three sketch points', async () => {
+  it('copies a cutter as new bodies at three sketch points', async () => {
     const source = boxPart('src', 4, 4, 20)
     const host = seedBuiltins({
       version: 1, kind: 'part',
@@ -83,14 +83,14 @@ describe.skipIf(!ready)('derive part real', () => {
     const run = await runHeadless({
       doc: host,
       sources: new Map([['src', source]]),
-      steps: [step({ type: 'add_derive_part', featureId: 'dv1', label: 'Punch', source: 'src', targets: ['@sk_pts'], operation: 'subtract', target_body: '@body_ex_plate' })],
+      steps: [step({ type: 'add_derive_part', featureId: 'dv1', label: 'Copy', source: 'src', targets: ['@sk_pts'] })],
     })
     if (!run.ok) console.log('DEBUG', JSON.stringify({ steps: run.outcome.steps, features: run.features }, null, 2))
     expect(run.ok).toBe(true)
     expect(run.features.filter(f => f.id === 'dv1')).toEqual([])
     const measured = await measureHeadless(run.doc!, { sources: new Map([['src', source]]) })
     expect(measured?.features.filter(f => f.id === 'dv1')).toEqual([])
-    expect(measured!.measures.volume).toBeCloseTo(4000 - 3 * 4 * 4 * 5, 4)
+    expect(measured!.measures.volume).toBeCloseTo(4000 + 3 * 4 * 4 * 20, 4)
   }, 240_000)
 })
 
@@ -247,7 +247,7 @@ describe.skipIf(!ready)('derive cache and prefix reuse real', () => {
 })
 
 describe.skipIf(!ready)('derive part headless sources and replay', () => {
-  it('runs a subtract derive with a bound source, measures it and replays its journal', async () => {
+  it('runs a new-body derive with a bound source, measures it and replays its journal', async () => {
     const source = boxPart('cutter', 4, 4, 20)
     const host = seedBuiltins({
       version: 1, kind: 'part',
@@ -264,14 +264,14 @@ describe.skipIf(!ready)('derive part headless sources and replay', () => {
       doc: host,
       sources,
       journal,
-      steps: [step({ type: 'add_derive_part', featureId: 'dv1', label: 'Punch', source: 'cutter', targets: ['@sk_pts'], operation: 'subtract', target_body: '@body_ex_plate' })],
+      steps: [step({ type: 'add_derive_part', featureId: 'dv1', label: 'Copy', source: 'cutter', targets: ['@sk_pts'] })],
     })
     expect(run.ok).toBe(true)
     expect(run.features.find(f => f.id === 'dv1')).toBeUndefined()
-    expect(run.bodies).toEqual(['body_ex_plate'])
+    expect(run.bodies).toEqual(['body_ex_plate', 'body_dv1_p1_body_ex1'])
     const measured = await measureHeadless(run.doc!, { sources })
     expect(measured?.features.find(f => f.id === 'dv1')).toBeUndefined()
-    expect(measured!.measures.volume).toBeCloseTo(4000 - 4 * 4 * 5, 4)
+    expect(measured!.measures.volume).toBeCloseTo(4000 + 4 * 4 * 20, 4)
     const repro = journal.repro()
     expect(repro).not.toBeNull()
     const { docHashOf } = await import('../docHash')

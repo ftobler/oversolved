@@ -1144,9 +1144,8 @@ and is only a part (an assembly or drawing is refused); editing the source is
 seen on the next solve, and the derived copy's names follow the source's
 construction UUIDs. `targets` expands a sketch row to its non-construction
 points and takes any other pick as one point; empty means one copy at the
-origin. `operation` `new` registers each copy as its own body; `add`,
-`subtract` and `intersect` merge the copies into the named `target_body`, which
-is required for those operations.
+origin. A derive is only new: each copy registers as its own body beside the
+source bodies, and a derive never names a target part.
 
 ```yaml
 - id: dv1
@@ -1159,8 +1158,6 @@ is required for those operations.
     orientation: normal            # normal | fixed
     rotation: 90                   # degrees about the target normal (expression-capable)
     flip: false
-    operation: subtract            # new | add | subtract | intersect
-    target_body: "@body_ex1"
 ```
 
 ### delete_body / import_step

@@ -716,7 +716,7 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
   },
   set_derive_part_field: {
     makeDoc: deriveDoc,
-    mutation: { type: 'set_derive_part_field', featureId: 'dv1', field: 'operation', value: 'subtract' },
+    mutation: { type: 'set_derive_part_field', featureId: 'dv1', field: 'rotation', value: 90 },
   },
   add_derive_part_target: {
     makeDoc: deriveDoc,

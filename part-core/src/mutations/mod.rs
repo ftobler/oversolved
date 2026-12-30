@@ -34,7 +34,7 @@ use serde_json::{json, Map, Value};
 use doc_core::ids::{IdSource, DRIVE_ID_SEED};
 use doc_core::refusal::Refusal;
 
-use crate::kinds::{DeriveOperation, InstanceOrientation, LengthUnit};
+use crate::kinds::{InstanceOrientation, LengthUnit};
 use crate::shared::NumberOrExpr;
 
 pub use admin::PICK_FIELD_NAMES;
@@ -1188,12 +1188,8 @@ pub enum PartMutation {
         rotation: Option<NumberOrExpr>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         flip: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        operation: Option<DeriveOperation>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        target_body: Option<String>,
     },
-    /// Set one derive part field, e.g. targets, orientation or operation.
+    /// Set one derive part field, e.g. targets, orientation or rotation.
     SetDerivePartField {
         feature_id: String,
         field: String,
