@@ -10,7 +10,8 @@ use std::fmt;
 use super::bytes::{Eof, Reader};
 use super::types::{
     Body, Curve2d, DepthExtent, EdgeGeom, EdgeRow, FaceRow, Frame, Projection, Region, RegionCurve,
-    RegionLoop, Segment, SurfaceFacts, ThreadMark, ThreadRow, Vec3, VertexRow, DVP_MAGIC, DVP_VERSION,
+    RegionLoop, Segment, SurfaceFacts, ThreadMark, ThreadRow, Vec3, VertexRow, DVP_MAGIC,
+    DVP_VERSION,
 };
 
 /// Why a `DVP1` buffer was refused.
