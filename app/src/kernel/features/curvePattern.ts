@@ -181,8 +181,8 @@ export function solveCurvePattern(
   )
   const outcome = built.value
   if (outcome !== null) {
-    // The editor hint and a headless report both read these: how long the path
-    // is, and what the neighbour spacing worked out to.
+    // A headless report reads these: how long the path is, and what the
+    // neighbour spacing worked out to.
     result.path_length = outcome.pathLength
     result.resolved_spacing = outcome.spacing
     // A distance that does not fit builds what it can and says so: the warning

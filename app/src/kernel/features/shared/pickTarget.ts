@@ -42,7 +42,7 @@ export interface PickTarget {
   // The stable naming key: the sketch entity id, or a short hash of the pick
   // ref so deleting an earlier pick cannot rename a later copy's faces.
   key: string
-  // A readable label for the editor hint and warning text.
+  // A readable label for the solve result's target list.
   label: string
   point: Vec3
   normal: Vec3 | null

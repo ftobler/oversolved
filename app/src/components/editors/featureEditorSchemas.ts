@@ -1,5 +1,5 @@
 import type { FeatureEditorSchema } from './FeatureEditor'
-import type { EditorFieldDef, FieldWrite, HintContext, ReadonlyFieldDef, TextFieldDef, WriteContext } from './widgets/fieldTypes'
+import type { EditorFieldDef, FieldWrite, ReadonlyFieldDef, TextFieldDef, WriteContext } from './widgets/fieldTypes'
 import { schemaBagOf } from './schemaBag'
 import {
   normalizeRefList,
@@ -31,14 +31,6 @@ import { solvedNumber } from '@/utils/core/solvedValue'
 import { PATTERN_SOURCE_KIND_LIST, isPatternSourceKind } from '@/kernel/features/patternSourceKinds'
 import { featureDisplayName } from '@/utils/core/displayNames'
 import { DEFAULT_K_FACTOR } from '@/kernel/sheet/defaultKFactor'
-import {
-  filterSkippedInstances,
-  generatedCount,
-  instanceIndices,
-  instanceSummary,
-  rectangularIndices,
-  toInstances,
-} from '@/kernel/features/patternInstances'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- schema data is a heterogeneous bag of editor values
 type SchemaData = Record<string, any>
@@ -972,36 +964,6 @@ export const SPLIT_SCHEMA: FeatureEditorSchema = {
   ],
 }
 
-/** The live instance total under the Skip Instances field. It is computed from
- *  the same pure instance model the kernel uses, so the hint cannot drift from
- *  what the solve builds. */
-function patternInstanceHint(d: SchemaData, defaultCount: number): string | null {
-  const skip = patternSkipValue(d)
-  const centered = d.centered === true
-  if (d.second_direction === true) {
-    const x = Number(d.count ?? 2)
-    const y = Number(d.count_2 ?? 2)
-    if (!Number.isInteger(x) || x < 1 || !Number.isInteger(y) || y < 1) return null
-    const centeredY = d.centered_2 === true
-    if (generatedCount(x, centered) * generatedCount(y, centeredY) > MAX_ARRAY_COUNT) return null
-    const generated = toInstances(rectangularIndices(x, y, centered, centeredY))
-    const skipped = generated.length - filterSkippedInstances(generated, skip).kept.length
-    return instanceSummary(generated, skipped)
-  }
-  const count = Number(d.count ?? defaultCount)
-  if (!Number.isInteger(count) || count < 1 || generatedCount(count, centered) > MAX_ARRAY_COUNT) return null
-  const generated = toInstances(instanceIndices(count, centered))
-  const skipped = generated.length - filterSkippedInstances(generated, skip).kept.length
-  return instanceSummary(generated, skipped)
-}
-
-/** The stored skip list, ignoring anything that is not one (a mid-typing
- *  string is the field's own draft, not the document). */
-function patternSkipValue(d: SchemaData): SkipEntry[] {
-  const skip: unknown = d.skip
-  return Array.isArray(skip) ? skip as SkipEntry[] : []
-}
-
 /**
  * The pattern and mirror source chip's own rule: a source is a feature row,
  * picked from the tree or through a viewport face or edge the feature made
@@ -1087,7 +1049,7 @@ function normalizePatternSource(raw: SchemaData): SchemaData {
   return data
 }
 
-const patternSkipField = (defaultCount: number): TextFieldDef => ({
+const patternSkipField = (): TextFieldDef => ({
   // The page-selector text: signed indices only, `i:j` for a grid cell.
   type: 'text', key: 'skip', label: 'Skip Instances', default: '',
   placeholder: 'e.g. 2, 5 or 2:-1',
@@ -1095,7 +1057,6 @@ const patternSkipField = (defaultCount: number): TextFieldDef => ({
   format: (v) => formatSkipList(Array.isArray(v) ? v as SkipEntry[] : []),
   parse: (text) => { const parsed = parseSkipList(text); return parsed.ok ? parsed.skip : null },
   parseReason: (text) => { const parsed = parseSkipList(text); return parsed.ok ? null : parsed.error },
-  hint: (d) => patternInstanceHint(d, defaultCount),
 })
 
 /** A directive-length pick needs a length of its own. A body pick carries its
@@ -1204,7 +1165,7 @@ export const LINEAR_PATTERN_SCHEMA: FeatureEditorSchema = {
     })),
     { type: 'checkbox', key: 'centered_2', label: 'Centered 2', default: false,
       showWhen: (d) => d.second_direction === true },
-    patternSkipField(2),
+    patternSkipField(),
   ],
 }
 
@@ -1229,7 +1190,7 @@ export const CIRCULAR_PATTERN_SCHEMA: FeatureEditorSchema = {
       validate: (v) => v > 0 ? null : 'must be a positive number of degrees; reverse the sense with Invert axis' },
     { type: 'checkbox', key: 'equal_spacing', label: 'Equal spacing', default: true },
     { type: 'checkbox', key: 'centered', label: 'Centered', default: false },
-    patternSkipField(4),
+    patternSkipField(),
   ],
 }
 
@@ -1241,21 +1202,6 @@ const normalRefPickRefusal = (id: string): string | null => {
   if (id.startsWith('?')) return null
   if (id.startsWith('@')) return null
   return 'pick a plane, a flat face or a straight edge'
-}
-
-/** The live instance total plus the spacing law this kind is using. The path's
- *  own length is a solve-time fact the editor does not hold, so the hint states
- *  which law applies rather than a spacing number it would have to invent. */
-function curvePatternInstanceHint(d: SchemaData): string | null {
-  const summary = patternInstanceHint(d, 3)
-  if (summary === null) return null
-  if (d.spacing === 'distance') {
-    const distance = Number(d.distance ?? 20)
-    return Number.isFinite(distance)
-      ? `${summary}; ${distance} apart along the path`
-      : `${summary}; enter the distance between neighbours`
-  }
-  return `${summary}; equal spacing splits the path length`
 }
 
 export const CURVE_PATTERN_SCHEMA: FeatureEditorSchema = {
@@ -1293,64 +1239,8 @@ export const CURVE_PATTERN_SCHEMA: FeatureEditorSchema = {
       showWhen: (d) => d.orientation === 'normal_to', validatePick: normalRefPickRefusal,
       emptyText: '(pick normal)' },
     // No Centered row: a path has a start, not a middle.
-    { ...patternSkipField(3), hint: curvePatternInstanceHint },
+    patternSkipField(),
   ],
-}
-
-/** A plain ref naming a sketch feature row, the one row the list expands. */
-function sketchFeatureRow(ref: string, features?: readonly PartFeature[]): PartFeature | null {
-  const id = ref.replace(/^@/, '')
-  if (id === '' || id.includes('/')) return null
-  const feature = features?.find((candidate) => candidate.id === id)
-  return feature !== undefined && feature.kind === 'sketch' ? feature : null
-}
-
-/** A no-normal pick is a body vertex or a straight body edge. The pick's own
- *  kind rides in the query's type restriction, so the hint can mark it before
- *  the kernel resolves anything. */
-function noNormalPick(ref: string): boolean {
-  return /:vertex\b|:straightedge\b/.test(ref)
-}
-
-/** The numbered target list plus the source-normal rule this form will use. A
- *  sketch row expands to its non-construction points, the same rule the kernel
- *  applies, so the numbers match the Skip Instances field. A bare add has no
- *  list yet and says so. */
-function instancePatternHint(d: SchemaData, context: HintContext): string | null {
-  const labels: string[] = []
-  if (Array.isArray(d.targets) && d.targets.length > 0) {
-    for (const ref of d.targets as string[]) {
-      const sketch = sketchFeatureRow(ref, context.features)
-      if (sketch !== null && sketch.kind === 'sketch') {
-        for (const entity of sketch.entities ?? []) {
-          if (entity.kind === 'point' && entity.construction !== true) {
-            labels.push(`${entity.id} (${sketch.label ?? sketch.id})`)
-          }
-        }
-        continue
-      }
-      labels.push(noNormalPick(ref) ? `${ref} (no normal, moved only)` : ref)
-    }
-  }
-  if (labels.length === 0) return 'pick points; the source goes on every one'
-  const shown = labels.slice(0, 12).map((label, i) => `${i + 1} = ${label}`)
-  const more = labels.length > shown.length ? `, ... ${labels.length - shown.length} more` : ''
-  const skipped = Array.isArray(d.skip) ? d.skip.length : 0
-  const total = labels.length
-  const parts = [`${shown.join(', ')}${more}`, `${total} target${total === 1 ? '' : 's'}`]
-  const fresh = Math.max(0, total - 1 - skipped)
-  parts.push(`${fresh} new`)
-  if (skipped > 0) parts.push(`${skipped} skipped`)
-  if (d.orientation === 'fixed') parts.push('copies are translated only')
-  else parts.push('each copy turns onto its target\'s normal')
-  const reference = typeof d.reference === 'string' && d.reference !== ''
-    ? 'the reference pick'
-    : 'the first target with a normal'
-  parts.push(`source normal: ${reference}`)
-  if (!(typeof d.reference === 'string' && d.reference !== '')) {
-    parts.push('reference: needed unless the source sketch holds exactly one point')
-  }
-  return parts.join('; ')
 }
 
 export const INSTANCE_PATTERN_SCHEMA: FeatureEditorSchema = {
@@ -1373,7 +1263,7 @@ export const INSTANCE_PATTERN_SCHEMA: FeatureEditorSchema = {
       options: [{ value: 'normal', label: 'Normal' }, { value: 'fixed', label: 'Fixed' }] },
     { type: 'checkbox', key: 'reverse_normal', label: 'Flip normal', default: false,
       showWhen: (d) => d.orientation !== 'fixed' },
-    { ...patternSkipField(2), hint: instancePatternHint },
+    patternSkipField(),
   ],
 }
 

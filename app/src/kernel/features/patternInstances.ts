@@ -1,8 +1,7 @@
 // The instance model every pattern kind shares: which instances a count and a
 // Centered flag generate, how each one is keyed for construction naming, and
 // which of them a Skip Instances list drops. Pure numbers and strings, so the
-// editor hint, the drive and the kernel all decide through this one module and
-// cannot drift apart.
+// drive and the kernel all decide through this one module and cannot drift apart.
 //
 // Instance 0 is the original and is never generated. A centered axis also
 // generates the reverse side, so count 2 centered is 3 instances (2 copies).
@@ -165,12 +164,3 @@ export function circularCoincidentRefusal(
   return null
 }
 
-/** The editor hint: the live instance total the count, Centered and skip list
- *  add up to. `generated` is the list before skipping, so the hint and the
- *  kernel read one list. */
-export function instanceSummary(generated: readonly PatternInstance[], skipped: number): string {
-  const total = generated.length + 1
-  const parts = [`${total} instance${total === 1 ? '' : 's'}`, `${generated.length - skipped} new`]
-  if (skipped > 0) parts.push(`${skipped} skipped`)
-  return parts.join(', ')
-}

@@ -95,11 +95,6 @@ describe('feature quick docs', () => {
       const field = EDITOR_SCHEMAS[kind].fields.find((entry) => entry.key === key)!
       expect('hint' in field ? field.hint : undefined, `${kind}.${key}`).toBeUndefined()
     }
-    // The live instance totals are functions and stay inline.
-    for (const kind of ['linear_pattern', 'circular_pattern', 'curve_pattern', 'instance_pattern']) {
-      const skip = EDITOR_SCHEMAS[kind].fields.find((entry) => entry.key === 'skip')!
-      expect(typeof ('hint' in skip ? skip.hint : undefined), kind).toBe('function')
-    }
   })
 
   it('keeps every pick placeholder within the chip budget', () => {

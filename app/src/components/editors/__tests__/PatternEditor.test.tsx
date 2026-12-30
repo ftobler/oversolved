@@ -103,15 +103,15 @@ describe('LINEAR_PATTERN_SCHEMA', () => {
     expect(LINEAR_PATTERN_SCHEMA.fields.some((f) => f.key === 'include_source')).toBe(false)
   })
 
-  it('shows Skip Instances as the formatted list and the live instance total', () => {
+  it('shows Skip Instances as the formatted list with no hint under it', () => {
     renderEditor(makeFeature({ count: 4, skip: [2] }))
     const skip = LINEAR_PATTERN_SCHEMA.fields.find((f) => f.key === 'skip') as TextFieldDef
     expect(skip.format!(undefined)).toBe('')
     expect(skip.format!([2, -1, [2, -3]])).toBe('-1, 2:-3, 2')
+    expect('hint' in skip).toBe(false)
     const row = screen.getByText('Skip Instances').parentElement!
     expect((row.querySelector('input') as HTMLInputElement).value).toBe('2')
-    // Four instances in all, two copies left after the skipped one.
-    expect(screen.getByText('4 instances, 2 new, 1 skipped')).not.toBeNull()
+    expect(row.querySelector('.feature-field-hint')).toBeNull()
   })
 
   it('refuses skip text the parser cannot read and dispatches nothing', () => {

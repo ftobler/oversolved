@@ -1001,7 +1001,7 @@ rotation-minimizing frame, so a path whose curvature changes sign does not flip
 the copies the way a Frenet frame would; `normal_to` turns them only about
 `normal_ref`, and a station where the path runs along that normal is refused by
 name; `fixed` only translates. The feature result carries `path_length` and
-`resolved_spacing`, the two numbers the editor hint and a headless report read.
+`resolved_spacing`, the two numbers a headless report reads.
 
 Copies apply through the same body operation the source used, one at a time. A
 cut copy that shares no volume with the body is a failure for that copy. An add

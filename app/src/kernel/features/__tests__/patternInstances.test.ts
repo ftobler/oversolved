@@ -7,7 +7,6 @@ import {
   filterSkippedInstances,
   generatedCount,
   instanceIndices,
-  instanceSummary,
   instanceTotalProblem,
   patternCountProblem,
   rectangularIndices,
@@ -114,11 +113,3 @@ describe('circular coincidence', () => {
   })
 })
 
-describe('instanceSummary', () => {
-  it('states the total, the new copies and the skipped count', () => {
-    expect(instanceSummary(toInstances(instanceIndices(4, false)), 0)).toBe('4 instances, 3 new')
-    expect(instanceSummary(toInstances(instanceIndices(4, false)), 1)).toBe('4 instances, 2 new, 1 skipped')
-    expect(instanceSummary(toInstances(instanceIndices(2, true)), 0)).toBe('3 instances, 2 new')
-    expect(instanceSummary([], 0)).toBe('1 instance, 0 new')
-  })
-})

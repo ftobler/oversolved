@@ -436,9 +436,8 @@ export function solveInstancePattern(
   )
   const outcome = built.value
   if (outcome !== null) {
-    // The editor hint and a headless report both read these: which target each
-    // number names, what orientation was used, and which rule supplied the
-    // source normal.
+    // A headless report reads these: which target each number names, what
+    // orientation was used, and which rule supplied the source normal.
     result.resolved_targets = outcome.labels
     result.orientation = outcome.orientation
     result.source_normal_rule = outcome.sourceRule
