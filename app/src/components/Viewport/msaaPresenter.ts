@@ -153,8 +153,9 @@ export class MsaaPresenter {
     // before the output shader, so a line sample averaged with fill samples over
     // a transparent clear leaves a coverage mix whose unpremultiplied colour is
     // pulled towards the fill. Tone-mapping that mix overshoots both neighbours,
-    // which is the whitish fringe a line showed inside a 0.10 fill. An opaque
-    // clear removes the mix: the samples are all alpha 1 and average as colours.
+    // which is the whitish fringe a line showed inside the old 0.10 fill. An
+    // opaque clear removes the mix: the samples are all alpha 1 and average as
+    // colours.
     //
     // A thumbnail capture keeps the transparent clear because captureThumbnail
     // reads alpha 0 to tell an empty frame from a real one, and the workspace
