@@ -13,7 +13,8 @@ use serde_json::Value;
 
 use crate::context::DrawingContext;
 use crate::doc::features::{
-    Anchor, AnchorRole, DimKind, DrawingFeature, NoteAttach, SheetSize, SourceKind, ViewOrientation,
+    letter_is_blank, Anchor, AnchorRole, DimKind, DrawingFeature, NoteAttach, SheetSize,
+    SourceKind, ViewOrientation,
 };
 use crate::doc::local_cut::{border_edges, LocalCutDef};
 use crate::doc::refs::Ref;
@@ -195,6 +196,7 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                                 format!("{label} has a section line with no anchor"),
                             ));
                         }
+                        check_rank_without_extreme(&label, anchor, &mut diagnostics);
                     }
                     crate::doc::features::SectionLine::At { position, .. } => {
                         if !position.is_finite() {
@@ -232,7 +234,11 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} has a label position that is not finite"),
                     ));
                 }
-                if section_view.letter.as_deref() == Some("") {
+                if section_view
+                    .letter
+                    .as_deref()
+                    .is_some_and(|letter| letter_is_blank(letter))
+                {
                     diagnostics.push(Diagnostic::new(
                         "empty-letter",
                         format!("{label} has an empty label"),
@@ -300,7 +306,11 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} has a label position that is not finite"),
                     ));
                 }
-                if detail_view.letter.as_deref() == Some("") {
+                if detail_view
+                    .letter
+                    .as_deref()
+                    .is_some_and(|letter| letter_is_blank(letter))
+                {
                     diagnostics.push(Diagnostic::new(
                         "empty-letter",
                         format!("{label} has an empty label"),
@@ -347,6 +357,7 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         if base_view.source.kind == SourceKind::Assembly
                 );
                 for anchor in std::iter::once(&dimension.a).chain(dimension.b.iter()) {
+                    check_rank_without_extreme(&label, anchor, &mut diagnostics);
                     match &anchor.instance {
                         None if assembly_view => diagnostics.push(Diagnostic::new(
                             "missing-instance",
@@ -548,6 +559,18 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
     diagnostics
 }
 
+/// A section edge counted by rank needs the extreme it is counted from, the
+/// same rule the mutation layer refuses with its own sentence. Centre marks
+/// are exempt: they are restricted to centre and axis roles.
+fn check_rank_without_extreme(label: &str, anchor: &Anchor, diagnostics: &mut Vec<Diagnostic>) {
+    if anchor.rank_without_extreme() {
+        diagnostics.push(Diagnostic::new(
+            "rank-without-extreme",
+            format!("{label} has a section edge anchor with a rank but no extreme"),
+        ));
+    }
+}
+
 /// An anchored tip names an element of the note's view, so a sheet note can
 /// only have a free one.
 fn leader_anchor(
@@ -570,6 +593,7 @@ fn leader_anchor(
             format!("{label} has a leader anchor with no reference"),
         ));
     }
+    check_rank_without_extreme(label, anchor, diagnostics);
     let assembly_view = matches!(
         doc.root_base_view(attach.target().target()),
         Some(DrawingFeature::BaseView { base_view, .. })

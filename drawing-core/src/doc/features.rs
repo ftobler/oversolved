@@ -833,6 +833,22 @@ pub struct SectionEdgeRole {
     pub at: Option<CutPoint>,
 }
 
+impl SectionEdgeRole {
+    /// Whether `rank` is counted without the `extreme` it counts from. The
+    /// mutation layer refuses such a role with its own sentence and validation
+    /// diagnoses it; both read this one doc-free predicate.
+    pub(crate) fn rank_without_extreme(self) -> bool {
+        self.rank.is_some() && self.extreme.is_none()
+    }
+}
+
+/// Whether a section or detail letter is blank: empty or only whitespace. The
+/// mutation layer refuses such a letter and validation diagnoses it, both on
+/// this one predicate, so a letter is never trimmed on entry.
+pub(crate) fn letter_is_blank(letter: &str) -> bool {
+    letter.trim().is_empty()
+}
+
 /// A point of a cut curve, by how the curve lies on the view and not by the way
 /// it was made. A curve that a local cut or an end of the section stops short has
 /// no point there, and no middle.
@@ -887,6 +903,17 @@ pub struct Anchor {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "String"))]
     pub instance: Option<String>,
+}
+
+impl Anchor {
+    /// Whether this anchor is a section edge counted by rank without the
+    /// extreme that rank is counted from.
+    pub(crate) fn rank_without_extreme(&self) -> bool {
+        matches!(
+            self.role,
+            AnchorRole::SectionEdge(cut) if cut.rank_without_extreme()
+        )
+    }
 }
 
 /// A dimension's tolerance. A tolerance is authored data, so every value is

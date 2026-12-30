@@ -11,8 +11,9 @@ use doc_core::ids::IdSource;
 use doc_core::refusal::Refusal;
 
 use crate::doc::features::{
-    BaseViewDef, DetailViewDef, DrawingFeature, HlrAlgo, ProjectedSide, ProjectedViewDef, Ratio,
-    SectionLine, SectionViewDef, Side, SourceRef, TangentEdges, ViewOrientation,
+    letter_is_blank, BaseViewDef, DetailViewDef, DrawingFeature, HlrAlgo, ProjectedSide,
+    ProjectedViewDef, Ratio, SectionLine, SectionViewDef, Side, SourceRef, TangentEdges,
+    ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::{split_numbered_name, DrawingDoc};
@@ -171,6 +172,11 @@ fn section_line_usable(line: &SectionLine, from: Side) -> Result<(), Refusal> {
             if anchor.r#ref.is_empty() {
                 return Err(Refusal::refused("the section line needs an anchor"));
             }
+            if anchor.rank_without_extreme() {
+                return Err(Refusal::refused(
+                    "a section edge's rank needs the extreme it is counted from",
+                ));
+            }
         }
         SectionLine::At { position, .. } => {
             if !position.is_finite() {
@@ -186,7 +192,7 @@ fn section_line_usable(line: &SectionLine, from: Side) -> Result<(), Refusal> {
 /// A drafting letter is one or more characters; two live sections or details
 /// cannot share one, because the label would name two places.
 fn letter_usable(doc: &DrawingDoc, id: &str, letter: &str) -> Result<(), Refusal> {
-    if letter.trim().is_empty() {
+    if letter_is_blank(letter) {
         return Err(Refusal::refused("a label cannot be empty"));
     }
     let taken = doc.features.iter().any(|feature| {
