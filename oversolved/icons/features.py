@@ -351,24 +351,62 @@ def feature_chamfer(ctx):
 
 @icon("app/src/assets/icons/feature-shell.svg")
 def feature_shell(ctx):
-    """Icon for Shell: a box hollowed to a wall, with the top face open."""
-    left, right = 0.18, 0.82
-    top, bottom = 0.18, 0.82
-    wall = 0.16
+    """Icon for Shell: a nautilus shell.
 
-    # The wall section as one closed outline: outside, across the rims, and the
-    # cavity inside. No edge spans the cavity, so the removed face reads open;
-    # one path keeps the rim corners joined.
-    ctx.move_to(left + wall, top)
-    ctx.line_to(left, top)
-    ctx.line_to(left, bottom)
-    ctx.line_to(right, bottom)
-    ctx.line_to(right, top)
-    ctx.line_to(right - wall, top)
-    ctx.line_to(right - wall, bottom - wall)
-    ctx.line_to(left + wall, bottom - wall)
-    ctx.close_path()
-    stroke(ctx, 2.0)
+    One open logarithmic coil starts at the lip at the lower left,
+    sweeps round the bottom, right and top, and curls inward to an
+    inner spiral ending near the centre. Three short chamber ribs
+    follow the whorl between successive turns, at the top, right and
+    lower right, so the shell reads as chambered rather than as a
+    wheel. The lip is an open mouth line from the outer edge inward.
+    """
+    cx, cy = 0.56, 0.48
+    start_angle = math.radians(144)
+    r_start = 0.445
+    decay_per_turn = 0.38
+
+    def spiral_point(turns):
+        # Radius falls by the same factor each turn, the logarithmic
+        # decay that keeps the coil shrinking evenly toward the centre.
+        angle = start_angle - 2 * math.pi * turns
+        radius = r_start * decay_per_turn**turns
+        return (cx + radius * math.cos(angle), cy + radius * math.sin(angle))
+
+    # The coil: one open path, sampled deterministically as curve_to
+    # segments through the midpoints, from the lip inward. The first
+    # sample is the lip at (0.20, 0.74); the right whorl reaches x
+    # about 0.86 before the coil curls in.
+    steps = 120
+    total_turns = 1.7
+    pts = [spiral_point(total_turns * i / steps) for i in range(steps + 1)]
+    ctx.move_to(*pts[0])
+    for i in range(1, steps):
+        mid = ((pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2)
+        ctx.curve_to(*pts[i], *pts[i], *mid)
+    ctx.curve_to(*pts[-2], *pts[-1], *pts[-1])
+    stroke(ctx, 1.6)
+
+    # Chamber ribs: short arcs concentric with the coil, between
+    # successive turns, never radial spokes across the whorl. Each
+    # radius sits between the outer turn and the next inner turn at
+    # its angles, so the rib follows the whorl it divides.
+    for i, (radius, start_deg, end_deg) in enumerate((
+        (0.16, -115, -65),  # top
+        (0.19, -25, 25),  # right
+        (0.21, 30, 65),  # lower right
+    )):
+        if i:
+            # Keep each rib its own subpath, or Cairo joins the arcs
+            # with a straight line across the whorl.
+            ctx.new_sub_path()
+        ctx.arc(cx, cy, radius, math.radians(start_deg), math.radians(end_deg))
+    stroke(ctx, 1.2)
+
+    # The lip: an open mouth line from the outer edge inward, so the
+    # aperture reads as a gap at the lower left, not a closed loop.
+    ctx.move_to(*pts[0])
+    ctx.curve_to(0.24, 0.71, 0.27, 0.69, 0.30, 0.67)
+    stroke(ctx, 1.6)
 
 
 @icon("app/src/assets/icons/feature-move-face.svg")
