@@ -401,8 +401,9 @@ describe('mutations type and detail filters', () => {
     for (const row of rows) expect(Object.keys(row).sort()).toEqual(['summary', 'type'])
     // A ratchet against notes or fields creeping back into the index. Bumped
     // for the five derive_part mutation rows (the catalog description lives in
-    // notes, not this index) and the sheet_bend row.
-    expect(JSON.stringify(result.payload).length).toBeLessThan(17500)
+    // notes, not this index) and the sheet_bend row, and again for the four
+    // surface_mark rows.
+    expect(JSON.stringify(result.payload).length).toBeLessThan(17550)
   })
 
   it('detail index composes with a family', () => {

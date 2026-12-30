@@ -266,8 +266,8 @@ describe.skipIf(!oc || !solveBytes)('surface mark (real OCC + Rust solver)', { t
       { files: new Map([['imp', bytes]]) },
     )
     expect(h.res(base, 'imp').status, String(h.res(base, 'imp').exception)).toBe('ok')
-    const bodyIds = h.res(base, 'imp').body_ids as string[]
-    const skin = facesOf(h, base, bodyIds[0], 'cylinderface')
+    const partIds = h.res(base, 'imp').body_ids as string[]
+    const skin = facesOf(h, base, partIds[0], 'cylinderface')
     expect(skin).toHaveLength(1)
     const result = h.run(
       {

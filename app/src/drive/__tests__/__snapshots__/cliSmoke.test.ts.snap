@@ -104,6 +104,13 @@ exports[`drive CLI (real OCC + Rust solver) > lists the command registry with it
     },
     {
       "enabled": true,
+      "id": "add_surface_mark",
+      "label": "Add surface mark",
+      "params": [],
+      "undoable": true,
+    },
+    {
+      "enabled": true,
       "id": "add_transform",
       "label": "Add transform",
       "params": [],
