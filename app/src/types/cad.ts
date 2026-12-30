@@ -85,7 +85,6 @@ export type {
   DeleteFaceFeatureDef,
   DeletePartFeature,
   DeletePartFeatureDef,
-  DeriveOperation,
   DerivePartDef,
   DerivePartFeature,
   ExtrudeDirection,
@@ -1303,7 +1302,7 @@ export type Mutation =
   | { type: 'remove_instance_pattern_target'; featureId: string; index: number }
   // Derive a workspace part: the source is a document id; targets may carry
   // selectors like the pattern's. `set_derive_source` relinks one feature and
-  // keeps its locations and operation.
+  // keeps its locations.
   | ({
       type: 'add_derive_part'; featureId: string; label?: string; source: string
     } & Omit<Partial<DerivePartDef>, 'source' | 'targets'> & { targets?: PickListInput } & FeatureInsertion)

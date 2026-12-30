@@ -1508,7 +1508,7 @@ export const DERIVE_PART_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_derive_part',
   subKey: 'derive_part',
   defaults: {
-    source: '', targets: [], orientation: 'normal', rotation: 0, flip: false, operation: 'new',
+    source: '', targets: [], orientation: 'normal', rotation: 0, flip: false,
   },
   normalize: (raw) => ({ ...raw, targets: normalizeRefList(raw.targets) }),
   fields: [
@@ -1522,15 +1522,6 @@ export const DERIVE_PART_SCHEMA: FeatureEditorSchema = {
       options: [{ value: 'normal', label: 'Normal' }, { value: 'fixed', label: 'Fixed' }] },
     { type: 'number', key: 'rotation', label: 'Rotation', default: 0, quantity: 'angle', validate: finite },
     { type: 'checkbox', key: 'flip', label: 'Flip normal', default: false },
-    { type: 'select', key: 'operation', label: 'Operation', default: 'new', presentation: 'segmented',
-      options: [
-        { value: 'new', label: 'New' },
-        { value: 'add', label: 'Add' },
-        { value: 'subtract', label: 'Subtract' },
-        { value: 'intersect', label: 'Intersect' },
-      ] },
-    { type: 'pick', key: 'target_body', label: 'Target part', transform: resolvePartPickRef, names: 'body',
-      showWhen: (d) => (d.operation ?? 'new') !== 'new', emptyText: '(pick target part)' },
   ],
 }
 

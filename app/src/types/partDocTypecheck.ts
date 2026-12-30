@@ -32,7 +32,6 @@ type ReExportPairs = {
   LinearPatternDef: [Cad.LinearPatternDef, Generated.LinearPatternDef]
   CircularPatternDef: [Cad.CircularPatternDef, Generated.CircularPatternDef]
   CurvePatternDef: [Cad.CurvePatternDef, Generated.CurvePatternDef]
-  DeriveOperation: [Cad.DeriveOperation, Generated.DeriveOperation]
   DerivePartDef: [Cad.DerivePartDef, Generated.DerivePartDef]
   DerivePartFeature: [Cad.DerivePartFeature, Generated.DerivePartFeature]
   InstancePatternDef: [Cad.InstancePatternDef, Generated.InstancePatternDef]

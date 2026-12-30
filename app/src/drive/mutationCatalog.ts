@@ -700,19 +700,18 @@ const DERIVE_NOTE =
   'drawing). `targets` is the location list: a sketch row expands to its non-construction points, every other ' +
   'entry is one pick, and absent or empty means one copy at the host origin. `orientation: normal` (the default) ' +
   'turns each copy onto its target normal and `fixed` translates only; `rotation` is degrees about the target ' +
-  'normal after that alignment and `flip` reverses the target normal. `operation: new` (the default) creates the ' +
-  'copies as their own parts; `add`, `subtract` and `intersect` boolean the copies into `target_body`, which is ' +
-  'required for those operations. The source\'s own B-rep names mint the copies\' names, so a pick on a ' +
+  'normal after that alignment and `flip` reverses the target normal. A derive is only new: each copy is ' +
+  'registered as its own part beside the source bodies. The source\'s own B-rep names mint the copies\' names, so a pick on a ' +
   'derived face survives a source edit. Pages: Add derive part; the editor holds source, targets, orientation, ' +
-  'rotation, flip, operation and target_body. A derive rules refusal (self, cycle or depth) lives in the ' +
-  'operation layer; this payload refuses only an empty source or a boolean operation with no target_body.'
+  'rotation and flip. A derive rules refusal (self, cycle or depth) lives in the ' +
+  'operation layer; this payload refuses only an empty source.'
 const DERIVE_TARGET_NOTE =
   'One target pick per call (`add_derive_part_target`). A sketch row (`@<sketchId>`) expands to every ' +
   'non-construction point of that sketch; any other pick names one point (a vertex, sketch point, or the ' +
   'point a face resolves to). The list is a pick list, toggled when a target is added again.'
 const DERIVE_SOURCE_NOTE =
-  'Relink the derive to another source part document, keeping its `targets`, `orientation`, `rotation`, `flip`, ' +
-  '`operation` and `target_body`. The source must be a non-empty workspace part id that does not create a derive ' +
+  'Relink the derive to another source part document, keeping its `targets`, `orientation`, `rotation` and `flip`. ' +
+  'The source must be a non-empty workspace part id that does not create a derive ' +
   'cycle.'
 
 const INSTANCE_PATTERN_NOTE =
@@ -2449,12 +2448,10 @@ export const MUTATION_CATALOG = {
       orientation: optStr('normal | fixed; defaults to normal (turn each copy onto its target normal; fixed translates only).'),
       rotation: optScalar('Degrees about the target normal after orientation; defaults to 0.'),
       flip: optBool('Reverse the target normal before the copy turns onto it.'),
-      operation: optStr('new | add | subtract | intersect; defaults to new.'),
-      target_body: optStr('The host part an add, subtract or intersect merges into; required when operation is not new (stored as derive_part.target_body).'),
     },
   },
   set_derive_part_field: {
-    summary: 'Set one derive part field, e.g. targets, orientation, rotation, flip, operation or target_body.',
+    summary: 'Set one derive part field, e.g. targets, orientation, rotation or flip.',
     note: DERIVE_NOTE + ' ' + selectorSetterNote('set_derive_part_field'),
     fields: {
       featureId: str(),

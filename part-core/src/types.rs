@@ -107,7 +107,6 @@ mod tests {
             CurveSpacing,
             CurveOrientation,
             InstanceOrientation,
-            DeriveOperation,
             RevolveDirection,
             HoleStyle,
             HoleTip,

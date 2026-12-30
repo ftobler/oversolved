@@ -250,7 +250,6 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   set_instance_pattern_field: [setter('targets', 'list', ANY_LIST)],
   set_derive_part_field: [
     setter('targets', 'list', ANY_LIST),
-    setter('target_body', 'single', ANY_PICK),
   ],
   set_shell_field: [setter('faces', 'list', FACE_LIST)],
   set_surface_mark_field: [setter('faces', 'list', FACE_LIST)],

@@ -2258,19 +2258,24 @@ function addDerivePart(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   if (typeof source !== 'string' || source.trim().length === 0) {
     return invalid(`add_derive_part source must be a non-empty part document id, got ${json(source)}`)
   }
+  for (const field of ['operation', 'target_body'] as const) {
+    if (raw[field] !== undefined && raw[field] !== null) {
+      return invalid(
+        `add_derive_part field ${json(field)} is not accepted: a derive is always new and never names an operation or target part`,
+      )
+    }
+  }
   const generic = inlineFeatureFieldsProblem(raw, ctx, 'derive_part', 'set_derive_part_field', ['targets'])
   if (generic !== null) return generic
-  const operation = raw.operation ?? 'new'
-  const targetPart = raw.target_body
-  if (operation !== 'new' && (typeof targetPart !== 'string' || targetPart.trim().length === 0)) {
-    return invalid(
-      `add_derive_part operation ${json(operation)} needs target_body naming the host part it merges into`,
-    )
-  }
   return instanceTargetsProblem(raw.targets)
 }
 
 function setDerivePartField(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  if (raw.field === 'operation' || raw.field === 'target_body') {
+    return invalid(
+      `set_derive_part_field field ${json(raw.field)} is not accepted: a derive is always new and never names an operation or target part`,
+    )
+  }
   const generic = fieldValue(raw, ctx)
   if (generic !== null) return generic
   if (raw.field === 'targets') return instanceTargetsProblem(raw.value)

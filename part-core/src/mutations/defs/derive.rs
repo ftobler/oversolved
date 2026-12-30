@@ -10,35 +10,26 @@ use super::{
     kind_sub_mut, push_def, remove_ref_at, set_feature_field, set_sub_field, text, toggle_ref, Bag,
 };
 
-const DERIVE_FIELDS: [&str; 7] = [
-    "source",
-    "targets",
-    "orientation",
-    "rotation",
-    "flip",
-    "operation",
-    "target_body",
-];
+const DERIVE_FIELDS: [&str; 5] = ["source", "targets", "orientation", "rotation", "flip"];
 
-const DERIVE_SETTER_FIELDS: [&str; 6] = [
-    "targets",
-    "orientation",
-    "rotation",
-    "flip",
-    "operation",
-    "target_body",
-];
+const DERIVE_SETTER_FIELDS: [&str; 4] = ["targets", "orientation", "rotation", "flip"];
 
 pub(super) fn apply(doc: &mut Value, kind: &str, payload: &Bag) -> Result<(), Refusal> {
     match kind {
         "add_derive_part" => add_derive_part(doc, payload),
         "set_derive_part_field" => {
+            let field = text(payload, "field");
+            if !DERIVE_SETTER_FIELDS.contains(&field) {
+                return Err(Refusal::refused(format!(
+                    "derive_part: field '{field}' is not settable; a derive is always new and never names an operation or target part"
+                )));
+            }
             let Some(sub) = kind_sub_mut(doc, text(payload, "featureId"), "derive_part") else {
                 return Ok(());
             };
             set_sub_field(
                 Some(sub),
-                text(payload, "field"),
+                field,
                 payload.get("value"),
                 Some(&DERIVE_SETTER_FIELDS),
             );
@@ -68,16 +59,6 @@ fn add_derive_part(doc: &mut Value, payload: &Bag) -> Result<(), Refusal> {
     let source = text(payload, "source");
     if source.trim().is_empty() {
         return Err(empty_source_refusal());
-    }
-    let operation = payload
-        .get("operation")
-        .and_then(Value::as_str)
-        .unwrap_or("new");
-    let target_body = text(payload, "target_body");
-    if operation != "new" && target_body.trim().is_empty() {
-        return Err(Refusal::refused(format!(
-            "derive_part: operation '{operation}' needs a target part"
-        )));
     }
     let mut def = Bag::new();
     for field in DERIVE_FIELDS {

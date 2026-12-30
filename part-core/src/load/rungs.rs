@@ -689,6 +689,7 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 pub(crate) fn normalize_part_value(doc: &mut Value) {
     normalize_through_all_distance(doc);
     normalize_hole_locations(doc);
+    normalize_derive_part(doc);
     let Some(features) = doc.get_mut("features").and_then(Value::as_array_mut) else {
         return;
     };
@@ -735,6 +736,36 @@ pub(crate) fn normalize_hole_locations(doc: &mut Value) {
             vec![Value::String(sketch.clone())]
         };
         sub.insert("sketch".to_string(), Value::Array(list));
+    }
+}
+
+/// A derive is only `new`: a stored `operation` of `new`, or none at all, had
+/// no geometry effect beyond making new bodies, so `operation` and
+/// `target_body` are stripped on every load. A stored non-new operation is
+/// left in place for `check_derive_part` to refuse by name.
+pub(crate) fn normalize_derive_part(doc: &mut Value) {
+    let Some(features) = doc.get_mut("features").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for feature in features.iter_mut() {
+        let Value::Object(row) = feature else {
+            continue;
+        };
+        if row_kind(row) != Some("derive_part") {
+            continue;
+        }
+        let Some(Value::Object(sub)) = row.get_mut("derive_part") else {
+            continue;
+        };
+        let is_new = match sub.get("operation") {
+            None => true,
+            Some(Value::String(operation)) => operation == "new",
+            Some(_) => false,
+        };
+        if is_new {
+            sub.shift_remove("operation");
+            sub.shift_remove("target_body");
+        }
     }
 }
 

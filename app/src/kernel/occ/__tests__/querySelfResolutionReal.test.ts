@@ -524,7 +524,7 @@ describe.skipIf(!oc || !solveBytes)('query self-resolution (real OCC + Rust solv
     expectSelfResolution(host, 'body_dv1_origin_body_ex1', { derivedSources: lookup })
   })
 
-  it('a subtracted derived cutter', async () => {
+  it('a derived cutter as a new body', async () => {
     setSolveLocalsForTest(async () => oc)
     const source: Spec = { features: [
       rectSketch('skC', 4, 4),
@@ -535,13 +535,13 @@ describe.skipIf(!oc || !solveBytes)('query self-resolution (real OCC + Rust solv
       { id: 'exP', kind: 'extrude', sketch: '$skP', distance: 5, direction: 'normal', operation: 'new' },
       { id: 'skPts', kind: 'sketch', label: 'Points', plane: '@builtin_plane_front',
         entities: [{ id: 'p1', kind: 'point' }], initial: { p1: [10, 10] }, constraints: [] },
-      { id: 'dv1', kind: 'derive_part', label: 'Punch',
-        derive_part: { source: 'src', targets: ['@skPts'], operation: 'subtract', target_body: '@body_exP' } },
+      { id: 'dv1', kind: 'derive_part', label: 'Copy',
+        derive_part: { source: 'src', targets: ['@skPts'] } },
     ] }
     const lookup = await resolveHeadlessDerivedSources(
       host as unknown as PartDoc, 'host', new Map([['src', source as unknown as PartDoc]]), undefined,
     )
     expect(lookup).toBeDefined()
-    expectSelfResolution(host, 'body_exP', { derivedSources: lookup })
+    expectSelfResolution(host, 'body_dv1_p1_body_exC', { derivedSources: lookup })
   })
 })
