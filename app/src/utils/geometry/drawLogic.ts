@@ -401,13 +401,15 @@ function computeDrawClickInner(
   }
 
   // The second click of the two-click shape tools (rect, center rect, n-gon).
-  // An alignment snap is measured against the first click, so honouring it
-  // would put both clicks on one row or column and collapse the rectangle (or
-  // tilt the n-gon onto an axis the user did not ask for): that click keeps the
-  // raw cursor and names nothing. A vertex or curve snap moves the point onto
-  // the element and hands its ref to the doc writer, like every other tool.
+  // The blind tools keep the raw cursor and name nothing when an alignment snap
+  // is active: the axis is measured against the first click, so a rectangle
+  // would collapse onto a line. A vertex or curve snap moves the point onto the
+  // element and hands its ref to the doc writer, like every other tool. The
+  // blind set is queried here and in `resolveDrawCursor` so both follow one
+  // rule. The n-gon is not blind: its axis snap constrains the centre-to-corner
+  // spoke below instead of losing the click.
   const shapeEnd = (): { at: [number, number]; ref: string | null } =>
-    inserter.foundHorizontal() || inserter.foundVertical()
+    ALIGNMENT_BLIND_TOOLS.has(t) && (inserter.foundHorizontal() || inserter.foundVertical())
       ? { at: [rawPoint[0], rawPoint[1]], ref: null }
       : { at: [px, py], ref: clickedRef() }
   const done = (mutation: Mutation): DrawClickResult =>
@@ -451,8 +453,29 @@ function computeDrawClickInner(
     // is refused too.
     if (!(Math.hypot(end.at[0] - pts[0][0], end.at[1] - pts[0][1]) > 0)) return nothing
     const sides = Math.max(3, Math.floor(snap.ngonSides ?? 6))
-    return done({ type: 'add_ngon', featureId, center: pts[0], corner: end.at, sides,
-      centerRef: snap.drawSnapRefs[0] ?? null, cornerRef: end.ref, ...constructionFields(construction) })
+    const axis = inserter.foundHorizontal() ? 'horizontal'
+      : inserter.foundVertical() ? 'vertical' : null
+    if (axis === null) {
+      return done({ type: 'add_ngon', featureId, center: pts[0], corner: end.at, sides,
+        centerRef: snap.drawSnapRefs[0] ?? null, cornerRef: end.ref, ...constructionFields(construction) })
+    }
+    // The axis snap holds the clicked corner to the horizontal or vertical
+    // through the centre, whatever the side count: a side's own angle depends
+    // on the count, so the constraint goes on the centre-to-corner spoke.
+    // The reducer mints the n side ids then the circumcircle id, and the
+    // clicked corner is line 0's start, so the ids are named here up front.
+    const entityIds = Array.from({ length: sides + 1 }, () => newEntityIdFn())
+    const ngon: Mutation = { type: 'add_ngon', featureId, center: pts[0], corner: end.at, sides,
+      centerRef: snap.drawSnapRefs[0] ?? null, cornerRef: end.ref, entityIds,
+      ...constructionFields(construction) }
+    const constraint = insertAxisConstraint(axis, {
+      featureId,
+      vertexPair: [
+        `vertex:${featureId}:${entityIds[sides]}:center`,
+        `vertex:${featureId}:${entityIds[0]}:start`,
+      ],
+    })
+    return { mutations: [ngon, ...constraint], nextDrawPoints: null, nextDrawSnap: null, gestureComplete: true }
   }
 
   if (t === 'project') {
@@ -478,17 +501,20 @@ function computeDrawClickInner(
 
 /** Tools whose second click refuses an alignment snap (the `shapeEnd` rule
  *  above): the snap is measured against the first click, so it would collapse
- *  a rectangle to a line or twist the n-gon's orientation. Vertex and curve
- *  snaps still move the point. The single source for the preview here and for
- *  the alignment guide, which must not promise these tools a snap. */
-export const ALIGNMENT_BLIND_TOOLS: ReadonlySet<string> = new Set(['rect', 'center_rect', 'ngon'])
+ *  a rectangle to a line. Vertex and curve snaps still move the point. The
+ *  n-gon honours the snap by constraining its centre-to-corner spoke, so a
+ *  constraint on a side is avoided for every side count. The single source for
+ *  the preview here and for the alignment guide, which must not promise these
+ *  tools a snap. */
+export const ALIGNMENT_BLIND_TOOLS: ReadonlySet<string> = new Set(['rect', 'center_rect'])
 
 /** The point the next click at `rawPoint` would commit, for the preview.
  *
  *  Reads the snap through the same insertion helper `computeDrawClick` uses,
  *  so the rubber band ends where the entity will: the preview must not draw to
- *  the raw cursor and then jump on click. Keep the per-tool exceptions here in
- *  step with the branches above. */
+ *  the raw cursor and then jump on click. Its only per-tool rule is
+ *  `ALIGNMENT_BLIND_TOOLS`, the same set `shapeEnd` queries, so the preview and
+ *  the commit cannot drift. */
 export function resolveDrawCursor(
   tool: string,
   drawPoints: readonly [number, number][],

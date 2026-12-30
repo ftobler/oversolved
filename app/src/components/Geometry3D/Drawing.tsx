@@ -9,7 +9,9 @@ import { projectCursorToSketchPlane } from '@/components/Geometry3D/dragMathPlan
 import { Dot } from '@/components/Geometry3D/VertexDots'
 import { DashedLine } from '@/components/Geometry3D/dimensions'
 import { COLOR_PREVIEW, CONSTRUCTION_DASH_PX } from '@/components/Geometry3D/constants'
-import { useAlignmentSnapEffect, toolTakesAlignmentSnap } from '@/components/interaction/useAlignmentSnapEffect'
+import { useAlignmentSnapEffect, toolTakesAlignmentSnap, detectDrawAlignment } from '@/components/interaction/useAlignmentSnapEffect'
+import { ALIGNMENT_TOLERANCE_DIST } from '@/registry'
+import { p2w } from '@/components/Geometry3D/sketchSceneHelpers'
 import { failLoud } from '@/stores/stateInvariants'
 import type { Sketch } from '@/types/cad'
 import type { DrawingToolContext } from '@/tools/DrawingTool'
@@ -294,6 +296,19 @@ export function DrawPlane({ featureId, activeFeatureId, sketch, sketchGroupRef, 
           pressSnap.hoveredVertexId, pressSnap.hoveredVertexPosition, pressSnap.hoveredSnapKind,
         )
         state.setHover(pressSnap.hoveredSelectionId, pressSnap.hoveredPickKey)
+        // Resolve the axis from this press pixel rather than the store the
+        // hover effect last wrote: a touch press (or a click without a move)
+        // would otherwise use a missing or stale alignment snap. The same tool
+        // gate and vertex precedence as the effect keep the guide and commit on
+        // one rule.
+        const drawLastPoint = state.drawPoints.length > 0
+          ? state.drawPoints[state.drawPoints.length - 1]
+          : null
+        const pressAlignment = drawLastPoint !== null && pressSnap.hoveredVertexId === null
+          && toolTakesAlignmentSnap(effectiveTool)
+          ? detectDrawAlignment([x, y], drawLastPoint, ALIGNMENT_TOLERANCE_DIST * p2w(camera))
+          : null
+        state.setAlignmentSnap(pressAlignment?.point ?? null, pressAlignment?.kind ?? null)
         const context: DrawingToolContext = {
           normalSelection: state.normalSelection,
           hoveredSelectionId: pressSnap.hoveredSelectionId,
@@ -313,8 +328,8 @@ export function DrawPlane({ featureId, activeFeatureId, sketch, sketchGroupRef, 
           drawSnapRefs: state.drawSnapRefs,
           setDrawHover,
           clearDraw,
-          alignmentSnapPoint: state.alignmentSnapPoint,
-          alignmentSnapKind: state.alignmentSnapKind,
+          alignmentSnapPoint: pressAlignment?.point ?? null,
+          alignmentSnapKind: pressAlignment?.kind ?? null,
           setDrawSnap: state.setDrawSnap,
           setActiveTool: (tool) => { useSketchEditorStore.getState().setActiveTool(tool) },
           sketch: sketch as Record<string, import('@/types/cad').Entity> | undefined,
