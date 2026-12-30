@@ -9,8 +9,8 @@ import { describe, expect, it } from 'vitest'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadSheetCodes, loadSheetRecognize } from '@/wasm-kernel/loadSheet'
 import { setSheetCodesBytes, setSheetRecognizeBytes, sheetCodeList } from '@/kernel/sheet/sheetCore'
-import { refusalText, noteText } from '@/kernel/sheet/sheetMessages'
-import { NOTE_CODES, REFUSAL_CODES, type NoteCode, type RefusalCode } from '@/kernel/sheet/sheetTypes'
+import { noteForApp, noteText, plainLabels, refusalText } from '@/kernel/sheet/sheetMessages'
+import { NOTE_CODES, REFUSAL_CODES, type FlatCurve, type FlatLoop, type FlatPattern, type NoteCode, type RefusalCode } from '@/kernel/sheet/sheetTypes'
 
 const ready = loadSolver()
 if (ready) {
@@ -82,6 +82,42 @@ describe('sheet messages', () => {
     expect(text).toContain('edge 2')
     expect(text).toContain('0.0100')
     expect(text).toContain('2.0000')
+  })
+
+  it('a text for the app carries no index', () => {
+    for (const code of REFUSAL_CODES) {
+      const text = refusalText({ code, faces: [3], edges: [7], measured: null, expected: null, hints: [] }, plainLabels)
+      expect(text).not.toMatch(/\d|\(\)| at$| {2}/)
+    }
+    const flat = { outer: [], holes: [], min_web: 1 } as unknown as FlatPattern
+    for (const code of NOTE_CODES) {
+      expect(noteForApp({ code, faces: [11], edges: [] }, flat, [])).not.toMatch(/\d|\(\)/)
+    }
+  })
+
+  it('a thin web is told by its width and by what lies on its two sides', () => {
+    const line = (source_edge: string): FlatCurve => ({ kind: 'line', a: [0, 0], b: [1, 0], source_edge })
+    const hole = (source_edge: string, radius: number): FlatLoop => [
+      { kind: 'arc', centre: [0, 0], radius, start_angle: 0, end_angle: 2 * Math.PI, ccw: true, source_edge },
+    ]
+    const flat = {
+      outer: [line('o1'), line('o2')],
+      holes: [hole('h1', 3), hole('h2', 3), hole('h3', 2.25), [line('c1'), line('c2')], [line('d1'), line('d2')]],
+      min_web: 1.0000000001,
+    } as unknown as FlatPattern
+    const uuids = ['o1', 'o2', 'h1', 'h2', 'h3', 'c1', 'c2', 'd1']
+    const between = (a: number, b: number): string => {
+      const text = noteForApp({ code: 'min_web', faces: [], edges: [a, b] }, flat, uuids)
+      const start = 'a web of 1 is thinner than the sheet, between '
+      expect(text.startsWith(start)).toBe(true)
+      return text.slice(start.length)
+    }
+    expect(between(2, 1)).toBe('a hole of diameter 6 and the outer edge')
+    expect(between(2, 3)).toBe('two holes of diameter 6')
+    expect(between(2, 4)).toBe('a hole of diameter 6 and a hole of diameter 4.5')
+    expect(between(0, 1)).toBe('two parts of the outer edge')
+    expect(between(5, 6)).toBe('two parts of a cut-out')
+    expect(between(5, 7)).toBe('two cut-outs')
   })
 
   it('all codes are covered by a switch or record, not by an empty default', () => {

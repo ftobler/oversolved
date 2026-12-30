@@ -1,6 +1,6 @@
-// Dragging a base view's label, its name and scale, on the sheet. One preview
-// transaction per drag, so a drag is one undo entry. The page owns selection,
-// the edit card and the canvas wiring.
+// Dragging the title of a base, section or detail view, its name or label with
+// the scale, on the sheet. One preview transaction per drag, so a drag is one
+// undo entry. The page owns selection, the edit card and the canvas wiring.
 
 import { useCallback, useMemo, useRef } from 'react'
 import type { DrawingSession } from '@/drawing/session'

@@ -49,6 +49,12 @@ async function renderPart(m: Mesh3D, threadSites: ThreadSiteIndex | null) {
   return render(<Part3D featureId="ex1" partId="body_ex1" mesh={m} threadSites={threadSites} />)
 }
 
+const programKey = (container: HTMLElement): string => {
+  const material = container.querySelector('meshphysicalmaterial') as unknown as
+    { customProgramCacheKey?: () => string } | null
+  return material?.customProgramCacheKey?.() ?? ''
+}
+
 describe('Part3D thread shading', () => {
   it('puts both thread attributes on a body with a tapped bore', async () => {
     await renderPart(mesh('u_bore'), sites)
@@ -67,5 +73,34 @@ describe('Part3D thread shading', () => {
   it('leaves every body plain in a part with no threads', async () => {
     await renderPart(mesh('u_bore'), null)
     expect(surfaces.at(-1)!.getAttribute('aThreadCoord')).toBeUndefined()
+  })
+
+  it('keeps the thread program after shading off then on', async () => {
+    const { default: Part3D } = await import('@/components/Geometry3D/Part3D')
+    const bore = mesh('u_bore')
+    const part = (showFaces: boolean) => (
+      <Part3D featureId="ex1" partId="body_ex1" mesh={bore} threadSites={sites} showFaces={showFaces} />
+    )
+    const { container, rerender } = render(part(true))
+    expect(programKey(container)).toBe('thread')
+
+    rerender(part(false))
+    expect(container.querySelector('meshphysicalmaterial')).toBeNull()
+
+    rerender(part(true))
+    expect(programKey(container)).toBe('thread')
+  })
+
+  it('installs the thread program on a body mounted with shading off', async () => {
+    const { default: Part3D } = await import('@/components/Geometry3D/Part3D')
+    const bore = mesh('u_bore')
+    const part = (showFaces: boolean) => (
+      <Part3D featureId="ex1" partId="body_ex1" mesh={bore} threadSites={sites} showFaces={showFaces} />
+    )
+    const { container, rerender } = render(part(false))
+    expect(container.querySelector('meshphysicalmaterial')).toBeNull()
+
+    rerender(part(true))
+    expect(programKey(container)).toBe('thread')
   })
 })

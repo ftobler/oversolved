@@ -129,6 +129,7 @@ pub enum SectionField {
     Uncut,
     Ends,
     At,
+    LineLabels,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -152,6 +153,9 @@ pub enum SectionFieldValue {
     At {
         at: [f64; 2],
     },
+    LineLabels {
+        line_labels: crate::doc::features::SectionLineLabels,
+    },
     Toggle(bool),
     Clear(Clear),
 }
@@ -168,6 +172,7 @@ pub enum DetailField {
     Sheet,
     At,
     Letter,
+    CircleLabel,
 }
 
 /// The detail field values. The string-valued fields carry their own key so an
@@ -177,13 +182,30 @@ pub enum DetailField {
 #[serde(untagged)]
 #[cfg_attr(test, ts(untagged))]
 pub enum DetailFieldValue {
-    Parent { parent: String },
-    Sheet { sheet: String },
-    Letter { letter: String },
-    Center { center: [f64; 2] },
-    Radius { radius: f64 },
-    Scale { scale: Ratio },
-    At { at: [f64; 2] },
+    Parent {
+        parent: String,
+    },
+    Sheet {
+        sheet: String,
+    },
+    Letter {
+        letter: String,
+    },
+    Center {
+        center: [f64; 2],
+    },
+    Radius {
+        radius: f64,
+    },
+    Scale {
+        scale: Ratio,
+    },
+    At {
+        at: [f64; 2],
+    },
+    CircleLabel {
+        circle_label: crate::doc::features::CircleLabelPlace,
+    },
     Clear(Clear),
 }
 

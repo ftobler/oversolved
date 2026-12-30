@@ -22,6 +22,7 @@ import { healShape } from './cleanup/heal'
 import { passRejected, runCleanup } from './cleanup/pipeline'
 import { modifierPlan } from './cleanup/presets'
 import { SubShapeIndexMap } from './primitives'
+import { exploreSolids, solidOverlap } from './booleans'
 import { SubShapeDedup, SubShapeMap } from './subshapeIdentity'
 import { canonicalEdges, canonicalVertices, type ShapeNames } from './partNames'
 import { emptyBrepDiff, type BrepDiff } from '../types3d'
@@ -106,6 +107,22 @@ export function exploreEdges(oc: OccModule, scope: DisposeScope, shape: OccShape
   return explore(oc, scope, shape, oc.TopAbs_ShapeEnum.TopAbs_EDGE, (s) => oc.TopoDS.Edge_1(s))
 }
 
+/** Whether a compound holds two solids whose material definitely overlaps. A
+ *  modifier splits a body into pieces that are disjoint or merely touch;
+ *  positive-volume overlap means the kernel built overlapping bodies instead of
+ *  one body. A probe that cannot answer is treated as no overlap here so the
+ *  original result is left alone, not rewritten or dropped. */
+function hasOverlappingSolids(oc: OccModule, scope: DisposeScope, shape: OccShape): boolean {
+  const solids = exploreSolids(oc, scope, shape)
+  if (solids.length < 2) return false
+  for (let i = 0; i < solids.length; i++) {
+    for (let j = i + 1; j < solids.length; j++) {
+      if (solidOverlap(oc, solids[i], solids[j]) === 'overlap') return true
+    }
+  }
+  return false
+}
+
 /**
  * The built-solid face a Modified()/Generated() image is, by IsSame. The
  * images carry the builder's FORWARD orientation while the solid's shell
@@ -157,6 +174,7 @@ export function extractNames(
   newFaces: OccShape[],
   oldFaceIdx: SubShapeIndexMap,
   oldFaceModified: Map<number, OccShape[]>,
+  generatedFacesOf?: (edge: OccShape) => OccShape[],
 ): NewNames {
   const faceNames: Names = new SubShapeMap()
   const faceAncestry: Lineage = {}
@@ -175,7 +193,7 @@ export function extractNames(
   )
 
   // Step 2: modified edges -> generated fillet faces, minted role=fillet.
-  mintGeneratedFilletFaces(ctx, modifiedEdges, splits)
+  mintGeneratedFilletFaces(ctx, modifiedEdges, splits, generatedFacesOf)
 
   // Step 3: the pieces of split faces, then the corner patches steps 1-2 cannot
   // reach (generated from a vertex where blends meet), named off their neighbours
@@ -269,22 +287,32 @@ export function inheritOldFaceNames(
 
 /** Mint the fillet faces a modified edge generated, slotted by that edge's UUID.
  *  An edge that generated several adds them to `splits`. */
-function mintGeneratedFilletFaces(ctx: NameBuildContext, modifiedEdges: OccShape[], splits: FaceSplit[]): void {
+function mintGeneratedFilletFaces(
+  ctx: NameBuildContext,
+  modifiedEdges: OccShape[],
+  splits: FaceSplit[],
+  generatedFacesOf?: (edge: OccShape) => OccShape[],
+): void {
   const { oc, scope, maker, old, builtFace, faceNames, faceAncestry } = ctx
 
   for (const edge of modifiedEdges) {
     const edgeUuid = old.edgeNames.get(edge as OccSubShape)
     if (!edgeUuid) continue
     const edgeAncestry = withoutCapSides(old.edgeAncestry[edgeUuid] ?? [])  // a blend on a rim is no cap
-    let generated: OccShape[]
-    try {
-      generated = drainList(scope, maker.Generated(edge))
-    } catch (e) {
-      swallowUnlessTrap(e)
-      continue
+    let genFaces: OccShape[]
+    if (generatedFacesOf !== undefined) {
+      genFaces = generatedFacesOf(edge)
+    } else {
+      let generated: OccShape[]
+      try {
+        generated = drainList(scope, maker.Generated(edge))
+      } catch (e) {
+        swallowUnlessTrap(e)
+        continue
+      }
+      genFaces = []
+      for (const g of generated) for (const gf of exploreFaces(oc, scope, g)) genFaces.push(gf)
     }
-    const genFaces: OccShape[] = []
-    for (const g of generated) for (const gf of exploreFaces(oc, scope, g)) genFaces.push(gf)
     const base = mintFaceUuid(filletFacePath(old.createdBy, edgeUuid))
     const named = (uuid: string): void => { faceAncestry[uuid] = [...edgeAncestry] }
     const pieces = genFaces.map(builtFace)
@@ -498,9 +526,32 @@ function applyEdgeModifier(
     return fail('maker_failed')
   }
 
+  // Generated blend faces per picked edge. The overlap check, name minting and
+  // the unblended check share one history read per edge; a rebuild replaces the
+  // maker, so its cache is cleared when `maker` changes.
+  const generatedFacesCache = new Map<OccShape, OccShape[]>()
+  const generatedFacesOfEdge = (edge: OccShape): OccShape[] => {
+    const cached = generatedFacesCache.get(edge)
+    if (cached !== undefined) return cached
+    const faces: OccShape[] = []
+    try {
+      for (const generated of drainList(scope, maker.Generated(edge))) {
+        for (const face of exploreFaces(oc, scope, generated)) faces.push(face)
+      }
+    } catch (e) {
+      swallowUnlessTrap(e)
+    }
+    generatedFacesCache.set(edge, faces)
+    return faces
+  }
+
   const appliedEdges: OccShape[] = []
   const appliedIdx: number[] = []
   const skippedIdx: number[] = []
+  // Applied picks dropped because their blend face landed on a duplicate
+  // solid that overlapped the one kept. They are refused, not handed to the
+  // fallback: the two blends cannot coexist on the kept body.
+  const overlapDropped = new Set<number>()
   for (let i = 0; i < edges.length; i++) {
     const edge = edges[i]
     if (!oldEdges.some((se) => (se as OccSubShape).IsSame(edge as OccSubShape))) {
@@ -712,6 +763,55 @@ function applyEdgeModifier(
     }
     maker = rebuilt.maker
     built = rebuilt.shape
+    generatedFacesCache.clear()
+  }
+
+  // MakeFillet/MakeChamfer can also report done with a compound of overlapping
+  // solids when two picked blends cannot fit together (two r3 blends on a
+  // 5 mm pin: each edge built a full solid of its own). That is corrupt, not a
+  // split: keep the solid carrying the first applied edge's blend face and
+  // rebuild from the edges whose blend faces land on it, refusing the rest.
+  if (built !== null && hasOverlappingSolids(oc, scope, built)) {
+    const solids = exploreSolids(oc, scope, built)
+    const solidFaces = solids.map((solid) => exploreFaces(oc, scope, solid))
+    const generatedByApplied = appliedIdx.map((i) => {
+      const edge = edges[i]
+      return edge === undefined ? [] : generatedFacesOfEdge(edge)
+    })
+    const keptBySolid = solids.map((_, s) => appliedIdx.filter((_, k) =>
+      generatedByApplied[k].some((f) =>
+        solidFaces[s].some((sf) => (f as OccSubShape).IsSame(sf as OccSubShape)),
+      ),
+    ))
+    // Prefer the solid carrying the first applied edge so the outcome is
+    // stable across rebuilds of the same document; otherwise take the solid
+    // carrying the most picks.
+    const firstIdx = keptBySolid.findIndex((kept) => kept.includes(appliedIdx[0]))
+    let chosen = firstIdx >= 0 ? firstIdx : 0
+    for (let s = 1; s < keptBySolid.length; s++) {
+      if (firstIdx < 0 && keptBySolid[s].length > keptBySolid[chosen].length) chosen = s
+    }
+    const keep = new Set(keptBySolid[chosen])
+    const broken = new Set(appliedIdx.filter((i) => !keep.has(i)))
+    if (keep.size === 0 || broken.size === 0) {
+      // The solid choice above already tried the solid carrying the first pick
+      // and then the one carrying the most picks. If every pick sits on the
+      // kept solid (or none sits on any solid), there is no pick to refuse;
+      // failing loudly beats shipping overlapping bodies.
+      scope.release(built)
+      return fail('overlapping_solids')
+    }
+    for (const i of broken) overlapDropped.add(i)
+    scope.release(built)
+    const rebuilt = rebuildWithout(broken)
+    if (rebuilt === null) return fail('overlapping_solids')
+    maker = rebuilt.maker
+    built = rebuilt.shape
+    generatedFacesCache.clear()
+    if (hasOverlappingSolids(oc, scope, built)) {
+      scope.release(built)
+      return fail('overlapping_solids')
+    }
   }
 
   // IsDone() is not a validity claim. On a pick whose blend runs into a
@@ -751,6 +851,7 @@ function applyEdgeModifier(
       if (rebuilt === null) return fail(INVALID)
       maker = rebuilt.maker
       built = rebuilt.shape
+      generatedFacesCache.clear()
       if (!shapeIsValid(oc, scope, built)) {
         const retry = healShape(oc, scope, built, { allowMixedOrientation: true })
         if (retry === null) {
@@ -788,7 +889,13 @@ function applyEdgeModifier(
     const newFaces = exploreFaces(oc, scope, built)
     const newEdges = exploreEdges(oc, scope, built)
     if (trackLineage && oldNames !== null) {
-      names = extractNames(oc, scope, maker, built, appliedEdges, oldNames, oldFaces, newFaces, oldFaceIdx, oldFaceModified)
+      // Only the edges the current maker actually kept belong to its history;
+      // dropped or refused picks have no generated face in this result.
+      const keptAppliedEdges = appliedEdges.filter((_, k) => !skippedIdx.includes(appliedIdx[k]))
+      names = extractNames(
+        oc, scope, maker, built, keptAppliedEdges, oldNames, oldFaces, newFaces, oldFaceIdx, oldFaceModified,
+        generatedFacesOfEdge,
+      )
     }
     try {
       diff = edgeModifierDiff(oc, scope, maker, oldFaces, oldEdges, newFaces, newEdges, oldFaceIdx, oldFaceModified)
@@ -834,15 +941,39 @@ function applyEdgeModifier(
 
   // A refused edge the maker isolated can still build as a cut on the
   // result. One at a time, because each cut reshapes the body the next one sees.
-  const refused = skippedIdx.filter((i) => appliedIdx.includes(i))
+  const refused = skippedIdx.filter((i) => appliedIdx.includes(i) && !overlapDropped.has(i))
   const retried = runFallback(outShape, outNames, outDiff, true, refused)
+
+  // BRepFilletAPI can report done while silently leaving one of the picks
+  // untouched (two r3 blends on a 5 mm pin: it blends one end and leaves the
+  // other). A picked edge the maker accepted must have generated a blend face;
+  // one that did not left the body unchanged at that pick, so name it refused
+  // instead of reporting ok. The faces come from the same cache name minting
+  // read, so this adds no second history drain. Only maker-built edges are
+  // checked: a fallback cut is not in the maker's history.
+  const unblended = appliedIdx.filter((i) => {
+    if (skippedIdx.includes(i)) return false
+    const edge = edges[i]
+    if (edge === undefined || generatedFacesOfEdge(edge).length > 0) return false
+    // A face pick expands to the face's seam edge too: it touches only that
+    // one face and has no second surface to blend against, so it generates no
+    // blend face without being a missed pick.
+    let adjacentFaces = 0
+    for (const face of oldFaces) {
+      if (exploreEdges(oc, scope, face).some((fe) => (fe as OccSubShape).IsSame(edge as OccSubShape))) {
+        adjacentFaces++
+      }
+    }
+    return adjacentFaces >= 2
+  })
+
   return {
     shape: retried.shape,
     success: true,
     reason: null,
     names: retried.names,
     diff: retried.diff,
-    skippedEdgeIndices: skippedIdx.filter((i) => !retried.built.includes(i)),
+    skippedEdgeIndices: [...skippedIdx.filter((i) => !retried.built.includes(i)), ...unblended].sort((a, b) => a - b),
     prismEdgeIndices: retried.built,
   }
 }

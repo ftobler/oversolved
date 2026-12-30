@@ -101,6 +101,23 @@ fn line_of(deriver: &Deriver) -> Vec<Primitive> {
         .collect()
 }
 
+/// The line and the labels at its ends, which all turn red together.
+fn marks_of(deriver: &Deriver) -> Vec<Primitive> {
+    deriver.model().views[0]
+        .notes
+        .primitives
+        .iter()
+        .filter(|primitive| {
+            primitive
+                .style()
+                .pick
+                .as_deref()
+                .is_some_and(|pick| pick == PICK || pick == "sl:v2:start" || pick == "sl:v2:end")
+        })
+        .cloned()
+        .collect()
+}
+
 fn status_of(deriver: &Deriver) -> FeatureStatus {
     deriver
         .model()
@@ -121,13 +138,14 @@ fn every_part_of_the_line_names_the_section() {
 
     let line = line_of(&deriver);
     let count = |wanted: fn(&Primitive) -> bool| line.iter().filter(|part| wanted(part)).count();
-    // The thin line and its two thick ends, an arrow and a letter at each end.
+    // The thin line, its two thick ends and an arrow at each end; the two
+    // labels are picks of their own.
     assert_eq!(count(|part| matches!(part, Primitive::Line { .. })), 3);
     assert_eq!(
         count(|part| matches!(part, Primitive::LwPolyline { .. })),
         2
     );
-    assert_eq!(count(|part| matches!(part, Primitive::Text { .. })), 2);
+    assert_eq!(count(|part| matches!(part, Primitive::Text { .. })), 0);
 
     let info = deriver.model().pick_info(PICK).expect("the pick answers");
     assert_eq!(info["kind"], "section_line");
@@ -150,7 +168,7 @@ fn a_lost_line_stays_red_where_it_last_ran_and_keeps_cutting_there() {
         &mut store,
         &answers(&query, ResolutionStatus::Resolved),
     );
-    let good = line_of(&deriver);
+    let good = marks_of(&deriver);
     assert!(good.iter().all(|part| part.style().colour.is_none()));
     assert_eq!(status_of(&deriver).status, "pending");
 
@@ -161,7 +179,7 @@ fn a_lost_line_stays_red_where_it_last_ran_and_keeps_cutting_there() {
         for part in &mut red {
             part.style_mut().colour = Some(Colour::RED);
         }
-        assert_eq!(line_of(&deriver), red);
+        assert_eq!(marks_of(&deriver), red);
         let row = status_of(&deriver);
         assert_eq!(row.status, "error");
         assert_eq!(

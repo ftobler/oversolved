@@ -32,7 +32,7 @@ vi.mock('@react-three/fiber', () => ({
 }))
 
 import { EntityItem, EntityLines } from '@/components/Geometry3D/EntityLines'
-import { COLOR_HOVER } from '@/components/Geometry3D/constants'
+import { COLOR_HOVER, CONSTRUCTION_DASH_PX } from '@/components/Geometry3D/constants'
 import { useEditorState } from '@/hooks/useEditorState'
 
 const ARC: Arc = { start: [1, 0], end: [0, 1], center: [0, 0], radius: 1, angle_start: 0, angle_end: 90 }
@@ -95,6 +95,35 @@ describe('EntityItem shape dispatch', () => {
 
     expect(MockDashedLine).toHaveBeenCalledTimes(1)
     expect(MockLine).not.toHaveBeenCalled()
+  })
+
+  it('uses 1.5x the shared dash default for construction geometry', () => {
+    expect(CONSTRUCTION_DASH_PX).toBe(11.25)
+  })
+
+  it.each([
+    ['arc', ARC, 1],
+    ['line', LINE, 1],
+    ['ellipse', ELLIPSE, 1],
+    ['fit spline', FIT, 3],
+    ['spline', SPLINE, 1],
+    ['circle', CIRCLE, 1],
+  ] as [string, Entity, number][])('draws a construction %s dashed with the longer construction dash', (_kind, entity, dashedCalls) => {
+    renderItem({ ...entity, construction: true } as Entity)
+
+    expect(MockLine).not.toHaveBeenCalled()
+    expect(MockDashedLine).toHaveBeenCalledTimes(dashedCalls)
+    for (const call of MockDashedLine.mock.calls) {
+      expect(call[0].dashPx).toBe(CONSTRUCTION_DASH_PX)
+    }
+  })
+
+  it('draws a non-construction entity solid without a dashPx override', () => {
+    renderItem(LINE as Entity)
+
+    expect(MockDashedLine).not.toHaveBeenCalled()
+    expect(MockLine).toHaveBeenCalledTimes(1)
+    expect(MockLine.mock.calls[0][0]).not.toHaveProperty('dashPx')
   })
 
   it('draws a line as two handles and a segment', () => {

@@ -13,6 +13,7 @@ import {
   inferDrawingDimension,
   obliqueRadialReject,
   SAME_AXIS_REJECT,
+  SAME_TRIMMED_REJECT,
   samePlacementKind,
   sideTakes,
   type DrawingDimensionPick,
@@ -378,6 +379,46 @@ describe('an outline pick', () => {
     expect(dimensionPickOf(straight)).toMatchObject({ shape: 'line', span: [[1, 0], [1, 4]] })
     expect(dimensionPickOf(straight)?.revolved).toBeUndefined()
     expect(dimensionPickOf({ ...straight, centre_mark: axis })?.revolved).toBe(true)
+  })
+})
+
+describe('a cut edge pick', () => {
+  const role = (ref: string, cut: object = {}): Anchor => ({ ref, role: { section_edge: cut } })
+  const answer = (over: Partial<DrawingAnchorResult>): DrawingAnchorResult =>
+    ({ view: 'v1', source: 's', generation: 'g', anchor: role('f1'), shape: 'section_edge', ...over })
+  const cut = (ref: string, a: [number, number], b: [number, number], over: Partial<DrawingAnchorResult> = {}) =>
+    dimensionPickOf(answer({ anchor: role(ref), span: [a, b], point: a, ...over }))!
+
+  it('is a line, a round by its shape, and a point at its end or middle', () => {
+    expect(dimensionPickShape(answer({ span: [[0, 0], [5, 0]] }))).toBe('line')
+    expect(dimensionPickShape(answer({ shape: 'arc', radius: 3 }))).toBe('arc')
+    expect(dimensionPickShape(answer({ shape: 'circle', radius: 3 }))).toBe('circle')
+    expect(dimensionPickShape(answer({ anchor: role('f1', { rank: 1, extreme: 'x_min', at: 'mid' }) }))).toBe('point')
+    // A round on its centre is still the whole round.
+    expect(dimensionPickShape(answer({ shape: 'arc', radius: 3, anchor: role('f1', { at: 'center' }) }))).toBe('arc')
+  })
+
+  it('is nothing to measure when it is a whole curve that is no round', () => {
+    expect(dimensionPickShape(answer({}))).toBeNull()
+  })
+
+  it('gives two parallel edges their distance and two slanted ones their angle', () => {
+    const wall = cut('f1', [0, 0], [0, 20])
+    expect(kindOf([wall, cut('f2', [4, 0], [4, 20])], [2, 30])).toEqual({ kind: 'aligned' })
+    expect(kindOf([wall, cut('f2', [4, 0], [9, 20])], [2, 30])).toEqual({ kind: 'angle' })
+  })
+
+  it('gives one straight edge its length and an arc its radius', () => {
+    expect(kindOf([cut('f1', [0, 0], [0, 20])], [-8, 10])).toEqual({ kind: 'linear', along: 'view_y' })
+    const round = dimensionPickOf(answer({ shape: 'arc', point: [0, 0], radius: 3 }))!
+    expect(kindOf([round], [8, 8])).toEqual({ kind: 'radius' })
+  })
+
+  it('waits for a second element on an edge the border of a local cut trims', () => {
+    const trimmed = cut('f1', [0, 0], [20, 0], { trimmed: true })
+    expect(kindOf([trimmed], [10, 5])).toBe('wait')
+    expect(kindOf([trimmed, trimmed], [10, 5])).toBe(SAME_TRIMMED_REJECT)
+    expect(kindOf([trimmed, cut('f2', [0, 8], [20, 8], { trimmed: true })], [30, 4])).toEqual({ kind: 'aligned' })
   })
 })
 

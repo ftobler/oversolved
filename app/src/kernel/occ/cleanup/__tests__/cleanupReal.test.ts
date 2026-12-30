@@ -104,6 +104,8 @@ describe.skipIf(!oc)('the BOOLEAN preset matches the old boolean composition', (
         // Nothing in this fixture has a seam cut by a feature rim.
         ['reseatSeams', 'unchanged'],
         ['unifySameDomain', 'adopted'],
+        // The merge folded every wall here.
+        ['joinCylinderWalls', 'unchanged'],
       ])
       expect(shapeIsValid(oc!, scope, result.shape)).toBe(true)
       const faceCount = countSubShapes(oc!, scope, result.shape, oc!.TopAbs_ShapeEnum.TopAbs_FACE)

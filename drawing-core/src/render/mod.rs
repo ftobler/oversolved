@@ -987,8 +987,8 @@ pub enum PickTarget {
     View {
         view: String,
     },
-    /// A base view's label, dragged on its own; `at` is the sheet point the
-    /// text is centred on.
+    /// The title of a base, section or detail view, dragged on its own; `at` is
+    /// the sheet point the text is centred on.
     ViewLabel {
         view: String,
         at: [f64; 2],
@@ -999,13 +999,26 @@ pub enum PickTarget {
         view: String,
         at: [f64; 2],
     },
-    /// A detail's circle and letter, drawn on the view it enlarges. `view` is the
-    /// detail; the middle and radius are where a drag measures from, in sheet
-    /// millimetres.
+    /// One label at an end of a section's cut line, dragged on its own. `view`
+    /// is the section; `end` names the lower or left (`start`) or the other
+    /// end, and `at` is the sheet point the text is centred on.
+    SectionLabel {
+        view: String,
+        end: crate::section_ends::LineEnd,
+        at: [f64; 2],
+    },
+    /// A detail's circle, drawn on the view it enlarges. `view` is the detail; the
+    /// middle and radius are where a drag measures from, in sheet millimetres.
     DetailCircle {
         view: String,
         at: [f64; 2],
         radius: f64,
+    },
+    /// The label beside a detail's circle, dragged on its own. `view` is the
+    /// detail; `at` is the sheet point the text is centred on.
+    DetailLabel {
+        view: String,
+        at: [f64; 2],
     },
     Note {
         feature: String,
@@ -1275,10 +1288,17 @@ impl DrawingModel {
             PickTarget::SectionLine { view, at } => {
                 PickInfo::new("section_line").view(view.clone()).at(*at)
             }
+            PickTarget::SectionLabel { view, end, at } => PickInfo::new("section_label")
+                .view(view.clone())
+                .end(end.as_str())
+                .at(*at),
             PickTarget::DetailCircle { view, at, radius } => PickInfo::new("detail_circle")
                 .view(view.clone())
                 .at(*at)
                 .radius(*radius),
+            PickTarget::DetailLabel { view, at } => {
+                PickInfo::new("detail_label").view(view.clone()).at(*at)
+            }
             PickTarget::Note { feature } => PickInfo::new("note").feature(feature.clone()),
             PickTarget::Text { feature } => PickInfo::new("text").feature(feature.clone()),
             PickTarget::Title { sheet, field } => PickInfo::new("title")
@@ -1294,9 +1314,11 @@ impl DrawingModel {
         serde_json::to_value(info).ok()
     }
 
-    /// What a drag can take hold of on the dimension, note, text or base view
-    /// name `id`, a view name going by its view. `None` for anything else, and
-    /// for what is not drawn.
+    /// What a drag can take hold of on the dimension, note, text or view title
+    /// `id`, a title going by its view, on the label beside a detail's circle by
+    /// its pick `dl:<detail>`, or on a section cut line's label by its pick
+    /// `sl:<section>:<end>`. `None` for anything else, and for what is not
+    /// drawn.
     pub fn grab_shapes(&self, id: &str) -> Option<&GrabShapes> {
         let of_views = self
             .views
@@ -1373,6 +1395,8 @@ struct PickInfo {
     at: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     radius: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end: Option<&'static str>,
 }
 
 impl PickInfo {
@@ -1388,11 +1412,17 @@ impl PickInfo {
             instance: None,
             at: None,
             radius: None,
+            end: None,
         }
     }
 
     fn at(mut self, value: [f64; 2]) -> Self {
         self.at = Some(value);
+        self
+    }
+
+    fn end(mut self, value: &'static str) -> Self {
+        self.end = Some(value);
         self
     }
 
@@ -1841,6 +1871,7 @@ impl Deriver {
                     );
                     derived.primitives.extend(marks.primitives);
                     derived.picks.extend(marks.picks);
+                    derived.grabs.extend(marks.grabs);
                     if let Some(label) = &label {
                         note::push_view_label(&mut derived, doc, placement, label);
                     }
@@ -2543,6 +2574,8 @@ mod tests {
                 uncut: None,
                 ends: None,
                 at: None,
+                label_offset: None,
+                line_labels: None,
                 last: None,
             },
         });
@@ -2631,6 +2664,8 @@ mod tests {
                 scale: crate::doc::features::Ratio(5, 1),
                 sheet: Ref::new("s1"),
                 at: [300.0, 100.0],
+                label_offset: None,
+                circle_label: None,
                 letter: Some("B".to_string()),
             },
         });
@@ -2648,6 +2683,33 @@ mod tests {
             query: "q-axis".to_string(),
             instance: None,
         }));
+    }
+
+    #[test]
+    fn a_section_key_hashes_its_wave() {
+        let doc = drawing(through());
+        let placement = plan_views(&doc, &HashMap::new())
+            .into_iter()
+            .find(|placement| placement.id == "v2")
+            .expect("the section is placed");
+        let piece = [[0.0, 0.5], [1.0, 0.5], [2.0, -0.5], [3.0, -0.5]];
+        let mut section = SectionRequest {
+            origin: [0.0, 0.0, 0.0],
+            normal: [1.0, 0.0, 0.0],
+            uncut: Vec::new(),
+            ends: Some(EndsRequest {
+                axis: 1,
+                start: Some(0.0),
+                end: None,
+                wave: vec![piece],
+            }),
+        };
+        let key = view_key(&placement, Some(&section), false, &[]);
+        let mut changed = piece;
+        changed[0][1] += 0.1;
+        section.ends.as_mut().expect("ends").wave[0] = changed;
+        let changed_key = view_key(&placement, Some(&section), false, &[]);
+        assert_ne!(key, changed_key, "the key hashes the wave");
     }
 
     #[test]

@@ -1507,6 +1507,9 @@ export const editorState = createStore<EditorState>((set, get) => ({
       placement: {
         onCommit: () => get().commitPlacementGesture(),
         onCancel: () => get().cancelPlacementGesture(),
+        // A fresh placement's gesture can be banked by an outside edit too;
+        // adopting its own row reopens one before the next live write.
+        onBeforeWrite: () => sketchCallbacks.beginPlacement?.({ adopt: [effectiveCid] }),
       },
     })
     // The dimension tool stays armed so the user can place several dims without

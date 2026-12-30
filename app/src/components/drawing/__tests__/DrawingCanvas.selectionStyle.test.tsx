@@ -335,6 +335,153 @@ describe('drawing canvas selection style', () => {
     expect(coloursWith({ selection: ['v3'], hovered: 'cl:v3' })).toEqual({ line: PICK, letter: PICK, view: PICK })
   })
 
+  it('lights and selects a detail, its circle, its label and its title as one', () => {
+    const groups = [
+      {
+        key: 'annotations:v1',
+        rev: '1',
+        svg: '<g data-group="annotations:v1"><circle data-pick="dc:v4" fill="none" stroke="currentColor" /><text data-pick="dl:v4" fill="currentColor">A</text></g>',
+      },
+      {
+        key: 'annotations:v4',
+        rev: '1',
+        svg: '<g data-group="annotations:v4"><text data-pick="vl:v4" fill="currentColor">A (5:1)</text></g>',
+      },
+      {
+        key: 'view:v4',
+        rev: '1',
+        svg: '<g data-group="view:v4"><line data-pick="e:v4:1" fill="none" stroke="currentColor" /></g>',
+      },
+    ]
+    const info: Record<string, DrawingPickInfo> = {
+      'dc:v4': { kind: 'detail_circle', view: 'v4' },
+      'dl:v4': { kind: 'detail_label', view: 'v4' },
+      'vl:v4': { kind: 'view_label', view: 'v4' },
+      'e:v4:1': { kind: 'edge', view: 'v4' },
+    }
+    const coloursWith = (overrides: Partial<Parameters<typeof DrawingCanvas>[0]>) => {
+      const { container, unmount } = renderCanvas({ groups, pickInfo: pick => info[pick] ?? null, ...overrides })
+      const colours = {
+        circle: paint(container, '[data-pick="dc:v4"]').stroke,
+        label: paint(container, '[data-pick="dl:v4"]').fill,
+        title: paint(container, '[data-pick="vl:v4"]').fill,
+        view: paint(container, '[data-pick="e:v4:1"]').stroke,
+      }
+      unmount()
+      return colours
+    }
+    const all = (colour: string) => ({ circle: colour, label: colour, title: colour, view: colour })
+    expect(coloursWith({ hovered: 'dc:v4' })).toEqual(all(HOVER))
+    expect(coloursWith({ hovered: 'dl:v4' })).toEqual(all(HOVER))
+    // In the detail only the element under the pointer lights, with both marks.
+    expect(coloursWith({ hovered: 'e:v4:1' })).toEqual({ ...all(HOVER), title: null })
+    expect(coloursWith({ hovered: 'vl:v4' })).toEqual({ ...all(HOVER), view: null })
+    expect(coloursWith({ selection: ['v4'] })).toEqual(all(PICK))
+    // The marks lie in the parent, but are not the parent's.
+    expect(coloursWith({ selection: ['v1'] })).toEqual({ circle: null, label: null, title: null, view: null })
+  })
+
+  it('lights and selects a section, its cut line, its labels and its title as one', () => {
+    const groups = [
+      {
+        key: 'annotations:v1',
+        rev: '1',
+        svg: '<g data-group="annotations:v1"><line data-pick="cl:v3" fill="none" stroke="currentColor" /><text data-pick="sl:v3:start" fill="currentColor">A&apos;</text><text data-pick="sl:v3:end" fill="currentColor">A</text></g>',
+      },
+      {
+        key: 'annotations:v3',
+        rev: '1',
+        svg: '<g data-group="annotations:v3"><text data-pick="vl:v3" fill="currentColor">A-A&apos;</text></g>',
+      },
+      {
+        key: 'view:v3',
+        rev: '1',
+        svg: '<g data-group="view:v3"><line data-pick="e:v3:1" fill="none" stroke="currentColor" /></g>',
+      },
+    ]
+    const info: Record<string, DrawingPickInfo> = {
+      'cl:v3': { kind: 'section_line', view: 'v3' },
+      'sl:v3:start': { kind: 'section_label', view: 'v3', end: 'start' },
+      'sl:v3:end': { kind: 'section_label', view: 'v3', end: 'end' },
+      'vl:v3': { kind: 'view_label', view: 'v3' },
+      'e:v3:1': { kind: 'edge', view: 'v3' },
+    }
+    const coloursWith = (overrides: Partial<Parameters<typeof DrawingCanvas>[0]>) => {
+      const { container, unmount } = renderCanvas({ groups, pickInfo: pick => info[pick] ?? null, ...overrides })
+      const colours = {
+        line: paint(container, '[data-pick="cl:v3"]').stroke,
+        start: paint(container, '[data-pick="sl:v3:start"]').fill,
+        end: paint(container, '[data-pick="sl:v3:end"]').fill,
+        title: paint(container, '[data-pick="vl:v3"]').fill,
+        view: paint(container, '[data-pick="e:v3:1"]').stroke,
+      }
+      unmount()
+      return colours
+    }
+    const all = (colour: string) => ({ line: colour, start: colour, end: colour, title: colour, view: colour })
+    expect(coloursWith({ hovered: 'cl:v3' })).toEqual(all(HOVER))
+    expect(coloursWith({ hovered: 'sl:v3:start' })).toEqual(all(HOVER))
+    expect(coloursWith({ hovered: 'sl:v3:end' })).toEqual(all(HOVER))
+    expect(coloursWith({ hovered: 'vl:v3' })).toEqual({ ...all(HOVER), view: null })
+    expect(coloursWith({ selection: ['v3'] })).toEqual(all(PICK))
+    // In the section only the element under the pointer lights, with both marks.
+    expect(coloursWith({ hovered: 'e:v3:1' })).toEqual({ ...all(HOVER), title: null })
+    // The marks lie in the parent, but are not the parent's.
+    expect(coloursWith({ selection: ['v1'] })).toEqual({ line: null, start: null, end: null, title: null, view: null })
+  })
+
+  it('keeps the labels red with a lost cut line until they are hovered', () => {
+    const groups = [{
+      key: 'annotations:v1',
+      rev: '1',
+      svg: '<g data-group="annotations:v1"><line data-pick="cl:v3" fill="none" stroke="currentColor" /><text data-pick="sl:v3:start" fill="currentColor">A&apos;</text></g>',
+    }]
+    const info: Record<string, DrawingPickInfo> = {
+      'cl:v3': { kind: 'section_line', view: 'v3' },
+      'sl:v3:start': { kind: 'section_label', view: 'v3', end: 'start' },
+    }
+    for (const hovered of [null, 'sl:v3:start']) {
+      const { container, unmount } = renderCanvas({
+        groups,
+        failedViews: new Set(['v3']),
+        hovered,
+        pickInfo: pick => info[pick] ?? null,
+      })
+      const colour = paint(container, '[data-pick="sl:v3:start"]').fill
+      expect(colour).toBe(hovered === null ? ERROR : HOVER)
+      unmount()
+    }
+  })
+
+  it('hides the cut line and its labels while the line drags', () => {
+    const groups = [{
+      key: 'annotations:v1',
+      rev: '1',
+      svg: '<g data-group="annotations:v1"><line data-pick="cl:v3" fill="none" stroke="currentColor" /><text data-pick="sl:v3:start" fill="currentColor">A&apos;</text><text data-pick="sl:v3:end" fill="currentColor">A</text></g>',
+    }]
+    const { container } = renderCanvas({
+      groups,
+      sectionOverlay: { replaces: 'v3' },
+      pickInfo: () => null,
+    })
+    const css = container.querySelector('style')?.textContent ?? ''
+    expect(css).toContain('[data-pick="cl:v3"]')
+    expect(css).toContain('[data-pick="sl:v3:start"]')
+    expect(css).toContain('[data-pick="sl:v3:end"]')
+    expect(css).toMatch(/\[data-pick="cl:v3"\][^{]*\{ visibility: hidden; \}/)
+  })
+
+  it('lets a tool click through both texts, but keeps a title where a view is picked', () => {
+    const aside = (mark: string, overrides: Partial<Parameters<typeof DrawingCanvas>[0]>) =>
+      renderStyle(overrides).includes(`.drawing-visible [data-pick^="${mark}:"] { pointer-events: none !important; }`)
+    const onAnchorPick = () => {}
+    for (const mark of ['cl', 'sl', 'dc', 'dl', 'vl']) {
+      expect(aside(mark, {}), mark).toBe(false)
+      expect(aside(mark, { onAnchorPick }), mark).toBe(true)
+      expect(aside(mark, { onAnchorPick, picksViews: true }), mark).toBe(mark !== 'vl')
+    }
+  })
+
   describe('of section hatching', () => {
     const section = (id: string) => ({
       key: `view:${id}`,

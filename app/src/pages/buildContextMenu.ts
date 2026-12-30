@@ -177,7 +177,6 @@ export interface BuildContextMenuInput {
 export interface BuildContextMenuCallbacks {
   onRebuild: () => void
   onRemoveDanglingContent: (sketchId: string) => void
-  onToggleVisibility: (featureId: string) => void
   onToggleSuppression: (featureId: string, suppressed: boolean) => void
   onExitSketch: () => void
   onDeleteFeature: (featureId: string) => void
@@ -644,9 +643,11 @@ export function buildSketchBoard(
   // is always there; the guards keep a direct caller honest rather than acting
   // the edited-sketch commands on an empty id.
   const sketchId = input.activeSketchFeatureId
-  const sketchVisible = !!sketchId && input.visibleFeatures.has(sketchId)
   const canFreeze = input.projectedTargetIds.length > 0
   const targets = input.projectedTargetIds
+  // No Hide/Show here: useEditFeature forces the edited sketch visible
+  // (editForcedVisible), so hiding it is a no-op until the edit closes; the
+  // tree row's eye owns that toggle.
   // Rename names the open sketch itself, not the right-click target: this board
   // is the whole sketch session even when a tree row was clicked. It uses the
   // same authored-id gate as the card, so the two cannot disagree.
@@ -674,13 +675,6 @@ export function buildSketchBoard(
         onClick: callbacks.onAlignCameraToSketchPlane,
       },
       normalToItem(surfaceTarget, callbacks),
-      {
-        label: sketchVisible ? 'Hide' : 'Show',
-        icon: sketchVisible ? iconEyeOffIcon : iconEyeIcon,
-        onClick: () => {
-          if (sketchId) callbacks.onToggleVisibility(sketchId)
-        },
-      },
       renameItem(sketchRename, callbacks),
       {
         label: input.showConstraintTiles ? 'Hide Constraints' : 'Show Constraints',

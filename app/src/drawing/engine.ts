@@ -212,6 +212,9 @@ export type DrawingAnchorSelection = Anchor[] | { error: string } | null
 
 export interface DrawingAnchorResult {
   anchor: Anchor
+  // The drawn element the anchor is on, when it is not the one asked about: a
+  // cut edge answers for a line that runs on behind it.
+  pick?: string
   view: string
   source: string
   generation: string
@@ -221,9 +224,13 @@ export interface DrawingAnchorResult {
   // A face-on circle or arc's, or a sphere outline's, radius in sheet millimetres; `point` is then its
   // centre, so the dimension tool can judge the cursor against its box.
   radius?: number
-  // A whole line's, a straight outline's or a drawn centre line's two ends in
-  // sheet millimetres. All but the centre line are a one-anchor extent.
+  // A whole line's, a straight outline's or cut edge's or a drawn centre line's
+  // two ends in sheet millimetres. All but the centre line and a `trimmed` cut
+  // edge are a one-anchor extent.
   span?: [[number, number], [number, number]]
+  // The span is only what the border of a local cut or an end of the section left
+  // of a cut edge: its direction is real and its length is not.
+  trimmed?: boolean
   // The centre-mark anchor this pick names, when it is a face-on circle edge or
   // a side-on cylinder or cone face.
   centre_mark?: Anchor
@@ -272,6 +279,12 @@ export interface DrawingGrabShapes {
 export interface DrawingAnchorHover {
   pick: string
   result: DrawingAnchorResult
+}
+
+/** What to light for an answer: the element its anchor is on. Hover, click and
+ *  the picks a tool holds all read it here, so they light the same one. */
+export function anchorHoverOf(pick: string, result: DrawingAnchorResult): DrawingAnchorHover {
+  return { pick: result.pick ?? pick, result }
 }
 
 /** Pointer modifiers and sheet scale a text move carries for snapping. */
@@ -443,11 +456,14 @@ export interface DrawingPickInfo {
   feature?: string
   field?: string
   instance?: string
-  // Where a drag starts: the sheet point a view label's text is centred on, a
-  // point on a section's cut line, or the middle of a detail's circle.
+  // Where a drag starts: the sheet point a view's title or a label beside a
+  // detail or section line is centred on, a point on a section's cut line, or
+  // the middle of a detail's circle.
   at?: [number, number]
   // The radius of a detail's circle on its parent, in sheet millimetres.
   radius?: number
+  // Which end of a section's cut line a label belongs to.
+  end?: 'start' | 'end'
 }
 
 export interface DrawingSnapshot {
@@ -599,8 +615,9 @@ export interface DrawingHandle {
   selectAnchors(view: string, predicate: DrawingAnchorPredicate): DrawingAnchorSelection
   // A view's annotation origin in sheet millimetres, or null when it is not placed.
   viewOrigin(view: string): [number, number] | null
-  // What a drag can take hold of on a dimension, a note, a text or, by the
-  // view's id, a view name. Null for any other feature and one that is not drawn.
+  // What a drag can take hold of on a dimension, a note, a text, by the view's
+  // id a view's title, or by its pick the label beside a detail's circle. Null
+  // for anything else and for what is not drawn.
   grabShapes(id: string): DrawingGrabShapes | null
   // The rays an angle dimension measures now, as its `rays` field stores them.
   // Null for any other feature and for an angle that is not measured.

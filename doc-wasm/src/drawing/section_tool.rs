@@ -105,17 +105,26 @@ impl DrawingEngine {
         else {
             return String::new();
         };
-        // A moved line keeps its ends: they are places along it.
-        let ends = match doc.feature(section) {
-            Some(DrawingFeature::SectionView { section_view, .. }) => section_view.ends,
-            _ => None,
+        // A moved line keeps its ends and its dragged labels.
+        let (ends, line_labels) = match doc.feature(section) {
+            Some(DrawingFeature::SectionView { section_view, .. }) => {
+                (section_view.ends, section_view.line_labels)
+            }
+            _ => (None, None),
         };
         let line = DrawnLine {
             orientation,
             coordinate,
             ends,
         };
-        section_tool::preview_svg(&letter, line, from, &view.placement, view.paper_height)
+        section_tool::preview_svg(
+            &letter,
+            line,
+            from,
+            &view.placement,
+            line_labels,
+            view.paper_height,
+        )
     }
 
     /// The two ends of a section's line on the sheet, the lower or left one
@@ -623,9 +632,41 @@ mod tests {
         assert!(version > before);
         let own = engine.section_line_preview("v1", "v2", "vertical", 3.0, "right");
         assert!(own.contains(">A<"), "{own}");
+        assert!(own.contains(">A&apos;<"), "{own}");
         let next = engine.section_line_preview("v1", "", "vertical", 3.0, "right");
         assert!(next.contains(">B<"), "{next}");
         assert_eq!(engine.version(), version, "a preview is no edit");
+
+        // A dragged label stays where the document has it in the preview.
+        let baseline = |svg: &str, text: &str| -> [f64; 2] {
+            let (head, _) = svg
+                .split_once(&format!(">{text}</text>"))
+                .unwrap_or_else(|| panic!("{text} is in {svg}"));
+            let (_, place) = head.rsplit_once("translate(").expect("a place");
+            let numbers: Vec<f64> = place
+                .split(')')
+                .next()
+                .expect("a place")
+                .split(' ')
+                .map(|number| number.parse().expect("a number"))
+                .collect();
+            [numbers[0], numbers[1]]
+        };
+        execute(
+            &mut engine,
+            json!({
+                "type": "set_section_field", "target": "v2", "field": "line_labels",
+                "value": {"line_labels": {"start": {"out": 20.0, "ahead": 3.0}}}
+            }),
+        );
+        let moved = engine.section_line_preview("v1", "v2", "vertical", 3.0, "right");
+        let before = baseline(&own, "A&apos;");
+        let after = baseline(&moved, "A&apos;");
+        assert!(after[0] > before[0] + 5.0, "{before:?} {after:?}");
+        assert!(
+            (after[1] - before[1] + 13.5).abs() < 1e-6,
+            "{before:?} {after:?}"
+        );
         assert_eq!(
             engine.section_line_preview("v1", "", "slanted", 0.0, "right"),
             ""

@@ -79,7 +79,7 @@ describe('Part - feature adds while a sketch is the open edit', () => {
     await renderWithOpenSketch()
 
     const featureTools = toolButtons()
-    expect(featureTools).toHaveLength(23)
+    expect(featureTools).toHaveLength(24)
     for (const button of featureTools) {
       expect(button.disabled, button.title).toBe(true)
       expect(button.title, button.title).not.toContain(NEEDS_CLOSED_SKETCH)

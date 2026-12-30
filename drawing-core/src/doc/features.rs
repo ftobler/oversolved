@@ -245,6 +245,7 @@ pub struct BaseViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "[f64; 2]"))]
     pub label_offset: Option<[f64; 2]>,
+    /// Absent means false: hidden lines are off unless the view enables them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "bool"))]
@@ -408,6 +409,8 @@ pub struct ProjectedViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "[f64; 2]"))]
     pub shift: Option<[f64; 2]>,
+    /// Absent follows the base view's choice; a base view without a choice is
+    /// off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "bool"))]
@@ -544,14 +547,15 @@ pub struct SectionViewDef {
     pub from: Side,
     /// Centre distance from the parent along the derived sheet side, millimetres.
     pub offset: f64,
-    /// Absent means the next free letter in log order (A, B, ... skipping I, O,
-    /// Q). An add resolves and stores the letter, so a deleted view's letter is
-    /// free for the next new one and never reshuffles the ones already placed.
+    /// What the edit card calls Label. Absent means the next free letter in log
+    /// order (A, B, ... skipping I, O, Q). An add resolves and stores the letter,
+    /// so a deleted view's letter is free for the next new one and never
+    /// reshuffles the ones already placed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "String"))]
     pub letter: Option<String>,
-    /// Absent means false: ISO practice draws a section without hidden lines.
+    /// Absent means false: hidden lines are off in a section unless enabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "bool"))]
@@ -576,6 +580,19 @@ pub struct SectionViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "[f64; 2]"))]
     pub at: Option<[f64; 2]>,
+    /// Where the section's title stands once dragged: sheet millimetres from the
+    /// section's place to the text's centre. Absent keeps the title above the
+    /// section, following its size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "[f64; 2]"))]
+    pub label_offset: Option<[f64; 2]>,
+    /// Where the two labels at the cut line's ends stand once dragged. Absent
+    /// keeps each at its default place beyond its own end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "SectionLineLabels"))]
+    pub line_labels: Option<SectionLineLabels>,
     /// Where a `through` line last ran, written when the drawing is saved: the
     /// parent's view coordinate in model units, so a line that lost its target
     /// stays there. Derived, never authored.
@@ -583,6 +600,64 @@ pub struct SectionViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "f64"))]
     pub last: Option<f64>,
+}
+
+/// Where one label at an end of a section's cut line stands, seen from the tip
+/// at that end, so it follows a moved line, a shortened end and a direction
+/// switch. Sheet millimetres from the tip to the text's centre.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SectionLabelPlace {
+    /// Along the line away from its middle.
+    pub out: f64,
+    /// In the direction the arrows point.
+    pub ahead: f64,
+}
+
+/// Where the two labels at the ends of a section's cut line stand once dragged.
+/// `start` is the lower or left end, as in `ends`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SectionLineLabels {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "SectionLabelPlace"))]
+    pub start: Option<SectionLabelPlace>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "SectionLabelPlace"))]
+    pub end: Option<SectionLabelPlace>,
+}
+
+impl SectionLineLabels {
+    /// The same, or `None` when neither label was moved.
+    pub fn stored(self) -> Option<Self> {
+        (self != Self::default()).then_some(self)
+    }
+
+    /// Whether each stored place is finite.
+    pub fn is_finite(&self) -> bool {
+        [self.start, self.end]
+            .into_iter()
+            .flatten()
+            .all(|place| place.out.is_finite() && place.ahead.is_finite())
+    }
+}
+
+/// Where the label beside a detail's circle stands, seen from the circle, so
+/// that it follows a circle that moves, is resized or changes its scale.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CircleLabelPlace {
+    /// The direction from the circle's middle in degrees, counter-clockwise from
+    /// the sheet's right.
+    pub angle: f64,
+    /// Sheet millimetres from the circle's line to the text's centre, negative
+    /// inside. The text never passes the circle's middle.
+    pub gap: f64,
 }
 
 /// A detail view: a circle on its parent, drawn again enlarged and placed
@@ -602,8 +677,21 @@ pub struct DetailViewDef {
     pub sheet: Ref,
     /// Sheet millimetres, the detail's own centre.
     pub at: [f64; 2],
-    /// Absent means the next free letter in log order (A, B, ... skipping I, O,
-    /// Q), the same sequence sections use.
+    /// Where the detail's title, its label and scale, stands once dragged: sheet
+    /// millimetres from `at` to the text's centre. Absent keeps the title above
+    /// the detail, following its size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "[f64; 2]"))]
+    pub label_offset: Option<[f64; 2]>,
+    /// Where the label beside the circle stands once dragged. Absent keeps it to
+    /// the upper right of the circle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "CircleLabelPlace"))]
+    pub circle_label: Option<CircleLabelPlace>,
+    /// What the edit card calls Label. Absent means the next free letter in log
+    /// order (A, B, ... skipping I, O, Q), the same sequence sections use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "String"))]
@@ -695,15 +783,9 @@ pub enum AnchorRole {
         extreme: Extreme,
     },
     Axis,
-    /// The cut curve of a face in a section view. The anchor's `ref` names the
-    /// face; a face cut into several curves is ambiguous until an `extreme`
-    /// names the side, the outline rule of step 8.
-    SectionEdge {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(test, ts(optional))]
-        #[cfg_attr(test, schemars(with = "Extreme"))]
-        extreme: Option<Extreme>,
-    },
+    /// The cut curve of a face in a section view or a local cut. The anchor's
+    /// `ref` names the face.
+    SectionEdge(SectionEdgeRole),
     /// A drawn part of a cosmetic thread. The anchor's `ref` names the bore
     /// face the thread belongs to, which carries it through a change of size.
     Thread {
@@ -714,11 +796,57 @@ pub enum AnchorRole {
 impl AnchorRole {
     /// Whether the role names one point of its element and not the element.
     pub(crate) fn names_point(&self) -> bool {
-        matches!(
-            self,
-            Self::Start | Self::End | Self::Mid | Self::Center | Self::Vertex
-        )
+        match self {
+            Self::Start | Self::End | Self::Mid | Self::Center | Self::Vertex => true,
+            // Its centre is what a whole round stands on.
+            Self::SectionEdge(cut) => cut.at.is_some_and(|at| at != CutPoint::Center),
+            _ => false,
+        }
     }
+}
+
+/// Which cut curve of a face a section edge anchor means, and which point of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SectionEdgeRole {
+    /// The side of the view a curve lies outermost on. A face cut into several
+    /// curves is ambiguous until this names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "Extreme"))]
+    pub extreme: Option<Extreme>,
+    /// Which of the face's curves, counted from the side `extreme` names, 0 for
+    /// the outermost. Curves level on that side are counted from the left
+    /// (`y_min`), right (`y_max`), bottom (`x_min`) or top (`x_max`). Only for a
+    /// curve that `extreme` alone does not name; needs `extreme`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "u32"))]
+    pub rank: Option<u32>,
+    /// One point of the curve instead of the whole of it, or `center` for a
+    /// whole round measured from its centre. A round that `extreme` names without
+    /// this is measured from its point on that side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "CutPoint"))]
+    pub at: Option<CutPoint>,
+}
+
+/// A point of a cut curve, by how the curve lies on the view and not by the way
+/// it was made. A curve that a local cut or an end of the section stops short has
+/// no point there, and no middle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum CutPoint {
+    /// The left end, or the lower one of a steep curve.
+    Start,
+    /// The other end.
+    End,
+    Mid,
+    /// The centre of a round.
+    Center,
 }
 
 /// Which line of a thread's representation an anchor names.

@@ -6,7 +6,7 @@ import Viewport from '@/components/Viewport'
 import { clearStaleBandClickConsumed } from '@/components/Viewport/idDispatch/bandClickGuard'
 import { shouldClearSelectionOnBackplaneClick } from '@/components/Viewport/idDispatch/useIdBufferPointerDispatch'
 import { getLivePipeline, setLivePipeline } from '@/picking/IdPipelineContext'
-import { IdPipeline, FACE_LAYER_NAME } from '@/picking'
+import { IdPipeline, FACE_LAYER_NAME, PLANE_LAYER_NAME } from '@/picking'
 import { useEditorState } from '@/hooks/useEditorState'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
 
@@ -55,7 +55,10 @@ vi.mock('@/components/Geometry3D/PreviewEdgeOverlay', () => ({ default: () => <d
 vi.mock('@/components/misc/CubeGizmo', () => ({ CubeGizmoCanvas: () => <div data-testid="cube-gizmo" /> }))
 vi.mock('@/components/dialogs/ContextMenuDialog', () => ({ default: () => <div data-testid="context-menu" />, __esModule: true }))
 vi.mock('@/components/Viewport/OriginMarker', () => ({ default: () => <div data-testid="origin-marker" />, __esModule: true }))
-vi.mock('@/components/Viewport/ReferencePlane', () => ({ default: () => <div data-testid="reference-plane" />, __esModule: true }))
+vi.mock('@/components/Viewport/ReferencePlane', () => ({
+  default: ({ label }: { label?: string }) => <div data-testid="reference-plane" data-label={label} />,
+  __esModule: true,
+}))
 vi.mock('@/components/Viewport/SceneController', () => ({ default: () => <div data-testid="scene-controller" />, __esModule: true }))
 vi.mock('@/components/Viewport/EnvLight', () => ({ default: () => null, ENV_INTENSITY: 1.0, ENV_MAP_INTENSITY: 1.0, __esModule: true }))
 vi.mock('@/components/Viewport/UserDefinedPlane', () => ({ default: () => <div data-testid="user-defined-plane" />, __esModule: true }))
@@ -300,5 +303,41 @@ describe('part editor empty-space click clears the selection', () => {
     act(() => { fireEvent.pointerUp(el, { button: 2, isPrimary: true, pointerType: 'mouse', clientX: 100, clientY: 100 }) })
 
     expect(onRightClick).toHaveBeenCalledWith([100, 100])
+  })
+})
+
+describe('a click on a temporarily drawn hidden plane', () => {
+  it('deselects it and removes it from the viewport', () => {
+    usePartEditorStore.setState({
+      features: [
+        { id: 'Origin', kind: 'origin', visible: false },
+        { id: 'Top', kind: 'plane', visible: false },
+        { id: 'Front', kind: 'plane', visible: false },
+        { id: 'Right', kind: 'plane', visible: false },
+      ],
+      visibleFeatures: new Set(),
+    })
+    useEditorState.setState({ normalSelection: new Set(['@builtin_plane_front']) })
+    const { container } = render(<Viewport />)
+    const drawnPlane = () => container.querySelector('[data-testid="reference-plane"][data-label="Front"]')
+    expect(drawnPlane()).not.toBeNull()
+    const el = container.firstChild as Element
+    captureStubs(el)
+    const pipeline = getLivePipeline() as IdPipeline | null
+    expect(pipeline).not.toBeNull()
+    act(() => {
+      pipeline!.target.markClean()
+      pipeline!.resolveSync = () => ({
+        id: 1, layer: PLANE_LAYER_NAME, entityKey: '@builtin_plane_front', pickKey: '@builtin_plane_front', distancePx: 0,
+      }) as unknown as ReturnType<IdPipeline['resolveSync']>
+    })
+
+    act(() => { fireEvent.pointerDown(el, { button: 0, isPrimary: true, pointerType: 'mouse', clientX: 100, clientY: 100 }) })
+    act(() => { fireEvent.pointerUp(el, { button: 0, isPrimary: true, pointerType: 'mouse', clientX: 100, clientY: 100 }) })
+    act(() => { fireEvent.click(fakeCanvas, { button: 0, clientX: 100, clientY: 100 }) })
+
+    expect(useSketchEditorStore.getState().normalSelection.has('@builtin_plane_front')).toBe(false)
+    expect(drawnPlane()).toBeNull()
+    expect(usePartEditorStore.getState().visibleFeatures.has('Front')).toBe(false)
   })
 })

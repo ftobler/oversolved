@@ -6,9 +6,10 @@ use serde::{Deserialize, Serialize};
 use crate::doc::features::{Anchor, AnchorRole, Extreme};
 use crate::frames::ViewFrame;
 use crate::layout;
-use crate::projection::{Curve2d, EdgeGeom, Projection, RegionCurve, SurfaceFacts, Vec3};
+use crate::projection::{Curve2d, EdgeGeom, Projection, SurfaceFacts, Vec3};
 use crate::resolutions::{anchor_state, ResolutionStore};
 
+use super::cut_edge::section_edge;
 use super::draw::centre_line_span;
 use super::model::{
     add3, cross, dot, lift_at, line3_between, midpoint3, normalised, projected_direction, scale3,
@@ -56,6 +57,7 @@ pub enum AnchorClass {
     EllipseArc,
     Outline,
     Axis,
+    /// A cut curve that is no round: a cut round is a circle or an arc.
     SectionEdge,
 }
 
@@ -91,7 +93,8 @@ pub struct AnchorGeometry {
     /// counter-clockwise sweep end. Absent for a full circle.
     pub arc_span: Option<(f64, f64)>,
     /// A line's drawn ends. With a model span they are also a one-anchor
-    /// extent; a centre line has only these.
+    /// extent; a centre line and a cut edge that the border of a local cut or
+    /// an end of the section stops have only these.
     pub span: Option<[[f64; 2]; 2]>,
     /// A circle or arc's 3D axis, kept even when off face on so the derive
     /// can name the face-on requirement.
@@ -119,7 +122,7 @@ pub(crate) struct AnchorAnswer {
 }
 
 impl AnchorAnswer {
-    fn failed(state: AnchorState) -> Self {
+    pub(super) fn failed(state: AnchorState) -> Self {
         Self {
             state,
             geometry: None,
@@ -223,11 +226,11 @@ pub(super) fn lookup(
             anchor.instance.as_deref(),
         )),
         AnchorRole::Axis => axis(projection, frame, minted, scale, anchor.instance.as_deref()),
-        AnchorRole::SectionEdge { extreme } => Some(section_edge(
+        AnchorRole::SectionEdge(role) => Some(section_edge(
             projection,
             frame,
             minted,
-            *extreme,
+            role,
             scale,
             anchor.instance.as_deref(),
         )),
@@ -658,158 +661,6 @@ fn outline_point3(frame: ViewFrame, facts: &SurfaceFacts, point: [f64; 2]) -> Op
     }
 }
 
-/// Every cut curve of one source face. The cut can leave the face as several
-/// rows of one query: a bore cut along its seam keeps a row per wall.
-pub(super) fn cut_pieces<'a>(
-    projection: &'a Projection,
-    minted: &str,
-    instance: Option<&str>,
-) -> Vec<&'a RegionCurve> {
-    projection
-        .regions
-        .iter()
-        .flat_map(|region| &region.loops)
-        .flat_map(|loop_| &loop_.curves)
-        .filter(|curve| {
-            curve
-                .face
-                .and_then(|face| projection.faces.get(face as usize))
-                .is_some_and(|row| {
-                    projection.body_matches_instance(row.body, instance)
-                        && projection.face_query(row) == Some(minted)
-                })
-        })
-        .collect()
-}
-
-/// A section cut curve: the region loop edges of one source face. A face cut
-/// into several pieces is ambiguous until an extreme names which one, the
-/// outline rule of step 8. An assembly section names the instance it means.
-pub(crate) fn section_edge(
-    projection: &Projection,
-    frame: ViewFrame,
-    minted: &str,
-    extreme: Option<Extreme>,
-    scale: f64,
-    instance: Option<&str>,
-) -> AnchorAnswer {
-    if !projection.faces.iter().any(|row| {
-        projection.body_matches_instance(row.body, instance)
-            && projection.face_query(row) == Some(minted)
-    }) {
-        return AnchorAnswer::unresolved("its face is not in this view");
-    }
-    let pieces = cut_pieces(projection, minted, instance);
-    if pieces.is_empty() {
-        return AnchorAnswer::unresolved("its face is not cut in this section");
-    }
-    let chosen = match extreme {
-        None if pieces.len() == 1 => pieces[0],
-        None => return AnchorAnswer::failed(AnchorState::Ambiguous),
-        Some(extreme) => {
-            let axis = extreme.axis();
-            let want_min = extreme.sign() < 0.0;
-            let value = |piece: &RegionCurve| {
-                let bbox = layout::curve_bbox(&piece.curve);
-                if want_min {
-                    bbox.min[axis]
-                } else {
-                    bbox.max[axis]
-                }
-            };
-            let best = pieces.iter().map(|curve| value(curve)).fold(
-                if want_min {
-                    f64::INFINITY
-                } else {
-                    f64::NEG_INFINITY
-                },
-                |seen, value| {
-                    if want_min {
-                        seen.min(value)
-                    } else {
-                        seen.max(value)
-                    }
-                },
-            );
-            let tied: Vec<&&RegionCurve> = pieces
-                .iter()
-                .filter(|curve| (value(curve) - best).abs() * scale <= 1e-6)
-                .collect();
-            if tied.len() > 1 {
-                return AnchorAnswer::failed(AnchorState::Ambiguous);
-            }
-            tied[0]
-        }
-    };
-    let Some(face_index) = chosen.face.map(|face| face as usize) else {
-        return AnchorAnswer::unresolved("its face is not cut in this section");
-    };
-    let face_body = projection.faces[face_index].body;
-    let chosen: &Curve2d = &chosen.curve;
-    let point = match extreme {
-        Some(extreme) => curve_extreme(chosen, extreme),
-        None => match chosen {
-            Curve2d::Line { p0, p1 } => midpoint(*p0, *p1),
-            Curve2d::Arc { center, .. } | Curve2d::Ellipse { center, .. } => *center,
-            Curve2d::Polyline { points } => points.first().copied().unwrap_or([0.0, 0.0]),
-        },
-    };
-    let line = match chosen {
-        Curve2d::Line { p0, p1 } => line_between(*p0, *p1),
-        _ => None,
-    };
-    let circle = match chosen {
-        Curve2d::Arc { center, radius, .. } => Some(Circle2 {
-            centre: *center,
-            radius: *radius,
-        }),
-        _ => None,
-    };
-    let span = match chosen {
-        Curve2d::Line { p0, p1 } => Some([*p0, *p1]),
-        _ => None,
-    };
-    // A cut curve lies in the cut plane, which faces this view square on. Its
-    // depth is that plane's, known to the section request and not to the
-    // projection, so the value step places it (`Model3::place_at_depth`).
-    let lift = |p: [f64; 2]| lift_at(frame, p, 0.0);
-    let span3 = span.map(|[p0, p1]| [lift(p0), lift(p1)]);
-    let model = Model3 {
-        point: lift(point),
-        line: line.and(span3).and_then(|[p0, p1]| line3_between(p0, p1)),
-        span: span3,
-        circle: circle.map(|circle| Circle3 {
-            centre: lift(circle.centre),
-            radius: circle.radius,
-            axis: frame.n,
-        }),
-        depth: Depth3::OnCutPlane,
-    };
-    AnchorAnswer::resolved(AnchorGeometry {
-        point,
-        line,
-        circle,
-        arc_span: match chosen {
-            Curve2d::Arc {
-                angle_start,
-                angle_end,
-                ..
-            } => Some((
-                *angle_start,
-                *angle_start + sweep_of(*angle_start, *angle_end),
-            )),
-            _ => None,
-        },
-        span,
-        axis: None,
-        body: face_body,
-        face: Some(face_index),
-        class: AnchorClass::SectionEdge,
-        thread: None,
-        model,
-    })
-}
-
 fn axis(
     projection: &Projection,
     frame: ViewFrame,
@@ -859,7 +710,7 @@ fn axis(
     }))
 }
 
-fn curve_extreme(curve: &Curve2d, extreme: Extreme) -> [f64; 2] {
+pub(super) fn curve_extreme(curve: &Curve2d, extreme: Extreme) -> [f64; 2] {
     let axis = extreme.axis();
     let want_min = extreme.sign() < 0.0;
     let better = |a: f64, b: f64| if want_min { a < b } else { a > b };

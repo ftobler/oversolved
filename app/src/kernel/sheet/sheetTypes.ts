@@ -287,6 +287,7 @@ export type RefusalCode =
   | 'disconnected_sheet'
   | 'no_panel'
   | 'chain_break'
+  | 'flat_area_mismatch'
 
 export const REFUSAL_CODES: readonly RefusalCode[] = [
   'thickness_mismatch',
@@ -311,6 +312,7 @@ export const REFUSAL_CODES: readonly RefusalCode[] = [
   'disconnected_sheet',
   'no_panel',
   'chain_break',
+  'flat_area_mismatch',
 ] as const
 
 export const NOTE_CODES: readonly NoteCode[] = [

@@ -310,6 +310,12 @@ export interface OccHistory extends OccDisposable {
   Modified(s: OccShape): OccListOfShape
 }
 
+/** A history the kernel layer writes itself, for a pass OCCT has no record of. */
+export interface OccHistoryRecord extends OccHistory {
+  AddModified(from: OccShape, to: OccShape): void
+  Remove(s: OccShape): void
+}
+
 /** A Handle_BRepTools_History; `.get()` yields the History object. */
 export interface OccHistoryHandle extends OccDisposable {
   get(): OccHistory
@@ -603,6 +609,8 @@ export interface OccAx3 extends OccDisposable {
   XDirection(): OccXYZ
   YDirection(): OccXYZ
   Direction(): OccXYZ
+  // False for a left-handed frame, which a mirror leaves behind.
+  Direct(): boolean
 }
 
 export interface OccPln extends OccDisposable {
@@ -652,6 +660,8 @@ export interface OccShapeFixFace extends OccDisposable {
   FixOrientation_1(): boolean
   Perform(progress: OccDisposable): void
   Face(): OccShape
+  // The substitutions the fix made, so a neighbour can take the same new edges.
+  Context(): OccReShapeHandle
 }
 
 export interface OccShapeFixWire extends OccDisposable {
@@ -1266,6 +1276,7 @@ export interface OccModule extends OccBaseModule {
     inside: boolean,
   ) => OccFaceBuilder
   BRepTools_ReShape: new () => OccReShape
+  BRepTools_History: new () => OccHistoryRecord
   ShapeFix_Shape_2: new (shape: OccShape) => OccShapeFixShape
   // BRepCheck_Analyzer(shape, geomControls, isParallel, isExact): one public
   // constructor, so suffix-free. OCCT's defaults are (true, false, false).
@@ -1546,6 +1557,7 @@ export interface OccOrientableShape extends OccShape {
  *  Also covers ShapeBuild_ReShape (its subclass, the ShapeFix context). */
 export interface OccReShape extends OccDisposable {
   Replace(oldShape: OccShape, newShape: OccShape): void
+  Remove(shape: OccShape): void
   Apply(shape: OccShape, until: OccShapeEnumValue): OccShape
 }
 

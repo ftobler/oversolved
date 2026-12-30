@@ -43,6 +43,7 @@
     "BRepPrimAPI_MakeSphere",
     "BRepPrimAPI_MakeTorus",
     "BRepTools",
+    "BRepTools_History",
     "BRepTools_ReShape",
     "BRepTools_WireExplorer",
     "BRep_Builder",

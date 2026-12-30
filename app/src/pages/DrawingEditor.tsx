@@ -82,10 +82,12 @@ import { useNoteDrag } from '@/pages/hooks/useNoteDrag'
 import { TEXT_TOOL_PROMPT, useNoteTool } from '@/pages/hooks/useNoteTool'
 import { useCentreMarkTool } from '@/pages/hooks/useCentreMarkTool'
 import { useDetailCircleDrag } from '@/pages/hooks/useDetailCircleDrag'
+import { useDetailLabelDrag } from '@/pages/hooks/useDetailLabelDrag'
 import { useDetailTool } from '@/pages/hooks/useDetailTool'
 import { useDimensionTool } from '@/pages/hooks/useDimensionTool'
 import { useLocalCutBorder } from '@/pages/hooks/useLocalCutBorder'
 import { useLocalCutTool } from '@/pages/hooks/useLocalCutTool'
+import { useSectionLabelDrag } from '@/pages/hooks/useSectionLabelDrag'
 import { useSectionLineDrag } from '@/pages/hooks/useSectionLineDrag'
 import { useSectionTool } from '@/pages/hooks/useSectionTool'
 import { useUncutPick } from '@/pages/hooks/useUncutPick'
@@ -894,12 +896,17 @@ export default function DrawingEditor({
     reject,
   })
   // The selection can hold a feature of another sheet, whose points mean
-  // nothing on this one.
-  const grabShapes = useCallback((id: string) => (
-    session && doc && sheetOfFeature(doc, id) === sheetId ? session.handle.grabShapes(id) : null
+  // nothing on this one. A pick is what the pointer is on, so it is on this one,
+  // wherever the view it belongs to is.
+  const grabShapes = useCallback((key: string) => (
+    session && doc && (session.handle.pickInfo(key) !== null || sheetOfFeature(doc, key) === sheetId)
+      ? session.handle.grabShapes(key)
+      : null
   ), [session, doc, sheetId])
 
   const viewLabelDrag = useViewLabelDrag({ session, closeEdit, select: selectOnly, reject })
+  const detailLabelDrag = useDetailLabelDrag({ session, closeEdit, select: selectOnly, reject })
+  const sectionLabelDrag = useSectionLabelDrag({ session, closeEdit, select: selectOnly, reject })
 
   const dimensionMarks = useMemo(() => {
     const marks = new Map<string, 'error' | 'pending'>()
@@ -1557,12 +1564,18 @@ export default function DrawingEditor({
                 onSectionLineDragStart={sectionLineDrag.onDragStart}
                 onSectionLineDragMove={sectionLineDrag.onDragMove}
                 onSectionLineDragEnd={sectionLineDrag.onDragEnd}
+                onSectionLabelDragStart={sectionLabelDrag.onDragStart}
+                onSectionLabelDragMove={sectionLabelDrag.onDragMove}
+                onSectionLabelDragEnd={sectionLabelDrag.onDragEnd}
                 sheetDrag={localCutTool.sheetDrag ?? localCutBorder.sheetDrag ?? sectionLineDrag.sheetDrag}
                 sectionOverlay={sectionTool.overlay ?? sectionLineDrag.overlay
                   ?? localCutTool.overlay ?? localCutBorder.overlay}
                 onDetailCircleDragStart={detailCircleDrag.onDragStart}
                 onDetailCircleDragMove={detailCircleDrag.onDragMove}
                 onDetailCircleDragEnd={detailCircleDrag.onDragEnd}
+                onDetailLabelDragStart={detailLabelDrag.onDragStart}
+                onDetailLabelDragMove={detailLabelDrag.onDragMove}
+                onDetailLabelDragEnd={detailLabelDrag.onDragEnd}
                 detailOverlay={detailTool.overlay}
                 detailMiddles={detailCircleDrag.middles}
                 draggedViews={viewDrag.views}
@@ -1580,6 +1593,7 @@ export default function DrawingEditor({
                 noteTips={noteTips}
                 onAnchorPick={activeAnchorTool?.onAnchorPick
                   ?? (placement?.kind === 'projected_pick' ? onProjectedPick : undefined)}
+                picksViews={placement?.kind === 'projected_pick'}
                 placingText={dimensionPlacing || noteTool.placing}
                 snapGuide={dimensionTool.snapGuide}
                 onTextMove={(at, options) => {

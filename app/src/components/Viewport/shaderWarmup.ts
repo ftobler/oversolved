@@ -204,8 +204,8 @@ function partSurfaceMaterial(surface: PartSurfaceLook, params: PartAnalysisParam
   return material
 }
 
-function assemblySurfaceMaterial(surface: PartSurfaceLook, params: PartAnalysisParams, clipped: boolean): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({
+function assemblySurfaceMaterial(surface: PartSurfaceLook, params: PartAnalysisParams, clipped: boolean): THREE.MeshPhysicalMaterial {
+  const material = new THREE.MeshPhysicalMaterial({
     ...assemblyPartMaterialProps(surface),
     // A sectioned assembly draws both faces so the grab still works through
     // the cut (AssemblyPartMesh's own section rule).
@@ -391,7 +391,7 @@ function addSketchMaterials(b: WarmupBuilder): void {
   b.mesh(b.hold(new THREE.MeshBasicMaterial({
     color: 'white',
     transparent: true,
-    opacity: 0.1,
+    opacity: 0.03,
     side: THREE.DoubleSide,
     depthTest: true,
     depthWrite: false,
@@ -414,16 +414,10 @@ function addPartLoad(b: WarmupBuilder): void {
 }
 
 function addAssemblyLoad(b: WarmupBuilder): void {
-  b.mesh(b.hold(assemblySurfaceMaterial(partSurfaceLook({}), BASE_ANALYSIS_PARAMS, false)))
-  // A tapped bore runs the thread program, so the first threaded instance does
-  // not hitch on its compile.
-  b.mesh(b.hold(assemblySurfaceMaterial(partSurfaceLook({}), { ...BASE_ANALYSIS_PARAMS, threaded: true }, false)))
-  for (const finish of [{ kind: 'textured' as const }, { kind: 'fdm' as const, up: 'z' as const }]) {
-    b.mesh(b.hold(assemblySurfaceMaterial(
-      partSurfaceLook({ finish }),
-      { ...BASE_ANALYSIS_PARAMS, finish, mmPerUnit: 1 },
-      false,
-    )))
+  // An instance can wear any look its part document gives it, so the assembly
+  // warms the part editor's variants through its own material.
+  for (const variant of WARMUP_PART_VARIANTS) {
+    b.mesh(b.hold(assemblySurfaceMaterial(variant.surface, variant.params, false)))
   }
   b.lineSegments(b.hold(new THREE.LineBasicMaterial({ color: COLOR_PART_EDGE })))
   // Anchor balls render as soon as a mate chip is armed or an open mate editor

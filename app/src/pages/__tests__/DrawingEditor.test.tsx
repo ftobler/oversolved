@@ -105,27 +105,33 @@ const docWasm = loadDocWasmNode()
 // The test runner's cwd is the frontend package; the fixture lives beside the
 // Rust crate at the repo root.
 const fixture = readFileSync(resolve(process.cwd(), '../drawing-core/tests/fixtures/box-hole-front.dvp'))
+const topFixture = readFileSync(resolve(process.cwd(), '../drawing-core/tests/fixtures/box-hole-top.dvp'))
 
 // Opt-in projection warning for the status panel tests; most cases project
 // cleanly.
 let approximateProjections = false
 
-const projector: ProjectionProjector = async (job: ProjectionJob) => ({
-  projections: job.frames.map(() => new Uint8Array(fixture)),
-  resolutions: job.anchors.map(anchor => ({
-    ...(anchor.instance !== undefined && { instance: anchor.instance }),
-    query: anchor.query,
-    status: 'resolved' as const,
-    minted: anchor.query,
-  })),
-  notes: approximateProjections
-    ? job.frames.map((_, frame) => ({
-      frame,
-      code: 'hidden-approximated' as const,
-      message: `view ${frame}: exact hidden-line removal failed`,
-    }))
-    : [],
-})
+function fixtureProjector(bytes: Uint8Array): ProjectionProjector {
+  return async (job: ProjectionJob) => ({
+    projections: job.frames.map(() => new Uint8Array(bytes)),
+    resolutions: job.anchors.map(anchor => ({
+      ...(anchor.instance !== undefined && { instance: anchor.instance }),
+      query: anchor.query,
+      status: 'resolved' as const,
+      minted: anchor.query,
+    })),
+    notes: approximateProjections
+      ? job.frames.map((_, frame) => ({
+        frame,
+        code: 'hidden-approximated' as const,
+        message: `view ${frame}: exact hidden-line removal failed`,
+      }))
+      : [],
+  })
+}
+
+const projector = fixtureProjector(fixture)
+const topProjector = fixtureProjector(topFixture)
 
 const PART_TEXT = 'kind: part\nfeatures: []\n'
 const ASSEMBLY_TEXT = JSON.stringify({ version: 7, kind: 'assembly', features: [] })
@@ -472,8 +478,8 @@ function installSession(partId = 'part-1', extras: SessionExtra[] = []): void {
   useWorkspaceSessionStore.setState({ session: session as unknown as WorkspaceSession })
 }
 
-function renderEditor(onRender?: (phase: string) => void): ReturnType<typeof render> {
-  const editor = <DrawingEditor uuid="dwg" workspaceId="ws" projector={projector} />
+function renderEditor(onRender?: (phase: string) => void, project: ProjectionProjector = projector): ReturnType<typeof render> {
+  const editor = <DrawingEditor uuid="dwg" workspaceId="ws" projector={project} />
   return render(
     <ToastProvider>
       <MemoryRouter initialEntries={['/workspaces/ws/entries/dwg']}>
@@ -777,8 +783,9 @@ describe('drawing editor page', () => {
       return found as HTMLElement
     })
     const hidden = within(panel).getByRole('switch', { name: 'Hidden lines' })
-    expect(hidden).toBeChecked()
+    expect(hidden).not.toBeChecked()
     fireEvent.click(hidden)
+    expect(hidden).toBeChecked()
 
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(container.querySelector('.drawing-edit-panel')).toBeNull())
@@ -790,7 +797,31 @@ describe('drawing editor page', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    expect(within(reopened).getByRole('switch', { name: 'Hidden lines' })).toBeChecked()
+    expect(within(reopened).getByRole('switch', { name: 'Hidden lines' })).not.toBeChecked()
+  })
+
+  it('draws a new view without hidden lines until its switch is on, and undo takes them away', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor(undefined, topProjector)
+    await screen.findByText('Base view 1')
+    await waitFor(() => expect(container.querySelector('[data-group="view:v1"] [data-pick^="e:"]')).not.toBeNull())
+    const dashed = () => container.querySelectorAll('[data-group="view:v1"] [stroke-dasharray]').length
+    expect(dashed()).toBe(0)
+
+    fireEvent.doubleClick(screen.getByText('Base view 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    const hidden = within(panel).getByRole('switch', { name: 'Hidden lines' })
+    expect(hidden).not.toBeChecked()
+    fireEvent.click(hidden)
+    expect(hidden).toBeChecked()
+    await waitFor(() => expect(dashed()).toBeGreaterThan(0))
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(dashed()).toBe(0))
   })
 
   it('runs the p, n, t and c shortcuts: a projected ghost, the Note, Text and Centre mark tools', async () => {
@@ -1375,9 +1406,9 @@ describe('drawing editor page', () => {
       return found as HTMLElement
     })
     const hidden = within(panel).getByRole('switch', { name: 'Hidden lines' })
-    expect(hidden).toBeChecked()
-    fireEvent.click(hidden)
     expect(hidden).not.toBeChecked()
+    fireEvent.click(hidden)
+    expect(hidden).toBeChecked()
 
     fireEvent.click(screen.getByLabelText('Base view 1 options'))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
@@ -1389,7 +1420,7 @@ describe('drawing editor page', () => {
     expect(rowFor('Projected view 1')).toBeTruthy()
     const stillOpen = container.querySelector('.drawing-edit-panel') as HTMLElement
     expect(stillOpen).not.toBeNull()
-    expect(within(stillOpen).getByRole('switch', { name: 'Hidden lines' })).not.toBeChecked()
+    expect(within(stillOpen).getByRole('switch', { name: 'Hidden lines' })).toBeChecked()
   })
 
   it('cancels the edited child card and deletes as one entry when the parent dialog confirms', async () => {
@@ -1403,7 +1434,7 @@ describe('drawing editor page', () => {
       return found as HTMLElement
     })
     fireEvent.click(within(panel).getByRole('switch', { name: 'Hidden lines' }))
-    expect(within(panel).getByRole('switch', { name: 'Hidden lines' })).not.toBeChecked()
+    expect(within(panel).getByRole('switch', { name: 'Hidden lines' })).toBeChecked()
 
     fireEvent.click(screen.getByLabelText('Base view 1 options'))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
@@ -1458,7 +1489,7 @@ describe('drawing editor page', () => {
       return found as HTMLElement
     })
     fireEvent.click(within(panel).getByRole('switch', { name: 'Hidden lines' }))
-    expect(within(panel).getByRole('switch', { name: 'Hidden lines' })).not.toBeChecked()
+    expect(within(panel).getByRole('switch', { name: 'Hidden lines' })).toBeChecked()
 
     fireEvent.keyDown(window, { key: 'Delete' })
     await waitFor(() => expect(container.querySelector('[data-group-id="view:v1"]')).toBeNull())
@@ -1476,7 +1507,7 @@ describe('drawing editor page', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    expect(within(restored).getByRole('switch', { name: 'Hidden lines' })).toBeChecked()
+    expect(within(restored).getByRole('switch', { name: 'Hidden lines' })).not.toBeChecked()
   })
 
   it('marks the whole selected view group on the sheet style, not one primitive', async () => {
@@ -1755,6 +1786,23 @@ describe('drawing editor page', () => {
       const added = session.doc().features.at(-1)
       expect(added?.kind === 'projected_view' && added.projected_view.parent).toBe('@v1')
     }
+  })
+
+  it('takes a click on the title of a view, which every other tool sees through', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const seesThrough = () => /\[data-pick\^="vl:"\][^{]*\{[^}]*pointer-events: none/.test(svg.querySelector('style')!.textContent!)
+    fireEvent.keyDown(window, { key: 'd' })
+    await waitFor(() => expect(seesThrough()).toBe(true))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.keyDown(window, { key: 'p' })
+    await screen.findByText('Click a view to project from')
+    expect(seesThrough()).toBe(false)
+    clickEdge(container.querySelector<SVGElement>('.drawing-visible [data-pick="vl:v1"]')!)
+    await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
   })
 
   it('keeps the pick armed on empty paper and cancels it with Escape', async () => {
@@ -2394,11 +2442,20 @@ describe('drawing editor page', () => {
       const svg = screen.getByRole('application')
       canvasRect(svg)
       // The middle of a level edge halves the width the dimension measures.
-      const level = visibleEdges(container, 'v1').find(edge => {
-        const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map(name => Number(edge.getAttribute(name)))
-        return Math.abs(y1! - y2!) < 1e-6 && Math.abs(x1! - x2!) > 30
-      })!
-      const [x1, y1, x2] = ['x1', 'y1', 'x2'].map(name => Number(level.getAttribute(name)))
+      // The dimension value can resolve before the canvas paints the edges,
+      // so poll for the edge instead of reading it once and crashing on an
+      // unpainted view.
+      let level: SVGElement | undefined
+      await waitFor(() => {
+        level = visibleEdges(container, 'v1').find(edge => {
+          if (edge.tagName !== 'line') return false
+          const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2']
+            .map(name => Number(edge.getAttribute(name)))
+          return Math.abs(y1! - y2!) < 1e-6 && Math.abs(x1! - x2!) > 30
+        })
+        expect(level).toBeDefined()
+      })
+      const [x1, y1, x2] = ['x1', 'y1', 'x2'].map(name => Number(level!.getAttribute(name)))
       const middle: [number, number] = [(x1! + x2!) / 2, y1!]
       Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => level })
       const point = (type: string, at: [number, number], target: Element = svg) => {

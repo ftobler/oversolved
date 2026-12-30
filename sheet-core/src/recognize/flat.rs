@@ -199,15 +199,11 @@ pub fn build_flat(
     let bend_table = bend_table(c, rec.thickness);
     let fixed = tree.panel_flat[tree.fixed_panel];
 
-    let mut points: Vec<P2> = Vec::new();
-    for p in loop_points(&outer) {
-        points.push(p);
-    }
-    for lp in &holes {
-        for p in loop_points(lp) {
-            points.push(p);
-        }
-    }
+    let points: Vec<P2> = std::iter::once(&outer)
+        .chain(&holes)
+        .flatten()
+        .flat_map(extent_points)
+        .collect();
     let bbox = if points.is_empty() {
         [[0.0; 2]; 2]
     } else {
@@ -215,7 +211,13 @@ pub fn build_flat(
     };
     let area = loop_area(&outer).abs() - holes.iter().map(|l| loop_area(l).abs()).sum::<f64>();
 
-    let min_web = super::web::min_web(&outer, &holes, rec.tol.linear);
+    let web = super::web::min_web(&outer, &holes, rec.tol.linear);
+    if let Some(web) = &web {
+        if !rec.tol.within(rec.thickness, web.width) {
+            c.notes
+                .push(SheetNote::with_edges(NoteCode::MinWeb, web.edges.clone()));
+        }
+    }
     Ok(FlatPattern {
         outer,
         holes,
@@ -225,7 +227,7 @@ pub fn build_flat(
         fixed_frame: fixed,
         area,
         bbox,
-        min_web,
+        min_web: web.map_or(f64::INFINITY, |w| w.width),
     })
 }
 
@@ -306,35 +308,28 @@ fn map_panel_curve(
         }
         Curve::Circle {
             centre,
+            axis,
             radius,
             p0,
-            p1,
             sweep,
             ..
         } => {
             let c0 = sets.map_panel(panel, *centre);
             let a = sets.map_panel(panel, *p0);
-            let b = sets.map_panel(panel, *p1);
             let a0 = (a[1] - c0[1]).atan2(a[0] - c0[0]);
-            let mut a1 = (b[1] - c0[1]).atan2(b[0] - c0[0]);
-            let ccw = *sweep >= 0.0;
-            if sweep.abs() >= std::f64::consts::TAU - 1e-6 {
-                a1 = if ccw {
-                    a0 + std::f64::consts::TAU
-                } else {
-                    a0 - std::f64::consts::TAU
-                };
-            } else if ccw && a1 < a0 {
-                a1 += std::f64::consts::TAU;
-            } else if !ccw && a1 > a0 {
-                a1 -= std::f64::consts::TAU;
-            }
+            // The sweep turns about the arc's own axis. Seen from the A skin, an
+            // arc whose axis points into the sheet turns the other way round.
+            let turn = if sets.panel_direction(panel, *axis)[2] >= 0.0 {
+                *sweep
+            } else {
+                -*sweep
+            };
             FlatCurve::Arc {
                 centre: [c0[0], c0[1]],
                 radius: *radius,
                 start_angle: a0,
-                end_angle: a1,
-                ccw,
+                end_angle: a0 + turn,
+                ccw: turn >= 0.0,
                 source_edge: Some(edge),
             }
         }
@@ -417,7 +412,8 @@ fn classify_2d(points: &[P2], edge: u32) -> FlatCurve {
     let last = points[points.len() - 1];
     let span = [last[0] - first[0], last[1] - first[1]];
     let len = (span[0] * span[0] + span[1] * span[1]).sqrt();
-    let tol = 1e-6 * (1.0 + len);
+    // Never looser than the sampling, or a long shallow edge loses its bow.
+    let tol = (1e-6 * (1.0 + len)).min(1e-5);
     let closed = points.len() > 3 && len <= tol;
     let mut max_dev: f64 = 0.0;
     if len > 0.0 {
@@ -446,7 +442,7 @@ fn classify_2d(points: &[P2], edge: u32) -> FlatCurve {
                 (((p[0] - centre[0]).powi(2) + (p[1] - centre[1]).powi(2)).sqrt() - radius).abs()
             })
             .fold(0.0, f64::max);
-        if residual <= tol.max(1e-6) {
+        if residual <= tol {
             let a0 = (first[1] - centre[1]).atan2(first[0] - centre[0]);
             let a1 = (last[1] - centre[1]).atan2(last[0] - centre[0]);
             let signed = signed_area(points);
@@ -470,35 +466,27 @@ fn classify_2d(points: &[P2], edge: u32) -> FlatCurve {
                     source_edge: Some(edge),
                 };
             }
-            let mut sweep = a1 - a0;
-            while sweep <= -std::f64::consts::PI {
-                sweep += std::f64::consts::TAU;
-            }
-            while sweep > std::f64::consts::PI {
-                sweep -= std::f64::consts::TAU;
-            }
-            // The point sequence decides the winding, not the endpoints.
+            // The point sequence decides the winding, not the endpoints, which
+            // cannot tell an arc from the rest of its circle.
+            let turn = if ccw { a1 - a0 } else { a0 - a1 }.rem_euclid(std::f64::consts::TAU);
             return FlatCurve::Arc {
                 centre,
                 radius,
                 start_angle: a0,
-                end_angle: if ccw {
-                    a0 + sweep.abs()
-                } else {
-                    a0 - sweep.abs()
-                },
+                end_angle: if ccw { a0 + turn } else { a0 - turn },
                 ccw,
                 source_edge: Some(edge),
             };
         }
     }
-    match geom_core::fit_spline::FitSpline::new(points, None, None) {
-        Ok(spline) => FlatCurve::Spline {
-            poles: spline.poles(),
-            knots: spline.knots().to_vec(),
+    match super::spline::fit_chain(points) {
+        Some((poles, knots)) => FlatCurve::Spline {
+            poles,
+            knots,
             source_edge: Some(edge),
         },
-        Err(_) => FlatCurve::Line {
+        // All the points are one, so the line has no length.
+        None => FlatCurve::Line {
             a: first,
             b: last,
             source_edge: Some(edge),
@@ -541,8 +529,9 @@ fn fit_circle(points: &[P2]) -> Option<(P2, f64)> {
         }
         for row in (col + 1)..3 {
             let f = a[row][col] / a[col][col];
-            for k in col..3 {
-                a[row][k] -= f * a[col][k];
+            let pivot_row = a[col];
+            for (cell, pivot) in a[row][col..].iter_mut().zip(&pivot_row[col..]) {
+                *cell -= f * pivot;
             }
             rhs[row] -= f * rhs[col];
         }
@@ -564,6 +553,63 @@ fn fit_circle(points: &[P2]) -> Option<(P2, f64)> {
     Some(([cx, cy], r))
 }
 
+/// The points that bound a curve's box: its ends and every point where an arc
+/// or a spline runs level or upright.
+fn extent_points(curve: &FlatCurve) -> Vec<P2> {
+    match curve {
+        FlatCurve::Line { a, b, .. } => vec![*a, *b],
+        FlatCurve::Arc {
+            centre,
+            radius,
+            start_angle,
+            end_angle,
+            ccw,
+            ..
+        } => {
+            let turn = arc_turn(*start_angle, *end_angle, *ccw);
+            let lo = start_angle.min(start_angle + turn);
+            let hi = lo + turn.abs();
+            let quarter = std::f64::consts::FRAC_PI_2;
+            let mut out = vec![curve.start(), curve.end()];
+            let mut angle = (lo / quarter).ceil() * quarter;
+            while angle <= hi {
+                out.push([
+                    centre[0] + radius * angle.cos(),
+                    centre[1] + radius * angle.sin(),
+                ]);
+                angle += quarter;
+            }
+            out
+        }
+        FlatCurve::Spline { poles, .. } => {
+            let mut out = Vec::new();
+            for piece in spline_pieces(poles) {
+                out.extend([piece[0], piece[3]]);
+                for t in turning_points(&piece) {
+                    out.push(bezier_at(&piece, t));
+                }
+            }
+            out
+        }
+    }
+}
+
+/// Where a Bezier piece runs level or upright: the roots of its derivative in
+/// each direction, inside the piece.
+fn turning_points(piece: &[P2; 4]) -> Vec<f64> {
+    let mut out = Vec::new();
+    for i in [0, 1] {
+        let d = [0, 1, 2].map(|k| piece[k + 1][i] - piece[k][i]);
+        // The derivative is a t^2 + 2 b t + c, up to a factor.
+        let (a, b, c) = (d[0] - 2.0 * d[1] + d[2], d[1] - d[0], d[0]);
+        let root = (b * b - a * c).max(0.0).sqrt();
+        // This form of the solution holds for a vanishing `a` as well.
+        let q = -(b + root.copysign(b));
+        out.extend([q / a, c / q].into_iter().filter(|t| *t > 0.0 && *t < 1.0));
+    }
+    out
+}
+
 /// The polygon point list of a flat loop, sampled for area and clearance.
 pub fn loop_points(lp: &[FlatCurve]) -> Vec<P2> {
     let mut out = Vec::new();
@@ -578,13 +624,7 @@ pub fn loop_points(lp: &[FlatCurve]) -> Vec<P2> {
                 ccw,
                 ..
             } => {
-                let mut span = *end_angle - *start_angle;
-                if *ccw && span < 0.0 {
-                    span += std::f64::consts::TAU;
-                }
-                if !*ccw && span > 0.0 {
-                    span -= std::f64::consts::TAU;
-                }
+                let span = arc_turn(*start_angle, *end_angle, *ccw);
                 let n = 16;
                 for i in 0..n {
                     let t = *start_angle + span * i as f64 / n as f64;
@@ -592,11 +632,9 @@ pub fn loop_points(lp: &[FlatCurve]) -> Vec<P2> {
                 }
             }
             FlatCurve::Spline { poles, .. } => {
-                for (i, p) in poles.iter().enumerate() {
-                    if i % 3 == 0 {
-                        out.push(*p);
-                    }
-                }
+                // The next curve brings the end point.
+                let points = spline_points(poles);
+                out.extend(&points[..points.len().saturating_sub(1)]);
             }
         }
     }
@@ -613,7 +651,8 @@ fn signed_area(points: &[P2]) -> f64 {
     sum / 2.0
 }
 
-/// The exact area: a line contributes its chord, an arc the circular segment.
+/// The exact area: a line contributes its chord, an arc the circular
+/// segment, a spline the integral along its pieces.
 pub fn loop_area(lp: &[FlatCurve]) -> f64 {
     let mut sum = 0.0;
     for c in lp {
@@ -627,13 +666,7 @@ pub fn loop_area(lp: &[FlatCurve]) -> f64 {
                 ccw,
                 ..
             } => {
-                let mut span = *end_angle - *start_angle;
-                if *ccw && span < 0.0 {
-                    span += std::f64::consts::TAU;
-                }
-                if !*ccw && span > 0.0 {
-                    span -= std::f64::consts::TAU;
-                }
+                let span = arc_turn(*start_angle, *end_angle, *ccw);
                 let p0 = [
                     centre[0] + radius * start_angle.cos(),
                     centre[1] + radius * start_angle.sin(),
@@ -645,14 +678,17 @@ pub fn loop_area(lp: &[FlatCurve]) -> f64 {
                 sum += p0[0] * p1[1] - p1[0] * p0[1];
                 sum += radius * radius * (span - span.sin());
             }
-            FlatCurve::Spline { .. } => {
-                // Sum the open polyline terms; the chain's next curve supplies
-                // the boundary chord, exactly as the line and arc terms do.
-                let pts = loop_points(std::slice::from_ref(c));
-                for i in 0..pts.len().saturating_sub(1) {
-                    let a = pts[i];
-                    let b = pts[i + 1];
-                    sum += a[0] * b[1] - b[0] * a[1];
+            FlatCurve::Spline { poles, .. } => {
+                for p in spline_pieces(poles) {
+                    let c = |i: usize, j: usize| p[i][0] * p[j][1] - p[j][0] * p[i][1];
+                    // The integral of x dy - y dx along a cubic Bezier piece.
+                    sum += (6.0 * c(0, 1)
+                        + 3.0 * c(0, 2)
+                        + c(0, 3)
+                        + 3.0 * c(1, 2)
+                        + 3.0 * c(1, 3)
+                        + 6.0 * c(2, 3))
+                        / 10.0;
                 }
             }
         }

@@ -68,7 +68,11 @@ at: [number, number],
  * from `at` to the text's centre. Absent keeps the label above the view,
  * following its size.
  */
-label_offset?: [number, number], hidden_lines?: boolean, tangent_edges?: TangentEdges, algo?: HlrAlgo, bodies?: Array<string>, 
+label_offset?: [number, number], 
+/**
+ * Absent means false: hidden lines are off unless the view enables them.
+ */
+hidden_lines?: boolean, tangent_edges?: TangentEdges, algo?: HlrAlgo, bodies?: Array<string>, 
 /**
  * Assembly instance handle paths (`top/child/...`) this view narrows to.
  * Absent draws every visible instance, matching the assembly viewport.
@@ -105,7 +109,12 @@ offset?: number,
  * Diagonal sides only: centre position from the parent's centre, sheet
  * millimetres with +y up.
  */
-shift?: [number, number], hidden_lines?: boolean, tangent_edges?: TangentEdges, };
+shift?: [number, number], 
+/**
+ * Absent follows the base view's choice; a base view without a choice is
+ * off.
+ */
+hidden_lines?: boolean, tangent_edges?: TangentEdges, };
 
 /**
  * Which way a section line runs across its parent view. A vertical line is a
@@ -134,6 +143,27 @@ position: number, };
 export type SectionEnds = { start?: number, end?: number, };
 
 /**
+ * Where one label at an end of a section's cut line stands, seen from the tip
+ * at that end, so it follows a moved line, a shortened end and a direction
+ * switch. Sheet millimetres from the tip to the text's centre.
+ */
+export type SectionLabelPlace = { 
+/**
+ * Along the line away from its middle.
+ */
+out: number, 
+/**
+ * In the direction the arrows point.
+ */
+ahead: number, };
+
+/**
+ * Where the two labels at the ends of a section's cut line stand once dragged.
+ * `start` is the lower or left end, as in `ends`.
+ */
+export type SectionLineLabels = { start?: SectionLabelPlace, end?: SectionLabelPlace, };
+
+/**
  * A section view: a parent view, a cut line in it, where the viewer stands to
  * look at the cut, and its offset from the parent. Scale, source, tangent and
  * algorithm are inherited; the plane contains the line and the parent's view
@@ -145,13 +175,14 @@ export type SectionViewDef = { parent: Ref, line: SectionLine, from: Side,
  */
 offset: number, 
 /**
- * Absent means the next free letter in log order (A, B, ... skipping I, O,
- * Q). An add resolves and stores the letter, so a deleted view's letter is
- * free for the next new one and never reshuffles the ones already placed.
+ * What the edit card calls Label. Absent means the next free letter in log
+ * order (A, B, ... skipping I, O, Q). An add resolves and stores the letter,
+ * so a deleted view's letter is free for the next new one and never
+ * reshuffles the ones already placed.
  */
 letter?: string, 
 /**
- * Absent means false: ISO practice draws a section without hidden lines.
+ * Absent means false: hidden lines are off in a section unless enabled.
  */
 hidden_lines?: boolean, 
 /**
@@ -172,11 +203,38 @@ ends?: SectionEnds,
  */
 at?: [number, number], 
 /**
+ * Where the section's title stands once dragged: sheet millimetres from the
+ * section's place to the text's centre. Absent keeps the title above the
+ * section, following its size.
+ */
+label_offset?: [number, number], 
+/**
+ * Where the two labels at the cut line's ends stand once dragged. Absent
+ * keeps each at its default place beyond its own end.
+ */
+line_labels?: SectionLineLabels, 
+/**
  * Where a `through` line last ran, written when the drawing is saved: the
  * parent's view coordinate in model units, so a line that lost its target
  * stays there. Derived, never authored.
  */
 last?: number, };
+
+/**
+ * Where the label beside a detail's circle stands, seen from the circle, so
+ * that it follows a circle that moves, is resized or changes its scale.
+ */
+export type CircleLabelPlace = { 
+/**
+ * The direction from the circle's middle in degrees, counter-clockwise from
+ * the sheet's right.
+ */
+angle: number, 
+/**
+ * Sheet millimetres from the circle's line to the text's centre, negative
+ * inside. The text never passes the circle's middle.
+ */
+gap: number, };
 
 /**
  * A detail view: a circle on its parent, drawn again enlarged and placed
@@ -198,8 +256,19 @@ radius: number, scale: Ratio, sheet: Ref,
  */
 at: [number, number], 
 /**
- * Absent means the next free letter in log order (A, B, ... skipping I, O,
- * Q), the same sequence sections use.
+ * Where the detail's title, its label and scale, stands once dragged: sheet
+ * millimetres from `at` to the text's centre. Absent keeps the title above
+ * the detail, following its size.
+ */
+label_offset?: [number, number], 
+/**
+ * Where the label beside the circle stands once dragged. Absent keeps it to
+ * the upper right of the circle.
+ */
+circle_label?: CircleLabelPlace, 
+/**
+ * What the edit card calls Label. Absent means the next free letter in log
+ * order (A, B, ... skipping I, O, Q), the same sequence sections use.
  */
 letter?: string, };
 
@@ -274,11 +343,41 @@ export type Extreme = "x_min" | "x_max" | "y_min" | "y_max";
 export type ThreadPart = "major" | "major_b" | "end";
 
 /**
+ * A point of a cut curve, by how the curve lies on the view and not by the way
+ * it was made. A curve that a local cut or an end of the section stops short has
+ * no point there, and no middle.
+ */
+export type CutPoint = "start" | "end" | "mid" | "center";
+
+/**
+ * Which cut curve of a face a section edge anchor means, and which point of it.
+ */
+export type SectionEdgeRole = { 
+/**
+ * The side of the view a curve lies outermost on. A face cut into several
+ * curves is ambiguous until this names one.
+ */
+extreme?: Extreme, 
+/**
+ * Which of the face's curves, counted from the side `extreme` names, 0 for
+ * the outermost. Curves level on that side are counted from the left
+ * (`y_min`), right (`y_max`), bottom (`x_min`) or top (`x_max`). Only for a
+ * curve that `extreme` alone does not name; needs `extreme`.
+ */
+rank?: number, 
+/**
+ * One point of the curve instead of the whole of it, or `center` for a
+ * whole round measured from its centre. A round that `extreme` names without
+ * this is measured from its point on that side.
+ */
+at?: CutPoint, };
+
+/**
  * What part of a resolved element a dimension attaches to. The stored `ref`
  * is the opaque minted query, never parsed here (architecture R5); the role
  * says which point of that element the dimension names.
  */
-export type AnchorRole = "whole" | "start" | "end" | "mid" | "center" | "vertex" | { "outline": { extreme: Extreme, } } | "axis" | { "section_edge": { extreme?: Extreme, } } | { "thread": { part: ThreadPart, } };
+export type AnchorRole = "whole" | "start" | "end" | "mid" | "center" | "vertex" | { "outline": { extreme: Extreme, } } | "axis" | { "section_edge": SectionEdgeRole } | { "thread": { part: ThreadPart, } };
 
 /**
  * One end of a dimension. `instance` names an assembly instance and stays
@@ -480,20 +579,20 @@ export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | Nam
  * The fields a section view owns. Its scale, source, tangent and algorithm
  * are inherited from the parent, so they are not fields here.
  */
-export type SectionField = "line" | "from" | "letter" | "hidden_lines" | "uncut" | "ends" | "at";
+export type SectionField = "line" | "from" | "letter" | "hidden_lines" | "uncut" | "ends" | "at" | "line_labels";
 
-export type SectionFieldValue = SectionLine | { from: Side, } | { letter: string, } | { uncut: Array<string>, } | { ends: SectionEnds, } | { at: [number, number], } | boolean | Clear;
+export type SectionFieldValue = SectionLine | { from: Side, } | { letter: string, } | { uncut: Array<string>, } | { ends: SectionEnds, } | { at: [number, number], } | { line_labels: SectionLineLabels, } | boolean | Clear;
 
 /**
  * The fields a detail view owns. Its source is its parent's.
  */
-export type DetailField = "parent" | "center" | "radius" | "scale" | "sheet" | "at" | "letter";
+export type DetailField = "parent" | "center" | "radius" | "scale" | "sheet" | "at" | "letter" | "circle_label";
 
 /**
  * The detail field values. The string-valued fields carry their own key so an
  * untagged payload cannot confuse a parent id with a letter.
  */
-export type DetailFieldValue = { parent: string, } | { sheet: string, } | { letter: string, } | { center: [number, number], } | { radius: number, } | { scale: Ratio, } | { at: [number, number], } | Clear;
+export type DetailFieldValue = { parent: string, } | { sheet: string, } | { letter: string, } | { center: [number, number], } | { radius: number, } | { scale: Ratio, } | { at: [number, number], } | { circle_label: CircleLabelPlace, } | Clear;
 
 /**
  * The fields a local cut owns. Its view is fixed: a border has no meaning in

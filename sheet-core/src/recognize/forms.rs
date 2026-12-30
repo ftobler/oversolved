@@ -97,8 +97,8 @@ pub fn classify_forms(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<
     let mut seen = vec![false; n];
     // Countersinks first: a cone on a hole wall is a worked-around hole, not a
     // form.
-    for f in 0..n {
-        if seen[f] || !is_freeform(&facts.faces[f]) {
+    for (f, seen_f) in seen.iter_mut().enumerate() {
+        if *seen_f || !is_freeform(&facts.faces[f]) {
             continue;
         }
         if !matches!(facts.faces[f].surface, Surface::Cone { .. }) {
@@ -106,7 +106,7 @@ pub fn classify_forms(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<
         }
         if touches_hole_loop(c, facts, f as u32) {
             c.hole[f] = true;
-            seen[f] = true;
+            *seen_f = true;
             c.notes
                 .push(SheetNote::with_faces(NoteCode::Countersink, vec![f as u32]));
         }

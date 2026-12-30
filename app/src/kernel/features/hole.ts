@@ -64,7 +64,7 @@ import { transferBooleanNames } from './booleanLineage'
 import {
   canonicalFaces, carryFaceNames, emptyShapeNames, namesToArray, readPartNames, type ShapeNames,
 } from '../occ/partNames'
-import { boreFamily, threadResult } from './threadCarry'
+import { boreFamily, FoldedWalls, tappedBores, threadResult } from './threadCarry'
 import { DRILL_POINT_ANGLE, threadEntry } from '../threadTable'
 import { MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
 import { DOC_GRID, round } from '@/utils/yamlMutations/helpers'
@@ -1463,6 +1463,7 @@ export function solveHole(
   // The sites that cut, with the exact placement and tapped run, for the
   // pattern leaf's later tool build.
   const drillRecordSites: HoleDrillRecord['sites'] = []
+  const foldedWalls = new FoldedWalls(tappedBores(globalRepo))
   let cutAny = false
   // Set when a missed blind site would cut with the opposite direction, so the
   // all-missed warning can point at `direction` instead of only reporting.
@@ -1562,11 +1563,14 @@ export function solveHole(
     cutSites.add(eid)
     const tapped = siteThread(eid, center3d, airGap, countersinkDepth, site.radius)
     if (tapped.clamped) threadClamped.push(`${siteName(eid)} (${roundForMessage(tapped.boreLength)})`)
-    if (tapped.run !== null) threadSites.push(tapped.run)
-    else if (tapped.untapped) threadUntapped.push(siteName(eid))
+    if (tapped.run !== null) {
+      foldedWalls.note(res.faceOrigin, tool.faceNames, names.faceNames)
+      threadSites.push(...foldedWalls.carry([tapped.run]))
+    } else if (tapped.untapped) threadUntapped.push(siteName(eid))
     // The pattern's tool build reads this instead of the drilled body. The run
-    // is a copy: the result's own is widened to the split pieces below, while the
-    // tool's bore is whole and a repeat names its copies after that.
+    // is a copy: the result's own is widened to the walls it joined and to the
+    // split pieces below, while the tool's bore is whole and a repeat names its
+    // copies after that.
     drillRecordSites.push({
       eid, radius: site.radius, center3d, countersinkDepth, tipHeight, airGap, overhang,
       thread: tapped.run === null ? null : { ...tapped.run },
@@ -1600,7 +1604,7 @@ export function solveHole(
   // stands on the final shape.
   if (names !== null) {
     const present = new Set(names.faceNames.values())
-    for (const site of threadSites) site.bore_uuids = boreFamily(site.bore_uuids[0], present)
+    for (const site of threadSites) site.bore_uuids = site.bore_uuids.flatMap((uuid) => boreFamily(uuid, present))
   }
 
   let partIds = [targetPart.id]

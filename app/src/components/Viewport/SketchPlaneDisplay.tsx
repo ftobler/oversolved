@@ -24,6 +24,7 @@ export function SketchPlaneDisplay({ planeQuery, rect, sketchLabel }: SketchPlan
         <PlaneSurface
           size={rect.maxX - rect.minX}
           height={rect.maxY - rect.minY}
+          state="sketch"
         />
       </group>
       {sketchLabel && (

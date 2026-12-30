@@ -18,6 +18,7 @@ import { MutationRefusal } from '@/utils/yamlMutations/helpers'
 import { MUTATION_EXAMPLES } from './mutationExamples'
 import { makeDoc } from '@/utils/core/testFixture'
 import { makePrng } from '@/utils/core/prng'
+import { entityPointXY } from '@/registry/entityRegistry'
 
 export type FuzzStep =
   | { kind: 'mutation'; type: Mutation['type'] }
@@ -188,6 +189,53 @@ function serializationProblem(doc: PartDoc): string | null {
   }
 }
 
+const FILLET_DRIFT_TOL = 1e-3
+const ENDPOINT_KEYS: Readonly<Record<string, readonly string[]>> = {
+  line: ['start', 'end'],
+  arc: ['start', 'end'],
+  spline: ['start', 'end'],
+  fit_spline: ['start', 'end'],
+}
+
+type FilletMutation = Extract<Mutation, { type: 'fillet_corners' }>
+
+/** Compare every curve endpoint the fillet did not trim against the pre-step
+ * solved geometry. Returns the first moved endpoint as a violation, or null. */
+export function filletUntrimmedEndpointMoved(
+  beforeDoc: PartDoc,
+  mutation: FilletMutation,
+  baseline: Record<string, number[]>,
+  solved: Record<string, number[]>,
+): string | null {
+  const feature = beforeDoc.features?.find(row => row.id === mutation.featureId)
+  if (feature?.kind !== 'sketch') return null
+  const trimmed = new Set<string>()
+  for (const corner of mutation.corners) {
+    trimmed.add(`${corner.a}\u0000${corner.aVertex}`)
+    trimmed.add(`${corner.b}\u0000${corner.bVertex}`)
+  }
+  for (const entity of feature.entities ?? []) {
+    const keys = ENDPOINT_KEYS[entity.kind]
+    if (keys === undefined) continue
+    const before = baseline[entity.id]
+    const after = solved[entity.id]
+    if (!Array.isArray(before) || !Array.isArray(after)) continue
+    const handles = entity.kind === 'fit_spline' ? entity.handles : undefined
+    for (const key of keys) {
+      if (trimmed.has(`${entity.id}\u0000${key}`)) continue
+      const first = entityPointXY(entity.kind, before, key, handles)
+      const second = entityPointXY(entity.kind, after, key, handles)
+      if (first === undefined || second === undefined) continue
+      if (Math.hypot(first[0] - second[0], first[1] - second[1]) > FILLET_DRIFT_TOL) {
+        return `fillet_corners moved untrimmed endpoint ${entity.id}:${key} in `
+          + `${mutation.featureId} from (${first[0].toFixed(3)}, ${first[1].toFixed(3)}) `
+          + `to (${second[0].toFixed(3)}, ${second[1].toFixed(3)})`
+      }
+    }
+  }
+  return null
+}
+
 // What the driver needs from a solve backend: a scheduler for the session and
 // a way to complete whatever the scheduler deferred, so a synchronous fake can
 // reach idle. A real-kernel scheduler settles on its own and its settle() is a
@@ -198,9 +246,15 @@ function serializationProblem(doc: PartDoc): string | null {
 export interface FuzzSolver {
   scheduler: SolveScheduler<PartDoc>
   settle(): void | Promise<void>
+  // The solved sketch geometry of the latest applied solve, for kernels that
+  // can report it (the real solver); absent on the fake scheduler.
+  solvedSketch?(featureId: string): Record<string, number[]> | null
 }
 
 export interface FuzzRunOptions {
+  // A caller-supplied start document, so a focused fuzz case can replay a
+  // sequence against the geometry it is testing instead of the union doc.
+  startDoc?: PartDoc
   // false models a caller that forgot the store pre-sync: the session must
   // refuse set_rollback with a rollback-unsynced fault (R04), which the
   // minimiser tests pin as a known failing seed.
@@ -260,7 +314,9 @@ export async function runFuzzSequence(
   solver: FuzzSolver,
   options: FuzzRunOptions = {},
 ): Promise<FuzzRunResult> {
-  const cell: { current: PartDoc | null } = { current: initialFuzzDoc() }
+  const cell: { current: PartDoc | null } = {
+    current: options.startDoc !== undefined ? structuredClone(options.startDoc) : initialFuzzDoc(),
+  }
   const facts: EditorFacts = { editingFeatureId: null, rollbackPosition: null }
   const dirty: DirtyFacts = { dirty: false, saves: 0, savedHash: null }
   const solveResults: { current: Record<string, SketchData> } = { current: {} }
@@ -329,6 +385,11 @@ export async function runFuzzSequence(
 
   for (let stepIndex = 0; stepIndex < steps.length; stepIndex++) {
     const step = steps[stepIndex]
+    let filletCheck: {
+      before: PartDoc
+      mutation: FilletMutation
+      baseline: Record<string, number[]>
+    } | null = null
     if (step.kind === 'sessionOpen') {
       if (sessionBaseline !== null) push(stepIndex, 'sessionOpen while a session is already open')
       const doc = cell.current
@@ -388,6 +449,27 @@ export async function runFuzzSequence(
       }
     } else if (step.kind === 'mutation') {
       const mutation = MUTATION_EXAMPLES[step.type].mutation
+      const filletMutation = mutation.type === 'fillet_corners' ? mutation : null
+      const filletBefore = filletMutation !== null ? structuredClone(cell.current as PartDoc) : null
+      let filletBaseline = filletMutation !== null
+        ? solver.solvedSketch?.(filletMutation.featureId) ?? null
+        : null
+      if (
+        filletMutation !== null
+        && filletBaseline === null
+        && solver.solvedSketch !== undefined
+        && cell.current !== null
+      ) {
+        // No prior solve holds the pre-step geometry, so solve the document as
+        // it stands before the fillet instead of comparing against the seed.
+        const outcome = await solver.scheduler.request(cell.current, {})
+        if (outcome.status === 'error') {
+          push(stepIndex, `fillet baseline solve error: ${outcome.error}`)
+        } else if (outcome.status === 'applied') {
+          await solver.settle()
+          filletBaseline = solver.solvedSketch(filletMutation.featureId)
+        }
+      }
       if (mutation.type === 'set_rollback' && options.presyncRollback !== false) {
         // The caller-side pre-sync Part.tsx performs before dispatching.
         facts.rollbackPosition = mutation.position
@@ -408,12 +490,23 @@ export async function runFuzzSequence(
       } catch (e) {
         if (!(e instanceof MutationRefusal)) throw e
       }
-      if (mirrorDirty() === true) {
+      const dirtyDecision = mirrorDirty()
+      if (dirtyDecision === true) {
         landedSteps++
         if (undoDepthBefore >= MAX_UNDO_DEPTH) droppedEntries++
         // The newest landed entry, not the newest step: a guarded no-op after
         // an undo leaves the timeline top where the last push put it.
         timelineTop = structuredClone(cell.current as PartDoc)
+        if (filletMutation !== null && filletBefore !== null) {
+          const fallback = filletBefore.features
+            ?.find(feature => feature.id === filletMutation.featureId)
+          const initial = fallback?.kind === 'sketch' ? fallback.initial ?? {} : {}
+          filletCheck = {
+            before: filletBefore,
+            mutation: filletMutation,
+            baseline: filletBaseline ?? initial,
+          }
+        }
       }
     } else if (step.kind === 'undo') {
       const inSession = session.transactions().some(txn => txn.kind === 'edit')
@@ -435,6 +528,16 @@ export async function runFuzzSequence(
       mirrorDirty()
     }
     await settle()
+
+    if (filletCheck !== null) {
+      const solved = solver.solvedSketch?.(filletCheck.mutation.featureId) ?? null
+      if (solved !== null) {
+        const moved = filletUntrimmedEndpointMoved(
+          filletCheck.before, filletCheck.mutation, filletCheck.baseline, solved,
+        )
+        if (moved !== null) push(stepIndex, moved)
+      }
+    }
 
     const doc = cell.current
     for (const problem of wellFormedProblems(doc)) push(stepIndex, problem)

@@ -230,9 +230,9 @@ describe('partsWithFlatSwap', () => {
     expect(partsWithFlatSwap([folded], {}, { body_ex1: flatMesh() })[0]).toBe(folded)
   })
 
-  it('keeps visibility, colour and part identity untouched', () => {
-    const source = item({ visible: false, color: '#123456' })
+  it('keeps visibility, look and part identity untouched', () => {
+    const source = item({ visible: false, look: { color: '#123456' } })
     const swapped = partsWithFlatSwap([source], { body_ex1: 'flat' }, { body_ex1: flatMesh() })
-    expect(swapped[0]).toMatchObject({ key: 'body_ex1', partId: 'body_ex1', visible: false, color: '#123456' })
+    expect(swapped[0]).toMatchObject({ key: 'body_ex1', partId: 'body_ex1', visible: false, look: { color: '#123456' } })
   })
 })

@@ -506,6 +506,7 @@
           "maxItems": 2
         },
         "hidden_lines": {
+          "description": "Absent means false: hidden lines are off unless the view enables them.",
           "type": "boolean"
         },
         "tangent_edges": {
@@ -659,6 +660,7 @@
           "maxItems": 2
         },
         "hidden_lines": {
+          "description": "Absent follows the base view's choice; a base view without a choice is\noff.",
           "type": "boolean"
         },
         "tangent_edges": {
@@ -704,11 +706,11 @@
           "format": "double"
         },
         "letter": {
-          "description": "Absent means the next free letter in log order (A, B, ... skipping I, O,\nQ). An add resolves and stores the letter, so a deleted view's letter is\nfree for the next new one and never reshuffles the ones already placed.",
+          "description": "What the edit card calls Label. Absent means the next free letter in log\norder (A, B, ... skipping I, O, Q). An add resolves and stores the letter,\nso a deleted view's letter is free for the next new one and never\nreshuffles the ones already placed.",
           "type": "string"
         },
         "hidden_lines": {
-          "description": "Absent means false: ISO practice draws a section without hidden lines.",
+          "description": "Absent means false: hidden lines are off in a section unless enabled.",
           "type": "boolean"
         },
         "uncut": {
@@ -731,6 +733,20 @@
           },
           "minItems": 2,
           "maxItems": 2
+        },
+        "label_offset": {
+          "description": "Where the section's title stands once dragged: sheet millimetres from the\nsection's place to the text's centre. Absent keeps the title above the\nsection, following its size.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "line_labels": {
+          "description": "Where the two labels at the cut line's ends stand once dragged. Absent\nkeeps each at its default place beyond its own end.",
+          "$ref": "#/$defs/SectionLineLabels"
         },
         "last": {
           "description": "Where a `through` line last ran, written when the drawing is saved: the\nparent's view coordinate in model units, so a line that lost its target\nstays there. Derived, never authored.",
@@ -859,16 +875,11 @@
           "additionalProperties": false
         },
         {
-          "description": "The cut curve of a face in a section view. The anchor's `ref` names the\nface; a face cut into several curves is ambiguous until an `extreme`\nnames the side, the outline rule of step 8.",
+          "description": "The cut curve of a face in a section view or a local cut. The anchor's\n`ref` names the face.",
           "type": "object",
           "properties": {
             "section_edge": {
-              "type": "object",
-              "properties": {
-                "extreme": {
-                  "$ref": "#/$defs/Extreme"
-                }
-              }
+              "$ref": "#/$defs/SectionEdgeRole"
             }
           },
           "required": [
@@ -907,6 +918,53 @@
         "x_max",
         "y_min",
         "y_max"
+      ]
+    },
+    "SectionEdgeRole": {
+      "description": "Which cut curve of a face a section edge anchor means, and which point of it.",
+      "type": "object",
+      "properties": {
+        "extreme": {
+          "description": "The side of the view a curve lies outermost on. A face cut into several\ncurves is ambiguous until this names one.",
+          "$ref": "#/$defs/Extreme"
+        },
+        "rank": {
+          "description": "Which of the face's curves, counted from the side `extreme` names, 0 for\nthe outermost. Curves level on that side are counted from the left\n(`y_min`), right (`y_max`), bottom (`x_min`) or top (`x_max`). Only for a\ncurve that `extreme` alone does not name; needs `extreme`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "at": {
+          "description": "One point of the curve instead of the whole of it, or `center` for a\nwhole round measured from its centre. A round that `extreme` names without\nthis is measured from its point on that side.",
+          "$ref": "#/$defs/CutPoint"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CutPoint": {
+      "description": "A point of a cut curve, by how the curve lies on the view and not by the way\nit was made. A curve that a local cut or an end of the section stops short has\nno point there, and no middle.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "mid"
+          ]
+        },
+        {
+          "description": "The left end, or the lower one of a steep curve.",
+          "type": "string",
+          "const": "start"
+        },
+        {
+          "description": "The other end.",
+          "type": "string",
+          "const": "end"
+        },
+        {
+          "description": "The centre of a round.",
+          "type": "string",
+          "const": "center"
+        }
       ]
     },
     "ThreadPart": {
@@ -954,6 +1012,40 @@
       },
       "additionalProperties": false
     },
+    "SectionLineLabels": {
+      "description": "Where the two labels at the ends of a section's cut line stand once dragged.\n`start` is the lower or left end, as in `ends`.",
+      "type": "object",
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/SectionLabelPlace"
+        },
+        "end": {
+          "$ref": "#/$defs/SectionLabelPlace"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SectionLabelPlace": {
+      "description": "Where one label at an end of a section's cut line stands, seen from the tip\nat that end, so it follows a moved line, a shortened end and a direction\nswitch. Sheet millimetres from the tip to the text's centre.",
+      "type": "object",
+      "properties": {
+        "out": {
+          "description": "Along the line away from its middle.",
+          "type": "number",
+          "format": "double"
+        },
+        "ahead": {
+          "description": "In the direction the arrows point.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "out",
+        "ahead"
+      ]
+    },
     "DetailViewDef": {
       "description": "A detail view: a circle on its parent, drawn again enlarged and placed\nfreely. It has no projection of its own, so scale and position are the\nwhole of its placement.",
       "type": "object",
@@ -992,8 +1084,22 @@
           "minItems": 2,
           "maxItems": 2
         },
+        "label_offset": {
+          "description": "Where the detail's title, its label and scale, stands once dragged: sheet\nmillimetres from `at` to the text's centre. Absent keeps the title above\nthe detail, following its size.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "circle_label": {
+          "description": "Where the label beside the circle stands once dragged. Absent keeps it to\nthe upper right of the circle.",
+          "$ref": "#/$defs/CircleLabelPlace"
+        },
         "letter": {
-          "description": "Absent means the next free letter in log order (A, B, ... skipping I, O,\nQ), the same sequence sections use.",
+          "description": "What the edit card calls Label. Absent means the next free letter in log\norder (A, B, ... skipping I, O, Q), the same sequence sections use.",
           "type": "string"
         }
       },
@@ -1005,6 +1111,27 @@
         "scale",
         "sheet",
         "at"
+      ]
+    },
+    "CircleLabelPlace": {
+      "description": "Where the label beside a detail's circle stands, seen from the circle, so\nthat it follows a circle that moves, is resized or changes its scale.",
+      "type": "object",
+      "properties": {
+        "angle": {
+          "description": "The direction from the circle's middle in degrees, counter-clockwise from\nthe sheet's right.",
+          "type": "number",
+          "format": "double"
+        },
+        "gap": {
+          "description": "Sheet millimetres from the circle's line to the text's centre, negative\ninside. The text never passes the circle's middle.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "angle",
+        "gap"
       ]
     },
     "LocalCutDef": {

@@ -11,7 +11,8 @@ export type GrabShape = DrawingTextBox | { at: [number, number] }
  */
 export function GrabOutline({ of, name, colour, paperHeight, mmPerPx }: {
   of: GrabShape
-  // What it surrounds, for the tests: a feature id, or `<id>:<point>`.
+  // What it surrounds, for the tests: a feature id, `<id>:<point>` or the
+  // pick of a mark's label.
   name: string
   colour: string
   paperHeight: number

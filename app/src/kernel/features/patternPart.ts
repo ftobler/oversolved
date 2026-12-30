@@ -10,7 +10,7 @@ import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid, BrepDiff } from '../types3d'
 import type { PatternCopy } from './pattern'
 import type { FeatureHandle } from './featureHandles'
-import { carryThreadSites, threadResult } from './threadCarry'
+import { carryThreadSites, FoldedWalls, threadResult } from './threadCarry'
 import { arrayInstancePath, mintCopyUuid } from '../constructionName'
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import { resolvePart, AmbiguousPartRefError } from './shared/partResolution'
@@ -72,7 +72,8 @@ export function resolvePatternSourcePart(
  *  instance 0 of the tool set and is consumed, and the target keeps its own id
  *  and faces. Null is the fuse-into-the-source behaviour every earlier document
  *  has. `threadSites` are the tapped bores the source carries, which every copy
- *  repeats under its own face UUIDs. */
+ *  repeats under its own face UUIDs; `foldedWalls` moves them along when a fuse
+ *  merges a bore into an existing wall. */
 export function applyPartPattern(
   oc: OccModule,
   scope: DisposeScope,
@@ -84,6 +85,7 @@ export function applyPartPattern(
   partStore: Record<string, PartSolid>,
   mergeTarget: PartSolid | null = null,
   threadSites: readonly ThreadSiteData[] = [],
+  foldedWalls: FoldedWalls = new FoldedWalls(),
 ): PartPatternResult {
   if (part.shape === null) throw new Error('pattern: source part has no shape')
   if (mergeTarget !== null && mergeTarget.shape === null) {
@@ -95,10 +97,10 @@ export function applyPartPattern(
   const sourceNames = (): NameMaps => (sourceNamesRead ??= readPartNames(oc, scope, sourceShape, part))
 
   const resultPartId = 'body_' + featureId
-  const thread = threadResult(copies.flatMap((copy) => carryThreadSites(
+  const copiedThreads = copies.flatMap((copy) => carryThreadSites(
     oc, scope, threadSites, copy.trsf,
     (uuid) => mintCopyUuid(uuid, (source) => arrayInstancePath(source, featureId, copy.key)),
-  )))
+  ))
 
   if (operation === 'new') {
     // Every spawned body is an independent copy; remap construction UUIDs so
@@ -134,7 +136,7 @@ export function applyPartPattern(
         precision: part.precision, ...inst.names,
       }))
     }
-    return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'new', ...thread }
+    return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'new', ...threadResult(copiedThreads) }
   }
 
   // operation === "add": fuse incrementally and rebuild construction names
@@ -259,6 +261,7 @@ export function applyPartPattern(
         // else claiming its UUIDs, so nothing collides.
         toolUuidScope: null,
       })
+      foldedWalls.note(r.faceOrigin, toolNames.faceNames, names.faceNames)
       fusedNames = names
       lastDiff = r.diff
       // Release ONLY here, never above. `r.faceOrigin`'s `source` entries are
@@ -309,5 +312,9 @@ export function applyPartPattern(
       solver_warning: `pattern: the add removed all of part '${receiver.id}'; the part was deleted`,
     }
   }
+  // The source is a tool as well when it goes into another part, so its own
+  // bores can end up on that part's walls. One that kept its name is on record.
+  const sourceThreads = foldedWalls.carry(threadSites).filter((site, i) => site !== threadSites[i])
+  const thread = threadResult([...sourceThreads, ...foldedWalls.carry(copiedThreads)])
   return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'add', ...thread }
 }

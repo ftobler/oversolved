@@ -322,16 +322,11 @@
           "additionalProperties": false
         },
         {
-          "description": "The cut curve of a face in a section view. The anchor's `ref` names the\nface; a face cut into several curves is ambiguous until an `extreme`\nnames the side, the outline rule of step 8.",
+          "description": "The cut curve of a face in a section view or a local cut. The anchor's\n`ref` names the face.",
           "type": "object",
           "properties": {
             "section_edge": {
-              "type": "object",
-              "properties": {
-                "extreme": {
-                  "$ref": "#/$defs/Extreme"
-                }
-              }
+              "$ref": "#/$defs/SectionEdgeRole"
             }
           },
           "required": [
@@ -370,6 +365,53 @@
         "x_max",
         "y_min",
         "y_max"
+      ]
+    },
+    "SectionEdgeRole": {
+      "description": "Which cut curve of a face a section edge anchor means, and which point of it.",
+      "type": "object",
+      "properties": {
+        "extreme": {
+          "description": "The side of the view a curve lies outermost on. A face cut into several\ncurves is ambiguous until this names one.",
+          "$ref": "#/$defs/Extreme"
+        },
+        "rank": {
+          "description": "Which of the face's curves, counted from the side `extreme` names, 0 for\nthe outermost. Curves level on that side are counted from the left\n(`y_min`), right (`y_max`), bottom (`x_min`) or top (`x_max`). Only for a\ncurve that `extreme` alone does not name; needs `extreme`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "at": {
+          "description": "One point of the curve instead of the whole of it, or `center` for a\nwhole round measured from its centre. A round that `extreme` names without\nthis is measured from its point on that side.",
+          "$ref": "#/$defs/CutPoint"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CutPoint": {
+      "description": "A point of a cut curve, by how the curve lies on the view and not by the way\nit was made. A curve that a local cut or an end of the section stops short has\nno point there, and no middle.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "mid"
+          ]
+        },
+        {
+          "description": "The left end, or the lower one of a steep curve.",
+          "type": "string",
+          "const": "start"
+        },
+        {
+          "description": "The other end.",
+          "type": "string",
+          "const": "end"
+        },
+        {
+          "description": "The centre of a round.",
+          "type": "string",
+          "const": "center"
+        }
       ]
     },
     "ThreadPart": {
@@ -412,7 +454,8 @@
         "hidden_lines",
         "uncut",
         "ends",
-        "at"
+        "at",
+        "line_labels"
       ]
     },
     "SectionFieldValue": {
@@ -485,6 +528,17 @@
           ]
         },
         {
+          "type": "object",
+          "properties": {
+            "line_labels": {
+              "$ref": "#/$defs/SectionLineLabels"
+            }
+          },
+          "required": [
+            "line_labels"
+          ]
+        },
+        {
           "type": "boolean"
         },
         {
@@ -507,6 +561,40 @@
       },
       "additionalProperties": false
     },
+    "SectionLineLabels": {
+      "description": "Where the two labels at the ends of a section's cut line stand once dragged.\n`start` is the lower or left end, as in `ends`.",
+      "type": "object",
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/SectionLabelPlace"
+        },
+        "end": {
+          "$ref": "#/$defs/SectionLabelPlace"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SectionLabelPlace": {
+      "description": "Where one label at an end of a section's cut line stands, seen from the tip\nat that end, so it follows a moved line, a shortened end and a direction\nswitch. Sheet millimetres from the tip to the text's centre.",
+      "type": "object",
+      "properties": {
+        "out": {
+          "description": "Along the line away from its middle.",
+          "type": "number",
+          "format": "double"
+        },
+        "ahead": {
+          "description": "In the direction the arrows point.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "out",
+        "ahead"
+      ]
+    },
     "Clear": {
       "description": "The unit struct an untagged payload uses to mean `null`: clear the optional\nfield back to its derived default. It carries no data, so a written `null`\nin a mutation is the only spelling. It never appears in a document, which\nwrites no null at all.",
       "type": "null"
@@ -521,7 +609,8 @@
         "scale",
         "sheet",
         "at",
-        "letter"
+        "letter",
+        "circle_label"
       ]
     },
     "DetailFieldValue": {
@@ -618,8 +707,40 @@
           ]
         },
         {
+          "type": "object",
+          "properties": {
+            "circle_label": {
+              "$ref": "#/$defs/CircleLabelPlace"
+            }
+          },
+          "required": [
+            "circle_label"
+          ]
+        },
+        {
           "$ref": "#/$defs/Clear"
         }
+      ]
+    },
+    "CircleLabelPlace": {
+      "description": "Where the label beside a detail's circle stands, seen from the circle, so\nthat it follows a circle that moves, is resized or changes its scale.",
+      "type": "object",
+      "properties": {
+        "angle": {
+          "description": "The direction from the circle's middle in degrees, counter-clockwise from\nthe sheet's right.",
+          "type": "number",
+          "format": "double"
+        },
+        "gap": {
+          "description": "Sheet millimetres from the circle's line to the text's centre, negative\ninside. The text never passes the circle's middle.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "angle",
+        "gap"
       ]
     },
     "CutBoundary": {
@@ -1515,7 +1636,7 @@
     },
     {
       "type": "set_section_field",
-      "description": "Set one section field: its line, viewer side, letter, hidden lines, the\nparts it leaves whole, the `ends` it stops at along its line or `at`, a\nfree place on its sheet. `null` clears the last five.",
+      "description": "Set one section field: its line, viewer side, letter, hidden lines, the\nparts it leaves whole, the `ends` it stops at along its line, a free\nplace `at` on its sheet or the `line_labels` at its cut line's ends.\n`null` clears the last six. `letter` is what the edit card calls Label.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1625,7 +1746,7 @@
     },
     {
       "type": "set_detail_field",
-      "description": "Set one detail field: its parent, circle (model units, see\n`add_detail_view`), scale, sheet, position or letter.",
+      "description": "Set one detail field: its parent, circle (model units, see\n`add_detail_view`), scale, sheet, position, `letter` or `circle_label`.\n`letter` is what the edit card calls Label. `circle_label` is where that\nlabel stands beside the circle on the parent: `angle` in degrees\ncounter-clockwise from the sheet's right, `gap` in sheet millimetres from\nthe circle's line to the text's centre, negative inside. `null` clears the\nlast two.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1803,7 +1924,7 @@
     },
     {
       "type": "move_view_label",
-      "description": "Move a base view's label, its name and scale, so that the text is centred\non a sheet point. The label then keeps its place relative to the view.",
+      "description": "Move the title of a base, section or detail view, its name or label with\nthe scale, so that the text is centred on a sheet point. The title then\nkeeps its place relative to the view.",
       "schema": {
         "type": "object",
         "properties": {

@@ -64,6 +64,10 @@ export interface JournalEntry {
   // authored). Replay settles each step, so it may diverge at this entry; the
   // repro names such entries in `warnings`. Absent on a settled entry.
   unsettled?: true
+  // The placement gesture the apply landed inside, when one was open. Replay
+  // reopens a gesture for consecutive entries with the same id, so live value
+  // writes start from the same opening snapshot they did when recorded.
+  placement?: string
   // Epoch milliseconds; recorded for the repro reader, never for replay.
   at: number
 }
@@ -418,6 +422,7 @@ export class CommandJournal {
       ...(this.stepSeed !== null && { seed: this.stepSeed }),
       mintIndex,
       ...(change.unsettled && { unsettled: true as const }),
+      ...(change.placement !== undefined && { placement: change.placement }),
       at: this.clock(),
     }))
   }

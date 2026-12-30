@@ -64,7 +64,7 @@ function renderMesh(withThreads: AssemblyThreadFaces | undefined) {
 }
 
 const programKey = (container: HTMLElement): string =>
-  (container.querySelector('meshstandardmaterial') as unknown as { customProgramCacheKey?: () => string })
+  (container.querySelector('meshphysicalmaterial') as unknown as { customProgramCacheKey?: () => string })
     .customProgramCacheKey?.() ?? ''
 
 describe('AssemblyPartMesh thread shading', () => {
@@ -89,7 +89,7 @@ describe('AssemblyPartMesh thread shading', () => {
   })
 
   it('runs the body finish from the bundle with millimetre scale 1', () => {
-    const withFinish: PartRenderItem = { ...item, finish: { kind: 'fdm', up: 'z' } }
+    const withFinish: PartRenderItem = { ...item, look: { finish: { kind: 'fdm', up: 'z' } } }
     const { container } = render(
       <AssemblyPartMesh item={withFinish} curves={[]} selected={false} aiming={false} onGrab={() => {}} />,
     )
@@ -98,11 +98,93 @@ describe('AssemblyPartMesh thread shading', () => {
 
   it('asks the Canvas for a frame when the FDM direction changes', () => {
     const part = (finish: PartFinish) => (
-      <AssemblyPartMesh item={{ ...item, finish }} curves={[]} selected={false} aiming={false} onGrab={() => {}} />
+      <AssemblyPartMesh item={{ ...item, look: { finish } }} curves={[]} selected={false} aiming={false} onGrab={() => {}} />
     )
     const { rerender } = render(part({ kind: 'fdm', up: 'y' }))
     invalidate.mockClear()
     rerender(part({ kind: 'fdm', up: 'x' }))
     expect(invalidate).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the FDM finish after shading off then on', () => {
+    const withFinish: PartRenderItem = { ...item, look: { finish: { kind: 'fdm', up: 'y' } } }
+    const part = (showFaces: boolean) => (
+      <AssemblyPartMesh
+        item={withFinish}
+        curves={[]}
+        selected={false}
+        aiming={false}
+        onGrab={() => {}}
+        showFaces={showFaces}
+      />
+    )
+    const { container, rerender } = render(part(true))
+    expect(programKey(container)).toBe('finish:fdm')
+
+    rerender(part(false))
+    expect(container.querySelector('meshphysicalmaterial')).toBeNull()
+
+    rerender(part(true))
+    expect(programKey(container)).toBe('finish:fdm')
+  })
+
+  it('installs the FDM finish on a body mounted with shading off', () => {
+    const withFinish: PartRenderItem = { ...item, look: { finish: { kind: 'fdm', up: 'y' } } }
+    const part = (showFaces: boolean) => (
+      <AssemblyPartMesh
+        item={withFinish}
+        curves={[]}
+        selected={false}
+        aiming={false}
+        onGrab={() => {}}
+        showFaces={showFaces}
+      />
+    )
+    const { container, rerender } = render(part(false))
+    expect(container.querySelector('meshphysicalmaterial')).toBeNull()
+
+    rerender(part(true))
+    expect(programKey(container)).toBe('finish:fdm')
+  })
+
+  it('keeps the thread program after shading off then on', () => {
+    const part = (showFaces: boolean) => (
+      <AssemblyPartMesh
+        item={item}
+        curves={[]}
+        selected={false}
+        aiming={false}
+        onGrab={() => {}}
+        threads={threads}
+        showFaces={showFaces}
+      />
+    )
+    const { container, rerender } = render(part(true))
+    expect(programKey(container)).toBe('thread')
+
+    rerender(part(false))
+    expect(container.querySelector('meshphysicalmaterial')).toBeNull()
+
+    rerender(part(true))
+    expect(programKey(container)).toBe('thread')
+  })
+
+  it('installs the thread program on a body mounted with shading off', () => {
+    const part = (showFaces: boolean) => (
+      <AssemblyPartMesh
+        item={item}
+        curves={[]}
+        selected={false}
+        aiming={false}
+        onGrab={() => {}}
+        threads={threads}
+        showFaces={showFaces}
+      />
+    )
+    const { container, rerender } = render(part(false))
+    expect(container.querySelector('meshphysicalmaterial')).toBeNull()
+
+    rerender(part(true))
+    expect(programKey(container)).toBe('thread')
   })
 })

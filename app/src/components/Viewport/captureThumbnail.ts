@@ -49,14 +49,19 @@ export async function captureThumbnail(
   // stencil count of an unclipped closed solid is zero inside) the cap fill,
   // without touching any material or asking the scene to re-render.
   const previousLocalClipping = gl.localClippingEnabled
+  // The assembly scene carries the opaque viewport background; the preview is
+  // drawn over nothing (see the empty-frame check below).
+  const previousBackground = scene.background
   try {
     gl.localClippingEnabled = false
+    scene.background = null
     gl.setSize(smallWidth, smallHeight)
     presentFrame(gl, scene, camera)
     dataUrl = gl.domElement.toDataURL('image/png')
     captured = true
   } finally {
     gl.localClippingEnabled = previousLocalClipping
+    scene.background = previousBackground
     useSectionStore.getState().setCapturing(false)
     setAoCapturing(false)
     gl.setSize(originalSize.width, originalSize.height)
@@ -93,7 +98,8 @@ export async function captureThumbnail(
   ctx.drawImage(img, 0, 0, newWidth, newHeight)
   // A capture frame with no geometry at all renders as a fully transparent
   // canvas: the presenter keeps the target's transparent clear while capturing
-  // (its on-screen frames are opaque), and both Canvases keep `alpha` on. That
+  // (its on-screen frames are opaque), the assembly's scene background is taken
+  // off for the draw, and both Canvases keep `alpha` on. That
   // transparent clear also keeps the OLD encoded-space blend for translucent
   // overlays in the preview, so a fill or plane reads darker there than on
   // screen. Storing an empty frame would replace a real thumbnail with an empty

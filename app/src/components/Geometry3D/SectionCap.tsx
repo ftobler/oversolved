@@ -24,6 +24,9 @@ interface SectionCapProps {
   // the open edit is about to consume: a cut's tool overlaps its target by
   // design.
   countOverlap?: boolean
+  // The owning viewport's frame request. The colour lives in a uniform, not in
+  // a prop R3F compares, so the cap asks for a frame after writing it.
+  invalidate?: () => void
 }
 
 type BeforeRender = THREE.Object3D['onBeforeRender']
@@ -46,7 +49,7 @@ const clearThenOrientCount: BeforeRender = (renderer, scene, camera, geometry, m
  * The same two count materials then draw once more, above every band and
  * without a clear, into the scene-wide count SectionOverlapCap reads.
  */
-export default function SectionCap({ geometry, color, enabled, band = 0, countOverlap = true }: SectionCapProps) {
+export default function SectionCap({ geometry, color, enabled, band = 0, countOverlap = true, invalidate }: SectionCapProps) {
   const [backOrder, frontOrder, fillOrder] = sectionCapRenderOrders(band)
   const [backMaterial] = useState(() => buildSectionCapStencilMaterial(THREE.BackSide))
   const [frontMaterial] = useState(() => buildSectionCapStencilMaterial(THREE.FrontSide))
@@ -55,10 +58,15 @@ export default function SectionCap({ geometry, color, enabled, band = 0, countOv
   const quadRef = useRef<THREE.Mesh>(null)
 
   // The fill wears the body's current colour; a part colour edit repaints the
-  // cap without rebuilding the stencil materials.
+  // cap without rebuilding the stencil materials. The uniform write is invisible
+  // to R3F, so ask the owning viewport for a frame when it handed us one.
   useEffect(() => {
-    fillMaterial.uniforms.uColor.value.set(color)
-  }, [fillMaterial, color])
+    const current = fillMaterial.uniforms.uColor.value
+    const next = new THREE.Color(color)
+    if (current.equals(next)) return
+    current.copy(next)
+    invalidate?.()
+  }, [fillMaterial, color, invalidate])
 
   useEffect(() => () => {
     backMaterial.dispose()

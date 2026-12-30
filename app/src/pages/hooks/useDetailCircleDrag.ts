@@ -1,5 +1,5 @@
-// Dragging a detail's circle on its parent: its letter or its middle moves it,
-// its line resizes it. One preview transaction per drag, so the detail follows
+// Dragging a detail's circle on its parent: its middle moves it, its line
+// resizes it. One preview transaction per drag, so the detail follows
 // live and a drag is one undo entry. The page owns selection, the edit card and
 // the canvas wiring.
 

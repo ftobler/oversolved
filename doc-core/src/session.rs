@@ -101,6 +101,9 @@ struct Transaction<D, M> {
     style_touched: bool,
     /// The open placement's accumulated state.
     gesture: Option<PlacementGesture<M>>,
+    /// The opening document a placement's first value write captured, for the
+    /// kind's hook to reset later writes in that gesture.
+    opening: Option<D>,
 }
 
 pub struct Session<D: Document, M: Mutation<D> + Clone> {
@@ -253,6 +256,21 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
     ) -> Result<Applied, Refusal> {
         let current = self.doc.clone();
         let mut next = current.clone();
+        // A placement-scope apply keeps the kind's opening snapshot slot and
+        // lets its hook restore the clone ahead of the reducer. The commit or
+        // rewind of the gesture owns the snapshot's lifetime.
+        let placement_open = self.placement_index().filter(|&index| {
+            self.transactions[index]
+                .gesture
+                .as_ref()
+                .is_some_and(|gesture| M::placement_swallows(gesture, mutations))
+        });
+        let mut opening = placement_open.and_then(|index| self.transactions[index].opening.clone());
+        if let Some(index) = placement_open {
+            if let Some(gesture) = self.transactions[index].gesture.as_ref() {
+                M::placement_rewind(&mut opening, &current, &mut next, gesture, mutations);
+            }
+        }
         let mut applied = Applied::empty();
         let mut all_idempotent = true;
         let mut inserted: Vec<String> = Vec::new();
@@ -306,6 +324,7 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
         }
         if placement_scope {
             let index = self.placement_index().expect("a placement just swallowed");
+            self.transactions[index].opening = opening;
             let gesture = self.transactions[index]
                 .gesture
                 .as_mut()
@@ -741,6 +760,7 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
             touched: false,
             style_touched: false,
             gesture,
+            opening: None,
         });
         id
     }

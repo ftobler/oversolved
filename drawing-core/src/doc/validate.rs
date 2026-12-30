@@ -220,10 +220,22 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} has a position that is not finite"),
                     ));
                 }
+                if section_view
+                    .label_offset
+                    .is_some_and(|offset| !point_is_finite(offset))
+                    || section_view
+                        .line_labels
+                        .is_some_and(|labels| !labels.is_finite())
+                {
+                    diagnostics.push(Diagnostic::new(
+                        "not-finite",
+                        format!("{label} has a label position that is not finite"),
+                    ));
+                }
                 if section_view.letter.as_deref() == Some("") {
                     diagnostics.push(Diagnostic::new(
                         "empty-letter",
-                        format!("{label} has an empty letter"),
+                        format!("{label} has an empty label"),
                     ));
                 }
             }
@@ -276,10 +288,22 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} has a position that is not finite"),
                     ));
                 }
+                if detail_view
+                    .label_offset
+                    .is_some_and(|offset| !point_is_finite(offset))
+                    || detail_view
+                        .circle_label
+                        .is_some_and(|place| !point_is_finite([place.angle, place.gap]))
+                {
+                    diagnostics.push(Diagnostic::new(
+                        "not-finite",
+                        format!("{label} has a label position that is not finite"),
+                    ));
+                }
                 if detail_view.letter.as_deref() == Some("") {
                     diagnostics.push(Diagnostic::new(
                         "empty-letter",
-                        format!("{label} has an empty letter"),
+                        format!("{label} has an empty label"),
                     ));
                 }
             }
@@ -655,7 +679,7 @@ fn duplicate_letters(doc: &DrawingDoc, diagnostics: &mut Vec<Diagnostic>) {
         if seen.contains(&letter) {
             diagnostics.push(Diagnostic::new(
                 "duplicate-letter",
-                format!("two views share the letter {letter}"),
+                format!("two views share the label {letter}"),
             ));
         } else {
             seen.push(letter);

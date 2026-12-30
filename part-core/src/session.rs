@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use doc_core::document::{Applied, Diagnostic, Document, Mutation, PlacementGesture, Rung};
 use doc_core::ids::IdSource;
@@ -286,6 +286,34 @@ impl Mutation<PartDocument> for PartMutation {
         }
     }
 
+    fn placement_rewind(
+        opening: &mut Option<PartDocument>,
+        live: &PartDocument,
+        doc: &mut PartDocument,
+        _gesture: &PlacementGesture<Self>,
+        mutations: &[Self],
+    ) {
+        let [PartMutation::SetConstraintValue {
+            feature_id,
+            constraint_id,
+            ..
+        }] = mutations
+        else {
+            return;
+        };
+        if opening.is_none() {
+            *opening = Some(live.clone());
+            return;
+        }
+        let snapshot = opening.as_ref().expect("the opening snapshot was just set");
+        restore_opening_value_write(
+            doc.as_value_mut(),
+            snapshot.as_value(),
+            feature_id,
+            constraint_id,
+        );
+    }
+
     fn placement_label(gesture: &PlacementGesture<Self>) -> String {
         match &gesture.mutation {
             Some(mutation) => mutation.label(),
@@ -463,6 +491,95 @@ fn no_op_on_equal(mutation: &PartMutation) -> bool {
             | PartMutation::AddSheetBend { .. }
             | PartMutation::AddSheetMetalEnd { .. }
     )
+}
+
+/// Put a sketch back to the opening snapshot ahead of a later live value write:
+/// every entity `initial` block the snapshot carried returns, blocks that
+/// arrived later (a projection's first solve) stay, and the edited row's value
+/// and label fields return so the scale factor is measured from the opening.
+/// The rest of the gesture (name, driven, sign) keeps its latest writes.
+fn restore_opening_value_write(
+    doc: &mut Value,
+    snapshot: &Value,
+    feature_id: &str,
+    constraint_id: &str,
+) {
+    let Some(snapshot_feature) = sketch_feature(snapshot, feature_id) else {
+        return;
+    };
+    let snapshot_initial = snapshot_feature
+        .get("initial")
+        .and_then(Value::as_object)
+        .cloned();
+    let snapshot_row = snapshot_feature
+        .get("constraints")
+        .and_then(Value::as_array)
+        .and_then(|rows| {
+            rows.iter()
+                .filter_map(Value::as_object)
+                .find(|row| row.get("id").and_then(Value::as_str) == Some(constraint_id))
+        })
+        .cloned();
+    let Some(feature) = doc
+        .get_mut("features")
+        .and_then(Value::as_array_mut)
+        .and_then(|features| {
+            features
+                .iter_mut()
+                .filter_map(Value::as_object_mut)
+                .find(|row| {
+                    row.get("kind").and_then(Value::as_str) == Some("sketch")
+                        && row.get("id").and_then(Value::as_str) == Some(feature_id)
+                })
+        })
+    else {
+        return;
+    };
+    if let Some(snapshot_initial) = snapshot_initial {
+        if !snapshot_initial.is_empty() {
+            let initial = feature
+                .entry("initial")
+                .or_insert_with(|| Value::Object(Map::new()));
+            if let Some(initial) = initial.as_object_mut() {
+                for (id, params) in snapshot_initial {
+                    initial.insert(id, params);
+                }
+            }
+        }
+    }
+    if let Some(snapshot_row) = snapshot_row {
+        if let Some(row) = feature
+            .get_mut("constraints")
+            .and_then(Value::as_array_mut)
+            .and_then(|rows| {
+                rows.iter_mut()
+                    .filter_map(Value::as_object_mut)
+                    .find(|row| row.get("id").and_then(Value::as_str) == Some(constraint_id))
+            })
+        {
+            for field in ["value", "pos", "x", "y"] {
+                match snapshot_row.get(field) {
+                    Some(value) => {
+                        row.insert(field.to_string(), value.clone());
+                    }
+                    None => {
+                        row.shift_remove(field);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn sketch_feature<'a>(doc: &'a Value, feature_id: &str) -> Option<&'a Map<String, Value>> {
+    doc.get("features")
+        .and_then(Value::as_array)?
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|feature| {
+            feature.get("kind").and_then(Value::as_str) == Some("sketch")
+                && feature.get("id").and_then(Value::as_str) == Some(feature_id)
+        })
 }
 
 /// The registry's dimensional category: the kinds a placement's dimension add

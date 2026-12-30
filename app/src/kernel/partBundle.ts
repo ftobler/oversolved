@@ -5,7 +5,7 @@
 // in IndexedDb keyed by (doc_id, content_hash); a miss triggers a cold rebuild.
 
 import type {
-  EdgeData, PartResult, PartStyleEntry, PartFinish, FaceData, MateAnchorDescriptor, Mesh3D, LengthUnit, SketchData,
+  EdgeData, PartResult, PartStyleEntry, PartLook, FaceData, MateAnchorDescriptor, Mesh3D, LengthUnit, SketchData,
 } from '../types/cad'
 import type { PartSolid } from './types3d'
 import { collectThreadSites, tappedFaces, type ThreadSiteIndex } from './threadSites'
@@ -167,13 +167,9 @@ export interface PartMesh {
   // worker's measure rebuild uses. Absent for a direct part (its bundle body
   // order already is the part's own), and innermost for a nested composite.
   leafBody?: number
-  // The body's display colour (`#rrggbb`): its part document's part_style
-  // colour, else the colour its STEP file gave it. Absent leaves the assembly
-  // default; the selection colour always wins over it.
-  color?: string
-  // The body's procedural surface finish from its part document's part_style.
-  // Absent is smooth; a bundle cached before schema 10 reads no finish.
-  finish?: PartFinish
+  // How the body looks, from its part document (see bundlePartLook). Absent
+  // draws the assembly default; the selection colour always wins over its own.
+  look?: PartLook
   // A tracked body's flat pattern (phase 5). An ended body carries no sheet.
   sheet?: BundleSheet
   // The body's tapped bore faces (cosmetic thread shading). Absent when the body
@@ -216,9 +212,11 @@ export interface PartBundle {
  * smooth. Schema 11 adds the ellipse edge anchors, so a cached schema-10 bundle
  * would keep offering no mate target on a slanted cut's end curves. Schema 12
  * takes a cone's tip off `hiddenVertices`, so a cached schema-11 bundle would
- * keep hiding the end of every drill point. See `bundleCache.bundleCacheGet`.
+ * keep hiding the end of every drill point. Schema 13 replaces the per-body
+ * `color` and `finish` with the whole `look`, so a cached schema-12 bundle would
+ * draw its bodies in the default grey. See `bundleCache.bundleCacheGet`.
  */
-export const BUNDLE_SCHEMA = 12
+export const BUNDLE_SCHEMA = 13
 
 // Bumped whenever geometry-producing code changes at an unchanged BUNDLE_SCHEMA
 // (a tessellation tweak, a boolean-op fix, a builder behavior change). The
@@ -239,7 +237,13 @@ export const BUNDLE_SCHEMA = 12
 // 5: a cap carries its feature and side, and a feature's only cap has no region
 // in its name. A bundle built before publishes face and edge names this code
 // never mints.
-export const BUNDLE_BUILD_ID = 5
+// 6: a bore that runs on through a curved wall is one face. A bundle built before
+// has it in two, and the second name is one this code never mints.
+// 7: a profile keeps every area that different fit splines bound over the same
+// end points, and a disc tangent to the areas around it is cut as the hole it
+// is even when an arc's middle lies on a sketch axis. A bundle built before can
+// miss such an area or have such a hole filled.
+export const BUNDLE_BUILD_ID = 7
 
 // Deterministic fingerprint of the code that produced a bundle. Stamped on the
 // cached record and compared at the cache's single call site (bundleCacheGet):
@@ -618,28 +622,34 @@ export function toPartMesh(partResult: PartResult): PartMesh {
   }
 }
 
+/** The part_style fields that are not part of a body's look. Everything else in
+ *  an entry is, so a new style property reaches the assembly by default. */
+export const PART_STYLE_NOT_LOOK = ['name', 'visible', 'created_by'] as const satisfies
+  readonly Exclude<keyof PartStyleEntry, keyof PartLook>[]
+
 /**
- * A part's display colour in the assembly: the part document's own part_style
- * colour (what the part editor shows, including a user recolour), else the
- * colour its STEP file gave it (a headless add_step_part document has no
- * part_style until a write-back runs on it), else none.
+ * A body's look in the assembly: the part document's own part_style (what the
+ * part editor shows, including a user recolour). A body with no colour there
+ * takes the one its STEP file gave it (a headless add_step_part document has no
+ * part_style until a write-back runs on it). Undefined when nothing is set.
+ * Copied, so the bundle owns it.
  */
-export function bundlePartColor(
+export function bundlePartLook(
   partId: string,
   partResult: PartResult,
   partStyle: Readonly<Record<string, PartStyleEntry>> | undefined,
-): string | undefined {
-  return partStyle?.[partId]?.color ?? partResult.import_color
-}
-
-/** A body's surface finish from part_style; copied so the bundle owns it. */
-export function bundlePartFinish(
-  partId: string,
-  partStyle: Readonly<Record<string, PartStyleEntry>> | undefined,
-): PartFinish | undefined {
-  const finish = partStyle?.[partId]?.finish
-  if (finish === undefined) return undefined
-  return { ...finish }
+): PartLook | undefined {
+  const style: PartStyleEntry = { ...partStyle?.[partId] }
+  for (const field of PART_STYLE_NOT_LOOK) delete style[field]
+  const look: PartLook = style
+  look.color ??= partResult.import_color
+  if (look.finish) look.finish = { ...look.finish }
+  // An unset property stays absent rather than undefined, so a bundle reads the
+  // same after a structured clone as after a JSON copy.
+  for (const field of Object.keys(look) as (keyof PartLook)[]) {
+    if (look[field] === undefined) delete look[field]
+  }
+  return Object.keys(look).length > 0 ? look : undefined
 }
 
 export function bundlePartIds(store: Record<string, PartSolid>): string[] {
@@ -684,15 +694,13 @@ export function toPartBundle(
   const allAnchors: Record<string, Anchor> = {}
   for (const [partId, part] of Object.entries(partResults)) {
     const { anchors, entityAnchors } = extractPartAnchors(part, mintAnchorId)
-    const color = bundlePartColor(partId, part, partStyle)
-    const finish = bundlePartFinish(partId, partStyle)
+    const look = bundlePartLook(partId, part, partStyle)
     const sheet = bundleSheetOf(sheets?.[partId])
     const threads = bundleThreadFaces(part, threadSites)
     parts.push({
       ...toPartMesh(part),
       entityAnchors,
-      ...(color !== undefined && { color }),
-      ...(finish !== undefined && { finish }),
+      ...(look !== undefined && { look }),
       ...(sheet !== undefined && { sheet }),
       ...(threads !== undefined && { threads }),
     })

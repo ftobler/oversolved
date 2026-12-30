@@ -32,7 +32,7 @@ const V2: Box = { x: 200, y: 50, width: 20, height: 30 }
 const WORDS: DrawingEngineGroup = {
   key: 'annotations:v1',
   rev: '1',
-  svg: '<g data-group="annotations:v1"><line data-pick="d:d1"/><line data-pick="n:n1"/><text data-pick="l:v1">Front</text></g>',
+  svg: '<g data-group="annotations:v1"><line data-pick="d:d1"/><line data-pick="n:n1"/><text data-pick="l:v1">Front</text><circle data-pick="dc:v2"/><text data-pick="dl:v2">A</text></g>',
 }
 const GROUPS = [viewGroup('v1', '1', V1), viewGroup('v2', '1', V2), WORDS]
 
@@ -43,11 +43,16 @@ const SHAPES: Record<string, DrawingGrabShapes> = {
   },
   n1: { text: { centre: [300, 200], size: [20, 5], angle: 0 }, points: [{ at: [250, 150], slot: 'tip' }] },
   v1: { text: { centre: [120, 40], size: [16, 4], angle: 0 }, points: [] },
+  // The view's own id names its title, so the label goes by its pick.
+  v2: { text: { centre: [210, 260], size: [14, 4], angle: 0 }, points: [] },
+  'dl:v2': { text: { centre: [150, 150], size: [4, 5], angle: 0 }, points: [] },
 }
 const INFO: Record<string, DrawingPickInfo> = {
   'd:d1': { kind: 'dimension', feature: 'd1', view: 'v1' },
   'n:n1': { kind: 'note', feature: 'n1' },
   'l:v1': { kind: 'view_label', view: 'v1', at: [120, 40] },
+  'dc:v2': { kind: 'detail_circle', view: 'v2', at: [130, 140], radius: 8 },
+  'dl:v2': { kind: 'detail_label', view: 'v2', at: [150, 150] },
 }
 
 const props: DrawingCanvasProps = {
@@ -62,6 +67,7 @@ const props: DrawingCanvasProps = {
   grabShapes: id => SHAPES[id] ?? null,
   onViewDragStart: () => {},
   onViewLabelDragStart: () => {},
+  onDetailLabelDragStart: () => {},
   onDimensionDragStart: () => {},
   onDimensionEndDragStart: () => {},
   onNoteDragStart: () => {},
@@ -176,6 +182,86 @@ describe('drawing canvas grab outline', () => {
     expect(hover('e:v1:a', [120, 220])).toEqual([
       ['v1', 'var(--hover-ink)'], ['d1', 'var(--pick)'], ['d1:0', 'var(--pick)'], ['d1:1', 'var(--pick)'],
     ])
+  })
+
+  it('outlines the label beside a detail\'s circle and drags it by its middle, not the circle', () => {
+    const spies = {
+      onDetailLabelDragStart: vi.fn(),
+      onDetailLabelDragMove: vi.fn(),
+      onDetailLabelDragEnd: vi.fn(),
+      onDetailCircleDragStart: vi.fn(),
+    }
+    const { container } = render(<DrawingCanvas {...props} {...spies} />)
+    const svg = container.querySelector('svg')!
+    fireEvent(pickOf(container, 'dl:v2'), at(container, 'pointermove', [151, 149]))
+    expect(outlines(container)).toEqual([{ name: 'dl:v2', box: [148, 144.5, 4, 5] }])
+    expect(colours(container)).toEqual([['dl:v2', 'var(--hover-ink)']])
+
+    fireEvent(pickOf(container, 'dl:v2'), at(container, 'pointerdown', [151, 149], { button: 0, buttons: 1 }))
+    fireEvent(svg, at(container, 'pointermove', [171, 159], { buttons: 1 }))
+    fireEvent(svg, at(container, 'pointerup', [171, 159]))
+    expect(spies.onDetailLabelDragStart).toHaveBeenCalledExactlyOnceWith('v2')
+    const [to] = spies.onDetailLabelDragMove.mock.calls.at(-1) as [[number, number]]
+    expect(to[0]).toBeCloseTo(170, 6)
+    expect(to[1]).toBeCloseTo(160, 6)
+    expect(spies.onDetailLabelDragEnd).toHaveBeenCalledExactlyOnceWith(true)
+    expect(spies.onDetailCircleDragStart).not.toHaveBeenCalled()
+  })
+
+  it('outlines and drags a section label alone while its line drags by its stroke and arrows', () => {
+    const spies = {
+      onSectionLabelDragStart: vi.fn(),
+      onSectionLabelDragMove: vi.fn(),
+      onSectionLabelDragEnd: vi.fn(),
+      onSectionLineDragStart: vi.fn(),
+      onSectionLineDragMove: vi.fn(),
+      onSectionLineDragEnd: vi.fn(),
+    }
+    const info: Record<string, DrawingPickInfo> = {
+      'cl:v3': { kind: 'section_line', view: 'v3', at: [100, 150] },
+      'sl:v3:start': { kind: 'section_label', view: 'v3', end: 'start', at: [100, 140] },
+      'sl:v3:end': { kind: 'section_label', view: 'v3', end: 'end', at: [100, 160] },
+    }
+    const shapes: Record<string, DrawingGrabShapes> = {
+      'sl:v3:start': { text: { centre: [100, 140], size: [4, 5], angle: 0 }, points: [] },
+      'sl:v3:end': { text: { centre: [100, 160], size: [4, 5], angle: 0 }, points: [] },
+    }
+    const groups: DrawingEngineGroup[] = [{
+      key: 'annotations:v1',
+      rev: '1',
+      svg: '<g data-group="annotations:v1"><line data-pick="cl:v3"/><polygon data-pick="cl:v3"/><text data-pick="sl:v3:start">A&apos;</text><text data-pick="sl:v3:end">A</text></g>',
+    }]
+    const { container } = render(
+      <DrawingCanvas
+        {...props}
+        groups={groups}
+        pickInfo={pick => info[pick] ?? null}
+        grabShapes={id => shapes[id] ?? null}
+        {...spies}
+      />,
+    )
+    const svg = container.querySelector('svg')!
+    fireEvent(pickOf(container, 'sl:v3:start'), at(container, 'pointermove', [101, 139]))
+    expect(outlines(container)).toEqual([{ name: 'sl:v3:start', box: [98, 154.5, 4, 5] }])
+    expect(colours(container)).toEqual([['sl:v3:start', 'var(--hover-ink)']])
+
+    fireEvent(pickOf(container, 'sl:v3:start'), at(container, 'pointerdown', [101, 139], { button: 0, buttons: 1 }))
+    fireEvent(svg, at(container, 'pointermove', [121, 129], { buttons: 1 }))
+    fireEvent(svg, at(container, 'pointerup', [121, 129]))
+    expect(spies.onSectionLabelDragStart).toHaveBeenCalledExactlyOnceWith('v3', 'start')
+    const [moved] = spies.onSectionLabelDragMove.mock.calls.at(-1) as [[number, number]]
+    expect(moved[0]).toBeCloseTo(120, 6)
+    expect(moved[1]).toBeCloseTo(130, 6)
+    expect(spies.onSectionLabelDragEnd).toHaveBeenCalledExactlyOnceWith(true)
+    expect(spies.onSectionLineDragStart).not.toHaveBeenCalled()
+
+    const [stroke, arrow] = [...container.querySelectorAll('.drawing-visible [data-pick="cl:v3"]')]
+    for (const part of [stroke!, arrow!]) {
+      fireEvent(part, at(container, 'pointerdown', [100, 150], { button: 0, buttons: 1 }))
+      fireEvent(svg, at(container, 'pointermove', [110, 150], { buttons: 1 }))
+      fireEvent(svg, at(container, 'pointerup', [110, 150]))
+    }
+    expect(spies.onSectionLineDragStart).toHaveBeenCalledTimes(2)
   })
 
   it('starts the number drag from the line away from the number, and shows its box from then on', () => {
@@ -353,17 +439,18 @@ describe('drawing canvas side drag', () => {
   })
 
   it.each([['a side', 'd:d1', [81, 90]], ['a tip', 'n:n1', [251, 151]]] as Array<[string, string, [number, number]]>)(
-    'sees through cut lines and detail circles while %s looks for its element', (_name, pick, from) => {
+    'sees through the marks of child views and every title while %s looks for its element', (_name, pick, from) => {
       const { container, svg } = sideCanvas()
       const style = () => container.querySelector('svg style')!.textContent!
       const aside = (mark: string) =>
         style().includes(`.drawing-hit [data-pick^="${mark}:"][data-pick], .drawing-visible [data-pick^="${mark}:"] { pointer-events: none !important; }`)
-      expect([aside('cl'), aside('dc')]).toEqual([false, false])
+      const all = () => ['cl', 'dc', 'dl', 'vl'].map(aside)
+      expect(all()).toEqual([false, false, false, false])
       fireEvent(pickOf(container, pick), at(container, 'pointerdown', from, { button: 0, buttons: 1 }))
       fireEvent(svg, at(container, 'pointermove', [210, 230], { buttons: 1 }))
-      expect([aside('cl'), aside('dc')]).toEqual([true, true])
+      expect(all()).toEqual([true, true, true, true])
       fireEvent(svg, at(container, 'pointerup', [210, 230]))
-      expect([aside('cl'), aside('dc')]).toEqual([false, false])
+      expect(all()).toEqual([false, false, false, false])
     })
 
   it.each([['a side', 'd:d1', [81, 90]], ['a tip', 'n:n1', [251, 151]]] as Array<[string, string, [number, number]]>)(

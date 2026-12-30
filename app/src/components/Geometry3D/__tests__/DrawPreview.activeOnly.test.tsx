@@ -4,6 +4,7 @@ import { DrawPreview } from '@/components/Geometry3D/Drawing'
 
 import { initializeTools } from '@/tools'
 import { useEditorState } from '@/hooks/useEditorState'
+import { CONSTRUCTION_DASH_PX } from '@/components/Geometry3D/constants'
 
 // The preview is composed of three.js primitives (drei Line, Dot, DashedLine)
 // that need no WebGL context to render as host elements under jsdom; we only
@@ -16,7 +17,9 @@ vi.mock('@/components/Geometry3D/VertexDots', () => ({
   Dot: () => <div data-testid="preview-dot" />,
 }))
 vi.mock('@/components/Geometry3D/dimensions', () => ({
-  DashedLine: () => <div data-testid="preview-dashed" />,
+  DashedLine: ({ dashPx }: { dashPx?: number }) => (
+    <div data-testid="preview-dashed" data-dash-px={dashPx === undefined ? 'default' : String(dashPx)} />
+  ),
 }))
 
 describe('DrawPreview active-feature guard', () => {
@@ -77,7 +80,7 @@ describe('DrawPreview active-feature guard', () => {
     useEditorState.setState({ drawConstruction: true })
     const { queryByTestId } = render(<DrawPreview featureId="S2" activeFeatureId="S2" />)
     expect(queryByTestId('preview-line')).toBeNull()
-    expect(queryByTestId('preview-dashed')).not.toBeNull()
+    expect(queryByTestId('preview-dashed')).toHaveAttribute('data-dash-px', String(CONSTRUCTION_DASH_PX))
 
     useEditorState.setState({ drawConstruction: false })
   })
@@ -89,6 +92,8 @@ describe('DrawPreview active-feature guard', () => {
   })
     const withSnap = render(<DrawPreview featureId="S2" activeFeatureId="S2" />)
     expect(withSnap.queryByTestId('preview-dashed')).not.toBeNull()
+    // The alignment guide is not construction geometry, so it keeps the default dash.
+    expect(withSnap.getByTestId('preview-dashed')).toHaveAttribute('data-dash-px', 'default')
     withSnap.unmount()
 
     // A snap point without a kind must not draw a guide to nowhere.

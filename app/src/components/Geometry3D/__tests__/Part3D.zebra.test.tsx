@@ -42,6 +42,12 @@ function materialName(container: HTMLElement): string | null {
   return material ? (material.getAttribute('name') ?? (material as unknown as { name: string }).name ?? null) : null
 }
 
+function programKey(container: HTMLElement): string {
+  const material = container.querySelector('meshphysicalmaterial') as unknown as
+    { customProgramCacheKey?: () => string } | null
+  return material?.customProgramCacheKey?.() ?? ''
+}
+
 describe('Part3D surface finish', () => {
   it('asks the Canvas for a frame when the FDM direction changes', async () => {
     const { default: Part3D } = await import('@/components/Geometry3D/Part3D')
@@ -50,6 +56,45 @@ describe('Part3D surface finish', () => {
     invalidate.mockClear()
     rerender(part({ kind: 'fdm', up: 'x' }))
     expect(invalidate).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the FDM finish after shading off then on', async () => {
+    const { default: Part3D } = await import('@/components/Geometry3D/Part3D')
+    const part = (showFaces: boolean) => (
+      <Part3D
+        featureId="ex1"
+        partId="body_ex1"
+        mesh={mesh}
+        finish={{ kind: 'fdm', up: 'y' }}
+        showFaces={showFaces}
+      />
+    )
+    const { container, rerender } = render(part(true))
+    expect(programKey(container)).toBe('finish:fdm')
+
+    rerender(part(false))
+    expect(container.querySelector('meshphysicalmaterial')).toBeNull()
+
+    rerender(part(true))
+    expect(programKey(container)).toBe('finish:fdm')
+  })
+
+  it('installs the FDM finish on a body mounted with shading off', async () => {
+    const { default: Part3D } = await import('@/components/Geometry3D/Part3D')
+    const part = (showFaces: boolean) => (
+      <Part3D
+        featureId="ex1"
+        partId="body_ex1"
+        mesh={mesh}
+        finish={{ kind: 'fdm', up: 'y' }}
+        showFaces={showFaces}
+      />
+    )
+    const { container, rerender } = render(part(false))
+    expect(container.querySelector('meshphysicalmaterial')).toBeNull()
+
+    rerender(part(true))
+    expect(programKey(container)).toBe('finish:fdm')
   })
 })
 

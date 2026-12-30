@@ -137,6 +137,26 @@ describe('captureThumbnail', () => {
     expect((gl as unknown as { localClippingEnabled: boolean }).localClippingEnabled).toBe(true)
   })
 
+  it('captures over nothing and restores the scene background, also after a throw', async () => {
+    // The assembly scene paints its own opaque background. With it in the
+    // capture an empty frame would count as content and the tile would lose
+    // the background it paints behind the preview.
+    stubImage(320, 200)
+    stubCanvas()
+    const { gl, render } = makeFakeGl()
+    const background = new THREE.Color('#0b0b0b')
+    const scene = { background } as unknown as THREE.Scene
+    const seen: unknown[] = []
+    render.mockImplementation(() => { seen.push(scene.background) })
+
+    await captureThumbnail(gl, scene, {} as THREE.Camera)
+    expect(seen).toEqual([null, background])
+
+    const failing = makeFakeGl({ render: () => { throw new Error('WebGL context lost') } })
+    await expect(captureThumbnail(failing.gl, scene, {} as THREE.Camera)).rejects.toThrow('WebGL context lost')
+    expect(scene.background).toBe(background)
+  })
+
   it('hides the section plane outline and arrow during the capture', async () => {
     stubImage(320, 200)
     stubCanvas()

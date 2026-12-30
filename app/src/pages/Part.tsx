@@ -2047,7 +2047,6 @@ export default function Part() {
     const callbacks: BuildContextMenuCallbacks = {
       onRebuild: handleRebuild,
       onRemoveDanglingContent: handleRemoveDanglingContent,
-      onToggleVisibility: toggleVisibility,
       onToggleSuppression: toggleSuppression,
       onExitSketch: handleExitSketch,
       onDeleteFeature: handleDeleteFeature,
@@ -2147,7 +2146,7 @@ export default function Part() {
     }
     const { items } = buildContextMenu(input, callbacks)
     setContextMenu({ position: pos, items })
-  }, [handleRebuild, handleRemoveDanglingContent, toggleVisibility, toggleSuppression, applySuppression, handleExitSketch,
+  }, [handleRebuild, handleRemoveDanglingContent, toggleSuppression, applySuppression, handleExitSketch,
     handleDeleteFeature, handleDeleteSelectedFeatures, handleAddFeature, handleAlignCameraToSketchPlane, handleNormalToPlane,
     handleNewSketchOnPlane, handleOpenDeriveSource, handleDeriveRelink, features, visibleFeaturesWithEdit, activeSketchFeatureId, partLabels, hasDanglingContent, bodies,
     effectiveVisibleParts, viewportRef, handleSetPartColorPopover, handleMutation, commitMutationGroup,
@@ -2209,7 +2208,6 @@ export default function Part() {
       handleClone={handleClone}
       onImport={handleImportStep}
       onExport={handleExportStep}
-      onDerive={handleOpenDerivePicker}
       rightContent={
         <>
           <button
@@ -2260,6 +2258,7 @@ export default function Part() {
           planeSelectionFeatureId={planeSelectionFeatureId}
           handleAddFeature={handleAddFeature}
           onToggleFlatView={handleToggleFlatView}
+          handleOpenDerivePicker={handleOpenDerivePicker}
           canAddSheetEnd={hasTrackedSheet}
           canToggleFlatView={hasTrackedSheet}
           sheetGate={sheetGate}

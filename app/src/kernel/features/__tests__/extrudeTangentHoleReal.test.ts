@@ -28,18 +28,18 @@ function spec(centres: number[][]) {
 
 /** Circles `[cx, cy, r]`, optionally inside the 20x20 square, every entity fixed. */
 function circlesSpec(circles: number[][], withSquare: boolean) {
+  const square = [[0, 0, 20, 0], [20, 0, 20, 20], [20, 20, 0, 20], [0, 20, 0, 0]]
+  return fixedSpec(withSquare ? square : [], circles)
+}
+
+/** Lines `[x0, y0, x1, y1]` and circles `[cx, cy, r]`, every entity fixed. */
+function fixedSpec(lines: number[][], circles: number[][]) {
   const entities: { id: string; kind: string }[] = []
   const initial: Record<string, number[]> = {}
-  if (withSquare) {
-    entities.push(
-      { id: 's1', kind: 'line' }, { id: 's2', kind: 'line' },
-      { id: 's3', kind: 'line' }, { id: 's4', kind: 'line' },
-    )
-    initial.s1 = [0, 0, 20, 0]
-    initial.s2 = [20, 0, 20, 20]
-    initial.s3 = [20, 20, 0, 20]
-    initial.s4 = [0, 20, 0, 0]
-  }
+  lines.forEach((l, i) => {
+    entities.push({ id: `s${i + 1}`, kind: 'line' })
+    initial[`s${i + 1}`] = l
+  })
   circles.forEach((c, i) => {
     entities.push({ id: `h${i}`, kind: 'circle' })
     initial[`h${i}`] = c
@@ -106,6 +106,24 @@ describe.skipIf(!oc || !solveBytes)('a hole tangent to the outer loop (real OCC 
     // The corner pocket meets the rest of the square only along the two
     // tangent lines, so it is its own solid (one body per area that shares no
     // face with another), not a non-manifold single body.
+    expect(partIds(result)).toHaveLength(2)
+  })
+
+  // The disc's two arcs have their middles on the sketch's x axis, where one
+  // direction of an arc computes a height of 0 and the other a tiny negative
+  // one. Read as two points, the disc did not border its neighbours and was
+  // filled: one solid triangle, status ok.
+  it('cuts a hole tangent to two sides when it is centred on an axis', () => {
+    const half = 40 * Math.PI / 180
+    const y = 20 * Math.tan(half)
+    const r = 8 * Math.sin(half)
+    const triangle = [[0, 0, -20, y], [-20, y, -20, -y], [-20, -y, 0, 0]]
+    const result = h.run(fixedSpec(triangle, [[-8, 0, r]]))
+    const ex = h.res(result, 'ex1')
+    expect(ex.status).toBe('ok')
+    expect(ex.exception).toBeUndefined()
+    expect(volume(result)).toBeCloseTo((20 * y - Math.PI * r * r) * DEPTH, 3)
+    // The pocket at the tip and the rest meet only at the two tangent points.
     expect(partIds(result)).toHaveLength(2)
   })
 

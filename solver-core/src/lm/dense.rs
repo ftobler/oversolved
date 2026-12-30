@@ -884,12 +884,12 @@ mod tests {
         let out = solve_lm_anchor_projected(&seed, &f, &jac, &scale, Some(&scale), &mut noop);
         let want = circle_minimiser(seed[0], seed[1], scale[1]);
         assert!(out.residual_norm < 1e-10, "residual {}", out.residual_norm);
-        for i in 0..2 {
+        for (i, w) in want.iter().enumerate() {
             assert!(
-                (out.x[i] - want[i]).abs() < 1e-7,
+                (out.x[i] - w).abs() < 1e-7,
                 "x[{i}] = {} vs the anchor minimiser {}",
                 out.x[i],
-                want[i]
+                w
             );
         }
     }
@@ -940,12 +940,12 @@ mod tests {
         let mut noop = |_: &mut [f64]| {};
         let out = solve_lm_anchor_projected(&seed, &f, &jac, &scale, Some(&scale), &mut noop);
         assert!(out.residual_norm < 1e-10, "residual {}", out.residual_norm);
-        for i in 0..2 {
+        for (i, w) in want.iter().enumerate() {
             assert!(
-                (out.x[i] - want[i]).abs() < 1e-6,
+                (out.x[i] - w).abs() < 1e-6,
                 "x[{i}] = {} vs the anchor minimiser {}",
                 out.x[i],
-                want[i]
+                w
             );
         }
     }

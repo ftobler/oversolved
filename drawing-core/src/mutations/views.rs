@@ -187,7 +187,7 @@ fn section_line_usable(line: &SectionLine, from: Side) -> Result<(), Refusal> {
 /// cannot share one, because the label would name two places.
 fn letter_usable(doc: &DrawingDoc, id: &str, letter: &str) -> Result<(), Refusal> {
     if letter.trim().is_empty() {
-        return Err(Refusal::refused("a letter cannot be empty"));
+        return Err(Refusal::refused("a label cannot be empty"));
     }
     let taken = doc.features.iter().any(|feature| {
         if feature.id() == id {
@@ -202,7 +202,7 @@ fn letter_usable(doc: &DrawingDoc, id: &str, letter: &str) -> Result<(), Refusal
     });
     if taken {
         return Err(Refusal::refused(
-            "that letter is already used by another view",
+            "that label is already used by another view",
         ));
     }
     Ok(())
@@ -258,6 +258,8 @@ pub(crate) fn add_section_view(
             uncut: None,
             ends: None,
             at: None,
+            label_offset: None,
+            line_labels: None,
             last: None,
         },
     });
@@ -312,6 +314,13 @@ pub(crate) fn set_section_field(
             next.at = Some(*at);
         }
         (SectionField::At, SectionFieldValue::Clear(_)) => next.at = None,
+        (SectionField::LineLabels, SectionFieldValue::LineLabels { line_labels }) => {
+            for place in [line_labels.start, line_labels.end].into_iter().flatten() {
+                finite_point([place.out, place.ahead], "label position")?;
+            }
+            next.line_labels = line_labels.stored();
+        }
+        (SectionField::LineLabels, SectionFieldValue::Clear(_)) => next.line_labels = None,
         _ => return Err(value_does_not_fit()),
     }
     section_line_usable(&next.line, next.from)?;
@@ -390,6 +399,8 @@ pub(crate) fn add_detail_view(
             scale,
             sheet: Ref::new(sheet),
             at,
+            label_offset: None,
+            circle_label: None,
             letter: Some(letter),
         },
     });
@@ -457,6 +468,11 @@ pub(crate) fn set_detail_field(
             finite_point(*at, "view position")?;
             next.at = *at;
         }
+        (DetailField::CircleLabel, DetailFieldValue::CircleLabel { circle_label }) => {
+            finite_point([circle_label.angle, circle_label.gap], "label position")?;
+            next.circle_label = Some(*circle_label);
+        }
+        (DetailField::CircleLabel, DetailFieldValue::Clear(_)) => next.circle_label = None,
         (DetailField::Letter, DetailFieldValue::Letter { letter }) => {
             letter_usable(doc, &id, letter)?;
             next.letter = Some(letter.clone());
@@ -565,25 +581,52 @@ pub(crate) fn move_view(
     })
 }
 
-/// Store where a base view's label was dropped, relative to the view, so a
-/// later view move carries it along.
+/// Store where the title of a base, section or detail view was dropped, relative
+/// to the view, so a later view move carries it along.
 pub(crate) fn move_view_label(
     doc: &mut DrawingDoc,
     target: &str,
     to: [f64; 2],
 ) -> Result<Applied, Refusal> {
     finite_point(to, "label position")?;
-    let Some(feature) = doc.feature_mut(target) else {
+    let Some(feature) = doc.feature(target) else {
         return Err(Refusal::refused("that view is not in the drawing"));
     };
-    let DrawingFeature::BaseView { id, base_view, .. } = feature else {
-        return Err(Refusal::refused("only a base view's label can be moved"));
+    let section_at = match feature {
+        DrawingFeature::BaseView { .. } | DrawingFeature::DetailView { .. } => None,
+        DrawingFeature::SectionView { section_view, .. } => {
+            doc.view_position(section_view.parent.target())
+                .ok_or_else(|| Refusal::refused("the view has no usable parent chain"))?;
+            Some(
+                doc.view_position(target)
+                    .ok_or_else(|| Refusal::refused("the view has no usable parent chain"))?,
+            )
+        }
+        DrawingFeature::ProjectedView { .. } => {
+            return Err(Refusal::refused("a projected view has no title"));
+        }
+        _ => return Err(Refusal::refused("that target is not a view")),
     };
-    base_view.label_offset = Some([to[0] - base_view.at[0], to[1] - base_view.at[1]]);
+    let id = feature.id().to_string();
+    let Some(feature) = doc.feature_mut(&id) else {
+        return Err(Refusal::refused("that view is not in the drawing"));
+    };
+    let (at, label_offset) = match feature {
+        DrawingFeature::BaseView { base_view, .. } => (base_view.at, &mut base_view.label_offset),
+        DrawingFeature::DetailView { detail_view, .. } => {
+            (detail_view.at, &mut detail_view.label_offset)
+        }
+        DrawingFeature::SectionView { section_view, .. } => (
+            section_at.expect("the section's place was read"),
+            &mut section_view.label_offset,
+        ),
+        _ => return Err(Refusal::refused("that target is not a view")),
+    };
+    *label_offset = Some([to[0] - at[0], to[1] - at[1]]);
     Ok(Applied {
         created: Vec::new(),
         scaled: None,
-        touched: vec![id.clone()],
+        touched: vec![id],
     })
 }
 

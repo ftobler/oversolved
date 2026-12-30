@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest'
 import type { HelixFeature, SketchFeature, PartFeature } from '@/types/cad'
 import { makeAncestryQuery } from '@/kernel/query'
 import { FEATURE_VISIBILITY_BY_KIND } from '@/components/layout/featureVisibilityKinds'
-import { docVisibleFeatureIds, ownsVisibilityOverlay, visibleFeatureIds } from '@/utils/featureVisibility'
+import {
+  docVisibleFeatureIds, hiddenSelectedBuiltinPlanes, ownsVisibilityOverlay, visibleFeatureIds,
+} from '@/utils/featureVisibility'
 
 // The query a click on a sketch region commits (topologyDecorate's surface
 // query), so the rule is exercised on the shape real picks store.
@@ -174,6 +176,49 @@ describe('suppression is a hard skip', () => {
   it('draws the sketch again once suppression is lifted', () => {
     const features = [sketch('sk1', { suppressed: false })]
     expect(visibleFeatureIds(features).has('sk1')).toBe(true)
+  })
+})
+
+describe('hiddenSelectedBuiltinPlanes', () => {
+  const hiddenBuiltins: PartFeature[] = [
+    { id: 'Origin', kind: 'origin', visible: false },
+    { id: 'Top', kind: 'plane', visible: false },
+    { id: 'Front', kind: 'plane', visible: false },
+    { id: 'Right', kind: 'plane', visible: false },
+  ]
+
+  it('names a hidden built-in plane that is selected', () => {
+    expect([...hiddenSelectedBuiltinPlanes(hiddenBuiltins, new Set(['@builtin_plane_front']))])
+      .toEqual(['Front'])
+  })
+
+  it('does not name a hidden built-in plane that is not selected', () => {
+    expect(hiddenSelectedBuiltinPlanes(hiddenBuiltins, new Set()).size).toBe(0)
+    expect(hiddenSelectedBuiltinPlanes(hiddenBuiltins, new Set(['@builtin_plane_front'])).has('Top')).toBe(false)
+  })
+
+  it('ignores the Origin and a suppressed plane even when selected', () => {
+    const features: PartFeature[] = [
+      { id: 'Origin', kind: 'origin', visible: false },
+      { id: 'Front', kind: 'plane', visible: false, suppressed: true },
+    ]
+    const selected = new Set(['@builtin_origin', '@builtin_plane_front'])
+    expect(hiddenSelectedBuiltinPlanes(features, selected).size).toBe(0)
+  })
+
+  it('does not need to name a plane that is already visible', () => {
+    const features: PartFeature[] = [{ id: 'Front', kind: 'plane' }]
+    expect(hiddenSelectedBuiltinPlanes(features, new Set(['@builtin_plane_front'])).size).toBe(0)
+  })
+
+  it('leaves visibleFeatureIds and the document rule untouched by a selection', () => {
+    // The temporary display is derived in the viewport, never written into the
+    // set the tree eye, Hide/Show and the page's visibility write read.
+    expect(visibleFeatureIds(hiddenBuiltins).has('Front')).toBe(false)
+    expect(docVisibleFeatureIds(hiddenBuiltins).has('Front')).toBe(false)
+    expect(hiddenSelectedBuiltinPlanes(hiddenBuiltins, new Set(['@builtin_plane_front'])).has('Front')).toBe(true)
+    expect(visibleFeatureIds(hiddenBuiltins).has('Front')).toBe(false)
+    expect(docVisibleFeatureIds(hiddenBuiltins).has('Front')).toBe(false)
   })
 })
 

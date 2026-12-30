@@ -75,16 +75,15 @@
 <line x1="320" y1="115" x2="260" y2="115" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
 <line x1="320" y1="105" x2="260" y2="105" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
 <line x1="260" y1="105" x2="260" y2="115" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="275" y1="105" x2="275" y2="115" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="3 0.75"/>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
 <line x1="75" y1="110" x2="325" y2="110" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="12 2 2 2"/>
 <line x1="75" y1="110" x2="81" y2="110" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
 <line x1="325" y1="110" x2="319" y2="110" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
 <polygon points="75,110 74.196152,107 75.803848,107" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="0" y="0" transform="translate(71 116) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A</text>
+<text x="0" y="0" transform="translate(66.355153 116) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A</text>
 <polygon points="325,110 324.196152,107 325.803848,107" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="0" y="0" transform="translate(321 116) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A</text>
+<text x="0" y="0" transform="translate(329 116) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A&apos;</text>
 <text x="0" y="0" transform="translate(173.102368 121) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">Base view 1 (1:1)</text>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
@@ -211,6 +210,6 @@
 <circle cx="290" cy="200" r="15" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
-<text x="0" y="0" transform="translate(194.195682 236) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A-A</text>
+<text x="0" y="0" transform="translate(193.530641 236) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A-A&apos;</text>
 </g>
 </svg>

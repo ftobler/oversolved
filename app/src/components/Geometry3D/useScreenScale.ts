@@ -7,8 +7,8 @@ import { applyWorldBillboard } from '@/components/Geometry3D/billboard'
 /**
  * Ref for an object kept at a constant on-screen pixel size, rescaling every
  * frame against the current camera. Pass `billboard` to also keep it facing
- * the camera. The pixel size may change between renders (e.g. on hover); the
- * latest value is used because the frame callback closes over it each render.
+ * the camera. The pixel size may change between renders; the latest value is
+ * used because the frame callback closes over it each render.
  */
 export function useScreenScale<T extends THREE.Object3D = THREE.Object3D>(
   px: number,

@@ -90,6 +90,32 @@ export interface EditVisibility {
   planePickArmed?: boolean
 }
 
+/** The hidden built-in planes the selection keeps on screen while selected.
+ *
+ * Display only: the document flag and `visibleFeatureIds` stay untouched, so
+ * the tree eye, Hide/Show and the context menu keep reading the plane as
+ * hidden. Only Front, Top and Right are covered; the Origin is not a plane and
+ * a suppressed feature is never drawn. `selectedIds` are the selection ids the
+ * viewport uses (`@builtin_plane_front` and so on), whether they came from
+ * `normalSelection` or the open feature's edit references. */
+export function hiddenSelectedBuiltinPlanes(
+  features: readonly PartFeature[],
+  selectedIds: ReadonlySet<string>,
+): Set<string> {
+  const out = new Set<string>()
+  for (const [id, selectionId] of [
+    ['Front', '@builtin_plane_front'],
+    ['Top', '@builtin_plane_top'],
+    ['Right', '@builtin_plane_right'],
+  ] as const) {
+    const feature = features.find(f => f.id === id)
+    if (!feature || feature.suppressed === true) continue
+    if (feature.visible !== false) continue
+    if (selectedIds.has(selectionId)) out.add(id)
+  }
+  return out
+}
+
 /**
  * The ids the part editor draws. On top of the document rule, an open editor
  * keeps its own geometry on screen: the sketch being edited, and the

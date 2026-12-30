@@ -150,8 +150,7 @@ export function buildAssemblyBundle(
           // The composite body's own leaf body index: an inner composite keeps
           // the innermost value, a direct part child starts at its body index.
           leafBody: mesh.leafBody ?? meshIndex,
-          ...(mesh.color !== undefined && { color: mesh.color }),
-          ...(mesh.finish !== undefined && { finish: mesh.finish }),
+          ...(mesh.look !== undefined && { look: mesh.look }),
           ...(mesh.sheet !== undefined && { sheet: mesh.sheet }),
           // Already posed in the child frame, which is the composite's part
           // frame, so the faces carry over with no transform.

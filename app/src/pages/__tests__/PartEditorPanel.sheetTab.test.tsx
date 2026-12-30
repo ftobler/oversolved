@@ -9,6 +9,8 @@ import PartEditorPanel from '@/pages/PartEditorPanel'
 import type { PartToolbarMode } from '@/pages/partToolbarMode'
 import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
 import type { ToolGate } from '@/utils/toolGate'
+import { CommandRegistryProvider } from '@/contexts/CommandRegistryContext'
+import { partContext, partRegistry } from './commandFixtures'
 
 vi.mock('../../components/Viewport', async () =>
   (await import('@/__tests__/test-utils')).viewportMockModule())
@@ -30,24 +32,27 @@ function renderPanel(
   const onToggleFlatView = vi.fn()
   const setMode = vi.fn()
   const utils = render(
-    <PartEditorPanel
-      mode={mode}
-      setMode={setMode}
-      isAutomatic={isAutomatic}
-      loading={false}
-      planeSelectionFeatureId={null}
-      handleAddFeature={handleAddFeature}
-      handleAddSketch={vi.fn()}
-      handleAddPlane={vi.fn()}
-      handleImportDxf={vi.fn()}
-      canImportDxf={false}
-      viewportRef={{ current: null }}
-      handleRightClick={vi.fn()}
-      onToggleFlatView={onToggleFlatView}
-      canAddSheetEnd={canAddSheetEnd}
-      canToggleFlatView={canToggleFlatView}
-      sheetGate={sheetGate}
-    />,
+    <CommandRegistryProvider value={partRegistry(partContext())}>
+      <PartEditorPanel
+        mode={mode}
+        setMode={setMode}
+        isAutomatic={isAutomatic}
+        loading={false}
+        planeSelectionFeatureId={null}
+        handleAddFeature={handleAddFeature}
+        handleAddSketch={vi.fn()}
+        handleAddPlane={vi.fn()}
+        handleImportDxf={vi.fn()}
+        canImportDxf={false}
+        viewportRef={{ current: null }}
+        handleRightClick={vi.fn()}
+        onToggleFlatView={onToggleFlatView}
+        handleOpenDerivePicker={vi.fn()}
+        canAddSheetEnd={canAddSheetEnd}
+        canToggleFlatView={canToggleFlatView}
+        sheetGate={sheetGate}
+      />
+    </CommandRegistryProvider>,
   )
   return { ...utils, handleAddFeature, onToggleFlatView, setMode }
 }
@@ -91,6 +96,7 @@ describe('PartEditorPanel sheet metal tab', () => {
     // The Sketch and plane buttons stay a Feature tab concern.
     expect(screen.queryByTitle('Sketch')).toBeNull()
     expect(screen.queryByTitle('Add plane')).toBeNull()
+    expect(screen.queryByTitle('Derive Part')).toBeNull()
   })
 
   it('keeps every sheet tool off the Feature tab', () => {

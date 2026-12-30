@@ -36,11 +36,25 @@ paths were out of reach before.
 
 reset deletes the whole browser and relaunches one that has never seen this
 page, so a session does not inherit the last one's documents or cookies.
+
+The script runs as two processes. The MCP host starts the supervisor
+(`webview_server.py`), which owns the stdio connection and starts this module
+again with `OVERSOLVED_WEBVIEW_ENGINE=1` as a child engine process in its own
+process group. The engine owns Playwright, the browser and the tab. A proxied
+tool call that passes 60 seconds, or a CPU watchdog that sees the engine group
+burn a core for 20 seconds, kills the whole engine group and clears the browser
+and tab; the next call starts a fresh engine. `restart_server` kills the engine
+on demand, even while another call is hung. Editing this file is picked up by
+the next engine; editing `webview_server.py` needs a host reconnect.
 """
 
 import asyncio
 import base64
+import ctypes
 import mimetypes
+import os
+import signal
+import sys
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from math import isfinite
@@ -1425,5 +1439,25 @@ async def console_log(level: str = "error") -> list[str]:
     return [f"{kind}: {text}" for kind, text in _messages if _matches(kind, level)]
 
 
+def _set_parent_death_signal() -> None:
+    """Ask Linux to kill this engine if the supervisor disappears, even by SIGKILL."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        libc = ctypes.CDLL("libc.so.6", use_errno=True)
+        # PR_SET_PDEATHSIG is 1; SIGKILL is 9 on Linux.
+        libc.prctl(1, signal.SIGKILL, 0, 0, 0)
+    except (OSError, AttributeError):
+        pass
+
+
 if __name__ == "__main__":
-    mcp.run()  # stdio
+    if os.environ.get("OVERSOLVED_WEBVIEW_ENGINE") == "1":
+        _set_parent_death_signal()
+        mcp.run()  # stdio
+    else:
+        # The script directory is on sys.path when the host runs this file, so
+        # the sibling supervisor imports without relying on the editable install.
+        import webview_server
+
+        webview_server.main()

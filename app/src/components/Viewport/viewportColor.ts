@@ -17,8 +17,8 @@
 
 // The outer R3F `Canvas` div of both viewports paints this (their CANVAS_STYLE).
 // The part presenter clears its opaque beauty target to the same colour, so the
-// part canvas paints it itself; the assembly canvas (no presenter) is still
-// transparent over the div, and the thumbnail capture stays transparent for its
+// part canvas paints it itself. The assembly canvas (no presenter) has it as its
+// scene background. The thumbnail capture stays transparent in both for its
 // empty-frame alpha check.
 export const VIEWPORT_BACKGROUND_CSS = '#0b0b0b'
 

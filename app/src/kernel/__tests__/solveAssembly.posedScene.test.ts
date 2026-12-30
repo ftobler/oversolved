@@ -153,11 +153,12 @@ describe('solveAssembly', () => {
     expect(result.bodies['p2'][0].edges[0].endpoints[0][0]).toBeCloseTo(-100)
   })
 
-  it('carries each body\'s part colour to every instance of the part', async () => {
+  it('carries each body\'s look to every instance of the part', async () => {
     const { relay, partDocs } = makeRelay()
     partDocs.set('doc-a', { kind: 'part', features: [] })
     const base = makeBundle('doc-a', '1')
-    await bundleCachePut({ ...base, bodies: [{ ...base.bodies[0], color: '#808080' }, base.bodies[0]] })
+    const look = { color: '#808080', metalness: 1, transparency: 0.5 }
+    await bundleCachePut({ ...base, bodies: [{ ...base.bodies[0], look }, base.bodies[0]] })
 
     const parts = [
       { handle: 'p1', doc_id: 'doc-a', transform: translationTransform(100, 0, 0) },
@@ -166,8 +167,8 @@ describe('solveAssembly', () => {
     const result = await solveAssembly(parts, { 'doc-a': '1' }, [], relay, makeEchoSolver())
 
     for (const handle of ['p1', 'p2']) {
-      expect(result.bodies[handle][0].color).toBe('#808080')
-      expect(result.bodies[handle][1]).not.toHaveProperty('color')
+      expect(result.bodies[handle][0].look).toEqual(look)
+      expect(result.bodies[handle][1]).not.toHaveProperty('look')
     }
   })
 

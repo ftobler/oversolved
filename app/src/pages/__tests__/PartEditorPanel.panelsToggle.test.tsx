@@ -6,6 +6,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, screen, fireEvent } from '@testing-library/react'
 import PartEditorPanel from '@/pages/PartEditorPanel'
+import { CommandRegistryProvider } from '@/contexts/CommandRegistryContext'
+import { partContext, partRegistry } from './commandFixtures'
 
 vi.mock('../../components/Viewport', async () =>
   (await import('@/__tests__/test-utils')).viewportMockModule())
@@ -14,24 +16,27 @@ vi.mock('../../components/dialogs/LoadingOverlay', () => ({ default: () => null 
 
 function renderPanel() {
   return render(
-    <PartEditorPanel
-      mode="feature"
-      setMode={vi.fn()}
-      isAutomatic={false}
-      loading={false}
-      planeSelectionFeatureId={null}
-      handleAddFeature={vi.fn()}
-      handleAddSketch={vi.fn()}
-      handleAddPlane={vi.fn()}
-      handleImportDxf={vi.fn()}
-      canImportDxf={false}
-      viewportRef={{ current: null }}
-      handleRightClick={vi.fn()}
-      onToggleFlatView={vi.fn()}
-      canAddSheetEnd={false}
-      canToggleFlatView={false}
-      sheetGate={true}
-    />,
+    <CommandRegistryProvider value={partRegistry(partContext())}>
+      <PartEditorPanel
+        mode="feature"
+        setMode={vi.fn()}
+        isAutomatic={false}
+        loading={false}
+        planeSelectionFeatureId={null}
+        handleAddFeature={vi.fn()}
+        handleAddSketch={vi.fn()}
+        handleAddPlane={vi.fn()}
+        handleImportDxf={vi.fn()}
+        canImportDxf={false}
+        viewportRef={{ current: null }}
+        handleRightClick={vi.fn()}
+        onToggleFlatView={vi.fn()}
+        handleOpenDerivePicker={vi.fn()}
+        canAddSheetEnd={false}
+        canToggleFlatView={false}
+        sheetGate={true}
+      />
+    </CommandRegistryProvider>,
   )
 }
 

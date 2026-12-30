@@ -637,7 +637,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     notes: [
       'The label always shows the name and scale of the view; rename the view to change it.',
       'Custom orientation takes direction and up vectors; named views use standard projections.',
-      'Hidden lines show or hide occluded edges; Tangent edges chooses Hidden, Thin or Visible.',
+      'Hidden lines show or hide occluded edges and are off unless enabled; Tangent edges chooses Hidden, Thin or Visible.',
       'Exact HLR follows analytic curves; Polygonal is faster.',
       'No part or assembly notice means the workspace has nothing to view yet.',
     ],
@@ -654,6 +654,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     notes: [
       'With one view selected the click is skipped and placement starts from that view\'s base view.',
       'The parent is always a base view; a projected view is never projected from another view.',
+      'Hidden lines are off by default and follow the base view until changed here.',
       'The parent and From side are fixed at creation; re-create the view to change them.',
       'The projected view follows its parent when the parent moves.',
       'A side view drags along its line from the parent; a diagonal (isometric) view drags anywhere and keeps the corner it looks from.',
@@ -666,16 +667,17 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     steps: [
       'Start Section View (S) and click where to cut in a base or projected view.',
       'Move to where the section goes and click: beside the view cuts it vertically, above or below it horizontally.',
-      'Set the Direction, a Letter, Hidden lines and the parts that are Not cut.',
+      'Set the Direction, a Label, Hidden lines and the parts that are Not cut.',
     ],
     notes: [
       'The cut line snaps to a centre, an axis or the end or middle of an edge and then follows it; hold Alt to place it freely.',
-      'Drag the cut line on the sheet to move the cut.',
+      'Drag the cut line by its stroke or arrows to move the cut; drag a label at its end or the title above the section to move the text alone.',
+      'The second end, the lower one of a vertical line or the right one of a horizontal line, reads A\', and the title A-A\'.',
       'Direction is the way the arrows point; changing it moves the section to the other side.',
       'Not cut lists parts drawn whole, such as bolts and shafts: click the field, then an edge of the part in the section or its parent.',
       'Drag an end of the selected section line inward to stop the section there; double-click the end to make that side complete again.',
       'Drag the section out of line to place it anywhere on the sheet, or back near its line to snap in.',
-      'Letter tags the section view; leave it empty for the default.',
+      'Label tags the section view; leave it empty for the default.',
       'Hidden lines is off unless enabled.',
     ],
   },
@@ -693,7 +695,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'The depth follows what was clicked; click Depth in the card to choose something else.',
       'Drag a point of the border, or the line between two, to reshape the selected cut.',
       'Not cut lists parts drawn whole, such as bolts and shafts: click the field, then an edge of the part in the view.',
-      'The border is drawn thin where it crosses material and has no letter.',
+      'The border is drawn thin where it crosses material and has no label.',
     ],
   },
   detail_view: {
@@ -703,14 +705,15 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     steps: [
       'Start Detail View (Z) and click the middle of the spot in a base, projected or section view.',
       'Move out and click to set the size of the circle, then click where the enlarged picture goes.',
-      'Set the Scale, a Letter and the Radius of the circle.',
+      'Set the Scale, a Label and the Radius of the circle.',
     ],
     notes: [
       'Another sheet can be opened before the last click; the detail then goes there.',
       'Scale is the detail\'s own and does not follow the sheet. Dimensions in the detail keep the true size.',
-      'On the parent, drag the circle\'s line to resize it, or its letter to move it. A selected detail can also be moved by the middle of its circle.',
+      'On the parent, drag the circle\'s line to resize it. To move it, select the detail and drag the middle of its circle.',
       'Radius is a size on the part, so the circle keeps its spot when the parent\'s scale changes.',
-      'Letter tags the detail; leave it empty for the default.',
+      'Label tags the detail; leave it empty for the default.',
+      'Drag the label beside the circle, or the title above the detail, to move the text alone. Each then follows its circle or its detail.',
     ],
   },
   note: {

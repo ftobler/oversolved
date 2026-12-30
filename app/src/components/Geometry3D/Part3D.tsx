@@ -57,7 +57,7 @@ import { editReferencePartIds } from '@/components/editors/editReferences'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { topoFallbackQuery } from '@/utils/query/selectionId'
 import { buildEdgeMaterial } from '@/components/Geometry3D/edgeLineMaterial'
-import { partMaterialProps } from '@/components/Geometry3D/partMaterial'
+import { isTranslucent, partMaterialProps } from '@/components/Geometry3D/partMaterial'
 import { registerPartCallbacks } from '@/picking/partDispatchCallbacks'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { useMarkColor } from '@/components/Viewport/markColor'
@@ -531,20 +531,19 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
   // The store keeps the two analysis rows exclusive; the order here only makes
   // the intent readable.
   const analysisMode = !showFaces ? 'none' : curvature ? 'curvature' : zebra ? 'zebra' : 'none'
-  const partMaterialRef = useRef<THREE.MeshPhysicalMaterial>(null)
   const sectionActive = useSectionActive()
   // A callback ref rather than an effect: the face mesh is unmounted by the
   // Shading row, and an effect keyed on transparency alone would leave every
   // remounted mesh out of the AO pre-pass. The identity follows the surface, so
   // a body that turns to glass while mounted is re-applied too.
-  const occluder = surface.transparency === 0 && surface.transmission === 0
+  const occluder = !isTranslucent(surface)
   const attachFaceMesh = useCallback((mesh: THREE.Mesh | null) => {
     if (!mesh) return
     applyAoOccluder(mesh.layers, occluder)
   }, [occluder])
 
   const invalidate = useThree(s => s.invalidate)
-  usePartAnalysisMaterial(partMaterialRef, {
+  const { attachMaterial } = usePartAnalysisMaterial({
     mode: analysisMode,
     // The part editor is the one place with a vertex-colour highlight, so the
     // analysis program mixes it back in instead of overwriting the selection.
@@ -564,7 +563,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
       section: sectionActive,
       capturing: sectionCapturing,
     }),
-    transparent: surface.transparency > 0 || surface.transmission > 0,
+    transparent: !occluder,
   }, invalidate)
 
   // The section clips the body's faces and edges, not the reference geometry
@@ -803,7 +802,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
           userData={{ orbitPivot: true }}
         >
           <meshPhysicalMaterial
-            ref={partMaterialRef}
+            ref={attachMaterial}
             {...materialProps}
             name={analysisMaterialName(analysisMode)}
             clippingPlanes={sectionActive ? getSectionClipPlaneList() : null}
@@ -855,7 +854,14 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
         />
       )}
       {showFaces && sectionActive && (
-        <SectionCap geometry={geometry} color={partColor} enabled={visible} band={capBand} countOverlap={!doomed} />
+        <SectionCap
+          geometry={geometry}
+          color={partColor}
+          enabled={visible}
+          band={capBand}
+          countOverlap={!doomed}
+          invalidate={invalidate}
+        />
       )}
       {interactive && showFaces && (
         <HighlightOverlays

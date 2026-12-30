@@ -21,6 +21,7 @@ import {
   surfaceEntityIds,
   unbuildableAreaReasons,
   loopDiagReasons,
+  openJointHint,
   profileAreaReport,
   type PlaneLike,
   type ProfileLoopDiag,
@@ -256,6 +257,33 @@ describe('extractProfileLoops on a nested sketch', () => {
     expect(report.groups).toEqual([{ outer: 0, holes: [1] }])
   })
 
+  // Three fit splines from (0, 0) to (10, 0), one above the other, bound two
+  // areas. Both run out along their lower curve and back along the upper one, so
+  // only the poles tell the two boundaries apart.
+  const between = (low: number, high: number): Record<string, unknown> => {
+    const poles = (h: number): number[][] => [[0, 0], [10 / 3, h], [20 / 3, h], [10, 0]]
+    return {
+      boundary: [
+        { kind: 'fit_spline', start: [0, 0], end: [10, 0], poles: poles(low), knots: [0, 1] },
+        { kind: 'fit_spline', start: [10, 0], end: [0, 0], poles: poles(high).reverse(), knots: [0, 1] },
+      ],
+    }
+  }
+
+  it('keeps both areas that different fit splines bound over the same end points', () => {
+    const loops = extractProfileLoops([between(-4, 1), between(1, 4)])
+    expect(loops).toHaveLength(2)
+    expect(describeProfile(loops).loops.map((lr) => lr.duplicateOf)).toEqual([null, null])
+  })
+
+  it('emits a fit-spline loop once when a second area walks it backwards', () => {
+    const area = between(-4, 1)
+    const backwards = (area.boundary as Record<string, unknown>[]).map((e) => ({
+      ...e, start: e.end, end: e.start, poles: [...(e.poles as number[][])].reverse(),
+    })).reverse()
+    expect(extractProfileLoops([area, { boundary: backwards }])).toHaveLength(1)
+  })
+
   // A display of the same inner loop twice inside ONE area's own data is not
   // the cross-area duplication above: it is malformed input, and the per-area
   // gate must still refuse it rather than folding it quietly.
@@ -447,6 +475,42 @@ describe('profileAreaReport', () => {
       [],
     )
     expect(report.reasons).toEqual(['joint too wide'])
+  })
+})
+
+describe('openJointHint', () => {
+  const sketch = {
+    id: 'sk',
+    entities: [{ id: 'ln', kind: 'line' }, { id: 'arc', kind: 'arc' }],
+  }
+
+  it('names the curves at an unclear area when the outline has no open ends', () => {
+    const square = [
+      { start: [0, 0], end: [1, 0] },
+      { start: [1, 0], end: [1, 1] },
+      { start: [1, 1], end: [0, 1] },
+      { start: [0, 1], end: [0, 0] },
+    ]
+    const hint = openJointHint(
+      square,
+      [],
+      [{ entities: ['ln', 'arc'], at: [1.25, 2.5] }],
+      sketch,
+    )
+    expect(hint).toBe(
+      'line 1 and arc 1 run too close together near (1.25, 2.5) to tell which area lies between them',
+    )
+  })
+
+  it('never prints a raw id when the sketch cannot name an entity', () => {
+    const hint = openJointHint(
+      [],
+      [],
+      [{ entities: ['unknown-id', 'ln'], at: [0, 0] }],
+      sketch,
+    )
+    expect(hint).toContain('a curve and line 1')
+    expect(hint).not.toContain('unknown-id')
   })
 })
 

@@ -9,13 +9,16 @@
 use export_2d::{Primitive, Style};
 use serde::Serialize;
 
-use crate::annotate::TextBox;
-use crate::doc::features::{DrawingFeature, LineOrientation, SectionEnds, SectionLine, Side};
+use crate::annotate::{GrabShapes, TextBox};
+use crate::doc::features::{
+    CircleLabelPlace, DetailViewDef, DrawingFeature, LineOrientation, SectionEnds,
+    SectionLabelPlace, SectionLine, SectionLineLabels, Side,
+};
 use crate::doc::DrawingDoc;
 use crate::layout::{view_ratio, Placement};
 use crate::projection::{Curve2d, Projection, Region, RegionCurve};
 use crate::render::derive::sentence;
-use crate::section_ends::inside_picture;
+use crate::section_ends::{inside_picture, LineEnd};
 use crate::sheet::scale_text;
 use crate::style;
 
@@ -291,6 +294,14 @@ pub fn hatch(
     (out, open)
 }
 
+/// The pick id of a face's cut edges in a view.
+pub fn section_edge_pick(view: &str, instance: Option<&str>, query: &str) -> String {
+    match instance {
+        Some(path) => format!("s:{view}:{path}:{query}"),
+        None => format!("s:{view}:{query}"),
+    }
+}
+
 /// The region boundary pieces, drawn thin on the `THIN` layer and carry the
 /// `s:` pick that makes a cut curve a `SectionEdge` anchor. They sit under the
 /// hatcher and beside HLR's own visible edges, which draw the same boundary.
@@ -320,10 +331,7 @@ pub fn region_outlines(
                     .get(face.body as usize)
                     .and_then(|body| projection.body_instance_path(body))
                     .map(str::to_string);
-                let pick = match &instance {
-                    Some(path) => format!("s:{}:{}:{}", placement.id, path, query),
-                    None => format!("s:{}:{}", placement.id, query),
-                };
+                let pick = section_edge_pick(&placement.id, instance.as_deref(), query);
                 let style = Style::new(style::VISIBLE, style::LAYERS[style::VISIBLE as usize])
                     .with_pick(Some(pick.clone()));
                 if let Some(primitive) = curve_primitive(&curve.curve, placement, style) {
@@ -462,26 +470,139 @@ impl DrawnLine {
     }
 }
 
+/// How far a section end's label stands ahead of its tip, from the tip to the
+/// near edge of the capital's box, sheet millimetres.
+const SECTION_LABEL_AHEAD_MM: f64 = 6.0;
+
+/// How far out along the line a section end's label stands, from the tip to
+/// the near edge of the capital's box, sheet millimetres.
+const SECTION_LABEL_OUT_MM: f64 = 4.0;
+
+/// One label at an end of a section's cut line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SectionLineLabel {
+    pub end: LineEnd,
+    pub text: String,
+    /// The sheet point the text's box is centred on.
+    pub centre: [f64; 2],
+    /// The lower-left baseline point of the text.
+    pub baseline: [f64; 2],
+}
+
+impl SectionLineLabel {
+    pub fn grab_shapes(&self) -> GrabShapes {
+        GrabShapes {
+            text: TextBox::level(self.baseline, &self.text, style::TEXT_LARGE_MM),
+            points: Vec::new(),
+        }
+    }
+
+    fn primitive(&self) -> Primitive {
+        Primitive::Text {
+            at: self.baseline,
+            height: style::TEXT_LARGE_MM,
+            text: self.text.clone(),
+            angle: 0.0,
+            style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize]),
+        }
+    }
+}
+
+/// A section's cut line and the two labels at its ends. `labels` are in the
+/// order their texts appear in `primitives`: start, then end.
+pub struct SectionLineDrawing {
+    pub primitives: Vec<Primitive>,
+    pub labels: Vec<SectionLineLabel>,
+}
+
+/// The letter at one end of a section line with its mark: the second end, the
+/// lower one of a vertical line or the right one of a horizontal line, takes a
+/// plain apostrophe.
+pub fn section_end_text(letter: &str, orientation: LineOrientation, end: LineEnd) -> String {
+    let second = match orientation {
+        LineOrientation::Vertical => end == LineEnd::Start,
+        LineOrientation::Horizontal => end == LineEnd::End,
+    };
+    marked_letter(letter, second)
+}
+
+fn marked_letter(letter: &str, second: bool) -> String {
+    if second {
+        format!("{letter}'")
+    } else {
+        letter.to_string()
+    }
+}
+
+fn section_title_text(letter: &str) -> String {
+    format!("{letter}-{}", marked_letter(letter, true))
+}
+
+/// The arrow direction and the away-from-middle direction of one line end.
+fn label_axes(from: Side, orientation: LineOrientation, end: LineEnd) -> ([f64; 2], [f64; 2]) {
+    let [dir_x, dir_y] = from.sheet_vector();
+    let ahead = [-dir_x, -dir_y];
+    let axis = 1 - orientation.position_axis();
+    let mut along = [0.0, 0.0];
+    along[axis] = 1.0;
+    let out = match end {
+        LineEnd::Start => [-along[0], -along[1]],
+        LineEnd::End => along,
+    };
+    (ahead, out)
+}
+
+/// Where a label's text box is centred from the tip at its end. Absent place
+/// keeps the box 6 mm ahead of the tip and 4 mm out along the line.
+fn section_label_centre(
+    tip: [f64; 2],
+    text: &str,
+    orientation: LineOrientation,
+    end: LineEnd,
+    from: Side,
+    place: Option<SectionLabelPlace>,
+) -> [f64; 2] {
+    let (ahead, out) = label_axes(from, orientation, end);
+    let width = export_2d::text::width(text, style::TEXT_LARGE_MM);
+    let height = style::TEXT_LARGE_MM;
+    let (out_mm, ahead_mm) = match place {
+        Some(place) => (place.out, place.ahead),
+        None => {
+            let ahead_extent = if ahead[0] != 0.0 { width } else { height };
+            let out_extent = if out[0] != 0.0 { width } else { height };
+            (
+                SECTION_LABEL_OUT_MM + out_extent * 0.5,
+                SECTION_LABEL_AHEAD_MM + ahead_extent * 0.5,
+            )
+        }
+    };
+    [
+        tip[0] + out[0] * out_mm + ahead[0] * ahead_mm,
+        tip[1] + out[1] * out_mm + ahead[1] * ahead_mm,
+    ]
+}
+
 /// The parent's section line for one section: thick end strokes, a chain-thin
-/// middle, arrows at both ends in the viewing direction, and the letter at
-/// each arrow.
+/// middle, arrows at both ends in the viewing direction, and the label at each
+/// arrow.
 pub fn section_line_primitives(
     letter: &str,
     line: DrawnLine,
     from: Side,
     parent: &Placement,
-) -> Vec<Primitive> {
+    places: Option<SectionLineLabels>,
+) -> SectionLineDrawing {
     let [a, b] = line.segment(parent);
     let across = 1 - line.orientation.position_axis();
     let thick = Style::new(style::VISIBLE, style::LAYERS[style::VISIBLE as usize]);
     let thin = Style::new(style::CENTER, style::LAYERS[style::CENTER as usize]);
-    let mut out = vec![Primitive::Line { a, b, style: thin }];
+    let mut primitives = vec![Primitive::Line { a, b, style: thin }];
     // The two end strokes are the thick, "cut here" part of ISO 128-40 type J.
     let end_len = 6.0_f64.min((b[across] - a[across]) * 0.2);
     for (end, sign) in [(a, 1.0), (b, -1.0)] {
         let mut inner = end;
         inner[across] += sign * end_len;
-        out.push(Primitive::Line {
+        primitives.push(Primitive::Line {
             a: end,
             b: inner,
             style: thick.clone(),
@@ -491,7 +612,8 @@ pub fn section_line_primitives(
     let [dir_x, dir_y] = from.sheet_vector();
     let direction = [-dir_x, -dir_y];
     let arrow = style::arrow_head();
-    for tip in [a, b] {
+    let mut labels = Vec::with_capacity(2);
+    for (tip, end) in [(a, LineEnd::Start), (b, LineEnd::End)] {
         let base = [
             tip[0] - direction[0] * arrow.length_mm,
             tip[1] - direction[1] * arrow.length_mm,
@@ -505,53 +627,72 @@ pub fn section_line_primitives(
             base[0] - normal[0] * arrow.half_width_mm,
             base[1] - normal[1] * arrow.half_width_mm,
         ];
-        out.push(Primitive::LwPolyline {
+        primitives.push(Primitive::LwPolyline {
             points: vec![tip, left, right],
             closed: true,
             style: Style::new(style::DIM, style::LAYERS[style::DIM as usize]),
         });
-        let text_at = [
-            tip[0] + direction[0] * 6.0 + normal[0] * 4.0,
-            tip[1] + direction[1] * 6.0 + normal[1] * 4.0,
-        ];
-        out.push(Primitive::Text {
-            at: text_at,
-            height: style::TEXT_LARGE_MM,
-            text: letter.to_string(),
-            angle: 0.0,
-            style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize]),
+        let text = section_end_text(letter, line.orientation, end);
+        let place = places.and_then(|labels| match end {
+            LineEnd::Start => labels.start,
+            LineEnd::End => labels.end,
         });
-    }
-    out
-}
-
-/// The parent's detail circle and letter: a thin circle at the authored centre
-/// and radius, both in model units, and the detail's letter just outside it.
-pub fn detail_mark_primitives(
-    letter: &str,
-    center: [f64; 2],
-    radius: f64,
-    parent: &Placement,
-) -> Vec<Primitive> {
-    let centre = parent.model_to_sheet(center);
-    let radius = radius * parent.scale;
-    vec![
-        Primitive::Circle {
+        let centre = section_label_centre(tip, &text, line.orientation, end, from, place);
+        let width = export_2d::text::width(&text, style::TEXT_LARGE_MM);
+        let baseline = [
+            centre[0] - width * 0.5,
+            centre[1] - style::TEXT_LARGE_MM * 0.5,
+        ];
+        let label = SectionLineLabel {
+            end,
+            text,
             centre,
-            radius,
-            style: Style::new(style::THIN, style::LAYERS[style::THIN as usize]),
-        },
-        Primitive::Text {
-            at: [centre[0] + radius + 2.0, centre[1] + radius * 0.5],
-            height: style::TEXT_LARGE_MM,
-            text: letter.to_string(),
-            angle: 0.0,
-            style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize]),
-        },
-    ]
+            baseline,
+        };
+        primitives.push(label.primitive());
+        labels.push(label);
+    }
+    SectionLineDrawing { primitives, labels }
 }
 
-/// The text beside a view: `Gearbox 1 (1:2)` for a base view, `A-A` for a
+/// The parent's circle of a detail: thin, at the authored centre and radius,
+/// both in model units.
+pub fn detail_circle_primitive(detail: &DetailViewDef, parent: &Placement) -> Primitive {
+    Primitive::Circle {
+        centre: parent.model_to_sheet(detail.center),
+        radius: detail.radius * parent.scale,
+        style: Style::new(style::THIN, style::LAYERS[style::THIN as usize]),
+    }
+}
+
+/// The detail's label beside that circle: where it was dragged, or just outside
+/// the circle's upper right.
+pub fn detail_circle_label(letter: &str, detail: &DetailViewDef, parent: &Placement) -> ViewLabel {
+    let middle = parent.model_to_sheet(detail.center);
+    let radius = detail.radius * parent.scale;
+    let [dx, dy] = match detail.circle_label {
+        Some(CircleLabelPlace { angle, gap }) => {
+            // A label inside would come out on the other side of a circle that
+            // shrinks below its gap.
+            let reach = (radius + gap).max(0.0);
+            let (sin, cos) = angle.to_radians().sin_cos();
+            [reach * cos, reach * sin]
+        }
+        None => {
+            let width = export_2d::text::width(letter, VIEW_LABEL_HEIGHT_MM);
+            [
+                radius + 2.0 + width * 0.5,
+                radius * 0.5 + VIEW_LABEL_HEIGHT_MM * 0.5,
+            ]
+        }
+    };
+    ViewLabel {
+        text: letter.to_string(),
+        centre: [middle[0] + dx, middle[1] + dy],
+    }
+}
+
+/// The text beside a view: `Gearbox 1 (1:2)` for a base view, `A-A'` for a
 /// section, `B (5:1)` for a detail. A projected view has none, it shares its
 /// base view's name and scale.
 fn view_label_text(doc: &DrawingDoc, id: &str) -> Option<String> {
@@ -565,7 +706,7 @@ fn view_label_text(doc: &DrawingDoc, id: &str) -> Option<String> {
         }
         DrawingFeature::SectionView { .. } => {
             let letter = doc.view_letter(id)?;
-            Some(format!("{letter}-{letter}"))
+            Some(section_title_text(&letter))
         }
         DrawingFeature::DetailView { detail_view, .. } => {
             let letter = doc.view_letter(id)?;
@@ -575,7 +716,8 @@ fn view_label_text(doc: &DrawingDoc, id: &str) -> Option<String> {
     }
 }
 
-/// A view's label: its text and the sheet point the text is centred on.
+/// A view's title, or the label beside a detail's circle: its text and the sheet
+/// point the text is centred on.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ViewLabel {
     pub text: String,
@@ -586,12 +728,25 @@ const VIEW_LABEL_HEIGHT_MM: f64 = style::TEXT_LARGE_MM;
 const VIEW_LABEL_GAP_MM: f64 = 6.0;
 
 /// The label of a base, section or detail view: above the view's picture, or
-/// where a base view's label was dragged.
+/// where the title of a base, section or detail view was dragged.
 pub fn view_label(doc: &DrawingDoc, placement: &Placement) -> Option<ViewLabel> {
     let text = view_label_text(doc, &placement.id)?;
-    let dragged = match doc.feature(&placement.id) {
-        Some(DrawingFeature::BaseView { base_view, .. }) => base_view.label_offset,
+    let feature = doc.feature(&placement.id)?;
+    let dragged = match feature {
+        DrawingFeature::BaseView { base_view, .. } => base_view.label_offset,
+        DrawingFeature::SectionView { section_view, .. } => section_view.label_offset,
+        DrawingFeature::DetailView { detail_view, .. } => detail_view.label_offset,
         _ => None,
+    };
+    // A moved section title stays measured from the section's place, which the
+    // document derives without a projection, rather than from a picture whose
+    // box may have been trimmed by its ends. The default keeps today's place
+    // above the picture.
+    let anchor = match feature {
+        DrawingFeature::SectionView { .. } if dragged.is_some() => {
+            doc.view_position(&placement.id).unwrap_or(placement.at)
+        }
+        _ => placement.at,
     };
     // `at` is the picture's centre, so the box half-height reaches its top
     // whatever the projection's box centre is.
@@ -604,12 +759,12 @@ pub fn view_label(doc: &DrawingDoc, placement: &Placement) -> Option<ViewLabel> 
     });
     Some(ViewLabel {
         text,
-        centre: [placement.at[0] + dx, placement.at[1] + dy],
+        centre: [anchor[0] + dx, anchor[1] + dy],
     })
 }
 
 impl ViewLabel {
-    /// Centred with the base-14 metrics, so a short `A-A` and a long name both
+    /// Centred with the base-14 metrics, so a short `A-A'` and a long name both
     /// sit over the view rather than over a fixed offset.
     pub fn primitive(&self, pick: Option<String>) -> Primitive {
         Primitive::Text {
@@ -629,8 +784,12 @@ impl ViewLabel {
         ]
     }
 
-    pub(crate) fn text_box(&self) -> TextBox {
-        TextBox::level(self.baseline(), &self.text, VIEW_LABEL_HEIGHT_MM)
+    /// What a drag can take hold of: the words alone.
+    pub(crate) fn grab_shapes(&self) -> GrabShapes {
+        GrabShapes {
+            text: TextBox::level(self.baseline(), &self.text, VIEW_LABEL_HEIGHT_MM),
+            points: Vec::new(),
+        }
     }
 }
 
@@ -1024,7 +1183,7 @@ mod tests {
             coordinate: 5.0,
             ends: None,
         };
-        let out = section_line_primitives("A", line, Side::Right, &placement);
+        let out = section_line_primitives("A", line, Side::Right, &placement, None).primitives;
         let lines: Vec<([f64; 2], [f64; 2])> = out
             .iter()
             .filter_map(|primitive| match primitive {

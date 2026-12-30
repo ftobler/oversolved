@@ -33,6 +33,17 @@ describe('surfaceFillStyle', () => {
     expect(surfaceFillStyle(sel, 'inactive', false, false).color).toBe(COLOR_INACTIVE)
   })
 
+  // The fill blends in linear light against the near-black page: 0.10 white
+  // read as mid grey 93/255, so the plain fill is pinned at 0.03 (grey 42/255)
+  // and every stronger state stays above it.
+  it('keeps the plain fill fainter than hover, selected and unbuildable', () => {
+    const plain = surfaceFillStyle(sel, 'view', false, false)
+    expect(plain.opacity).toBe(0.03)
+    expect(plain.opacity).toBeLessThan(surfaceFillStyle(sel, 'view', false, true).opacity)
+    expect(plain.opacity).toBeLessThan(surfaceFillStyle(sel, 'view', true, false).opacity)
+    expect(plain.opacity).toBeLessThan(surfaceFillStyle(sel, 'view', false, false, false).opacity)
+  })
+
   // An area topologyDecorate could not validate must not look like a normal
   // fill: it is offered to the picker and it will not extrude.
   it('an unbuildable area takes the error hue, MORE visible than the normal fill', () => {

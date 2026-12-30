@@ -7,7 +7,8 @@
 // sits inside the solid it manipulates and must draw over it, and the caller
 // states the render order for the same reason: depthTest off alone leaves the
 // ring at three's default order, where the tie-break against the body is the
-// material.id, so a body remounted after the ring paints over it.
+// material.id, so a body remounted after the ring paints over it. `transparent`
+// puts the ring in the last pass, where a see-through body also draws.
 //
 // The points come from `dialPoint`, the same angle-to-point math the angle
 // dial's ticks are built from, so the drawn ring and the dial that grows out of
@@ -45,6 +46,7 @@ export default function GizmoRing({ basis, color, renderOrder }: {
       color={color}
       lineWidth={LINE_WIDTH}
       depthTest={false}
+      transparent
       renderOrder={renderOrder}
     />
   )

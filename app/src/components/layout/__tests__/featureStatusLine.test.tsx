@@ -171,7 +171,7 @@ describe('feature status line', () => {
 
   it('every row in a sheet fixture carries the same mark in the tree and the open editor', () => {
     const note = 'a countersink was machined after forming; the flat uses its through loop (face 9)'
-    const minWeb = 'the minimum web is below the kerf or the thickness'
+    const minWeb = 'a web of 1 is thinner than the sheet, between a hole of diameter 6 and the outer edge'
     const refusal = 'the finished body is no longer a sheet'
     const features = [
       { id: 'sm1', kind: 'sheet_metal_start', label: 'Convert', sheet_metal_start: { fixed_face: '?f', k_factor: 0.44 } },

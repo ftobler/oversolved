@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
+import * as THREE from 'three'
+import type { PartLook } from '@/types/cad'
 import type { PartRenderItem } from '@/components/Viewport/partUtils'
 import type { EdgeCurve } from '@/kernel/partBundle'
 import AssemblyPartMesh from '../AssemblyPartMesh'
@@ -31,22 +33,22 @@ vi.mock('@/utils/edgeSampling', () => ({
   buildCurveSegments: () => new Float32Array([0, 0, 0, 1, 0, 0]),
 }))
 
-function makeItem(color?: string): PartRenderItem {
+function makeItem(look?: PartLook): PartRenderItem {
   return {
     key: 'b1', featureId: 'F1', partId: 'b1',
     mesh: {} as PartRenderItem['mesh'],
     edges: [], visible: true,
-    ...(color !== undefined && { color }),
+    ...(look !== undefined && { look }),
   }
 }
 
 function renderPart(overrides: {
-  aiming?: boolean; selected?: boolean; showFaces?: boolean; showEdges?: boolean; color?: string
+  aiming?: boolean; selected?: boolean; showFaces?: boolean; showEdges?: boolean; look?: PartLook
 } = {}) {
   const onGrab = vi.fn()
   const { container } = render(
     <AssemblyPartMesh
-      item={makeItem(overrides.color)}
+      item={makeItem(overrides.look)}
       curves={[] as EdgeCurve[]}
       selected={overrides.selected ?? false}
       aiming={overrides.aiming ?? false}
@@ -86,10 +88,10 @@ describe('AssemblyPartMesh grab guard', () => {
 
 describe('AssemblyPartMesh body colour', () => {
   const faceColor = (container: HTMLElement): string | null =>
-    container.querySelector('meshstandardmaterial')?.getAttribute('color') ?? null
+    container.querySelector('meshphysicalmaterial')?.getAttribute('color') ?? null
 
   it('draws the instance in its part document\'s body colour', () => {
-    expect(faceColor(renderPart({ color: '#808080' }).container)).toBe('#808080')
+    expect(faceColor(renderPart({ look: { color: '#808080' } }).container)).toBe('#808080')
   })
 
   it('falls back to the assembly default without one', () => {
@@ -97,7 +99,59 @@ describe('AssemblyPartMesh body colour', () => {
   })
 
   it('lets the selection colour win over the body colour', () => {
-    expect(faceColor(renderPart({ color: '#808080', selected: true }).container)).toBe(COLOR_PART_SELECTED)
+    expect(faceColor(renderPart({ look: { color: '#808080' }, selected: true }).container)).toBe(COLOR_PART_SELECTED)
+  })
+})
+
+describe('AssemblyPartMesh material', () => {
+  // React keeps the props of a DOM element it rendered on the element itself.
+  // Read there rather than from attributes, which drop a bare boolean and turn
+  // every number into text.
+  const material = (container: HTMLElement): Record<string, unknown> => {
+    const element = container.querySelector('meshphysicalmaterial')!
+    const key = Object.keys(element).find(k => k.startsWith('__reactProps$'))!
+    const { ref: _ref, ...props } = (element as unknown as Record<string, Record<string, unknown>>)[key]
+    return props
+  }
+
+  it('draws a metal part as metal', () => {
+    const props = material(renderPart({ look: { metalness: 1, roughness: 0.2 } }).container)
+    expect(props).toMatchObject({ metalness: 1, roughness: 0.2, transparent: false, depthWrite: true, opacity: 1 })
+  })
+
+  it('draws a half transparent part at half opacity, without writing depth', () => {
+    const props = material(renderPart({ look: { transparency: 0.5 } }).container)
+    expect(props).toMatchObject({ opacity: 0.5, transparent: true, depthWrite: false })
+  })
+
+  it('passes transmission on, so a glass part is glass', () => {
+    expect(material(renderPart({ look: { transmission: 0.6 } }).container)).toMatchObject({ transmission: 0.6, transparent: true })
+  })
+
+  it('keeps the material of a selected part and changes only its colour', () => {
+    const look = { color: '#808080', metalness: 1, roughness: 0.2, transparency: 0.5 }
+    const plain = material(renderPart({ look }).container)
+    expect(material(renderPart({ look, selected: true }).container)).toEqual({ ...plain, color: COLOR_PART_SELECTED })
+    expect(plain).toMatchObject({ metalness: 1, opacity: 0.5 })
+  })
+
+  it('draws one side only while no section is on', () => {
+    expect(material(renderPart({ look: { transparency: 0.5 } }).container).side).toBe(THREE.FrontSide)
+  })
+
+  it('recompiles a mounted part whose look turns from opaque to transparent', () => {
+    // three bakes "opaque" into the program and does not look again when only
+    // `transparent` moves, so without this the part would stay solid.
+    const draw = (look: PartLook) => (
+      <AssemblyPartMesh item={makeItem(look)} curves={[]} selected={false} aiming={false} onGrab={() => {}} />
+    )
+    const { container, rerender } = render(draw({ color: '#808080' }))
+    const element = container.querySelector('meshphysicalmaterial') as unknown as { needsUpdate?: boolean }
+    element.needsUpdate = false
+    rerender(draw({ color: '#404040' }))
+    expect(element.needsUpdate).toBe(false)
+    rerender(draw({ color: '#404040', transparency: 0.5 }))
+    expect(element.needsUpdate).toBe(true)
   })
 })
 

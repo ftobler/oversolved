@@ -31,7 +31,7 @@ import {
 } from './cleanup/compose'
 import { isClosedByVolume, shapeIsValid } from './cleanup/guard'
 import { runCleanup } from './cleanup/pipeline'
-import { booleanPlan } from './cleanup/presets'
+import { booleanPlan, JOIN_WALLS } from './cleanup/presets'
 import { swallowUnlessTrap } from '../errors'
 import { OCC_CONFUSION } from '../solverConstants'
 import { mergeTolerance, type KernelPrecision, type MergeTolerance } from '../precision'
@@ -157,6 +157,40 @@ export function shapesIntersect(oc: OccModule, target: OccShape, tool: OccShape)
     // A failed probe is not evidence of disjointness: report intersect so the
     // caller runs the real cut and its own failure surfaces instead.
     return true
+  } finally {
+    s.dispose()
+  }
+}
+
+/** Tri-state verdict for whether two solids share material. `unknown` is a
+ *  probe that could not answer, never read as an overlap or a disjointness. */
+export type SolidOverlap = 'overlap' | 'disjoint' | 'unknown'
+
+/**
+ * Whether two solids share positive-volume material, with a cheap bounding-box
+ * prefilter and an `unknown` verdict for a failed Common. A pair of boxes
+ * separated beyond roundoff cannot overlap, so the boolean is skipped; any
+ * remaining pair runs a bare Common and reports `overlap` only when it yields
+ * a solid. A Common that cannot build is `unknown` so a caller that treats
+ * overlap as corruption leaves the result alone rather than rewriting it.
+ */
+export function solidOverlap(oc: OccModule, target: OccShape, tool: OccShape): SolidOverlap {
+  const s = new DisposeScope()
+  try {
+    const a = shapeBndBox(oc, s, target)
+    const b = shapeBndBox(oc, s, tool)
+    // Both boxes already fold in their shape tolerance; the extra margin keeps
+    // a near touch from being read as a separation.
+    const margin = 1e-9 * Math.max(a.diagonal + b.diagonal, 1)
+    for (let k = 0; k < 3; k++) {
+      if (a.max[k] < b.min[k] - margin || b.max[k] < a.min[k] - margin) return 'disjoint'
+    }
+    const inter = buildCommon(oc, s, target, tool)
+    if (inter === null) return 'unknown'
+    return countSolids(oc, s, inter) > 0 ? 'overlap' : 'disjoint'
+  } catch (e) {
+    swallowUnlessTrap(e)
+    return 'unknown'
   } finally {
     s.dispose()
   }
@@ -929,7 +963,7 @@ function withFoldedCavities(
 
 /**
  * One full boolean pipeline: raw boolean, then the BOOLEAN cleanup plan
- * (cylinder canonicalization, the merge).
+ * (cylinder canonicalization, the merge, the wall join).
  *
  * A rejected or throwing pass keeps the pre-clean result, but that handle may
  * have been mutated in place by the merge, so the fallback rebuilds it from the
@@ -959,7 +993,11 @@ function composeBooleanAttempt(
     booleanPlan({ unifyFaces, tolerance: { linearTol: tolerance.linearTol, angularTol: tolerance.angularTol } }),
   )
   markFeatureProgress()
-  if (cleaned.passes.some((p) => p.status === 'rejected')) {
+  // A refused wall join is not a failed clean. The pass does write into the
+  // merged shape: the shared edges get curves on the face that was refused, and
+  // the vertices on the bore's rims a tolerance of 1e-5, which no setting of the
+  // fixer lowers. Both leave that shape valid, so it stands, with the bore in pieces.
+  if (cleaned.passes.some((p) => p.status === 'rejected' && p.name !== JOIN_WALLS)) {
     // The fallback cannot reuse the pre-clean shape: the merge works in place,
     // so a rejected or half-applied clean may have left it -- and the pre-clean
     // result is only safely readable from the untouched operands. Rebuild it.
@@ -993,12 +1031,10 @@ function composeBooleanAttempt(
  * false here, and so does the probe (shapesIntersect's docblock): touching is
  * not a hit.
  *
- * One case the probe and this classification can disagree on: a cut whose new
- * surface is entirely absorbed by an existing coplanar or coaxial face keeps
- * that face's TARGET name (`composeOriginThroughClean` prefers the target
- * source), so no tool face is reported. Such a copy still removed material and
- * would be named a miss here; the probe reported a hit. It needs a cut that
- * removes material without leaving a surface of its own.
+ * A cut whose new surface goes whole into an existing coplanar or coaxial face
+ * leaves that face its TARGET name (`composeOriginThroughClean` prefers the
+ * target source). It removed material all the same, so the tool faces such a
+ * face took in (`folded`) count as well.
  */
 export function toolsThatShaped(
   oc: OccModule,
@@ -1013,9 +1049,10 @@ export function toolsThatShaped(
   })
   const shaped = new Set<number>()
   for (const origin of faceOrigin) {
-    if (!origin.fromTool) continue
-    const index = toolOfFace.get(origin.source)
-    if (index >= 0) shaped.add(index)
+    for (const source of [...(origin.fromTool ? [origin.source] : []), ...(origin.folded ?? [])]) {
+      const index = toolOfFace.get(source)
+      if (index >= 0) shaped.add(index)
+    }
   }
   return shaped
 }

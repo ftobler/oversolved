@@ -28,7 +28,6 @@ import type {
   OccAxisDir,
   OccAx3,
   OccModule,
-  OccOrientedShape,
   OccOrientableShape,
   OccReShape,
   OccShape,
@@ -36,6 +35,7 @@ import type {
   OccSurfaceAdaptor,
 } from '../occTypes'
 import type { PassOptions, PassResult } from './types'
+import { edgeVertices, faceEdges, facesOf, isReversed, makeLoop } from './faceBoundary'
 import { largestFreeGap, MIN_SEAM_GAP } from './seamGap'
 import { unchanged } from './pipeline'
 import { swallowUnlessTrap } from '../../errors'
@@ -64,52 +64,12 @@ interface SeamCandidate {
   innerWires: OccShape[]
 }
 
-function faces(oc: OccModule, scope: DisposeScope, shape: OccShape): OccSubShape[] {
-  const E = oc.TopAbs_ShapeEnum
-  const exp = scope.track(new oc.TopExp_Explorer_2(shape, E.TopAbs_FACE, E.TopAbs_SHAPE))
-  const out: OccSubShape[] = []
-  for (; exp.More(); exp.Next()) {
-    out.push(scope.track(oc.TopoDS.Face_1(exp.Current())) as OccSubShape)
-  }
-  return out
-}
-
 function faceWires(oc: OccModule, scope: DisposeScope, face: OccShape): OccShape[] {
   const E = oc.TopAbs_ShapeEnum
   const exp = scope.track(new oc.TopExp_Explorer_2(face, E.TopAbs_WIRE, E.TopAbs_SHAPE))
   const out: OccShape[] = []
   for (; exp.More(); exp.Next()) out.push(scope.track(oc.TopoDS.Wire_1(exp.Current())))
   return out
-}
-
-/** A face's distinct edges in explorer order (a seam is met twice). */
-function faceEdges(oc: OccModule, scope: DisposeScope, face: OccShape): OccSubShape[] {
-  const E = oc.TopAbs_ShapeEnum
-  const exp = scope.track(new oc.TopExp_Explorer_2(face, E.TopAbs_EDGE, E.TopAbs_SHAPE))
-  const out: OccSubShape[] = []
-  for (; exp.More(); exp.Next()) {
-    const edge = scope.track(oc.TopoDS.Edge_1(exp.Current())) as OccSubShape
-    if (!out.some((e) => e.IsSame(edge))) out.push(edge)
-  }
-  return out
-}
-
-function edgeVertices(oc: OccModule, scope: DisposeScope, edge: OccShape): OccSubShape[] {
-  const E = oc.TopAbs_ShapeEnum
-  const exp = scope.track(new oc.TopExp_Explorer_2(edge, E.TopAbs_VERTEX, E.TopAbs_SHAPE))
-  const out: OccSubShape[] = []
-  for (; exp.More(); exp.Next()) {
-    const v = scope.track(oc.TopoDS.Vertex_1(exp.Current())) as OccSubShape
-    if (!out.some((x) => x.IsSame(v))) out.push(v)
-  }
-  return out
-}
-
-function isReversed(oc: OccModule, face: OccShape): boolean {
-  return (
-    (face as OccOrientedShape).Orientation_1().value ===
-    oc.TopAbs_Orientation.TopAbs_REVERSED.value
-  )
 }
 
 function axisOf(scope: DisposeScope, ax3: OccAx3): MainAxis {
@@ -225,14 +185,6 @@ function boundaryAngles(
     }
   }
   return angles
-}
-
-/** Closed wire over `edges`, or null when they do not chain into one. */
-function makeLoop(oc: OccModule, scope: DisposeScope, edges: readonly OccShape[]): OccShape | null {
-  const builder = scope.track(new oc.BRepBuilderAPI_MakeWire_1())
-  for (const edge of edges) builder.Add_1(edge)
-  if (!builder.IsDone()) return null
-  return builder.Wire()
 }
 
 /**
@@ -428,7 +380,7 @@ export function reseatSeams(
   const identity = unchanged(shape)
   try {
     const candidates: SeamCandidate[] = []
-    for (const face of faces(oc, scope, shape)) {
+    for (const face of facesOf(oc, scope, shape)) {
       try {
         const candidate = candidateFor(oc, scope, face)
         if (candidate) candidates.push(candidate)

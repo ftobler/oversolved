@@ -10,7 +10,7 @@ import { bundleCacheGet, bundleCachePut, bundleCacheTouch } from './bundleCache'
 import { anchorByDescriptor, anchorIdFor, anchorKindHasAxis } from './partBundle'
 import { localAnchorPose } from './anchorPose'
 import type { PartBundle, PartMesh, BundleSheet, BundleThreadFace, Anchor, AnchorPose, EdgeCurve, EntityAnchorIndex, BundleFaceFact } from './partBundle'
-import type { Transform3D, MateKind, MateOffset, NumberOrExpr, MateAnchorDescriptor, PartFinish } from '../types/cad'
+import type { Transform3D, MateKind, MateOffset, NumberOrExpr, MateAnchorDescriptor, PartLook } from '../types/cad'
 import type { RelayService } from './worker/solverProtocol'
 import { ASSEMBLY_BUILTIN_ANCHORS, ASSEMBLY_HANDLE } from '../utils/assemblyBuiltins'
 import { canonicalPerp } from '../utils/mateOrientation'
@@ -243,10 +243,8 @@ export interface MeshPayload {
   // The body's index in its own leaf part build, the partIndex the measure
   // worker resolves against; absent for a direct part. Innermost for nesting.
   leafBody?: number
-  // The body's display colour from its bundle (PartMesh.color).
-  color?: string
-  // The body's surface finish from its bundle (PartMesh.finish).
-  finish?: PartFinish
+  // How the body looks, from its bundle (PartMesh.look).
+  look?: PartLook
   // Anchor ids per picked entity. Ids, not geometry, so the solved
   // transform leaves them untouched: the same entity names the same anchor at
   // every pose. Absent for a bundle cached before entityAnchors existed.
@@ -1289,8 +1287,7 @@ export async function solveAssembly(
       hiddenVertices: m.hiddenVertices,
       leafPath: m.leafPath,
       leafBody: m.leafBody,
-      ...(m.color !== undefined && { color: m.color }),
-      ...(m.finish !== undefined && { finish: m.finish }),
+      ...(m.look !== undefined && { look: m.look }),
       ...(m.sheet !== undefined && { sheet: m.sheet }),
       // Posed with the mesh; the run's length and pitch are unchanged by a
       // rigid transform.

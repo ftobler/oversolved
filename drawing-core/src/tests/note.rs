@@ -356,7 +356,7 @@ fn a_face_leader_ends_on_the_cut_curve() {
         leader: NoteLeader {
             anchor: Some(Anchor {
                 r#ref: "wall".to_string(),
-                role: AnchorRole::SectionEdge { extreme: None },
+                role: AnchorRole::SectionEdge(Default::default()),
                 instance: None,
             }),
             at: [5.0, 0.0],
@@ -919,7 +919,7 @@ fn a_section_leader_lands_on_the_clicked_piece_of_a_cut_wall() {
     for y in [2.0, 6.0] {
         let click = case.sheet([3.0, y]);
         let (role, tip) = case.clicked(&pick, click);
-        assert_eq!(role, AnchorRole::SectionEdge { extreme: None });
+        assert_eq!(role, AnchorRole::SectionEdge(Default::default()));
         assert_near(tip, click);
     }
 }
@@ -986,6 +986,10 @@ fn half_hidden_edge() -> Projection {
 fn a_tip_keeps_to_the_drawn_part_of_an_edge() {
     let projection = half_hidden_edge();
     let mut case = LeaderCase::new(projection, NamedView::Front, Ratio(1, 1));
+    if let Some(DrawingFeature::BaseView { base_view, .. }) = case.doc.feature_mut("v1") {
+        base_view.hidden_lines = Some(true);
+    }
+    case.placement = placement_of(&case.doc, &case.projection);
     let click = case.sheet([16.0, 0.0]);
     assert_near(case.clicked(&case.edge_pick(2), click).1, click);
 
@@ -1102,6 +1106,8 @@ fn a_leader_in_a_detail_view_lands_at_the_click_in_its_own_scale() {
             scale: Ratio(3, 1),
             sheet: Ref::new("s1"),
             at: [320.0, 100.0],
+            label_offset: None,
+            circle_label: None,
             letter: None,
         },
     });

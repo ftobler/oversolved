@@ -20,6 +20,7 @@ mod outline;
 mod section;
 mod section_edge;
 mod section_ends;
+mod section_labels;
 mod section_line;
 mod section_tool;
 mod thread;

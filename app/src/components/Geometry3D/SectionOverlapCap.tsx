@@ -21,7 +21,13 @@ import { useSectionActive } from '@/viewport/useSection'
  * skipped when that quad is frustum-culled. Neither mesh here may be culled, for
  * the same reason.
  */
-export default function SectionOverlapCap() {
+interface SectionOverlapCapProps {
+  // The owning viewport's frame request. The mark's colour lives in a uniform
+  // that R3F cannot see, so a colour move asks for a frame when it has one.
+  invalidate?: () => void
+}
+
+export default function SectionOverlapCap({ invalidate }: SectionOverlapCapProps) {
   const active = useSectionActive()
   const color = useMarkColor(COLOR_ERROR)
   const [clearMaterial] = useState(buildSectionOverlapClearMaterial)
@@ -29,9 +35,14 @@ export default function SectionOverlapCap() {
   const [quadGeometry] = useState(() => new THREE.PlaneGeometry(SECTION_CAP_SIZE, SECTION_CAP_SIZE))
   const quadRef = useRef<THREE.Mesh>(null)
 
+  // The mark follows brightness through useMarkColor; the uniform is outside
+  // R3F's props, so ask the owning viewport for a frame after moving it.
   useEffect(() => {
-    fillMaterial.uniforms.uColor.value.copy(color)
-  }, [fillMaterial, color])
+    const current = fillMaterial.uniforms.uColor.value
+    if (current.equals(color)) return
+    current.copy(color)
+    invalidate?.()
+  }, [fillMaterial, color, invalidate])
 
   useEffect(() => () => {
     clearMaterial.dispose()

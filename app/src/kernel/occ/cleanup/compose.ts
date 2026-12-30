@@ -194,7 +194,13 @@ export function composeOriginThroughClean(
   const out: FaceOrigin[] = []
   for (const [output, sources] of candidates) {
     const chosen = sources.find((s) => !s.fromTool) ?? sources[0]
-    out.push({ output, source: chosen.source, fromTool: chosen.fromTool })
+    const folded = sources.flatMap((s) => [
+      ...(s !== chosen && s.fromTool ? [s.source] : []),
+      ...(s.folded ?? []),
+    ])
+    out.push({
+      output, source: chosen.source, fromTool: chosen.fromTool, ...(folded.length > 0 && { folded }),
+    })
   }
   return out
 }
