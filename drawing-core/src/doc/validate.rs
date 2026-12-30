@@ -234,11 +234,7 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} has a label position that is not finite"),
                     ));
                 }
-                if section_view
-                    .letter
-                    .as_deref()
-                    .is_some_and(letter_is_blank)
-                {
+                if section_view.letter.as_deref().is_some_and(letter_is_blank) {
                     diagnostics.push(Diagnostic::new(
                         "empty-letter",
                         format!("{label} has an empty label"),
@@ -306,11 +302,7 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} has a label position that is not finite"),
                     ));
                 }
-                if detail_view
-                    .letter
-                    .as_deref()
-                    .is_some_and(letter_is_blank)
-                {
+                if detail_view.letter.as_deref().is_some_and(letter_is_blank) {
                     diagnostics.push(Diagnostic::new(
                         "empty-letter",
                         format!("{label} has an empty label"),
