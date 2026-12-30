@@ -7,32 +7,32 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render } from '@testing-library/react'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
-import { LINEAR_PATTERN_SCHEMA } from '@/components/editors/featureEditorSchemas'
+import { DERIVE_PART_SCHEMA } from '@/components/editors/featureEditorSchemas'
 import type { PartFeature } from '@/types/cad'
 
 const PART_CSS = readFileSync(join(__dirname, '../../../pages/Part.css'), 'utf8')
 const GLASS_CSS = readFileSync(join(__dirname, '../../layout/Glass.css'), 'utf8')
 
-const LINEAR_FEATURE: PartFeature = {
-  id: 'pt1',
-  kind: 'linear_pattern',
-  label: 'Pattern',
-  linear_pattern: { subject: 'body', count: 4, skip: [2] },
+const DERIVE_FEATURE: PartFeature = {
+  id: 'd1',
+  kind: 'derive_part',
+  label: 'Derive',
+  derive_part: { source: '', targets: [] },
 } as unknown as PartFeature
 
 describe('inline field hint layout', () => {
   it('is an input-column class under its stacked row with the full text in its title', () => {
     render(
       <FeatureEditor
-        feature={LINEAR_FEATURE}
+        feature={DERIVE_FEATURE}
         onMutation={vi.fn()}
-        schema={LINEAR_PATTERN_SCHEMA}
+        schema={DERIVE_PART_SCHEMA}
       />,
     )
     const hint = document.querySelector('.feature-field-hint--input') as HTMLElement
     expect(hint).not.toBeNull()
-    expect(hint.textContent).toBe('4 instances, 2 new, 1 skipped')
-    expect(hint.getAttribute('title')).toBe('4 instances, 2 new, 1 skipped')
+    expect(hint.textContent).toBe('Pick points or a sketch; empty copies at the origin.')
+    expect(hint.getAttribute('title')).toBe('Pick points or a sketch; empty copies at the origin.')
     expect(hint.parentElement?.classList.contains('feature-field-row--stacked')).toBe(true)
   })
 

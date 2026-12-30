@@ -1,14 +1,13 @@
 // The instance pattern's Points picker: one multi pick after the source rows,
 // no target-form select and no separate sketch field. A sketch row is a target
-// that expands to its points, so the hint numbers the expanded list the way the
-// kernel does and a picked vertex joins the same list.
+// that expands to its points, and a picked vertex joins the same list.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, fireEvent, act, cleanup } from '@testing-library/react'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import { INSTANCE_PATTERN_SCHEMA, PATTERN_SOURCE_FIELDS } from '@/components/editors/featureEditorSchemas'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import type { PartFeature } from '@/types/cad'
-import type { PickFieldDef, TextFieldDef } from '@/components/editors/widgets/fieldTypes'
+import type { PickFieldDef } from '@/components/editors/widgets/fieldTypes'
 
 const FEATURES: PartFeature[] = [
   { id: 'ex1', kind: 'extrude', label: 'Extrude 1', extrude: { sketch: [], distance: 1 } },
@@ -92,6 +91,11 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
     expect(INSTANCE_PATTERN_SCHEMA.fields[PATTERN_SOURCE_FIELDS.length]?.key).toBe('targets')
   })
 
+  it('shows Skip Instances with no hint under it', () => {
+    const skip = INSTANCE_PATTERN_SCHEMA.fields.find((f) => f.key === 'skip')!
+    expect('hint' in skip).toBe(false)
+  })
+
   it('labels the one pick Points and drops the old Targets select from the form', () => {
     renderEditor(makeFeature())
     const labels = labelsNow()
@@ -128,33 +132,3 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
   })
 })
 
-describe('the instance pattern hint', () => {
-  const hint = INSTANCE_PATTERN_SCHEMA.fields.find((f) => f.key === 'skip') as TextFieldDef
-
-  it('asks for points when the list is empty', () => {
-    expect(hint.hint!({}, { features: FEATURES }))
-      .toContain('pick points; the source goes on every one')
-  })
-
-  it('expands a sketch row to its numbered points and counts the list', () => {
-    const text = hint.hint!(
-      { targets: ['@sk1', '?@body_ex1@u|v1:vertex'] },
-      { features: FEATURES },
-    )!
-    // Construction points are skipped, exactly as the kernel's site rule does.
-    expect(text).toContain('1 = p1 (Sketch 1)')
-    expect(text).toContain('2 = p2 (Sketch 1)')
-    expect(text).toContain('3 = ?@body_ex1@u|v1:vertex (no normal, moved only)')
-    expect(text).toContain('3 targets')
-    expect(text).toContain('2 new')
-  })
-
-  it('still accounts for the skip list on the expanded numbering', () => {
-    // Two points, one of them skipped: the source keeps its own slot, so no
-    // copy is left.
-    const text = hint.hint!({ targets: ['@sk1'], skip: [2] }, { features: FEATURES })!
-    expect(text).toContain('2 targets')
-    expect(text).toContain('0 new')
-    expect(text).toContain('1 skipped')
-  })
-})
