@@ -5,7 +5,7 @@ import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { initializeTools } from '@/tools'
 import * as THREE from 'three'
-import { COLOR_SELECTED } from '@/utils/core/partColors'
+import { COLOR_SELECTED, RENDER_ORDER_EDITING } from '@/utils/core/partColors'
 import { markColor } from '@/components/Viewport/markColor'
 
 /**
@@ -173,9 +173,15 @@ describe('draw preview layering', () => {
 
     expect(captured.lines).toHaveLength(1)
     expect(captured.lines[0].transparent).toBe(true)
+    expect(captured.lines[0].depthTest).toBe(false)
+    expect(captured.lines[0].renderOrder).toBe(RENDER_ORDER_EDITING)
     expect(captured.lines[0].renderOrder ?? 0).toBeGreaterThan(-1)
     expect(captured.dots.length).toBeGreaterThan(0)
-    for (const dot of captured.dots) expect(dot.transparent, 'preview dot pass').toBe(true)
+    for (const dot of captured.dots) {
+      expect(dot.transparent, 'preview dot pass').toBe(true)
+      expect(dot.depthTest, 'preview dot depth').toBe(false)
+      expect(dot.renderOrder, 'preview dot order').toBe(RENDER_ORDER_EDITING)
+    }
   })
 })
 

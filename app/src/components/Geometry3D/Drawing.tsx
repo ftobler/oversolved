@@ -8,7 +8,7 @@ import { sanitizePointerEvent } from '@/components/Geometry3D/pointerAbstraction
 import { projectCursorToSketchPlane } from '@/components/Geometry3D/dragMathPlane'
 import { Dot } from '@/components/Geometry3D/VertexDots'
 import { DashedLine } from '@/components/Geometry3D/dimensions'
-import { COLOR_PREVIEW, CONSTRUCTION_DASH_PX } from '@/components/Geometry3D/constants'
+import { COLOR_PREVIEW, CONSTRUCTION_DASH_PX, entityRenderLayer } from '@/components/Geometry3D/constants'
 import { useAlignmentSnapEffect, toolTakesAlignmentSnap, detectDrawAlignment } from '@/components/interaction/useAlignmentSnapEffect'
 import { ALIGNMENT_TOLERANCE_DIST } from '@/registry'
 import { p2w } from '@/components/Geometry3D/sketchSceneHelpers'
@@ -81,18 +81,19 @@ export function DrawPreview({ featureId, activeFeatureId, sketch, otherSketches 
   const previewPts = computePreviewPts(effectiveTool, drawPoints, cursor, ngonSides)
   // The alignment guide runs from its anchor to the cursor it measured.
   const endpoint = drawHover
+  const previewLayer = entityRenderLayer({ isEditing: true })
 
   return (
     <>
       {drawPoints.map((pt, i) => (
-        <Dot key={i} x={pt[0]} y={pt[1]} px={4} color={COLOR_PREVIEW} billboard transparent />
+        <Dot key={i} x={pt[0]} y={pt[1]} px={4} color={COLOR_PREVIEW} billboard {...previewLayer} />
       ))}
       {cursor && effectiveTool === 'point' && (
-        <Dot x={cursor[0]} y={cursor[1]} px={4} color={COLOR_PREVIEW} billboard transparent />
+        <Dot x={cursor[0]} y={cursor[1]} px={4} color={COLOR_PREVIEW} billboard {...previewLayer} />
       )}
       {previewPts && (drawConstruction
-        ? <DashedLine points={previewPts} color={COLOR_PREVIEW} lineWidth={1} dashPx={CONSTRUCTION_DASH_PX} transparent />
-        : <Line points={previewPts} color={COLOR_PREVIEW} lineWidth={1} transparent />)}
+        ? <DashedLine points={previewPts} color={COLOR_PREVIEW} lineWidth={1} dashPx={CONSTRUCTION_DASH_PX} {...previewLayer} />
+        : <Line points={previewPts} color={COLOR_PREVIEW} lineWidth={1} {...previewLayer} />)}
       {alignmentSnapPoint && endpoint && alignmentSnapKind && (
         <DashedLine
           points={[
@@ -101,7 +102,7 @@ export function DrawPreview({ featureId, activeFeatureId, sketch, otherSketches 
           ]}
           color={COLOR_PREVIEW}
           lineWidth={1}
-          transparent
+          {...previewLayer}
         />
       )}
     </>
