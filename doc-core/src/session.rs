@@ -257,7 +257,7 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
         let current = self.doc.clone();
         let mut next = current.clone();
         // A placement-scope apply keeps the kind's opening snapshot slot and
-        // lets its hook restore the clone ahead of the reducer. The commit or
+        // lets its hook restore the clone ahead of each reducer. The commit or
         // rewind of the gesture owns the snapshot's lifetime.
         let placement_open = self.placement_index().filter(|&index| {
             self.transactions[index]
@@ -266,11 +266,6 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
                 .is_some_and(|gesture| M::placement_swallows(gesture, mutations))
         });
         let mut opening = placement_open.and_then(|index| self.transactions[index].opening.clone());
-        if let Some(index) = placement_open {
-            if let Some(gesture) = self.transactions[index].gesture.as_ref() {
-                M::placement_rewind(&mut opening, &current, &mut next, gesture, mutations);
-            }
-        }
         let mut applied = Applied::empty();
         let mut all_idempotent = true;
         let mut inserted: Vec<String> = Vec::new();
@@ -280,6 +275,17 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
             // starting document.
             let step_before = group.then(|| next.clone());
             let before_ref = step_before.as_ref().unwrap_or(&current);
+            if let Some(index) = placement_open {
+                if let Some(gesture) = self.transactions[index].gesture.as_ref() {
+                    M::placement_rewind(
+                        &mut opening,
+                        before_ref,
+                        &mut next,
+                        gesture,
+                        std::slice::from_ref(mutation),
+                    );
+                }
+            }
             let part = mutation.apply(&mut next, &self.ctx, &mut self.ids)?;
             if let Some(id) = mutation.after_apply(before_ref, &mut next) {
                 inserted.push(id);

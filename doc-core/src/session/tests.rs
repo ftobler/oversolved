@@ -389,6 +389,7 @@ impl Document for RewindDoc {
 enum RewindMutation {
     Write { value: u32 },
     Note { note: String },
+    Refuse,
 }
 
 impl Mutation<RewindDoc> for RewindMutation {
@@ -396,6 +397,7 @@ impl Mutation<RewindDoc> for RewindMutation {
         match self {
             Self::Write { .. } => "write value".to_string(),
             Self::Note { .. } => "set note".to_string(),
+            Self::Refuse => "refuse write".to_string(),
         }
     }
 
@@ -412,6 +414,7 @@ impl Mutation<RewindDoc> for RewindMutation {
         match self {
             Self::Write { value } => doc.value = *value,
             Self::Note { note } => doc.note = note.clone(),
+            Self::Refuse => return Err(Refusal::refused("the test write refuses")),
         }
         Ok(Applied::empty())
     }
@@ -511,6 +514,108 @@ fn the_placement_hook_restores_only_from_the_second_value_write_in_a_gesture() {
         .unwrap();
     assert_eq!(session.doc().value, 40);
     assert_eq!(session.doc().note, "second");
+}
+
+#[test]
+fn a_grouped_placement_value_write_restores_the_opening_for_each_write() {
+    let make = || RewindDoc {
+        value: 0,
+        note: "start".to_string(),
+    };
+    let mut session = Session::new(make(), (), 7);
+    session.begin(TransactionKind::Placement).unwrap();
+    session
+        .execute_group(&[
+            RewindMutation::Write { value: 5 },
+            RewindMutation::Write { value: 10 },
+            RewindMutation::Note {
+                note: "after".to_string(),
+            },
+        ])
+        .unwrap();
+    assert_eq!(session.doc().value, 10);
+    assert_eq!(session.doc().note, "after");
+
+    let mut once = Session::new(make(), (), 7);
+    once.begin(TransactionKind::Placement).unwrap();
+    once.execute_group(&[
+        RewindMutation::Write { value: 10 },
+        RewindMutation::Note {
+            note: "after".to_string(),
+        },
+    ])
+    .unwrap();
+    assert_eq!(session.doc(), once.doc());
+
+    let mut between = Session::new(make(), (), 7);
+    between.begin(TransactionKind::Placement).unwrap();
+    between
+        .execute_group(&[
+            RewindMutation::Write { value: 5 },
+            RewindMutation::Note {
+                note: "middle".to_string(),
+            },
+            RewindMutation::Write { value: 10 },
+        ])
+        .unwrap();
+    assert_eq!(between.doc().value, 10);
+    assert_eq!(between.doc().note, "start");
+}
+
+#[test]
+fn a_dead_grouped_placement_apply_leaves_the_opening_unset() {
+    let mut session = Session::new(
+        RewindDoc {
+            value: 0,
+            note: "start".to_string(),
+        },
+        (),
+        7,
+    );
+    session.begin(TransactionKind::Placement).unwrap();
+    session
+        .execute_group(&[
+            RewindMutation::Write { value: 10 },
+            RewindMutation::Write { value: 0 },
+        ])
+        .unwrap();
+    session
+        .execute(&RewindMutation::Note {
+            note: "kept".to_string(),
+        })
+        .unwrap();
+    session
+        .execute(&RewindMutation::Write { value: 20 })
+        .unwrap();
+    assert_eq!(session.doc().value, 20);
+    assert_eq!(session.doc().note, "kept");
+}
+
+#[test]
+fn a_refused_grouped_placement_apply_leaves_the_opening_unset() {
+    let mut session = Session::new(
+        RewindDoc {
+            value: 0,
+            note: "start".to_string(),
+        },
+        (),
+        7,
+    );
+    session.begin(TransactionKind::Placement).unwrap();
+    let error = session
+        .execute_group(&[RewindMutation::Write { value: 10 }, RewindMutation::Refuse])
+        .unwrap_err();
+    assert_eq!(error.code, RefusalCode::Refused);
+    session
+        .execute(&RewindMutation::Note {
+            note: "kept".to_string(),
+        })
+        .unwrap();
+    session
+        .execute(&RewindMutation::Write { value: 20 })
+        .unwrap();
+    assert_eq!(session.doc().value, 20);
+    assert_eq!(session.doc().note, "kept");
 }
 
 #[test]
