@@ -62,7 +62,7 @@ describe('OriginMarker render order', () => {
     expect(props.depthTest).toBe(false)
   })
 
-  it('uses the hover colour and grows the dot while hovered', async () => {
+  it('uses the hover colour at the resting size while hovered', async () => {
     useEditorState.setState({
     hoveredSelectionId: '@builtin_origin',
   })
@@ -70,7 +70,19 @@ describe('OriginMarker render order', () => {
     render(<OriginMarker />)
     const props = MockDot.mock.calls[0]?.[0] as Record<string, unknown>
     expect(props.color).toBe(COLOR_HOVER)
-    expect(props.px).toBe(6)
+    expect(props.px).toBe(4)
+  })
+
+  it('uses the selected colour at the resting size when selected and hovered', async () => {
+    useEditorState.setState({
+    normalSelection: new Set(['@builtin_origin']),
+    hoveredSelectionId: '@builtin_origin',
+  })
+    const { default: OriginMarker } = await import('@/components/Viewport/OriginMarker')
+    render(<OriginMarker />)
+    const props = MockDot.mock.calls[0]?.[0] as Record<string, unknown>
+    expect(props.color).toEqual(markColor(COLOR_SELECTED))
+    expect(props.px).toBe(4)
   })
 
   it('uses the selected colour at the resting size when only selected', async () => {
@@ -104,6 +116,7 @@ describe('OriginMarker render order', () => {
     render(<OriginMarker />)
     const props = MockDot.mock.calls[0]?.[0] as Record<string, unknown>
     expect(props.color).toEqual(markColor(COLOR_SELECTED_EDITING))
+    expect(props.px).toBe(4)
   })
 })
 
