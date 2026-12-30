@@ -12,7 +12,7 @@ import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
 import { booleanWithHistory } from '../occ/booleans'
 import { collectExtrudeLoops } from './faceProfile'
-import { samePlane, sketchToWorld2d, worldToSketch2d, type PlaneLike } from './shared/planes'
+import { samePlane, sketchToWorld2d, worldToSketch2d, lookupPlaneRecord, type PlaneLike } from './shared/planes'
 import { resolveCircularReference } from './shared/directionQuery'
 import { dot, sub as sub3 } from '@/utils/vec3'
 import { surfaceEntityIds } from './shared/partRef'
@@ -84,9 +84,12 @@ function fuseConsuming(
  * normal, a sketch circle/arc gives its center and sketch plane normal, a
  * cylinder face gives its surface-frame origin and axis, and a plane gives its
  * origin and normal (so Front revolves about Z, Top about Y and Right about X,
- * and a datum plane about its own normal). The pick's raw direction is the sweep
- * sense -- the shared axis carrier sense (axisSense.ts) is not applied here;
- * `direction: reverse` is how the user flips it.
+ * and a datum plane about its own normal). A record carrying both `center/axis`
+ * and `start/end` (a registered helix) resolves by `center/axis`, the shared
+ * resolver's order. A cone face is not read by the shared resolver and is not
+ * an axis pick here. The pick's raw direction is the sweep sense -- the shared
+ * axis carrier sense (axisSense.ts) is not applied here; `direction: reverse` is
+ * how the user flips it.
  *
  * The pick is REQUIRED and is the only axis input. There is no default axis and
  * no stored `axis_origin` / `axis_direction` alternative: a revolve about world
@@ -94,12 +97,13 @@ function fuseConsuming(
  * solid for a user who never picked an axis. Same contract as the
  * circular-pattern leaf (`pattern: axis is required`).
  *
- * Fail-loud guards: when the pick is set but the shared resolver returns null
- * (stale pick -- the body rebuild minted new ancestry tokens, the edge was
- * deleted, or the sketch line was removed -- or no usable axis geometry: a
- * degenerate line, a missing sketch plane, a plane with a zero normal, a flat
- * face, or a face without a `surface_frame`), the resolver throws so the revolve
- * surfaces as a red feature and the user re-picks the axis.
+ * Fail-loud guards: the pick is set but names no record at all (stale pick --
+ * the body rebuild minted new ancestry tokens, the edge was deleted, or the
+ * sketch line was removed) -> `axis query did not resolve`. When the record
+ * exists but the shared resolver yields no nonzero axis/origin (a degenerate
+ * line, a missing sketch plane, a zero plane normal, a flat face, or a face
+ * without a `surface_frame`), the resolver reports the pick as not an axis.
+ * Both surface as a red feature so the user re-picks the axis.
  */
 export function resolveRevolveAxis(
   feature: Dict,
@@ -114,11 +118,17 @@ export function resolveRevolveAxis(
     )
   }
 
+  // Check the record through the plane spelling path first: a bare
+  // Front/Top/Right translates there, and an existing record whose payload the
+  // shared resolver cannot read is a different failure from a stale pick.
+  if (lookupPlaneRecord(globalRepo, axisQuery, partStore) === null) {
+    throw new Error(`revolve: axis query did not resolve: ${JSON.stringify(axisQuery)}`)
+  }
+
   const reference = resolveCircularReference(axisQuery, globalRepo, partStore)
   if (reference === null) {
     throw new Error(
-      `revolve: axis pick ${JSON.stringify(axisQuery)} yields no usable axis ` +
-        '(a degenerate line, a missing sketch plane, a zero plane normal, or a face without a surface_frame)',
+      `revolve: the axis pick does not resolve to an axis: ${JSON.stringify(axisQuery)}`,
     )
   }
   return [[...reference.origin], [...reference.axis]]

@@ -254,22 +254,24 @@ describe('resolveRevolveAxis fail-loud guards', () => {
     expect(() => resolveRevolveAxis({ axis: '' }, repo, {})).toThrow(/axis is required/)
   })
 
-  it('throws naming the pick when the axis query does not resolve (stale pick)', () => {
+  it('throws did-not-resolve when no record matches the axis query (stale pick)', () => {
     const repo = new Repository()
     expect(() =>
       resolveRevolveAxis({ axis: '@missing' }, repo, {}),
-    ).toThrow(/axis pick "@missing" yields no usable axis/)
+    ).toThrow('revolve: axis query did not resolve: "@missing"')
   })
 
-  it('throws naming the pick when the resolved payload has an unrecognised shape', () => {
+  it('throws the unusable-axis message when a record exists but has no axis fields', () => {
+    // The pick resolves to a record, so it is not unresolved; the shared
+    // resolver cannot read an axis, and the message promises no specific cause.
     const repo = new Repository()
-    repo.register('weird', { type: 'flatface', body_id: 'b1' })
+    repo.register('weird', { type: 'flatface', body_id: 'b1', centroid: [1, 2, 3] })
     expect(() =>
       resolveRevolveAxis({ axis: '@weird' }, repo, {}),
-    ).toThrow(/axis pick "@weird" yields no usable axis/)
+    ).toThrow('revolve: the axis pick does not resolve to an axis: "@weird"')
   })
 
-  it('throws naming the pick on a degenerate line edge (start == end)', () => {
+  it('throws the unusable-axis message on a degenerate line edge (start == end)', () => {
     const repo = new Repository()
     repo.register('degenerate', {
       type: 'straightedge',
@@ -278,10 +280,10 @@ describe('resolveRevolveAxis fail-loud guards', () => {
     })
     expect(() =>
       resolveRevolveAxis({ axis: '@degenerate' }, repo, {}),
-    ).toThrow(/axis pick "@degenerate" yields no usable axis/)
+    ).toThrow('revolve: the axis pick does not resolve to an axis: "@degenerate"')
   })
 
-  it('throws naming the pick on a zero-length circle axis (no plane normal)', () => {
+  it('throws the unusable-axis message on a zero-length circle axis (no plane normal)', () => {
     const repo = new Repository()
     repo.register('flatcircle', {
       type: 'edge',
@@ -290,13 +292,13 @@ describe('resolveRevolveAxis fail-loud guards', () => {
     })
     expect(() =>
       resolveRevolveAxis({ axis: '@flatcircle' }, repo, {}),
-    ).toThrow(/axis pick "@flatcircle" yields no usable axis/)
+    ).toThrow('revolve: the axis pick does not resolve to an axis: "@flatcircle"')
   })
 
-  it('throws naming the pick when a sketch-line axis has no registered sketch plane', () => {
-    // The shared resolver yields null when the owning sketch (and its _pt_<id>
-    // plane) was removed; the revolve names the pick and the missing plane
-    // rather than falling back to a default axis.
+  it('throws the unusable-axis message when a sketch-line axis has no registered sketch plane', () => {
+    // The record exists, so the pick is not unresolved; the shared resolver
+    // yields null for the missing plane and the message does not promise which
+    // field was absent.
     const repo = new Repository()
     repo.register('sk_line', {
       type: 'straightedge',
@@ -306,10 +308,10 @@ describe('resolveRevolveAxis fail-loud guards', () => {
     })
     expect(() =>
       resolveRevolveAxis({ axis: '@sk_line' }, repo, {}),
-    ).toThrow(/axis pick "@sk_line" yields no usable axis.*missing sketch plane/)
+    ).toThrow('revolve: the axis pick does not resolve to an axis: "@sk_line"')
   })
 
-  it('throws naming the pick on a cylinder face without a surface_frame', () => {
+  it('throws the unusable-axis message on a cylinder face without a surface_frame', () => {
     // The older hand-built cylinder payload has a bare axis and centroid, but
     // no analytic frame, so the shared resolver refuses rather than guess an
     // origin from the off-axis centroid.
@@ -322,7 +324,7 @@ describe('resolveRevolveAxis fail-loud guards', () => {
     })
     expect(() =>
       resolveRevolveAxis({ axis: '@bare_cyl' }, repo, {}),
-    ).toThrow(/axis pick "@bare_cyl" yields no usable axis.*surface_frame/)
+    ).toThrow('revolve: the axis pick does not resolve to an axis: "@bare_cyl"')
   })
 
   it('applies the line edge direction when the payload carries start/end', () => {
@@ -399,6 +401,22 @@ describe('resolveRevolveAxis fail-loud guards', () => {
     expect(origin).toEqual([1, 2, 3])
     expect(direction).toEqual([0, 0, 1])
   })
+
+  it('takes center/axis over start/end on a dual-payload record', () => {
+    // A registered helix carries both its own axis and its endpoints; the
+    // shared resolver checks center/axis first, so revolve keeps that order.
+    const repo = new Repository()
+    repo.register('dual', {
+      type: 'edge',
+      center: [0, 0, 5],
+      axis: [0, 2, 0],
+      start: [1, 0, 5],
+      end: [1, 0, 15],
+    })
+    const [origin, direction] = resolveRevolveAxis({ axis: '@dual' }, repo, {})
+    expect(origin).toEqual([0, 0, 5])
+    expect(direction).toEqual([0, 1, 0])
+  })
 })
 
 describe('resolveRevolveAxis plane picks', () => {
@@ -428,13 +446,13 @@ describe('resolveRevolveAxis plane picks', () => {
     )
   })
 
-  it('names the pick in a zero-normal plane refusal', () => {
+  it('names the pick in a zero-normal plane refusal without promising the cause', () => {
     const repo = new Repository()
     repo.register('pl1', {
       type: 'plane', origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 0],
     })
     expect(() => resolveRevolveAxis({ axis: '@pl1' }, repo, {})).toThrow(
-      /axis pick "@pl1" yields no usable axis.*zero plane normal/,
+      'revolve: the axis pick does not resolve to an axis: "@pl1"',
     )
   })
 })
