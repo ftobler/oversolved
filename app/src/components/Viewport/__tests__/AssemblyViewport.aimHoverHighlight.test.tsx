@@ -97,10 +97,10 @@ beforeEach(() => {
   })
 })
 
-function move(container: HTMLElement, ctrlKey = false) {
+function move(container: HTMLElement, shiftKey = false) {
   const root = container.firstElementChild as HTMLElement
   act(() => {
-    fireEvent.pointerMove(root, { clientX: 32, clientY: 32, buttons: 0, ctrlKey })
+    fireEvent.pointerMove(root, { clientX: 32, clientY: 32, buttons: 0, shiftKey })
   })
 }
 
@@ -143,7 +143,7 @@ describe('AssemblyViewport aiming hover highlight', () => {
     expect(orbs(container)?.dataset.keys).toBe('')
   })
 
-  it('Ctrl latches the hovered orbs in place and keeps both entities drawn', () => {
+  it('Shift latches the hovered orbs in place and keeps both entities drawn', () => {
     hits([
       { layer: FACE_LAYER_NAME, entityKey: FACE },
       { layer: FACE_LAYER_NAME, entityKey: OTHER_FACE },

@@ -1,7 +1,7 @@
-// Ctrl freezes the anchor orbs under the cursor so the cursor can travel onto
+// Shift freezes the anchor orbs under the cursor so the cursor can travel onto
 // the one the user wants and click it. The freeze survives cursor moves but is
-// released by Ctrl up and by a lost keyup (window blur), because a frozen hover
-// must never outlive the Ctrl press that asked for it.
+// released by Shift up and by a lost keyup (window blur), because a frozen hover
+// must never outlive the Shift press that asked for it.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useEffect } from 'react'
 import { render, fireEvent, act } from '@testing-library/react'
@@ -115,6 +115,7 @@ beforeEach(() => {
   const store = useAssemblyStore.getState()
   store.setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
   store.setActiveMateField(null)
+  store.clearPickCandidates()
   store.clearHover()
   store.setHoveredEntity(null)
   store.clearSelection()
@@ -142,10 +143,10 @@ const THREE_HITS = [
   { layer: FACE_LAYER_NAME, entityKey: FACE_C },
 ]
 
-function move(container: HTMLElement, ctrlKey = false, clientX = 32, clientY = 32) {
+function move(container: HTMLElement, shiftKey = false, clientX = 32, clientY = 32, ctrlKey = false) {
   const root = container.firstElementChild as HTMLElement
   act(() => {
-    fireEvent.pointerMove(root, { clientX, clientY, buttons: 0, ctrlKey })
+    fireEvent.pointerMove(root, { clientX, clientY, buttons: 0, shiftKey, ctrlKey })
     flushFrames()
   })
 }
@@ -162,33 +163,33 @@ function orbs(container: HTMLElement): HTMLElement | null {
   return container.querySelector('[data-testid="anchor-orbs"]')
 }
 
-function ctrlKey(type: 'keydown' | 'keyup') {
+function shiftKey(type: 'keydown' | 'keyup') {
   act(() => {
-    if (type === 'keydown') fireEvent.keyDown(window, { key: 'Control' })
-    else fireEvent.keyUp(window, { key: 'Control' })
+    if (type === 'keydown') fireEvent.keyDown(window, { key: 'Shift' })
+    else fireEvent.keyUp(window, { key: 'Shift' })
   })
 }
 
-describe('AssemblyViewport Ctrl hover latch', () => {
-  it('Ctrl keydown with three orbs drawn keeps three, not one', () => {
+describe('AssemblyViewport Shift hover latch', () => {
+  it('Shift keydown with three orbs drawn keeps three, not one', () => {
     hits(THREE_HITS)
     armRef()
     const { container } = render(<AssemblyViewport />)
     move(container)
     expect(orbs(container)?.dataset.keys).toBe('p1|a1,p1|a2,p1|a3')
 
-    ctrlKey('keydown')
+    shiftKey('keydown')
 
     expect(useAssemblyStore.getState().hoverLatched).toBe(true)
     expect(orbs(container)?.dataset.keys).toBe('p1|a1,p1|a2,p1|a3')
   })
 
-  it('a move away while Ctrl is held keeps the frozen orbs', () => {
+  it('a move away while Shift is held keeps the frozen orbs', () => {
     hits(THREE_HITS)
     armRef()
     const { container } = render(<AssemblyViewport />)
     move(container)
-    ctrlKey('keydown')
+    shiftKey('keydown')
 
     hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_OTHER }])
     move(container, true)
@@ -197,15 +198,15 @@ describe('AssemblyViewport Ctrl hover latch', () => {
     expect(useAssemblyStore.getState().hoverHits.map(h => h.entityKey)).toEqual([FACE_A, FACE_B, FACE_C])
   })
 
-  it('Ctrl keyup then a move re-resolves the hover', () => {
+  it('Shift keyup then a move re-resolves the hover', () => {
     hits(THREE_HITS)
     armRef()
     const { container } = render(<AssemblyViewport />)
     move(container)
-    ctrlKey('keydown')
+    shiftKey('keydown')
 
     hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_OTHER }])
-    ctrlKey('keyup')
+    shiftKey('keyup')
     expect(useAssemblyStore.getState().hoverLatched).toBe(false)
     move(container)
 
@@ -213,12 +214,12 @@ describe('AssemblyViewport Ctrl hover latch', () => {
     expect(orbs(container)?.dataset.keys).toBe('p1|a4')
   })
 
-  it('window blur unlatches a hover whose Ctrl keyup was lost', () => {
+  it('window blur unlatches a hover whose Shift keyup was lost', () => {
     hits(THREE_HITS)
     armRef()
     const { container } = render(<AssemblyViewport />)
     move(container)
-    ctrlKey('keydown')
+    shiftKey('keydown')
     expect(useAssemblyStore.getState().hoverLatched).toBe(true)
 
     act(() => { window.dispatchEvent(new Event('blur')) })
@@ -234,7 +235,7 @@ describe('AssemblyViewport Ctrl hover latch', () => {
     armRef()
     const { container } = render(<AssemblyViewport />)
     move(container)
-    ctrlKey('keydown')
+    shiftKey('keydown')
     const readsBefore = pipeline.resolveAllSync.mock.calls.length
 
     move(container, true, 50, 10)
@@ -244,18 +245,18 @@ describe('AssemblyViewport Ctrl hover latch', () => {
     expect(pipeline.resolveAllSync.mock.calls.length).toBe(readsBefore)
   })
 
-  it('Ctrl+click on a latched orb aims that reference without a readback', () => {
+  it('Shift+click on a latched orb aims that reference without a readback', () => {
     hits(THREE_HITS)
     armRef()
     const { container } = render(<AssemblyViewport />)
     move(container)
-    ctrlKey('keydown')
+    shiftKey('keydown')
     const readsBefore = pipeline.resolveAllSync.mock.calls.length
     const root = container.firstElementChild as HTMLElement
 
     act(() => {
       fireEvent.pointerDown(root, {
-        button: 0, isPrimary: true, pointerId: 1, clientX: 50, clientY: 10, ctrlKey: true,
+        button: 0, isPrimary: true, pointerId: 1, clientX: 50, clientY: 10, shiftKey: true,
       })
     })
 
@@ -266,19 +267,19 @@ describe('AssemblyViewport Ctrl hover latch', () => {
     expect(pipeline.resolveAllSync.mock.calls.length).toBe(readsBefore)
   })
 
-  it('Ctrl+click off every orb while latched falls through to the pixel candidates', () => {
+  it('Shift+click off every orb while latched falls through to the pixel candidates', () => {
     hits(THREE_HITS)
     armRef()
     const { container } = render(<AssemblyViewport />)
     move(container)
-    ctrlKey('keydown')
+    shiftKey('keydown')
     hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_OTHER }])
     const readsBefore = pipeline.resolveAllSync.mock.calls.length
     const root = container.firstElementChild as HTMLElement
 
     act(() => {
       fireEvent.pointerDown(root, {
-        button: 0, isPrimary: true, pointerId: 1, clientX: 32, clientY: 32, ctrlKey: true,
+        button: 0, isPrimary: true, pointerId: 1, clientX: 32, clientY: 32, shiftKey: true,
       })
     })
 
@@ -286,7 +287,7 @@ describe('AssemblyViewport Ctrl hover latch', () => {
     expect(pipeline.resolveAllSync.mock.calls.length).toBe(readsBefore + 1)
   })
 
-  it('a readback queued before Ctrl latched cannot replace the frozen hover', () => {
+  it('a readback queued before Shift latched cannot replace the frozen hover', () => {
     hits(THREE_HITS)
     armRef()
     const { container } = render(<AssemblyViewport />)
@@ -295,13 +296,78 @@ describe('AssemblyViewport Ctrl hover latch', () => {
     hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_OTHER }])
 
     act(() => { fireEvent.pointerMove(root, { clientX: 32, clientY: 32, buttons: 0 }) })
-    ctrlKey('keydown')
+    shiftKey('keydown')
     act(() => { flushFrames() })
 
     const store = useAssemblyStore.getState()
     expect(store.hoverHits.map(h => h.entityKey)).toEqual([FACE_A, FACE_B, FACE_C])
     expect(store.hoveredEntity).toBe(FACE_A)
     expect(orbs(container)?.dataset.keys).toBe('p1|a1,p1|a2,p1|a3')
+  })
+
+  it('a Ctrl move while a mate chip is armed does not latch', () => {
+    hits(THREE_HITS)
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container, false, 32, 32, true)
+
+    expect(useAssemblyStore.getState().hoverLatched).toBe(false)
+    expect(orbs(container)?.dataset.keys).toBe('p1|a1,p1|a2,p1|a3')
+    expect(orbs(container)?.dataset.hovered).toBe('p1|a1')
+  })
+
+  it('plain hover cues the default orb, the first candidate a click will commit', () => {
+    hits(THREE_HITS)
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+
+    expect(orbs(container)?.dataset.keys).toBe('p1|a1,p1|a2,p1|a3')
+    expect(orbs(container)?.dataset.hovered).toBe('p1|a1')
+    expect(useAssemblyStore.getState().hoverLatched).toBe(false)
+  })
+
+  it('while latched, moving off every orb clears the cue and moving onto an orb cues only it', () => {
+    hits(THREE_HITS)
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    shiftKey('keydown')
+
+    move(container, true, 32, 32)
+    expect(orbs(container)?.dataset.hovered).toBe('')
+
+    move(container, true, 50, 10)
+    expect(orbs(container)?.dataset.hovered).toBe('p1|a2')
+  })
+
+  it.each([
+    ['Shift', { shiftKey: true }],
+    ['Ctrl', { ctrlKey: true }],
+  ])('%s+click on a part with no mate chip armed selects it without latching or aiming', (_name, mods) => {
+    hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_OTHER }])
+    const { container } = render(<AssemblyViewport />)
+    const root = container.firstElementChild as HTMLElement
+    root.hasPointerCapture = () => false
+    root.releasePointerCapture = () => {}
+
+    act(() => {
+      fireEvent.pointerDown(root, {
+        button: 0, isPrimary: true, pointerId: 1, clientX: 32, clientY: 32, ...mods,
+      })
+    })
+
+    let store = useAssemblyStore.getState()
+    expect(store.hoverLatched).toBe(false)
+    expect(store.pickCandidates).toEqual([])
+
+    act(() => {
+      fireEvent.pointerUp(root, {
+        button: 0, isPrimary: true, pointerId: 1, clientX: 32, clientY: 32, ...mods,
+      })
+    })
+    store = useAssemblyStore.getState()
+    expect(store.entitySelection.has(FACE_OTHER)).toBe(true)
   })
 })
 
@@ -328,6 +394,18 @@ describe('AssemblyViewport reveal orbs', () => {
   // says so.
   const NINE_KEYS = NINE_ANCHORS.map(a => (a === 'a1' ? 'p1|a1' : `p1|${a}|a1`)).join(',')
 
+  it('plain hover on a revealed face cues its own first ball, not another orb', () => {
+    setNineReveal()
+    hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_A }])
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+
+    expect(orbs(container)?.dataset.keys).toBe(NINE_KEYS)
+    expect(orbs(container)?.dataset.hovered).toBe('p1|a1')
+    expect(useAssemblyStore.getState().hoverLatched).toBe(false)
+  })
+
   it('a latched face hover holds all 9 box orbs and a plain click on one aims it', () => {
     setNineReveal()
     hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_A }])
@@ -335,7 +413,7 @@ describe('AssemblyViewport reveal orbs', () => {
     const { container } = render(<AssemblyViewport />)
     move(container)
     expect(orbs(container)?.dataset.keys).toBe(NINE_KEYS)
-    ctrlKey('keydown')
+    shiftKey('keydown')
     expect(useAssemblyStore.getState().hoverLatched).toBe(true)
     expect(orbs(container)?.dataset.keys).toBe(NINE_KEYS)
 

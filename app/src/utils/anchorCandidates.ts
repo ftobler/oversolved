@@ -183,10 +183,11 @@ export function cycleIndex(length: number, index: number): number {
 }
 
 /**
- * Whether two resolutions name the same references in the same order. A second
- * Ctrl+click on the pixel that produced the current set means "advance the
- * cycle"; one on a different pixel means "aim somewhere else". Without this the
- * two are indistinguishable and a user could never leave a corner.
+ * Whether two resolutions name the same references in the same order. Another
+ * armed click on the pixel that produced the current set means "advance the
+ * cycle"; one on a different pixel means "aim somewhere else" (Ctrl is not
+ * special in the assembly mate aim path). Without this the two are
+ * indistinguishable and a user could never leave a corner.
  */
 export function sameCandidateSet(a: readonly MateRef[], b: readonly MateRef[]): boolean {
   if (a.length !== b.length) return false

@@ -193,7 +193,9 @@ function appendUniqueRefs(out: MateRef[], seen: Set<string>, refs: readonly Mate
  * treat the mate table as ref -> owning entity. Hovering a face reveals its own
  * anchor plus its boundary edges' anchors and the corner vertices (through the
  * aligned `edgeVertices`), so the user can aim an edge or corner orb with the
- * Ctrl latch; hovering an edge reveals its own anchors and its two endpoints.
+ * Shift latch; hovering an edge reveals its own anchors and its two endpoints.
+ * The first revealed ref is the default candidate, which wears the hover cue
+ * while unlatched.
  *
  * A hidden seam or hidden vertex never enters the reveal, matching the ID
  * layers; an entity that ends up with no ref is omitted. On a bundle cached

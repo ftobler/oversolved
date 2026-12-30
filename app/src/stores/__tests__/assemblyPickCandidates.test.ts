@@ -1,6 +1,6 @@
 // Stage 7 in the store: a pick keeps its whole candidate set and aims one of
-// them. Ctrl+click cycles the aim; Ctrl latches the hover set (covered in
-// assemblyStore.hoverLatch.test.ts).
+// them. A plain armed click cycles the aim; Shift latches the hover set
+// (covered in assemblyStore.hoverLatch.test.ts).
 // No viewport, no ID buffer: the hits are synthetic.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -159,7 +159,7 @@ describe('assemblyStore hover', () => {
 })
 
 describe('assemblyStore pickFromHitsOrCycle', () => {
-  it('the first Ctrl+click aims the top candidate', () => {
+  it('the first click aims the top candidate', () => {
     getState().pickFromHitsOrCycle(CORNER_HITS)
     expect(getState().activePickCandidate()).toEqual({ part: PART, anchor: 'a_v' })
   })

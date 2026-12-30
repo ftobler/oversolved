@@ -5,8 +5,10 @@
 // by default; hovering an entity reveals every reference it offers around it
 // (the reveal table: a face's own anchor plus its boundary edges and corners, an
 // edge's own anchors plus its ends), which is a superset of the pixel's own-ref
-// candidates. Holding Ctrl latches that drawn set in place so the cursor can
-// travel to one orb and click it, and what is drawn can be clicked.
+// candidates. Holding Shift latches that drawn set in place so the cursor can
+// travel to one orb and click it, and what is drawn can be clicked; unlatched,
+// the default candidate (the first ref a plain click commits) wears the same
+// hover cue the latched orb under the cursor gets.
 //
 // Pure: no three.js, no store, no ID buffer. It maps resolver-ordered entity
 // hits to positioned anchor balls through a posed anchor table: the viewport

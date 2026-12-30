@@ -48,7 +48,7 @@ vi.mock('@/components/Viewport/EnvLight', () => ({ default: () => null, ENV_INTE
 vi.mock('@/components/Viewport/IdDebugOverlay', () => ({ default: () => null }))
 vi.mock('@/components/misc/CubeGizmo', () => ({ CubeGizmoCanvas: () => null }))
 // The drawn orbs as data: key, world point and the display frame's arms. The
-// Ctrl-latched click test (`orbAtCursor`) reads this same orb array, so a point
+// Shift-latched click test (`orbAtCursor`) reads this same orb array, so a point
 // here is also where a click finds the orb.
 vi.mock('@/components/Viewport/assembly/AnchorGizmos', () => ({
   default: ({ gizmos }: { gizmos: { key: string; point: number[]; axes: number[][] }[] }) => (
