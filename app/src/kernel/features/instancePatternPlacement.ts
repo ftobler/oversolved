@@ -29,7 +29,7 @@ export type InstanceOrientation = 'normal' | 'fixed'
 export interface PlacementTarget {
   // The stable copy key: the sketch entity id, or a short pick hash.
   key: string
-  // The readable number-to-name map the editor hint shows.
+  // A readable name for the copy, published in the solve result's target list.
   label: string
   point: Vec3
   normal: Vec3 | null
