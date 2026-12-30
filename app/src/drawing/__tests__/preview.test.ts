@@ -56,7 +56,7 @@ describe('drawingPreviewSvg', () => {
     expect(drawingPreviewSvg(drawingPreviewSvg(EXPORT_SVG))).toBe(drawingPreviewSvg(EXPORT_SVG))
   })
 
-  it('removes white rects regardless of attribute order, quoting, case, or closing form', () => {
+  it('removes the page rect regardless of attribute order, quoting, case, or closing form', () => {
     const variants = [
       `<rect fill="#ffffff" x="0" y="0" width="297" height="210"/>`,
       `<rect x="0" y="0" width="297" height="210" fill='#FFFFFF' />`,
@@ -64,10 +64,51 @@ describe('drawingPreviewSvg', () => {
       `<rect x="0" y="0" width="297" height="210" fill="#ffffff">page</rect>`,
     ]
     for (const variant of variants) {
-      expect(drawingPreviewSvg(`<svg>${variant}<line stroke="#000000"/></svg>`)).not.toContain('rect')
+      const out = drawingPreviewSvg(`<svg>${variant}<line stroke="#000000"/></svg>`)
+      expect(out).not.toContain('rect')
+      expect(out).toContain('<svg>')
     }
     expect(drawingPreviewSvg('<line stroke="#D00000"/>')).toContain(DRAWING_PREVIEW_ERROR_INK)
     expect(drawingPreviewSvg('<line stroke="#000000FF"/>')).toContain('#000000FF')
+  })
+
+  it('keeps a white-filled geometry rect inside a group', () => {
+    const svg = '<svg><g><rect x="10" y="10" width="4" height="4" fill="#ffffff"/></g></svg>'
+    expect(drawingPreviewSvg(svg)).toContain('<rect x="10" y="10" width="4" height="4" fill="#ffffff"/>')
+  })
+
+  it('removes the page rect after leading whitespace and rejects longer white hexes', () => {
+    expect(drawingPreviewSvg('\n<svg><rect fill="#ffffff" x="0" y="0" width="297" height="210"/></svg>'))
+      .toBe('<svg></svg>')
+    expect(drawingPreviewSvg('<svg><rect fill="#ffffffff" x="0" y="0" width="297" height="210"/></svg>'))
+      .toContain('<rect fill="#ffffffff"')
+  })
+
+  it('rewrites uppercase attribute names and tab or newline separators, keeping stroke-width', () => {
+    const out = drawingPreviewSvg(
+      '<svg><line FILL="#000000" STROKE="#d00000" stroke-width="0.5"/>'
+      + '<line stroke\t=\n"#000000"/></svg>',
+    )
+    expect(out).toContain(`FILL="${DRAWING_PREVIEW_INK}"`)
+    expect(out).toContain(`STROKE="${DRAWING_PREVIEW_ERROR_INK}"`)
+    expect(out).toContain('stroke-width="0.5"')
+    expect(out).toContain(`stroke\t=\n"${DRAWING_PREVIEW_INK}"`)
+    expect(drawingPreviewSvg('<line stroke="#d00000FF"/>')).toContain('stroke="#d00000FF"')
+  })
+
+  it('rewrites only fill and stroke attribute values, never text or path data', () => {
+    const out = drawingPreviewSvg(
+      '<svg><text fill="#000000">#000000</text><path d="M0 0 L10 10 #000000" stroke="#000000"/>'
+      + '<line data-fill="#000000" stroke="#d00000"/><line stroke = \'#000000\'/>'
+      + '<rect x="0" y="0" width="1" height="1" fill="#d00000"/></svg>',
+    )
+    expect(out).toContain('>#000000</text>')
+    expect(out).toContain('d="M0 0 L10 10 #000000"')
+    expect(out).toContain('data-fill="#000000"')
+    expect(out).toContain(`stroke = '${DRAWING_PREVIEW_INK}'`)
+    expect(out).toContain(`stroke="${DRAWING_PREVIEW_ERROR_INK}"`)
+    expect(out).toContain(`fill="${DRAWING_PREVIEW_ERROR_INK}"`)
+    expect(count(out, '#000000')).toBe(3)
   })
 
   it('pins the preview ink constants to tokens.css --text and --error-text', () => {
@@ -87,76 +128,43 @@ describe('drawingPreviewPng', () => {
     vi.restoreAllMocks()
   })
 
-  it('rasterises the remapped SVG on a cleared, never-filled canvas', async () => {
-    // A recording fake, not a rasteriser: the fake image supplies transparent
-    // pixels with one light line, so the assertions check the plumbing
-    // (clearRect before drawImage, no fill) rather than SVG rendering.
+  // A recording getContext('2d') stub, not a rasteriser: no pixel reads, so
+  // the assertions check the plumbing (clearRect before drawImage, no white
+  // fill, the transformed SVG handed to the image) rather than rendering.
+  function stubDom(options: { withContext?: boolean; loads?: boolean; hanging?: boolean; naturalWidth?: number; naturalHeight?: number } = {}) {
     const calls: string[] = []
     let blobSeen: Blob | null = null
-    const imagePixels = new Uint8ClampedArray(297 * 210 * 4)
-    for (let x = 10; x < 290; x++) {
-      const offset = (105 * 297 + x) * 4
-      imagePixels[offset] = 0xe6
-      imagePixels[offset + 1] = 0xe6
-      imagePixels[offset + 2] = 0xe6
-      imagePixels[offset + 3] = 0xff
-    }
-    class FakeContext {
-      private fillStyleValue = ''
+    let drawnImage: { naturalWidth: number; naturalHeight: number } | null = null
+    const context = {
+      fillStyleValue: '',
       set fillStyle(value: string) {
         this.fillStyleValue = value
         calls.push(`fillStyle:${value}`)
-      }
+      },
       get fillStyle(): string {
         return this.fillStyleValue
-      }
-      clearRect(x: number, y: number, w: number, h: number) {
-        calls.push(`clearRect:${x},${y},${w},${h}`)
-        for (let row = y; row < y + h; row++) {
-          for (let col = x; col < x + w; col++) {
-            const offset = (row * canvas.width + col) * 4
-            canvas.pixels[offset] = 0
-            canvas.pixels[offset + 1] = 0
-            canvas.pixels[offset + 2] = 0
-            canvas.pixels[offset + 3] = 0
-          }
-        }
-      }
-      fillRect(x: number, y: number, w: number, h: number) {
-        calls.push(`fillRect:${x},${y},${w},${h}`)
-      }
-      drawImage(image: FakeImage, x: number, y: number, w: number, h: number) {
-        calls.push(`drawImage:${x},${y},${w},${h}`)
-        for (let row = 0; row < h; row++) {
-          for (let col = 0; col < w; col++) {
-            const source = ((y + row) * image.naturalWidth + x + col) * 4
-            const target = ((y + row) * canvas.width + x + col) * 4
-            canvas.pixels[target] = image.pixels[source]
-            canvas.pixels[target + 1] = image.pixels[source + 1]
-            canvas.pixels[target + 2] = image.pixels[source + 2]
-            canvas.pixels[target + 3] = image.pixels[source + 3]
-          }
-        }
-      }
+      },
+      clearRect: (...args: number[]) => { calls.push(`clearRect:${args.join(',')}`) },
+      fillRect: (...args: number[]) => { calls.push(`fillRect:${args.join(',')}`) },
+      drawImage: (image: { naturalWidth: number; naturalHeight: number }, ...args: number[]) => {
+        drawnImage = image
+        calls.push(`drawImage:${args.join(',')}`)
+      },
     }
     const canvas = {
       width: 0,
       height: 0,
-      pixels: new Uint8ClampedArray(0),
-      getContext: () => {
-        canvas.pixels = new Uint8ClampedArray(canvas.width * canvas.height * 4)
-        return new FakeContext()
-      },
+      getContext: (kind: string) => (kind === '2d' && options.withContext !== false ? context : null),
       toDataURL: () => 'data:image/png;base64,QUJD',
     }
     class FakeImage {
-      naturalWidth = 297
-      naturalHeight = 210
-      pixels = imagePixels
+      naturalWidth = options.naturalWidth ?? 297
+      naturalHeight = options.naturalHeight ?? 210
       onload: (() => void) | null = null
       onerror: (() => void) | null = null
       set src(_value: string) {
-        queueMicrotask(() => this.onload?.())
+        if (options.hanging) return
+        queueMicrotask(() => (options.loads === false ? this.onerror?.() : this.onload?.()))
       }
     }
     vi.stubGlobal('document', { createElement: () => canvas })
@@ -166,23 +174,55 @@ describe('drawingPreviewPng', () => {
       return 'blob:preview'
     })
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    return { calls, canvas, getBlob: () => blobSeen, getDrawnImage: () => drawnImage }
+  }
+
+  it('rasterises the remapped SVG on a cleared, never-filled canvas', async () => {
+    const dom = stubDom()
 
     const result = await drawingPreviewPng(EXPORT_SVG, 512)
 
     expect(result).toBe('QUJD')
-    expect(blobSeen).not.toBeNull()
-    expect(await (blobSeen as unknown as Blob).text()).toBe(drawingPreviewSvg(EXPORT_SVG))
-    expect(calls.indexOf('clearRect:0,0,297,210')).toBeLessThan(calls.indexOf('drawImage:0,0,297,210'))
-    expect(calls.some(call => call.startsWith('fillRect'))).toBe(false)
-    expect(calls.some(call => call.startsWith('fillStyle'))).toBe(false)
-    expect(canvas.width).toBe(297)
-    expect(canvas.height).toBe(210)
-    expect(Array.from(canvas.pixels.slice(0, 4))).toEqual([0, 0, 0, 0])
-    const lineOffset = (105 * 297 + 50) * 4
-    expect(Array.from(canvas.pixels.slice(lineOffset, lineOffset + 4))).toEqual([0xe6, 0xe6, 0xe6, 0xff])
-    expect(canvas.pixels.some((_, index) => index % 4 === 3 && canvas.pixels[index] === 0xff
-      && canvas.pixels[index - 3] === 0xff && canvas.pixels[index - 2] === 0xff
-      && canvas.pixels[index - 1] === 0xff)).toBe(false)
+    expect(dom.getBlob()).not.toBeNull()
+    expect(await (dom.getBlob() as unknown as Blob).text()).toBe(drawingPreviewSvg(EXPORT_SVG))
+    expect(dom.calls.indexOf('clearRect:0,0,297,210')).toBeLessThan(dom.calls.indexOf('drawImage:0,0,297,210'))
+    expect(dom.calls.some(call => call.startsWith('fillRect'))).toBe(false)
+    expect(dom.calls.some(call => call.startsWith('fillStyle'))).toBe(false)
+    expect(dom.canvas.width).toBe(297)
+    expect(dom.canvas.height).toBe(210)
+    expect(dom.getDrawnImage()).toEqual(expect.objectContaining({ naturalWidth: 297, naturalHeight: 210 }))
+  })
+
+  it('caps the canvas width at maxWidth and scales the height', async () => {
+    const dom = stubDom({ naturalWidth: 1000, naturalHeight: 500 })
+
+    expect(await drawingPreviewPng(EXPORT_SVG, 512)).toBe('QUJD')
+    expect(dom.canvas.width).toBe(512)
+    expect(dom.canvas.height).toBe(256)
+    expect(dom.calls).toContain('clearRect:0,0,512,256')
+    expect(dom.calls).toContain('drawImage:0,0,512,256')
+  })
+
+  it('returns null when the image hangs past the timeout', async () => {
+    vi.useFakeTimers()
+    try {
+      stubDom({ hanging: true })
+      const pending = drawingPreviewPng(EXPORT_SVG)
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(await pending).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('returns null when the canvas has no 2d context', async () => {
+    stubDom({ withContext: false })
+    expect(await drawingPreviewPng(EXPORT_SVG)).toBeNull()
+  })
+
+  it('returns null when the image fails to load', async () => {
+    stubDom({ loads: false })
+    expect(await drawingPreviewPng(EXPORT_SVG)).toBeNull()
   })
 
   it('returns null without a DOM', async () => {

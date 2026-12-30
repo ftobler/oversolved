@@ -8,8 +8,9 @@
 // rect is dropped, the canvas stays transparent, and the two export inks become
 // the dark-surface palette. Exports keep black on white; the editor keeps its
 // own theme. The values are literals because SVG and canvas cannot read CSS
-// variables; the preview test pins them against tokens.css. The export emits
-// only one white rect, the page, so every white-filled rect is the page.
+// variables; the preview test pins them against tokens.css. Only `fill` and
+// `stroke` attribute values are rewritten, never text or path data, and only
+// the page rect is dropped: the export emits it as the first child of `<svg>`.
 
 // `--text` in components/shared/tokens.css.
 export const DRAWING_PREVIEW_INK = '#e6e6e6'
@@ -18,9 +19,12 @@ export const DRAWING_PREVIEW_ERROR_INK = '#ff6b5f'
 
 export function drawingPreviewSvg(svg: string): string {
   return svg
-    .replace(/<rect\b[^>]*?\sfill\s*=\s*(["'])#ffffff\1[^>]*?(?:\/>|>[\s\S]*?<\/rect\s*>)/gi, '')
-    .replace(/(?<![0-9a-fA-F])#000000(?![0-9a-fA-F])/gi, DRAWING_PREVIEW_INK)
-    .replace(/(?<![0-9a-fA-F])#d00000(?![0-9a-fA-F])/gi, DRAWING_PREVIEW_ERROR_INK)
+    .replace(/^\s*(<svg\b[^>]*>)\s*<rect\b[^>]*?\sfill\s*=\s*(["'])#ffffff\2[^>]*?(?:\/>|>[\s\S]*?<\/rect\s*>)/i, '$1')
+    .replace(
+      /(?<=\s)(fill|stroke)(\s*=\s*)(["'])(#000000|#d00000)\3/gi,
+      (_match, name: string, separator: string, quote: string, hex: string) =>
+        `${name}${separator}${quote}${hex.toLowerCase() === '#000000' ? DRAWING_PREVIEW_INK : DRAWING_PREVIEW_ERROR_INK}${quote}`,
+    )
 }
 
 export async function drawingPreviewPng(svg: string, maxWidth = 512): Promise<string | null> {
