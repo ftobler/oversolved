@@ -417,14 +417,18 @@ def toolbar_spline(ctx):
 
 @icon("app/src/assets/icons/feature-derive-part.svg")
 def derive_part(ctx):
-    """Derive Part: a source part copied into a second placement, the copy shown
-    lighter and an arrow carrying the shape across."""
-    # The source part sits left and slightly above; the derived copy sits right
-    # and lower. Both use the part cube so a derive row reads as a part feature.
-    _part_cube(ctx, cx=0.3, cy=0.36, radius=0.19, outline=1.8, inner=1.2)
+    """Derive Part: one derived copy with a curved arrow from the empty upper left."""
+    # The derived copy alone, bottom-right, in the part cube the family shares.
     _part_cube(ctx, cx=0.72, cy=0.64, radius=0.2, outline=1.8, inner=1.2)
-    # The transfer arrow between them, clear of both cubes.
-    ctx.move_to(0.4, 0.56)
-    ctx.line_to(0.62, 0.52)
+    # The arrow sweeps from the empty upper left down to the cube's upper-left
+    # edge, stopping about 0.04 clear of the outline; its head follows the
+    # curve's end tangent, from the last control point to the tip.
+    start = (0.16, 0.2)
+    control1 = (0.22, 0.52)
+    control2 = (0.38, 0.68)
+    end = (0.48, 0.62)
+    ctx.move_to(*start)
+    ctx.curve_to(*control1, *control2, *end)
     stroke(ctx, 1.5)
-    _chevron(ctx, 0.65, 0.515, -8, 0.14)
+    tangent = math.degrees(math.atan2(end[1] - control2[1], end[0] - control2[0]))
+    _chevron(ctx, end[0], end[1], tangent, 0.14)
