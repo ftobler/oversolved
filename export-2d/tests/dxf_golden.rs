@@ -444,6 +444,140 @@ fn a_multi_line_text_is_one_entity_per_line() {
     assert_eq!(lines, [row("FIRST", "50"), row("SECOND", "37")]);
 }
 
+fn vport(text: &str) -> Vec<(u16, String)> {
+    records(section(&pairs(text), "TABLES"))
+        .into_iter()
+        .find(|(kind, _)| kind == "VPORT")
+        .expect("a VPORT record")
+        .1
+}
+
+fn layouts(text: &str) -> Vec<Vec<(u16, String)>> {
+    records(section(&pairs(text), "OBJECTS"))
+        .into_iter()
+        .filter(|(kind, _)| kind == "LAYOUT")
+        .map(|(_, groups)| groups)
+        .collect()
+}
+
+fn number_of(groups: &[(u16, String)], code: u16) -> f64 {
+    value(groups, code)
+        .unwrap_or_else(|| panic!("code {code} is missing"))
+        .parse()
+        .expect("a number")
+}
+
+#[test]
+fn the_unstated_paper_is_a3_landscape_byte_for_byte() {
+    let text = write_dxf(&square());
+    let vport = vport(&text);
+    assert_eq!(value(&vport, 12), Some("210"));
+    assert_eq!(value(&vport, 22), Some("148.5"));
+    assert_eq!(value(&vport, 40), Some("297"));
+    assert_eq!(value(&vport, 41), Some("1.414141414141414"));
+    let layouts = layouts(&text);
+    assert_eq!(layouts.len(), 2);
+    for layout in &layouts {
+        assert_eq!(value(layout, 4), Some("ISO_A3_(420.00_x_297.00_MM)"));
+        assert_eq!(value(layout, 44), Some("0"));
+        assert_eq!(value(layout, 45), Some("0"));
+        assert_eq!(value(layout, 11), Some("420"));
+        assert_eq!(value(layout, 21), Some("297"));
+    }
+}
+
+#[test]
+fn a_stated_a3_landscape_fills_the_paper_codes() {
+    let text = write_dxf(&square().with_paper([420.0, 297.0]));
+    let vport = vport(&text);
+    assert_eq!(number_of(&vport, 12), 210.0);
+    assert_eq!(number_of(&vport, 22), 148.5);
+    assert_eq!(number_of(&vport, 40), 297.0);
+    assert!((number_of(&vport, 41) - 420.0 / 297.0).abs() < 1e-12);
+    for layout in layouts(&text) {
+        assert_eq!(value(&layout, 4), Some("ISO_A3_(420.00_x_297.00_MM)"));
+        assert_eq!(number_of(&layout, 44), 420.0);
+        assert_eq!(number_of(&layout, 45), 297.0);
+        assert_eq!(number_of(&layout, 11), 420.0);
+        assert_eq!(number_of(&layout, 21), 297.0);
+    }
+}
+
+#[test]
+fn an_a4_portrait_paper_drives_the_vport_and_layout() {
+    let text = write_dxf(&square().with_paper([210.0, 297.0]));
+    let vport = vport(&text);
+    assert_eq!(number_of(&vport, 12), 105.0);
+    assert_eq!(number_of(&vport, 22), 148.5);
+    assert_eq!(number_of(&vport, 40), 297.0);
+    assert!((number_of(&vport, 41) - 210.0 / 297.0).abs() < 1e-12);
+    for layout in layouts(&text) {
+        assert_eq!(value(&layout, 4), Some("ISO_A4_(210.00_x_297.00_MM)"));
+        assert_eq!(number_of(&layout, 44), 210.0);
+        assert_eq!(number_of(&layout, 45), 297.0);
+        assert_eq!(number_of(&layout, 11), 210.0);
+        assert_eq!(number_of(&layout, 21), 297.0);
+    }
+}
+
+#[test]
+fn an_a4_landscape_names_its_actual_dimensions() {
+    let text = write_dxf(&square().with_paper([297.0, 210.0]));
+    let vport = vport(&text);
+    assert_eq!(number_of(&vport, 12), 148.5);
+    assert_eq!(number_of(&vport, 22), 105.0);
+    assert_eq!(number_of(&vport, 40), 210.0);
+    for layout in layouts(&text) {
+        assert_eq!(value(&layout, 4), Some("ISO_A4_(297.00_x_210.00_MM)"));
+        assert_eq!(number_of(&layout, 44), 297.0);
+        assert_eq!(number_of(&layout, 45), 210.0);
+        assert_eq!(number_of(&layout, 11), 297.0);
+        assert_eq!(number_of(&layout, 21), 210.0);
+    }
+}
+
+#[test]
+fn an_ansi_paper_is_named_with_its_actual_dimensions() {
+    let text = write_dxf(&square().with_paper([215.9, 279.4]));
+    for layout in layouts(&text) {
+        assert_eq!(value(&layout, 4), Some("ANSI_A_(215.90_x_279.40_MM)"));
+        assert_eq!(number_of(&layout, 44), 215.9);
+        assert_eq!(number_of(&layout, 45), 279.4);
+    }
+    let text = write_dxf(&square().with_paper([279.4, 215.9]));
+    for layout in layouts(&text) {
+        assert_eq!(value(&layout, 4), Some("ANSI_A_(279.40_x_215.90_MM)"));
+        assert_eq!(number_of(&layout, 44), 279.4);
+        assert_eq!(number_of(&layout, 45), 215.9);
+    }
+}
+
+#[test]
+fn a_custom_paper_is_named_with_its_own_dimensions() {
+    let text = write_dxf(&square().with_paper([300.0, 400.0]));
+    let vport = vport(&text);
+    assert_eq!(number_of(&vport, 12), 150.0);
+    assert_eq!(number_of(&vport, 22), 200.0);
+    assert_eq!(number_of(&vport, 40), 400.0);
+    for layout in layouts(&text) {
+        assert_eq!(value(&layout, 4), Some("CUSTOM_(300.00_x_400.00_MM)"));
+        assert_eq!(number_of(&layout, 44), 300.0);
+        assert_eq!(number_of(&layout, 45), 400.0);
+        assert_eq!(number_of(&layout, 11), 300.0);
+        assert_eq!(number_of(&layout, 21), 400.0);
+    }
+}
+
+#[test]
+fn an_invalid_paper_falls_back_to_a3_landscape() {
+    let text = write_dxf(&square().with_paper([0.0, 297.0]));
+    assert_eq!(value(&vport(&text), 12), Some("210"));
+    for layout in layouts(&text) {
+        assert_eq!(value(&layout, 4), Some("ISO_A3_(420.00_x_297.00_MM)"));
+        assert_eq!(value(&layout, 44), Some("0"));
+    }
+}
+
 #[test]
 fn a_layer_filter_keeps_only_the_named_layer() {
     let filtered = write_dxf_filtered(&dashed(), Some(&["visible".to_string()]));

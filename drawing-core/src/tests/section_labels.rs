@@ -318,6 +318,36 @@ fn svg_pdf_and_dxf_carry_the_apostrophe() {
 }
 
 #[test]
+fn dxf_layout_carries_the_sheet_paper() {
+    // The fixture sheet is A3 landscape; an A4 portrait sheet must move
+    // the VPORT centre, the LAYOUT extents and the paper name, which
+    // only happen when export_dxf passes the sheet's paper on.
+    let mut doc = drawing("right", json!({}));
+    for feature in &mut doc.features {
+        if let DrawingFeature::Sheet { sheet, .. } = feature {
+            sheet.size = crate::doc::features::SheetSize::A4;
+            sheet.orientation = crate::doc::features::Orientation::Portrait;
+        }
+    }
+    let deriver = derived(&doc);
+    let dxf = deriver.export_dxf("s1", None).expect("the DXF exports");
+    let dxf = String::from_utf8(dxf).expect("the DXF is UTF-8");
+    assert!(dxf.contains("ISO_A4_(210.00_x_297.00_MM)"), "{dxf}");
+    assert!(
+        dxf.contains("\n12\n105\n"),
+        "the VPORT centre is the A4 portrait centre: {dxf}"
+    );
+    assert!(
+        dxf.contains("\n44\n210\n45\n297\n"),
+        "PlotSettings 44/45 carry the paper: {dxf}"
+    );
+    assert!(
+        dxf.contains("\n11\n210\n21\n297\n"),
+        "the LAYOUT limmax is the paper: {dxf}"
+    );
+}
+
+#[test]
 fn a_section_title_with_ends_agrees_with_its_actual_placement() {
     let section_fixture = decode(
         &std::fs::read(

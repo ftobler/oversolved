@@ -178,6 +178,12 @@ pub struct Drawing {
     /// style to write an arrowhead as `SOLID`; absent means a continuous layer
     /// with a default hairline.
     pub styles: Option<crate::style::StyleTable>,
+    /// The paper size in millimetres, `[width, height]` in the drawn
+    /// orientation. The DXF writer uses it for the VPORT window and the
+    /// LAYOUT paper extents; absent means the A3 landscape default, which
+    /// keeps the sheet-metal flat and other callers that state no size
+    /// byte-identical to the historical writer.
+    pub paper: Option<[f64; 2]>,
 }
 
 impl Drawing {
@@ -187,6 +193,7 @@ impl Drawing {
             primitives,
             layer_names: Vec::new(),
             styles: None,
+            paper: None,
         }
     }
 
@@ -202,12 +209,20 @@ impl Drawing {
             primitives,
             layer_names: layer_names.into_iter().map(Into::into).collect(),
             styles: None,
+            paper: None,
         }
     }
 
     /// Attach the style table the primitives' ids were built from.
     pub fn with_styles(mut self, styles: crate::style::StyleTable) -> Drawing {
         self.styles = Some(styles);
+        self
+    }
+
+    /// State the paper size, `[width, height]` in millimetres in the drawn
+    /// orientation. A non-positive or non-finite pair is treated as absent.
+    pub fn with_paper(mut self, paper: [f64; 2]) -> Drawing {
+        self.paper = Some(paper);
         self
     }
 

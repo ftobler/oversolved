@@ -114,7 +114,7 @@ const USAGE = `usage: drive <run|commands|measure|compare|export|replay> [args] 
   measure <doc.(yaml|json)> [--file <id>=<path>] [--doc-id <id>] [--kind part|drawing] [--source <doc_id>=<path>]
   compare <doc.(yaml|json)> <reference.json> [--file <id>=<path>] [--source <doc_id>=<path>] [--doc-id <id>]
   export <doc.(yaml|json)> --format step|stl [--out <file>] [--body <id>] [--file <id>=<path>] [--source <doc_id>=<path>]
-  export <drawing.yaml> --kind drawing [--format svg|pdf|dxf] [--out <file>] [--sheet <id>] [--source <doc_id>=<path>]
+  export <drawing.yaml> --kind drawing [--format svg|pdf|dxf] [--out <file>] [--sheet <id>] [--layers VISIBLE,HIDDEN] [--source <doc_id>=<path>]
   replay <repro.json> [--source <doc_id>=<path>]
 --out for run writes JSON for a .json path and YAML otherwise, inside tmp/ or bugreports/.
 All --out and --repro paths must resolve inside tmp/ or bugreports/ and are
@@ -172,6 +172,26 @@ function readSources(args: Args): ReadonlyMap<string, PartDoc> {
     sources.set(entry.slice(0, eq), readDoc(resolveProjectPath(entry.slice(eq + 1), 'input')))
   }
   return sources
+}
+
+// The DXF layer filter: --layers VISIBLE,HIDDEN, comma-separated or
+// repeated, like --file and --source. Names are trimmed, and an empty
+// name is a usage error rather than a silent no-op, matching the MCP
+// export's layer validation.
+function readLayers(args: Args): string[] | undefined {
+  const entries = args.repeated.layers ?? []
+  if (entries.length === 0) return undefined
+  const layers: string[] = []
+  for (const entry of entries) {
+    for (const part of entry.split(',')) {
+      const name = part.trim()
+      if (name.length === 0) {
+        throw new UsageError(`--layers expects a non-empty layer name, got "${entry}"`)
+      }
+      layers.push(name)
+    }
+  }
+  return layers
 }
 
 function readSteps(file: string): ScriptStep[] {
@@ -401,11 +421,16 @@ async function exportCommand(args: Args): Promise<number> {
     if (format === 'pdf' && args.flags.sheet !== undefined) {
       throw new UsageError('a PDF exports every sheet; --sheet applies to svg or dxf')
     }
+    const layers = readLayers(args)
+    if (layers !== undefined && format !== 'dxf') {
+      throw new UsageError('--layers applies to --format dxf only')
+    }
     const out = resolveProjectPath(args.flags.out ?? `tmp/out.${format}`, 'doc')
     const result = await exportDrawing(readDrawingDoc(file), {
       sources: readSources(args),
       format,
       ...(args.flags.sheet !== undefined && { sheet: args.flags.sheet }),
+      ...(layers !== undefined && { layers }),
     })
     const base = {
       ok: result.ok,
