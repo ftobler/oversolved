@@ -237,7 +237,7 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                 if section_view
                     .letter
                     .as_deref()
-                    .is_some_and(|letter| letter_is_blank(letter))
+                    .is_some_and(letter_is_blank)
                 {
                     diagnostics.push(Diagnostic::new(
                         "empty-letter",
@@ -309,7 +309,7 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                 if detail_view
                     .letter
                     .as_deref()
-                    .is_some_and(|letter| letter_is_blank(letter))
+                    .is_some_and(letter_is_blank)
                 {
                     diagnostics.push(Diagnostic::new(
                         "empty-letter",
