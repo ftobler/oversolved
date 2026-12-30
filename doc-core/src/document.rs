@@ -214,10 +214,11 @@ pub trait Mutation<D: Document>: Serialize + DeserializeOwned {
 
     /// Give an open placement gesture its own opening snapshot for the writes
     /// that edit a value live. Called on the clone ahead of the reducer for
-    /// every placement-scope apply: `opening` is the gesture's slot, None until
-    /// this kind's first value write captures `live` there, Some on the later
-    /// ones. A kind restores from `opening` into `doc` without touching writes
-    /// outside the value edit. Default: nothing.
+    /// every placement-scope mutation, with `live` as the document just before
+    /// that mutation: `opening` is the gesture's slot, None until this kind's
+    /// first value write captures `live` there, Some on the later ones. A kind
+    /// restores from `opening` into `doc` without touching writes outside the
+    /// value edit. Default: nothing.
     fn placement_rewind(
         _opening: &mut Option<D>,
         _live: &D,
