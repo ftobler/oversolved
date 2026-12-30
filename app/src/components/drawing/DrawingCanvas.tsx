@@ -52,6 +52,7 @@ import { SectionOverlay } from './SectionOverlay'
 import { grabAt, grabMarks, inOutline, shapesKeyOf, type Grab, type GrabKind } from './grab'
 import { GrabOutline, type GrabShape } from './GrabOutline'
 import { ViewOutlines } from './ViewOutlines'
+import { pruneGroupHtmlCache, stableGroupHtml, type GroupHtmlCache } from './groupHtmlCache'
 
 export interface DrawingCanvasHandle {
   fit(): void
@@ -315,31 +316,6 @@ function shapeOf(grab: Grab, shapesOf: (id: string) => DrawingGrabShapes | null)
   return point === undefined ? null : { at: point.at }
 }
 
-// React rewrites dangerouslySetInnerHTML when the prop object is fresh, which
-// drops the status titles DrawingCanvas stamps onto its nodes. A group's HTML
-// object is kept by key and reused while its rev and markup are unchanged, so
-// unrelated rerenders leave the group DOM alone and only changed groups are
-// replaced. The cache belongs to one canvas instance, not the module, so
-// closing a drawing releases its strings; it is pruned to the live groups, so
-// its size is bounded by the groups on screen with no arbitrary cap that
-// could evict a live group and lose its stamped titles.
-export type GroupHtmlCache = Map<string, { rev: string; svg: string; html: { __html: string } }>
-
-export function stableGroupHtml(cache: GroupHtmlCache, group: DrawingEngineGroup): { __html: string } {
-  const cached = cache.get(group.key)
-  if (cached !== undefined && cached.rev === group.rev && cached.svg === group.svg) return cached.html
-  const html = { __html: group.svg }
-  cache.set(group.key, { rev: group.rev, svg: group.svg, html })
-  return html
-}
-
-export function pruneGroupHtmlCache(cache: GroupHtmlCache, groups: readonly DrawingEngineGroup[]): void {
-  const live = new Set(groups.map(group => group.key))
-  for (const key of [...cache.keys()]) {
-    if (!live.has(key)) cache.delete(key)
-  }
-}
-
 /** One snap guide segment in sheet millimetres; an alignment guide is
  *  dashed, a grid or centre tick solid. */
 function SnapGuideLine({ className, segment, dashed }: {
@@ -489,13 +465,18 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   ref,
 ) {
   const svgRef = useRef<SVGSVGElement>(null)
-  const groupHtmlCache = useRef<GroupHtmlCache>(new Map())
+  // The cache is one instance's own, held in state so a remount starts fresh
+  // and a render never touches a ref. Pruning happens after render, so the
+  // live map below is built only from the groups on screen.
+  const [groupHtmlCache] = useState<GroupHtmlCache>(() => new Map())
+  useLayoutEffect(() => {
+    pruneGroupHtmlCache(groupHtmlCache, groups)
+  }, [groupHtmlCache, groups])
   const groupHtml = useMemo(() => {
-    pruneGroupHtmlCache(groupHtmlCache.current, groups)
     const live = new Map<string, { __html: string }>()
-    for (const group of groups) live.set(group.key, stableGroupHtml(groupHtmlCache.current, group))
+    for (const group of groups) live.set(group.key, stableGroupHtml(groupHtmlCache, group))
     return live
-  }, [groups])
+  }, [groupHtmlCache, groups])
   // The sheet's own group is hit last: its notes and title cells would otherwise
   // lie under the wide hit strokes of any view they overlap.
   const hitGroups = useMemo(() => {

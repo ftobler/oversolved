@@ -7,7 +7,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, waitFor } from '@testing-library/react'
-import { DrawingCanvas, pruneGroupHtmlCache, stableGroupHtml, type GroupHtmlCache } from '@/components/drawing/DrawingCanvas'
+import { DrawingCanvas } from '@/components/drawing/DrawingCanvas'
+import { pruneGroupHtmlCache, stableGroupHtml, type GroupHtmlCache } from '@/components/drawing/groupHtmlCache'
 import type { DrawingEngineGroup } from '@/drawing/engine'
 
 const RECT = {

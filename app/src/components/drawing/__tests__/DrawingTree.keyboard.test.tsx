@@ -51,6 +51,13 @@ const DOC: DrawingDoc = {
   features: [SHEET, BASE_VIEW, PROJECTED_VIEW, NOTE],
 }
 
+const SHEET2: DrawingFeature = { ...SHEET, id: 's2' }
+const BASE_VIEW2: DrawingFeature = {
+  ...BASE_VIEW,
+  id: 'v3',
+  base_view: { ...BASE_VIEW.base_view, sheet: '@s2' },
+}
+
 function makeProps(overrides: Partial<DrawingTreeProps> = {}): DrawingTreeProps {
   return {
     doc: DOC,
@@ -216,6 +223,16 @@ describe('DrawingTree keyboard navigation', () => {
     focusRow(rowOf('Base view 1'))
     rerender(<DrawingTree {...props} doc={{ oversolved: 1, kind: 'drawing', features: [SHEET, BASE_VIEW, NOTE] }} />)
     expect(document.activeElement).toBe(rowOf('Base view 1'))
+  })
+
+  it('falls back to the row that took its place after a reorder and deletion', () => {
+    const props = makeProps()
+    const { rerender } = render(<DrawingTree {...props} />)
+    focusRow(rowOf('Base view 1'))
+    // A second sheet first moves the focused view from index 1 to index 3.
+    rerender(<DrawingTree {...props} doc={{ oversolved: 1, kind: 'drawing', features: [SHEET2, BASE_VIEW2, SHEET, BASE_VIEW, PROJECTED_VIEW, NOTE] }} />)
+    rerender(<DrawingTree {...props} doc={{ oversolved: 1, kind: 'drawing', features: [SHEET2, BASE_VIEW2, SHEET, NOTE] }} />)
+    expect(document.activeElement).toBe(rowOf('Note 1'))
   })
 
   it('selects on Enter and Space without a scroll toggle', () => {

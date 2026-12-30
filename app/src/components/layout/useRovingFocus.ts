@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 export interface RovingFocus {
   // The row DOM focus sits on, kept apart from the selection: arrowing through
@@ -24,70 +24,67 @@ export interface RovingFocus {
  * back to the row that took its place, then to the previous row, so focus
  * never drops to the body while rows remain. The consumer owns the key
  * handling; this hook only owns which row is focused and which is the tab stop.
+ *
+ * The focused row is stored with the index it held when focus landed, so the
+ * effective focused row can be derived during render: a row still in the
+ * order keeps focus through a reorder, and a row that left the order hands
+ * focus to the row at its old index, then to the previous row. Only the DOM
+ * focus itself moves in an effect, never the state.
  */
 export function useRovingFocus(order: readonly string[], selectedIds: ReadonlySet<string>): RovingFocus {
-  const [focusedId, setFocusedId] = useState<string | null>(null)
+  const [focus, setFocus] = useState<{ id: string; index: number } | null>(null)
+  const [prevOrder, setPrevOrder] = useState<readonly string[]>(order)
   const rowRefs = useRef(new Map<string, HTMLElement>())
-  const pendingFocusRef = useRef<string | null>(null)
-  const prevOrderRef = useRef<readonly string[]>(order)
 
-  const tabStopId = focusedId !== null && order.includes(focusedId)
-    ? focusedId
-    : order.find(id => selectedIds.has(id)) ?? order[0] ?? null
+  // The stored index is the position the focused row held when focus landed,
+  // which is what a deletion falls back from. A reorder that keeps the row
+  // must refresh it, or the fallback would measure from the old position;
+  // adjusting state during render keeps the previous order available for the
+  // render that first sees the change, and a row that left the order keeps
+  // its last index so the fallback reads the previous order's place.
+  if (prevOrder !== order) {
+    if (focus !== null && order.includes(focus.id) && order.indexOf(focus.id) !== focus.index) {
+      setFocus({ id: focus.id, index: order.indexOf(focus.id) })
+    }
+    setPrevOrder(order)
+  }
+
+  const effectiveFocusedId = focus === null
+    ? null
+    : order.includes(focus.id)
+      ? focus.id
+      : order.length === 0
+        ? null
+        : order[focus.index] ?? order[focus.index - 1] ?? order[0] ?? null
+
+  const tabStopId = effectiveFocusedId ?? order.find(id => selectedIds.has(id)) ?? order[0] ?? null
 
   const focusRow = useCallback((id: string) => {
+    const index = order.indexOf(id)
+    if (index === -1) return
     // The target row is already rendered when a key names it, so focus moves
-    // now; the pending request only covers a state change the effect below
-    // acts on. Setting it when the id is already focused would leave a stale
-    // request that a later focus change would wrongly act on, so it is set
-    // only when the focused row actually changes.
+    // now; the layout effect below covers a state change that re-renders.
     rowRefs.current.get(id)?.focus()
-    setFocusedId(current => {
-      if (current !== id) pendingFocusRef.current = id
-      return current === id ? current : id
-    })
-  }, [])
+    setFocus(current => current?.id === id && current.index === index ? current : { id, index })
+  }, [order])
 
   const handleRowFocus = useCallback((id: string) => {
-    // The row itself was focused, so any pending request for another row is
-    // superseded: acting on it would move focus away from the row the user
-    // just tabbed or clicked onto.
-    pendingFocusRef.current = null
-    setFocusedId(current => current === id ? current : id)
-  }, [])
+    const index = order.indexOf(id)
+    if (index === -1) return
+    setFocus(current => current?.id === id && current.index === index ? current : { id, index })
+  }, [order])
 
   const rowRef = useCallback((id: string) => (element: HTMLElement | null) => {
     if (element === null) rowRefs.current.delete(id)
     else rowRefs.current.set(id, element)
   }, [])
 
-  // A focused row that left the order (deleted) hands focus to the row in its
-  // place, then to the previous row. A reorder alone keeps the element, so
-  // nothing moves. The previous order is read from the ref, because the state
-  // update above must not run before the fallback index is known.
-  useEffect(() => {
-    const previous = prevOrderRef.current
-    prevOrderRef.current = order
-    if (focusedId === null || order.includes(focusedId) || order.length === 0) return
-    const previousIndex = previous.indexOf(focusedId)
-    const fallback = previousIndex >= 0
-      ? order[previousIndex] ?? order[previousIndex - 1] ?? order[0]
-      : order[0]
-    if (fallback !== undefined) {
-      pendingFocusRef.current = fallback
-      setFocusedId(fallback)
-    }
-  }, [order, focusedId])
-
   // Focus lands after the render that restored the row, so the ref map holds
-  // the live element. A pending request is consumed once, so a later
-  // unrelated render does not steal focus back.
-  useEffect(() => {
-    const id = pendingFocusRef.current
-    if (id === null) return
-    pendingFocusRef.current = null
-    rowRefs.current.get(id)?.focus()
-  }, [focusedId])
+  // the live element. A row that takes focus by itself is already focused, so
+  // this only moves focus when the effective row changed under it.
+  useLayoutEffect(() => {
+    if (effectiveFocusedId !== null) rowRefs.current.get(effectiveFocusedId)?.focus()
+  }, [effectiveFocusedId])
 
-  return { focusedId, tabStopId, focusRow, handleRowFocus, rowRef }
+  return { focusedId: effectiveFocusedId, tabStopId, focusRow, handleRowFocus, rowRef }
 }
