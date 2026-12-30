@@ -353,66 +353,60 @@ def feature_chamfer(ctx):
 def feature_shell(ctx):
     """Icon for Shell: a nautilus shell.
 
-    One open logarithmic coil sweeps from the lip at the lower left over
-    the top and right and curls inward, with a second short inner curl
-    continuing the spiral. Three chamber ribs cross the whorl to the
-    outer rim, upper, right and lower, so the shell stays readable at
-    toolbar size instead of turning into a hatched disc.
+    One open logarithmic coil starts at the lip at the lower left,
+    sweeps round the bottom, right and top, and curls inward to an
+    inner spiral ending near the centre. Three short chamber ribs
+    follow the whorl between successive turns, at the top, right and
+    lower right, so the shell reads as chambered rather than as a
+    wheel. The lip is an open mouth line from the outer edge inward.
     """
     cx, cy = 0.56, 0.48
-    start_angle = math.radians(135)
-    r_start = 0.48
-    r_outer_end = 0.16
-    decay_per_turn = r_outer_end / r_start
+    start_angle = math.radians(144)
+    r_start = 0.445
+    decay_per_turn = 0.38
 
-    def spiral_point(angle):
+    def spiral_point(turns):
         # Radius falls by the same factor each turn, the logarithmic
         # decay that keeps the coil shrinking evenly toward the centre.
-        turns = (angle - start_angle) / (2 * math.pi)
+        angle = start_angle - 2 * math.pi * turns
         radius = r_start * decay_per_turn**turns
         return (cx + radius * math.cos(angle), cy + radius * math.sin(angle))
 
-    # The outer whorl: one open path, sampled deterministically, from
-    # the lip round the outside and inward to the inner whorl.
-    steps = 96
-    for i in range(steps + 1):
-        x, y = spiral_point(start_angle + 2 * math.pi * i / steps)
-        if i == 0:
-            ctx.move_to(x, y)
-        else:
-            ctx.line_to(x, y)
-    stroke(ctx, 1.75)
+    # The coil: one open path, sampled deterministically as curve_to
+    # segments through the midpoints, from the lip inward. The first
+    # sample is the lip at (0.20, 0.74); the right whorl reaches x
+    # about 0.86 before the coil curls in.
+    steps = 120
+    total_turns = 1.7
+    pts = [spiral_point(total_turns * i / steps) for i in range(steps + 1)]
+    ctx.move_to(*pts[0])
+    for i in range(1, steps):
+        mid = ((pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2)
+        ctx.curve_to(*pts[i], *pts[i], *mid)
+    ctx.curve_to(*pts[-2], *pts[-1], *pts[-1])
+    stroke(ctx, 1.6)
 
-    # The second short inner curl continues the same spiral inward.
-    inner_turns = 0.9
-    steps = 48
-    for i in range(1, steps + 1):
-        angle = start_angle + 2 * math.pi * (1 + inner_turns * i / steps)
-        x, y = spiral_point(angle)
-        if i == 1:
-            ctx.move_to(*spiral_point(start_angle + 2 * math.pi))
-        ctx.line_to(x, y)
-    stroke(ctx, 1.75)
-
-    # Chamber ribs: curved lines from the inner whorl to the outer rim,
-    # at the top, right and bottom of the whorl.
-    for angle_deg in (270, 0, 90):
-        # The first pass at each direction, after the lip, is the outer
-        # rim; one turn further round the same direction is the inner whorl.
-        outer_angle = math.radians(angle_deg + (360 if angle_deg < 135 else 0))
-        outer = spiral_point(outer_angle)
-        inner = spiral_point(outer_angle + 2 * math.pi)
-        mid = ((outer[0] + inner[0]) / 2, (outer[1] + inner[1]) / 2)
-        ctx.move_to(*outer)
-        ctx.curve_to(mid[0] + 0.04, mid[1] - 0.04, mid[0], mid[1], *inner)
+    # Chamber ribs: short arcs concentric with the coil, between
+    # successive turns, never radial spokes across the whorl. Each
+    # radius sits between the outer turn and the next inner turn at
+    # its angles, so the rib follows the whorl it divides.
+    for i, (radius, start_deg, end_deg) in enumerate((
+        (0.16, -115, -65),  # top
+        (0.19, -25, 25),  # right
+        (0.21, 30, 65),  # lower right
+    )):
+        if i:
+            # Keep each rib its own subpath, or Cairo joins the arcs
+            # with a straight line across the whorl.
+            ctx.new_sub_path()
+        ctx.arc(cx, cy, radius, math.radians(start_deg), math.radians(end_deg))
     stroke(ctx, 1.2)
 
-    # The lip: an open mouth line at the lower left, ending at the
-    # coil's start, so the aperture reads as a gap, not a closed loop.
-    lip_start = (0.13, 0.72)
-    ctx.move_to(*lip_start)
-    ctx.curve_to(0.15, 0.80, 0.19, 0.83, *spiral_point(start_angle))
-    stroke(ctx, 1.5)
+    # The lip: an open mouth line from the outer edge inward, so the
+    # aperture reads as a gap at the lower left, not a closed loop.
+    ctx.move_to(*pts[0])
+    ctx.curve_to(0.24, 0.71, 0.27, 0.69, 0.30, 0.67)
+    stroke(ctx, 1.6)
 
 
 @icon("app/src/assets/icons/feature-move-face.svg")
