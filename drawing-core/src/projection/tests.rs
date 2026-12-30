@@ -876,9 +876,9 @@ fn bytes_with_thread(face: u32, name_index: u32) -> Vec<u8> {
         params: vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.5],
     });
     let mut bytes = wire.encode();
-    let tail = bytes.split_off(bytes.len() - 8);
-    let regions = bytes.split_off(bytes.len() - 8);
-    bytes.extend_from_slice(&regions[..4]);
+    // The tail is the depth extent and `hlr_ms`, after the empty thread count.
+    let tail = bytes.split_off(bytes.len() - 24);
+    let _ = bytes.split_off(bytes.len() - 4);
     bytes.extend_from_slice(&1u32.to_le_bytes());
     bytes.extend_from_slice(&face.to_le_bytes());
     for value in [1.0f64, 2.0, 3.0, 0.0, 0.0, 1.0, 8.0, 1.5, 1.5, 2.0] {

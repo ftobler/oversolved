@@ -16,7 +16,7 @@ import { faceEdges } from '../../occ/cleanup/faceBoundary'
 import { canonicalFaces } from '../../occ/partNames'
 import { faceSurfaceFrame } from '../../occ/primitives'
 import { surfaceAreaOf } from '../../occ/volume'
-import { collectThreadSites, tappedFaces } from '../../threadSites'
+import { collectMarkSites, markedFaces } from '../../markSites'
 import type { OccShape } from '../../occ/occTypes'
 import { oc, solveBytes, extrudeTestHarness } from '../extrudeRealSupport'
 
@@ -198,13 +198,13 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
   const hole = (id: string, target: string, opts: Dict = {}): Dict => ({
     id, kind: 'hole', hole: { sketch: '@s7', diameter: 6, depth_mode: 'blind', depth: 10, direction: 'reverse', target, ...opts },
   })
-  const THREAD = { thread: { designation: 'M7x1', nominal: 7, pitch: 1 } }
+  const THREAD = { thread: { nominal: 7, pitch: 1 } }
 
   // The faces of the body that are shaded as a thread.
   function tapped(result: BuildResponse, features: Dict[]): (string | null)[] {
-    const sites = collectThreadSites(features as { id: string }[], result.result as never, 'mm' as LengthUnit)
+    const sites = collectMarkSites(features as { id: string }[], result.result as never, 'mm' as LengthUnit)
     const m = mesh(result)
-    return (tappedFaces(m, sites) ?? []).flatMap((site, i) => (site === null ? [] : [m.face_uuids?.[i] ?? null]))
+    return (markedFaces(m, sites) ?? []).flatMap((site, i) => (site === null ? [] : [m.face_uuids?.[i] ?? null]))
   }
 
   it('keeps the thread of a hole drilled down through the ring', () => {
@@ -217,13 +217,13 @@ describe.skipIf(!oc || !solveBytes)('a bore through a curved wall (real OCC + Ru
   })
 
   it('leaves an existing bore the thread it has', () => {
-    const deeper = { depth: 20, thread: { designation: 'M7x0.75', nominal: 7, pitch: 0.75 } }
+    const deeper = { depth: 20, thread: { nominal: 7, pitch: 0.75 } }
     const features = [...ROLLER, ...ring(0), ...SITE, hole('h1', PART, THREAD), hole('h2', PART, deeper)]
     const result = h.run({ features })
     expect(gauge(result).walls).toHaveLength(1)
     expect(tapped(result, features)).toHaveLength(1)
-    const sites = collectThreadSites(features as { id: string }[], result.result as never, 'mm' as LengthUnit)
-    expect([...sites!.values()].map((site) => site.designation)).toEqual(['M7x1'])
+    const sites = collectMarkSites(features as { id: string }[], result.result as never, 'mm' as LengthUnit)
+    expect([...sites!.values()].map((site) => site.name)).toEqual(['M7x1'])
   })
 
   // Both bores come from the hole tool, so their seams agree and only the free

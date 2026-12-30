@@ -14,7 +14,7 @@
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape } from '../occ/occTypes'
-import type { FoldedWalls } from './threadCarry'
+import type { FoldedWalls } from './markCarry'
 import type { PartSolid } from '../types3d'
 import type { HandleTable } from '../occ/handleTable'
 import { resolveMergeTargets } from './shared/partResolution'
