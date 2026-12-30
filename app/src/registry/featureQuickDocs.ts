@@ -692,6 +692,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     ],
     notes: [
       'The border is made of straight lines between the corners, drawn thin where it crosses material and with no label.',
+      'Click the border on the sheet to select the cut, Ctrl-click to add it or double-click to open its card; a cut with no visible break line shows its border dashed and dim on screen only.',
       'Closing the border makes the cut at once, half way through the part, and opens its card with Depth ready to type over.',
       'Drag a corner to move it, or a line to add a corner. Drop a corner on its neighbour to remove it.',
       'Escape backs out one corner at a time while drawing the border.',

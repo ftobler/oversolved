@@ -463,6 +463,8 @@ export interface DrawingPickInfo {
   radius?: number
   // Which end of a section's cut line a label belongs to.
   end?: 'start' | 'end'
+  // Whether a local cut has a visible break-line trace on its border.
+  traced?: boolean
 }
 
 export interface DrawingSnapshot {

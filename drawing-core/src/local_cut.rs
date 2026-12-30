@@ -12,7 +12,7 @@ use crate::doc::features::DrawingFeature;
 use crate::doc::local_cut::{border_edges, LocalCutDef};
 use crate::doc::DrawingDoc;
 use crate::layout::Placement;
-use crate::projection::Projection;
+use crate::projection::{Curve2d, Projection};
 use crate::render::ProjectionSlot;
 use crate::style;
 
@@ -78,6 +78,85 @@ fn depth_range(projection: &Projection) -> Option<[f64; 2]> {
     projection
         .depth_extent
         .map(|extent| [extent.near, extent.far])
+}
+
+/// Whether a drawn break line of `projection` lies on this border, within
+/// `tolerance`. A cut with none of them has no visible trace and shows its
+/// dashed border on the screen.
+pub(crate) fn border_traced(
+    boundary: &[[f64; 2]],
+    projection: &Projection,
+    tolerance: f64,
+) -> bool {
+    if boundary.len() < 3 {
+        return false;
+    }
+    let edges: Vec<[[f64; 2]; 2]> = (0..boundary.len())
+        .map(|index| [boundary[index], boundary[(index + 1) % boundary.len()]])
+        .collect();
+    projection.segments.iter().any(|segment| {
+        if !style::is_break(segment.class) || segment.class & 0x01 == 0 {
+            return false;
+        }
+        match &segment.curve {
+            Curve2d::Line { p0, p1 } => leg_on_border(*p0, *p1, &edges, tolerance),
+            Curve2d::Polyline { points } => points
+                .windows(2)
+                .any(|leg| leg_on_border(leg[0], leg[1], &edges, tolerance)),
+            _ => false,
+        }
+    })
+}
+
+/// The kernel's `borderTolerance`, in model units: a hundredth of a
+/// millimetre, or finer on the smallest of the view's cuts.
+pub(crate) fn border_tolerance(boundaries: &[&[[f64; 2]]], unit_to_mm: f64) -> f64 {
+    let mut size = f64::INFINITY;
+    for boundary in boundaries {
+        let mut low = [f64::MAX; 2];
+        let mut high = [f64::MIN; 2];
+        for point in *boundary {
+            for axis in 0..2 {
+                low[axis] = low[axis].min(point[axis]);
+                high[axis] = high[axis].max(point[axis]);
+            }
+        }
+        let extent = (high[0] - low[0]).min(high[1] - low[1]).max(0.0);
+        size = size.min(extent);
+    }
+    let size = if size.is_finite() { size } else { 0.0 };
+    let unit = if unit_to_mm.is_finite() && unit_to_mm > 0.0 {
+        unit_to_mm
+    } else {
+        1.0
+    };
+    (0.01 / unit).min(size / 2000.0)
+}
+
+/// Whether the straight leg `a..b` lies along the border within `tolerance`.
+/// Samples along it rather than one edge so a collinear corner the kernel
+/// merged into one wall does not split a break line.
+fn leg_on_border(a: [f64; 2], b: [f64; 2], edges: &[[[f64; 2]; 2]], tolerance: f64) -> bool {
+    (0..=4).all(|step| {
+        let t = step as f64 / 4.0;
+        let point = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        edges
+            .iter()
+            .any(|[from, to]| point_segment_distance(point, *from, *to) <= tolerance)
+    })
+}
+
+fn point_segment_distance(point: [f64; 2], from: [f64; 2], to: [f64; 2]) -> f64 {
+    let along = [to[0] - from[0], to[1] - from[1]];
+    let length2 = along[0] * along[0] + along[1] * along[1];
+    let t = if length2 > 0.0 {
+        (((point[0] - from[0]) * along[0] + (point[1] - from[1]) * along[1]) / length2)
+            .clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let nearest = [from[0] + t * along[0], from[1] + t * along[1]];
+    (point[0] - nearest[0]).hypot(point[1] - nearest[1])
 }
 
 fn request(def: &LocalCutDef, placement: &Placement, front: f64) -> Option<CutRequest> {

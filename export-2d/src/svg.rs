@@ -319,9 +319,11 @@ fn stroke_attrs(out: &mut String, def: &StyleDef, primitive: &Primitive, mode: M
         number(def.width_mm),
         if def.round_cap() { "round" } else { "butt" }
     ));
-    // A zero-width, unfilled shape is the invisible hit area a title block cell
+    // A zero-width, unfilled shape is an invisible hit area a title block cell
     // uses; `pointer-events` makes it pickable even though nothing is painted.
-    if def.width_mm == 0.0 && def.fill == Fill::None && mode == Mode::Interactive {
+    // A stroke-only one leaves the canvas hit copy to widen its stroke.
+    if def.width_mm == 0.0 && def.fill == Fill::None && def.pointer_all && mode == Mode::Interactive
+    {
         out.push_str(" pointer-events=\"all\"");
     }
     if let Some(dash) = &def.dash {
@@ -635,6 +637,27 @@ mod tests {
         assert!(
             !export.contains("pointer-events"),
             "export is not interactive"
+        );
+
+        let stroke_only = StyleTable::new([StyleDef::new(1, 0.0, "THIN")
+            .with_fill(Fill::None)
+            .with_pointer_all(false)]);
+        let outline = Primitive::LwPolyline {
+            points: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]],
+            closed: true,
+            style: Style::new(1, "THIN").with_pick(Some("lc:c1".to_string())),
+        };
+        let group = write_group(
+            "annotations:v1",
+            10.0,
+            &[outline],
+            &stroke_only,
+            Mode::Interactive,
+        );
+        assert!(group.contains("data-pick=\"lc:c1\""), "{group}");
+        assert!(
+            !group.contains("pointer-events"),
+            "a stroke-only hit area keeps the canvas hit stroke: {group}"
         );
     }
 

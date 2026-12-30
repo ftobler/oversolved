@@ -83,7 +83,7 @@ import { useDetailCircleDrag } from '@/pages/hooks/useDetailCircleDrag'
 import { useDetailLabelDrag } from '@/pages/hooks/useDetailLabelDrag'
 import { useDetailTool } from '@/pages/hooks/useDetailTool'
 import { useDimensionTool } from '@/pages/hooks/useDimensionTool'
-import { useLocalCutBorder } from '@/pages/hooks/useLocalCutBorder'
+import { useLocalCutBorder, useLocalCutHints } from '@/pages/hooks/useLocalCutBorder'
 import { useLocalCutTool } from '@/pages/hooks/useLocalCutTool'
 import { useSectionLabelDrag } from '@/pages/hooks/useSectionLabelDrag'
 import { useSectionLineDrag } from '@/pages/hooks/useSectionLineDrag'
@@ -1397,6 +1397,20 @@ export default function DrawingEditor({
             : {}),
         }
   const localCutBorder = useLocalCutBorder({ session, cutId: reshaped('local_cut'), revision: groups, reject })
+  const hoveredCutId = useMemo(() => {
+    if (session === null || hoveredPick === null || toolActive) return null
+    const info = session.handle.pickInfo(hoveredPick)
+    return info?.kind === 'local_cut' ? info.feature ?? null : null
+    // version and hostState.revision are reactivity keys for pickInfo's state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- engine state identities invalidate the answer
+  }, [session, hoveredPick, toolActive, version, hostState.revision])
+  const localCutHints = useLocalCutHints({
+    session,
+    sheetId,
+    revision: groups,
+    selectedCutId: reshaped('local_cut'),
+    hoveredCutId,
+  })
 
   useReportEditorState(() => {
     const edited = doc && editingId !== null ? featureById(doc, editingId) : undefined
@@ -1547,6 +1561,7 @@ export default function DrawingEditor({
                 sheetDrag={localCutBorder.sheetDrag ?? sectionLineDrag.sheetDrag}
                 sectionOverlay={sectionTool.overlay ?? sectionLineDrag.overlay
                   ?? localCutTool.overlay ?? localCutBorder.overlay}
+                cutBorderOverlays={localCutHints}
                 onDetailCircleDragStart={detailCircleDrag.onDragStart}
                 onDetailCircleDragMove={detailCircleDrag.onDragMove}
                 onDetailCircleDragEnd={detailCircleDrag.onDragEnd}

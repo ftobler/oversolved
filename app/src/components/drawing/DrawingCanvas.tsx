@@ -157,6 +157,8 @@ export interface DrawingCanvasProps {
   sheetDrag?: DrawingSheetDrag | null
   // What a section being placed, a cut line being dragged or a border shows.
   sectionOverlay?: DrawingSectionOverlay | null
+  // The hovered and untraced borders of the shown local cuts.
+  cutBorderOverlays?: ReadonlyArray<{ id: string; overlay: DrawingSectionOverlay }>
   // A drag of a detail's circle on its parent, by its line or its middle. The
   // move reports the pointer itself.
   onDetailCircleDragStart?: (detailId: string, grab: DetailGrab, at: [number, number]) => void
@@ -270,13 +272,14 @@ interface PinchState {
 const PICK_SELECTOR = '[data-pick]'
 /** The lines of a view: its edges, outlines, section cuts and threads. */
 const VIEW_LINE_PICK = /^[eosh]:/
-/** The marks a view draws for its children, a section's cut line and its two
- *  labels, a detail's circle and the label beside that: each is one thing with
- *  its child in two places. */
+// The marks a view draws for its children, a section's cut line and its two
+// labels, a detail's circle and the label beside that: each is one thing with
+// its child in two places.
 const CHILD_MARKS = ['cl', 'sl', 'dc', 'dl'] as const
-/** The picks that select a view without being part of its picture. */
+// The picks left out of lasso boxes: marks and labels drawn on a parent, and
+// a local cut border, which selects the cut itself rather than its view.
 const NOT_IN_LASSO: ReadonlySet<string> = new Set([
-  'view_label', 'section_line', 'section_label', 'detail_circle', 'detail_label',
+  'view_label', 'section_line', 'section_label', 'detail_circle', 'detail_label', 'local_cut',
 ])
 const NO_CHILD_MARK = CHILD_MARKS.map(kind => `:not([data-pick^="${kind}:"])`).join('')
 
@@ -442,6 +445,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onSectionLabelDragEnd,
     sheetDrag,
     sectionOverlay,
+    cutBorderOverlays,
     onDetailCircleDragStart,
     onDetailCircleDragMove,
     onDetailCircleDragEnd,
@@ -1251,7 +1255,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     // must see the geometry beneath it. The extra attribute keeps the rule above
     // the hit areas' own.
     const passThrough = (passThroughPicks ?? []).map(pick => `[data-pick="${cssString(pick)}"]`)
-    if (marksStepAside) passThrough.push(...CHILD_MARKS.map(kind => `[data-pick^="${kind}:"]`))
+    if (marksStepAside) {
+      passThrough.push(
+        ...CHILD_MARKS.map(kind => `[data-pick^="${kind}:"]`),
+        '[data-pick^="lc:"]',
+      )
+    }
     if (titlesStepAside) passThrough.push('[data-pick^="vl:"]')
     if (draggedLine !== null) {
       const id = cssString(draggedLine)
@@ -1424,6 +1433,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
           />
         </g>
       )}
+      {cutBorderOverlays?.map(({ id, overlay }) => (
+        <SectionOverlay
+          key={`cut-border:${id}`}
+          overlay={overlay}
+          paperHeight={paper[1]}
+          markRadius={dotRadius}
+          mmPerPx={mmPerPx}
+        />
+      ))}
       {sectionOverlay && (
         <SectionOverlay
           overlay={sectionOverlay}

@@ -17,8 +17,14 @@ export function SectionOverlay({ overlay, paperHeight, markRadius, mmPerPx }: {
 }) {
   const { cross = [], lineSvg, marks = [], grips = [], frame } = overlay
   const gripColour = overlay.tone === 'refused' ? 'var(--error-text)' : 'var(--pick)'
+  const classes = [
+    'drawing-section-overlay',
+    overlay.tone,
+    overlay.cutBorder ? 'drawing-cut-border' : undefined,
+    overlay.dashed ? 'dashed' : undefined,
+  ].filter(Boolean).join(' ')
   return (
-    <g className={`drawing-section-overlay${overlay.tone ? ` ${overlay.tone}` : ''}`} pointerEvents="none">
+    <g className={classes} pointerEvents="none">
       {lineSvg !== undefined && (
         <g
           className={`drawing-section-line${overlay.replaces !== undefined ? ' dragged' : ''}`}

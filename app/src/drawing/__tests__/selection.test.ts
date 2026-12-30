@@ -74,6 +74,7 @@ describe('targetOfPick', () => {
     expect(targetOfPick({ kind: 'note', feature: 'n1' })).toBe('n1')
     expect(targetOfPick({ kind: 'text', feature: 't1' })).toBe('t1')
     expect(targetOfPick({ kind: 'dimension', feature: 'd1', view: 'v1' })).toBe('d1')
+    expect(targetOfPick({ kind: 'local_cut', feature: 'c1', view: 'v1', traced: false })).toBe('c1')
     expect(targetOfPick({ kind: 'title', feature: 's1', field: 'title' })).toBe('s1')
     expect(targetOfPick(null)).toBeNull()
   })

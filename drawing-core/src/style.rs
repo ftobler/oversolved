@@ -36,6 +36,11 @@ pub const LOGO: u32 = 12;
 /// The unpainted stroke over a gapped centre mark, pickable like `HIT`. It has
 /// the mark's `CENTER` layer, so a DXF layer filter keeps or drops both together.
 pub const CENTER_HIT: u32 = 13;
+/// The unpainted border of a local cut, pickable on its stroke only so the
+/// area inside stays free for the part's own lines. The interactive SVG writes
+/// its class without `pointer-events="all"`; export omits it like every
+/// zero-width unfilled shape.
+pub const CUT_HIT: u32 = 14;
 
 /// The drawing-layer names, in table order. The sheet metal flat export names
 /// its own layers (`OUTLINE`, `HOLES`, ...) and shares only the writer.
@@ -48,6 +53,7 @@ pub const LAYERS: [&str; 9] = [
 pub fn layer(id: u32) -> &'static str {
     match id {
         CENTER_MARK | CENTER_SYMBOL | CENTER_HIT => "CENTER",
+        CUT_HIT => "THIN",
         HIT | LOGO => "TITLE",
         other => LAYERS[other as usize],
     }
@@ -247,6 +253,9 @@ pub fn table() -> StyleTable {
             .with_linetype("CENTER_SYMBOL"),
         StyleDef::new(LOGO, 0.0, "TITLE").with_fill(Fill::Ink),
         StyleDef::new(CENTER_HIT, 0.0, "CENTER").with_fill(Fill::None),
+        StyleDef::new(CUT_HIT, 0.0, "THIN")
+            .with_fill(Fill::None)
+            .with_pointer_all(false),
     ])
 }
 
@@ -316,7 +325,7 @@ mod tests {
         for def in table.defs() {
             let expected = match def.id {
                 VISIBLE | FRAME => 0.5,
-                HIT | LOGO | CENTER_HIT => 0.0,
+                HIT | LOGO | CENTER_HIT | CUT_HIT => 0.0,
                 _ => 0.25,
             };
             assert_eq!(def.width_mm, expected, "style {}", def.id);
@@ -349,6 +358,13 @@ mod tests {
         let table = table();
         assert_eq!(table.get(DIM).expect("the DIM style").fill, Fill::Ink);
         assert_eq!(table.get(HIT).expect("the HIT style").fill, Fill::None);
+        let cut = table.get(CUT_HIT).expect("the cut border hit style");
+        assert_eq!(cut.fill, Fill::None);
+        assert!(
+            !cut.pointer_all,
+            "the border takes the pointer on its stroke only"
+        );
+        assert_eq!(layer(CUT_HIT), "THIN");
     }
 
     #[test]

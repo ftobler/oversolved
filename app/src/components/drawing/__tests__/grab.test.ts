@@ -42,6 +42,7 @@ const INFO = {
   sectionLabel: { kind: 'section_label', view: 'v2', end: 'start' },
   circle: { kind: 'detail_circle', view: 'v3' },
   circleLabel: { kind: 'detail_label', view: 'v3' },
+  localCut: { kind: 'local_cut', feature: 'c1', view: 'v1', traced: false },
 } satisfies Record<string, DrawingPickInfo>
 
 function press(at: [number, number], on: keyof typeof INFO | null, selection: string[] = [], mmPerPx = SCALE) {
@@ -67,6 +68,7 @@ describe('what a press would drag', () => {
     ['a detail\'s circle', press([20, 20], 'circle'), { kind: 'detail_circle', id: 'v3' }],
     ['the label beside it', press([20, 20], 'circleLabel'), { kind: 'detail_label', id: 'v3' }],
     ['a centre mark', press([20, 20], 'mark'), null],
+    ['a local cut border', press([20, 20], 'localCut'), null],
     ['the title block', press([20, 20], 'title'), null],
     ['empty paper', press([20, 20], null), null],
   ])('%s', (_name, grab, expected) => {

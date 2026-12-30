@@ -65,6 +65,11 @@ pub struct StyleDef {
     pub linetype: Option<String>,
     pub layer: String,
     pub fill: Fill,
+    /// Whether a zero-width unfilled shape takes the pointer across its whole
+    /// interior (`pointer-events="all"` in interactive SVG). Off keeps the
+    /// stroke as the only target, as a title cell's area needs on, while a
+    /// local cut's border needs it off.
+    pub pointer_all: bool,
 }
 
 impl StyleDef {
@@ -76,6 +81,7 @@ impl StyleDef {
             linetype: None,
             layer: layer.into(),
             fill: Fill::None,
+            pointer_all: true,
         }
     }
 
@@ -91,6 +97,11 @@ impl StyleDef {
 
     pub fn with_fill(mut self, fill: Fill) -> StyleDef {
         self.fill = fill;
+        self
+    }
+
+    pub fn with_pointer_all(mut self, pointer_all: bool) -> StyleDef {
+        self.pointer_all = pointer_all;
         self
     }
 

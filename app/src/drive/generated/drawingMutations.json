@@ -1700,7 +1700,7 @@
     },
     {
       "type": "add_local_cut",
-      "description": "Cut an area of a base or projected view open down to a depth, while the\nrest of the view stays the normal projection.",
+      "description": "Cut an area of a base or projected view open down to a depth, while the\nrest of the view stays the normal projection. Its border is picked in the\napp by clicking it; a cut with no visible break line shows its border\ndashed and dim on screen only.",
       "schema": {
         "type": "object",
         "properties": {

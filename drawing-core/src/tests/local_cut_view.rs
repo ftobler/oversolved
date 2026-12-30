@@ -14,7 +14,9 @@ use crate::local_cut::{
     border_dragged, border_grab, border_picture, boundary_on_sheet, BorderGrab,
 };
 use crate::projection::{decode, Curve2d, DepthExtent, Projection, Segment};
-use crate::render::{projection_requests_recalling, Deriver, ProjectionRequest, ProjectionStore};
+use crate::render::{
+    projection_requests_recalling, Deriver, ProjectionRequest, ProjectionStore, SvgMode,
+};
 use crate::resolutions::ResolutionStore;
 use crate::style;
 
@@ -49,6 +51,13 @@ fn cut(id: &str, view: &str, depth: f64, extra: Value) -> Value {
         feature[key] = value.clone();
     }
     feature
+}
+
+fn cut_on(id: &str, boundary: Vec<[f64; 2]>) -> Value {
+    json!({
+        "kind": "local_cut", "id": id,
+        "local_cut": {"view": "@v1", "boundary": boundary, "depth": 4.0}
+    })
 }
 
 fn drawing(cuts: Vec<Value>) -> DrawingDoc {
@@ -287,7 +296,20 @@ fn a_cut_that_changes_the_silhouette_moves_nothing() {
             .iter()
             .map(|view| view.placement.clone())
             .collect();
-        (places, deriver.model().views[0].notes.primitives.clone())
+        let notes: Vec<_> = deriver.model().views[0]
+            .notes
+            .primitives
+            .iter()
+            .filter(|primitive| {
+                !primitive
+                    .style()
+                    .pick
+                    .as_deref()
+                    .is_some_and(|pick| pick.starts_with("lc:"))
+            })
+            .cloned()
+            .collect();
+        (places, notes)
     };
     let before = picture(&doc(Vec::new()));
     let after = picture(&doc(vec![cut("c1", "@v1", 4.0, json!({}))]));
@@ -313,11 +335,251 @@ fn broken() -> Projection {
 fn derived(doc: &DrawingDoc, projection: &Projection) -> Deriver {
     let mut store = ProjectionStore::default();
     let none = ResolutionStore::default();
-    let requests = ask(doc, &store, &none);
-    answer(&mut store, &requests, projection);
+    for _ in 0..3 {
+        let requests = ask(doc, &store, &none);
+        answer(&mut store, &requests, projection);
+    }
     let mut deriver = Deriver::new();
     deriver.update(doc, &mut store, &none);
     deriver
+}
+
+fn annotations_svg(deriver: &mut Deriver) -> String {
+    deriver
+        .render(SvgMode::Interactive)
+        .into_iter()
+        .find(|group| group.key == "annotations:v1")
+        .expect("the annotations group")
+        .svg
+}
+
+#[test]
+fn a_border_pick_names_the_cut_and_the_view() {
+    let projection = broken();
+    let along = vec![[3.0, 3.0], [20.0, 3.0], [20.0, 27.0], [3.0, 27.0]];
+    let doc = drawing(vec![cut_on("c1", along)]);
+    let deriver = derived(&doc, &projection);
+    let info = deriver
+        .model()
+        .pick_info("lc:c1")
+        .expect("the border is a pick");
+    assert_eq!(info["kind"], "local_cut");
+    assert_eq!(info["feature"], "c1");
+    assert_eq!(info["view"], "v1");
+    assert_eq!(info["traced"], true);
+
+    let hidden = drawing(vec![cut("c1", "@v1", 4.0, json!({"visible": false}))]);
+    let hidden = derived(&hidden, &projection);
+    assert!(hidden.model().pick_info("lc:c1").is_none());
+    assert!(!hidden.model().picks.contains_key("lc:c1"));
+    let mut hidden = hidden;
+    assert!(!annotations_svg(&mut hidden).contains("lc:c1"));
+}
+
+#[test]
+fn a_cut_without_a_trace_says_false_per_cut() {
+    let through = drawing(vec![cut_on(
+        "c1",
+        vec![[3.0, 3.0], [20.0, 3.0], [20.0, 27.0], [3.0, 27.0]],
+    )]);
+    let through = derived(&through, &broken());
+    assert_eq!(through.model().pick_info("lc:c1").unwrap()["traced"], true);
+
+    // Beside the part: the view has a break line elsewhere.
+    let beside = drawing(vec![cut_on(
+        "c1",
+        vec![
+            [100.0, 100.0],
+            [120.0, 100.0],
+            [120.0, 120.0],
+            [100.0, 120.0],
+        ],
+    )]);
+    let beside = derived(&beside, &broken());
+    assert_eq!(beside.model().pick_info("lc:c1").unwrap()["traced"], false);
+
+    // Too shallow, or around the whole part: a break line elsewhere in the
+    // view does not lie on these borders.
+    for boundary in [
+        corners(),
+        vec![[-20.0, -20.0], [60.0, -20.0], [60.0, 60.0], [-20.0, 60.0]],
+    ] {
+        let doc = drawing(vec![cut_on("c1", boundary)]);
+        let deriver = derived(&doc, &broken());
+        assert_eq!(deriver.model().pick_info("lc:c1").unwrap()["traced"], false);
+    }
+
+    // Two cuts in one view each answer for themselves.
+    let both = drawing(vec![
+        cut_on(
+            "c1",
+            vec![[3.0, 3.0], [20.0, 3.0], [20.0, 27.0], [3.0, 27.0]],
+        ),
+        cut_on(
+            "c2",
+            vec![[10.0, 10.0], [20.0, 10.0], [20.0, 20.0], [10.0, 20.0]],
+        ),
+    ]);
+    let both = derived(&both, &broken());
+    assert_eq!(both.model().pick_info("lc:c1").unwrap()["traced"], true);
+    assert_eq!(both.model().pick_info("lc:c2").unwrap()["traced"], false);
+}
+
+#[test]
+fn a_collinear_corner_and_a_tiny_neighbour_cut_keep_the_trace_judgement() {
+    // A break line spanning two collinear border sides still lies on the border.
+    let split = drawing(vec![cut_on(
+        "c1",
+        vec![
+            [3.0, 3.0],
+            [20.0, 3.0],
+            [20.0, 27.0],
+            [3.0, 27.0],
+            [3.0, 15.0],
+        ],
+    )]);
+    let split = derived(&split, &broken());
+    assert_eq!(split.model().pick_info("lc:c1").unwrap()["traced"], true);
+
+    // The tolerance is the smallest cut's in the view, as the kernel samples it.
+    let parallel = |offset: f64| {
+        let mut projection = fixture("box-hole-front");
+        projection.segments.push(Segment {
+            class: 0x21,
+            source_kind: 2,
+            source: 0,
+            curve: Curve2d::Line {
+                p0: [5.0, 5.0 + offset],
+                p1: [30.0, 5.0 + offset],
+            },
+        });
+        projection
+    };
+    let alone = drawing(vec![cut("c1", "@v1", 4.0, json!({}))]);
+    assert_eq!(
+        derived(&alone, &parallel(0.006))
+            .model()
+            .pick_info("lc:c1")
+            .unwrap()["traced"],
+        true
+    );
+    let with_tiny = drawing(vec![
+        cut("c1", "@v1", 4.0, json!({})),
+        cut_on(
+            "c2",
+            vec![
+                [100.0, 100.0],
+                [101.0, 100.0],
+                [101.0, 101.0],
+                [100.0, 101.0],
+            ],
+        ),
+    ]);
+    assert_eq!(
+        derived(&with_tiny, &parallel(0.006))
+            .model()
+            .pick_info("lc:c1")
+            .unwrap()["traced"],
+        false
+    );
+}
+
+#[test]
+fn a_border_pick_is_screen_only() {
+    let projection = broken();
+    let plain = drawing(Vec::new());
+    let cut = drawing(vec![cut("c1", "@v1", 4.0, json!({}))]);
+    let plain_deriver = derived(&plain, &projection);
+    let mut cut_deriver = derived(&cut, &projection);
+
+    assert_eq!(
+        cut_deriver.export_sheet("s1"),
+        plain_deriver.export_sheet("s1")
+    );
+    assert_eq!(
+        cut_deriver
+            .export_pdf("CUT")
+            .expect("the PDF exports")
+            .bytes,
+        plain_deriver
+            .export_pdf("CUT")
+            .expect("the PDF exports")
+            .bytes
+    );
+    assert_eq!(
+        cut_deriver.export_dxf("s1", None),
+        plain_deriver.export_dxf("s1", None)
+    );
+
+    let svg = annotations_svg(&mut cut_deriver);
+    assert!(svg.contains("data-pick=\"lc:c1\""), "{svg}");
+    assert!(svg.contains("stroke-width=\"0\""), "{svg}");
+    assert!(
+        !svg.contains("pointer-events=\"all\""),
+        "the border takes the pointer on its stroke only: {svg}"
+    );
+}
+
+#[test]
+fn a_note_wins_over_the_border_and_dimensions_sit_after_it() {
+    let doc: DrawingDoc = serde_json::from_value(super::document(vec![
+        super::sheet_feature("s1"),
+        super::base_view_feature("v1", "@s1"),
+        super::note_feature("n1", json!({"view": "@v1"})),
+        cut("c1", "@v1", 4.0, json!({})),
+    ]))
+    .expect("the drawing parses");
+    let mut deriver = derived(&doc, &broken());
+    let svg = annotations_svg(&mut deriver);
+    let border = svg.find("data-pick=\"lc:c1\"").expect("the border");
+    let note = svg.find("data-pick=\"n:n1\"").expect("the note");
+    assert!(border < note, "the note is drawn over the border");
+    let keys: Vec<String> = deriver
+        .render(SvgMode::Interactive)
+        .into_iter()
+        .map(|group| group.key)
+        .collect();
+    assert_eq!(
+        keys,
+        ["sheet:s1", "view:v1", "annotations:v1", "dimensions:v1"]
+    );
+}
+
+#[test]
+fn moving_the_border_or_the_view_moves_the_pick() {
+    let projection = broken();
+    let doc = drawing(vec![cut("c1", "@v1", 4.0, json!({}))]);
+    let moved_border = drawing(vec![cut_on(
+        "c1",
+        vec![[10.0, 10.0], [40.0, 10.0], [40.0, 30.0], [10.0, 30.0]],
+    )]);
+    let mut moved_view_feature = super::base_view_feature("v1", "@s1");
+    moved_view_feature["base_view"]["at"] = json!([140.0, 120.0]);
+    let moved_view: DrawingDoc = serde_json::from_value(super::document(vec![
+        super::sheet_feature("s1"),
+        moved_view_feature,
+        cut("c1", "@v1", 4.0, json!({})),
+    ]))
+    .expect("the drawing parses");
+
+    let mut first = derived(&doc, &projection);
+    let mut border = derived(&moved_border, &projection);
+    let mut view = derived(&moved_view, &projection);
+    let first_svg = annotations_svg(&mut first);
+    let border_svg = annotations_svg(&mut border);
+    let view_svg = annotations_svg(&mut view);
+    assert_ne!(
+        first.model().views[0].notes_rev,
+        border.model().views[0].notes_rev
+    );
+    assert_ne!(
+        first.model().views[0].notes_rev,
+        view.model().views[0].notes_rev
+    );
+    assert_ne!(first_svg, border_svg);
+    assert_ne!(first_svg, view_svg);
+    assert!(border_svg.contains("data-pick=\"lc:c1\""));
+    assert!(view_svg.contains("data-pick=\"lc:c1\""));
 }
 
 #[test]

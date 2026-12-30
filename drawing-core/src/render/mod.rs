@@ -1021,6 +1021,13 @@ pub enum PickTarget {
         view: String,
         at: [f64; 2],
     },
+    /// The border of a local cut, drawn on the view it cuts. `feature` is the
+    /// cut and `traced` says whether any break line of the view lies on it.
+    LocalCut {
+        feature: String,
+        view: String,
+        traced: bool,
+    },
     Note {
         feature: String,
     },
@@ -1300,6 +1307,14 @@ impl DrawingModel {
             PickTarget::DetailLabel { view, at } => {
                 PickInfo::new("detail_label").view(view.clone()).at(*at)
             }
+            PickTarget::LocalCut {
+                feature,
+                view,
+                traced,
+            } => PickInfo::new("local_cut")
+                .feature(feature.clone())
+                .view(view.clone())
+                .traced(*traced),
             PickTarget::Note { feature } => PickInfo::new("note").feature(feature.clone()),
             PickTarget::Text { feature } => PickInfo::new("text").feature(feature.clone()),
             PickTarget::Title { sheet, field } => PickInfo::new("title")
@@ -1398,6 +1413,8 @@ struct PickInfo {
     radius: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     end: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    traced: Option<bool>,
 }
 
 impl PickInfo {
@@ -1414,7 +1431,13 @@ impl PickInfo {
             at: None,
             radius: None,
             end: None,
+            traced: None,
         }
+    }
+
+    fn traced(mut self, value: bool) -> Self {
+        self.traced = Some(value);
+        self
     }
 
     fn at(mut self, value: [f64; 2]) -> Self {
@@ -1843,6 +1866,11 @@ impl Deriver {
                         generation,
                         resolutions,
                     );
+                    if !marks.borders.is_empty() {
+                        let mut primitives = marks.borders;
+                        primitives.append(&mut derived.primitives);
+                        derived.primitives = primitives;
+                    }
                     derived.primitives.extend(marks.primitives);
                     derived.picks.extend(marks.picks);
                     derived.grabs.extend(marks.grabs);
