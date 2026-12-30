@@ -6,7 +6,7 @@ use crate::doc::features::{DrawingFeature, NamedView, ProjectionAngle, Side};
 use crate::frames::ViewFrame;
 use crate::layout::{plan_views, synthetic_projection};
 
-use super::{exec_ok, session};
+use super::{exec_ok, refusal, session};
 
 const PART: &str = "part-demo";
 
@@ -29,6 +29,26 @@ fn add_section(session: &mut super::DrawingSession, id: &str, from: &str) {
             "line": {"type": "at", "orientation": "vertical", "position": 0},
             "from": from, "offset": 60
         }),
+    );
+}
+
+#[test]
+fn a_section_line_through_a_ranked_anchor_without_an_extreme_is_refused() {
+    let mut session = session();
+    add_base(&mut session);
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_section_view", "id": "v2", "parent": "@v1",
+                "line": {
+                    "type": "through", "orientation": "vertical",
+                    "anchor": {"ref": "q1", "role": {"section_edge": {"rank": 1}}}
+                },
+                "from": "right", "offset": 60
+            }),
+        ),
+        "a section edge's rank needs the extreme it is counted from"
     );
 }
 

@@ -10,10 +10,11 @@ use export_2d::Primitive;
 use super::{assert_doc, default_document, exec_ok, session};
 use crate::context::DrawingContext;
 use crate::doc::features::{
-    Anchor, AnchorRole, BaseViewDef, CentreMarkDef, DimKind, DimensionDef, DrawingFeature, HlrAlgo,
-    LengthUnit, NoteAttach, NoteDef, NoteLeader, Orientation, ProjectedSide, ProjectedViewDef,
-    ProjectionAngle, Ratio, SheetDef, SheetSize, SourceKind, SourceRef, TangentEdges, TitleBlock,
-    Tolerance, ViewOrientation,
+    Anchor, AnchorRole, BaseViewDef, CentreMarkDef, DetailViewDef, DimKind, DimensionDef,
+    DrawingFeature, HlrAlgo, LengthUnit, LineOrientation, NoteAttach, NoteDef, NoteLeader,
+    Orientation, ProjectedSide, ProjectedViewDef, ProjectionAngle, Ratio, SectionEdgeRole,
+    SectionLine, SectionViewDef, SheetDef, SheetSize, Side, SourceKind, SourceRef, TangentEdges,
+    TitleBlock, Tolerance, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -984,4 +985,234 @@ fn validation_names_a_negative_symmetric_tolerance() {
         messages,
         vec!["dimension 1: a symmetric tolerance cannot be negative".to_string()]
     );
+}
+
+fn ranked_anchor(reference: &str) -> Anchor {
+    Anchor {
+        r#ref: reference.to_string(),
+        role: AnchorRole::SectionEdge(SectionEdgeRole {
+            extreme: None,
+            rank: Some(1),
+            at: None,
+        }),
+        instance: None,
+    }
+}
+
+fn whole_anchor(reference: &str) -> Anchor {
+    Anchor {
+        r#ref: reference.to_string(),
+        role: AnchorRole::Whole,
+        instance: None,
+    }
+}
+
+fn dimension_feature(id: &str, a: Anchor, b: Anchor) -> DrawingFeature {
+    DrawingFeature::Dimension {
+        id: id.to_string(),
+        label: None,
+        visible: None,
+        dimension: DimensionDef {
+            view: Ref::new("v1"),
+            kind: DimKind::Linear,
+            along: Some([1.0, 0.0, 0.0]),
+            rays: None,
+            space: None,
+            a,
+            b: Some(b),
+            text_at: [0.0, -10.0],
+            text: None,
+            precision: None,
+            tolerance: None,
+            last: None,
+        },
+    }
+}
+
+fn section_feature(id: &str, letter: Option<&str>, line: SectionLine) -> DrawingFeature {
+    DrawingFeature::SectionView {
+        id: id.to_string(),
+        label: None,
+        visible: None,
+        section_view: SectionViewDef {
+            parent: Ref::new("v1"),
+            line,
+            from: Side::Left,
+            offset: 90.0,
+            letter: letter.map(str::to_string),
+            hidden_lines: None,
+            uncut: None,
+            ends: None,
+            at: None,
+            label_offset: None,
+            line_labels: None,
+            last: None,
+        },
+    }
+}
+
+fn detail_feature(id: &str, letter: Option<&str>) -> DrawingFeature {
+    DrawingFeature::DetailView {
+        id: id.to_string(),
+        label: None,
+        visible: None,
+        detail_view: DetailViewDef {
+            parent: Ref::new("v1"),
+            center: [2.0, 3.0],
+            radius: 5.0,
+            scale: Ratio(1, 1),
+            sheet: Ref::new("s1"),
+            at: [330.0, 200.0],
+            label_offset: None,
+            circle_label: None,
+            letter: letter.map(str::to_string),
+        },
+    }
+}
+
+fn messages_of(doc: &DrawingDoc) -> Vec<String> {
+    doc.validate(&DrawingContext::standard())
+        .into_iter()
+        .map(|diagnostic| diagnostic.message)
+        .collect()
+}
+
+#[test]
+fn validation_names_a_dimension_anchor_ranked_without_an_extreme() {
+    let mut doc = DrawingDoc::new_default();
+    doc.features.push(base_view("v1", "s1"));
+    doc.features.push(dimension_feature(
+        "d1",
+        ranked_anchor("q1"),
+        whole_anchor("q2"),
+    ));
+    assert_eq!(check(&doc), ["rank-without-extreme"]);
+    // The diagnostic names the dimension, as the mutation refusal does.
+    assert_eq!(
+        messages_of(&doc),
+        vec!["dimension 1 has a section edge anchor with a rank but no extreme".to_string()]
+    );
+}
+
+#[test]
+fn validation_names_a_note_leader_anchor_ranked_without_an_extreme() {
+    let mut doc = DrawingDoc::new_default();
+    doc.features.push(base_view("v1", "s1"));
+    let mut feature = note("n1", NoteAttach::View(Ref::new("v1")), "A note");
+    if let DrawingFeature::Note { note, .. } = &mut feature {
+        note.leader.anchor = Some(ranked_anchor("q1"));
+    }
+    doc.features.push(feature);
+    assert_eq!(check(&doc), ["rank-without-extreme"]);
+    assert_eq!(
+        messages_of(&doc),
+        vec!["note 1 has a section edge anchor with a rank but no extreme".to_string()]
+    );
+}
+
+#[test]
+fn validation_names_a_section_line_anchor_ranked_without_an_extreme() {
+    let mut doc = DrawingDoc::new_default();
+    doc.features.push(base_view("v1", "s1"));
+    doc.features.push(section_feature(
+        "v2",
+        Some("A"),
+        SectionLine::Through {
+            orientation: LineOrientation::Vertical,
+            anchor: ranked_anchor("q1"),
+        },
+    ));
+    assert_eq!(check(&doc), ["rank-without-extreme"]);
+}
+
+#[test]
+fn validation_accepts_a_ranked_anchor_with_an_extreme() {
+    let mut doc = DrawingDoc::new_default();
+    doc.features.push(base_view("v1", "s1"));
+    let mut anchor = ranked_anchor("q1");
+    if let AnchorRole::SectionEdge(role) = &mut anchor.role {
+        role.extreme = Some(crate::doc::features::Extreme::XMin);
+    }
+    doc.features
+        .push(dimension_feature("d1", anchor, whole_anchor("q2")));
+    assert!(check(&doc).is_empty());
+}
+
+#[test]
+fn validation_names_whitespace_only_section_and_detail_letters() {
+    for (feature, kind) in [
+        (
+            section_feature(
+                "v2",
+                Some("   "),
+                SectionLine::At {
+                    orientation: LineOrientation::Vertical,
+                    position: 0.0,
+                },
+            ),
+            "section",
+        ),
+        (detail_feature("d1", Some(" \t")), "detail"),
+    ] {
+        let mut doc = DrawingDoc::new_default();
+        doc.features.push(base_view("v1", "s1"));
+        doc.features.push(feature);
+        assert_eq!(check(&doc), ["empty-letter"], "{kind}");
+    }
+}
+
+#[test]
+fn validation_names_a_dimension_second_anchor_ranked_without_an_extreme() {
+    let mut doc = DrawingDoc::new_default();
+    doc.features.push(base_view("v1", "s1"));
+    doc.features.push(dimension_feature(
+        "d1",
+        whole_anchor("q1"),
+        ranked_anchor("q2"),
+    ));
+    assert_eq!(check(&doc), ["rank-without-extreme"]);
+}
+
+#[test]
+fn validation_preserves_non_blank_letters_unchanged() {
+    for letter in [" A", "AA", "É"] {
+        let mut doc = DrawingDoc::new_default();
+        doc.features.push(base_view("v1", "s1"));
+        doc.features.push(detail_feature("d1", Some(letter)));
+        assert!(check(&doc).is_empty(), "{letter:?}");
+    }
+    for letter in [" A", "AA", "É"] {
+        let mut doc = DrawingDoc::new_default();
+        doc.features.push(base_view("v1", "s1"));
+        doc.features.push(section_feature(
+            "v2",
+            Some(letter),
+            SectionLine::At {
+                orientation: LineOrientation::Vertical,
+                position: 0.0,
+            },
+        ));
+        assert!(check(&doc).is_empty(), "{letter:?}");
+    }
+    // An absent letter is derived, not blank.
+    let mut doc = DrawingDoc::new_default();
+    doc.features.push(base_view("v1", "s1"));
+    doc.features.push(detail_feature("d1", None));
+    assert!(check(&doc).is_empty());
+}
+
+#[test]
+fn validation_still_reports_a_duplicate_letter_once_for_the_later_view() {
+    let mut doc = DrawingDoc::new_default();
+    doc.features.push(base_view("v1", "s1"));
+    doc.features.push(section_feature(
+        "v2",
+        Some("A"),
+        SectionLine::At {
+            orientation: LineOrientation::Vertical,
+            position: 0.0,
+        },
+    ));
+    doc.features.push(detail_feature("d1", Some("A")));
+    assert_eq!(check(&doc), ["duplicate-letter"]);
 }
