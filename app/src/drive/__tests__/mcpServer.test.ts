@@ -663,6 +663,40 @@ describe('createMcpServer', () => {
     }), -32602)
   })
 
+  it('parses export layers for a DXF export and trims the names', async () => {
+    const { ops, calls } = fakeOps()
+    const server = createMcpServer(ops)
+    await request(server, 80, 'tools/call', {
+      name: 'export',
+      arguments: { doc: {}, format: 'dxf', out: 'tmp/x.dxf', layers: [' VISIBLE ', 'hidden'] },
+    })
+    expect(calls.at(-1)).toEqual({
+      tool: 'export',
+      args: { doc: {}, format: 'dxf', out: 'tmp/x.dxf', layers: ['VISIBLE', 'hidden'], files: [] },
+    })
+    const exportTool = MCP_TOOLS.find(tool => tool.name === 'export')!
+    expect(exportTool.inputSchema).toMatchObject({
+      properties: { layers: { type: 'array', items: { type: 'string' } } },
+    })
+  })
+
+  it('rejects export layers on non-DXF formats and malformed layer lists', async () => {
+    const { ops } = fakeOps()
+    const server = createMcpServer(ops)
+    for (const format of ['step', 'stl', 'dxf_flat', 'svg', 'pdf']) {
+      expectError(await request(server, 81, 'tools/call', {
+        name: 'export',
+        arguments: { doc: {}, format, out: 'tmp/x', layers: ['VISIBLE'] },
+      }), -32602)
+    }
+    for (const layers of ['VISIBLE', [], [1], ['VISIBLE', ''], ['  ']]) {
+      expectError(await request(server, 82, 'tools/call', {
+        name: 'export',
+        arguments: { doc: {}, format: 'dxf', out: 'tmp/x.dxf', layers },
+      }), -32602)
+    }
+  })
+
   it('returns a failing compare as data, not an error result', async () => {
     const { ops } = fakeOps(() => ({ ok: true, pass: false, rows: [{ measure: 'volume', within: false }] }))
     const server = createMcpServer(ops)

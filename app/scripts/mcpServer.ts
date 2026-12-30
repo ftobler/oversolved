@@ -263,6 +263,7 @@ async function drawingExport(
     sources: input.sources,
     format: req.format,
     ...(req.sheet !== undefined && { sheet: req.sheet }),
+    ...(req.layers !== undefined && { layers: req.layers }),
   })
   if (!answer.ok) return answer
   const result = answer.value

@@ -40,4 +40,31 @@ describeReal('headless drawing export (real OCC + doc-wasm)', () => {
     expect(exported.sheet).toBe('s1')
     expect(exported.svg).toBe(golden)
   }, 180_000)
+
+  it('exports a DXF filtered to one layer, with the sheet paper in the layout', async () => {
+    const sources = goldenSources()
+    const run = await runDrawing({ doc: null, steps: goldenSteps(), sources })
+    expect(run.ok, run.summary).toBe(true)
+    const exported = await exportDrawing(run.doc, {
+      sources,
+      format: 'dxf',
+      layers: ['visible'],
+    })
+    expect(exported.ok, exported.error).toBe(true)
+    expect(exported.format).toBe('dxf')
+    const text = new TextDecoder().decode(exported.bytes)
+    // Only the VISIBLE layer survives, in entities and in the layer table.
+    expect(text).toContain('2\nVISIBLE\n')
+    expect(text).not.toContain('2\nHIDDEN\n')
+    expect(text).not.toContain('2\nTEXT\n')
+    expect(text).not.toContain('2\nDIM\n')
+    const entities = text.split('0\nSECTION\n2\nENTITIES\n')[1] ?? ''
+    expect(entities).not.toContain('8\nHIDDEN\n')
+    expect(entities).not.toContain('8\nTEXT\n')
+    // The golden sheet is A3 landscape: the VPORT centre and the LAYOUT
+    // paper codes carry the sheet's paper, not a hard-coded window.
+    expect(text).toContain('ISO_A3_(420.00_x_297.00_MM)')
+    expect(text).toContain('\n12\n210\n22\n148.5\n')
+    expect(text).toContain('\n44\n420\n45\n297\n')
+  }, 180_000)
 })

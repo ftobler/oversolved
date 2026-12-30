@@ -87,6 +87,22 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// The paper size in millimetres, and whether the caller stated one.
+    /// The default is A3 landscape, the historical hard-coded window.
+    /// A stated paper drives the VPORT and LAYOUT extents and fills the
+    /// PlotSettings paper codes; the unstated default keeps those codes
+    /// exactly as the historical writer wrote them.
+    fn paper(&self) -> ([f64; 2], bool) {
+        match self.drawing.paper {
+            Some([width, height])
+                if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 =>
+            {
+                ([width, height], true)
+            }
+            _ => ([420.0, 297.0], false),
+        }
+    }
+
     fn handle(&mut self) -> String {
         let handle = format!("{:X}", self.next);
         self.next += 1;
@@ -191,9 +207,10 @@ impl<'a> Writer<'a> {
         let layers = self.layer_names();
         let linetypes = self.dashed_linetypes();
 
-        // VPORT: one *Active viewport. The view is a generic A3 window; the
-        // model itself is 1:1 paper millimetres, which is what a drawing's DXF
-        // consumer reads.
+        // VPORT: one *Active viewport, centred on the paper and sized to
+        // it. The model itself is 1:1 paper millimetres, which is what a
+        // drawing's DXF consumer reads.
+        let (paper, explicit_paper) = self.paper();
         let vport_table = self.table(&mut out, "VPORT", 1, false);
         self.record(&mut out, "VPORT", &vport_table, "AcDbViewportTableRecord");
         pair(&mut out, 2, "*Active");
@@ -202,8 +219,13 @@ impl<'a> Writer<'a> {
         pair(&mut out, 20, "0");
         pair(&mut out, 11, "1");
         pair(&mut out, 21, "1");
-        pair(&mut out, 12, "210");
-        pair(&mut out, 22, "148.5");
+        if explicit_paper {
+            pair(&mut out, 12, &number(paper[0] / 2.0));
+            pair(&mut out, 22, &number(paper[1] / 2.0));
+        } else {
+            pair(&mut out, 12, "210");
+            pair(&mut out, 22, "148.5");
+        }
         pair(&mut out, 13, "0");
         pair(&mut out, 23, "0");
         pair(&mut out, 14, "10");
@@ -216,8 +238,13 @@ impl<'a> Writer<'a> {
         pair(&mut out, 17, "0");
         pair(&mut out, 27, "0");
         pair(&mut out, 37, "0");
-        pair(&mut out, 40, "297");
-        pair(&mut out, 41, "1.414141414141414");
+        if explicit_paper {
+            pair(&mut out, 40, &number(paper[1]));
+            pair(&mut out, 41, &number(paper[0] / paper[1]));
+        } else {
+            pair(&mut out, 40, "297");
+            pair(&mut out, 41, "1.414141414141414");
+        }
         pair(&mut out, 42, "50");
         pair(&mut out, 43, "0");
         pair(&mut out, 44, "0");
@@ -695,9 +722,79 @@ impl<'a> Writer<'a> {
         layout_type: u16,
         record: &str,
     ) {
+        // The paper name is code 4, and the paper width and height are
+        // PlotSettings codes 44 and 45; the AcDbLayout limmax is codes
+        // 11 and 21. A stated paper fills all of them; the unstated A3
+        // default keeps the historical zeroes and extents.
+        let (paper, explicit_paper) = self.paper();
         out.push_str(&format!(
-            "0\nLAYOUT\n5\n{handle}\n330\n{owner}\n100\nAcDbPlotSettings\n1\n\n2\nnone_device\n4\nISO_A3_(420.00_x_297.00_MM)\n6\n\n40\n0\n41\n0\n42\n0\n43\n0\n44\n0\n45\n0\n46\n0\n47\n0\n48\n0\n49\n0\n140\n0\n141\n0\n142\n1\n143\n1\n70\n0\n72\n1\n73\n0\n74\n5\n7\n\n75\n16\n76\n0\n77\n2\n78\n300\n147\n1\n148\n0\n149\n0\n100\nAcDbLayout\n1\n{name}\n70\n{layout_type}\n71\n0\n10\n0\n20\n0\n11\n420\n21\n297\n12\n0\n22\n0\n14\n0\n24\n0\n15\n0\n25\n0\n146\n0\n13\n0\n23\n0\n16\n1\n26\n1\n36\n1\n17\n0\n27\n0\n37\n0\n76\n0\n330\n{record}\n"
+            "0\nLAYOUT\n5\n{handle}\n330\n{owner}\n100\nAcDbPlotSettings\n"
         ));
+        pair(out, 1, "");
+        pair(out, 2, "none_device");
+        pair(out, 4, &paper_name(paper));
+        pair(out, 6, "");
+        pair(out, 40, "0");
+        pair(out, 41, "0");
+        pair(out, 42, "0");
+        pair(out, 43, "0");
+        if explicit_paper {
+            pair(out, 44, &number(paper[0]));
+            pair(out, 45, &number(paper[1]));
+        } else {
+            pair(out, 44, "0");
+            pair(out, 45, "0");
+        }
+        pair(out, 46, "0");
+        pair(out, 47, "0");
+        pair(out, 48, "0");
+        pair(out, 49, "0");
+        pair(out, 140, "0");
+        pair(out, 141, "0");
+        pair(out, 142, "1");
+        pair(out, 143, "1");
+        pair(out, 70, "0");
+        pair(out, 72, "1");
+        pair(out, 73, "0");
+        pair(out, 74, "5");
+        pair(out, 7, "");
+        pair(out, 75, "16");
+        pair(out, 76, "0");
+        pair(out, 77, "2");
+        pair(out, 78, "300");
+        pair(out, 147, "1");
+        pair(out, 148, "0");
+        pair(out, 149, "0");
+        out.push_str("100\nAcDbLayout\n");
+        pair(out, 1, name);
+        pair(out, 70, &layout_type.to_string());
+        pair(out, 71, "0");
+        pair(out, 10, "0");
+        pair(out, 20, "0");
+        if explicit_paper {
+            pair(out, 11, &number(paper[0]));
+            pair(out, 21, &number(paper[1]));
+        } else {
+            pair(out, 11, "420");
+            pair(out, 21, "297");
+        }
+        pair(out, 12, "0");
+        pair(out, 22, "0");
+        pair(out, 14, "0");
+        pair(out, 24, "0");
+        pair(out, 15, "0");
+        pair(out, 25, "0");
+        pair(out, 146, "0");
+        pair(out, 13, "0");
+        pair(out, 23, "0");
+        pair(out, 16, "1");
+        pair(out, 26, "1");
+        pair(out, 36, "1");
+        pair(out, 17, "0");
+        pair(out, 27, "0");
+        pair(out, 37, "0");
+        pair(out, 76, "0");
+        pair(out, 330, record);
     }
 }
 
@@ -705,6 +802,37 @@ fn push_layer(out: &mut Vec<String>, layer: &str) {
     if !out.iter().any(|known| known.eq_ignore_ascii_case(layer)) {
         out.push(layer.to_string());
     }
+}
+
+/// The paper size name for code 4, from the paper dimensions alone.
+/// The writer knows no sheet-size vocabulary, so a dimension pair is
+/// matched against the ISO A series and the ANSI sizes in portrait
+/// form; either orientation names itself with its actual width and
+/// height, so landscape A4 is `ISO_A4_(297.00_x_210.00_MM)`, not the
+/// portrait pair. An unmatched pair is a custom size, named with its
+/// own dimensions.
+fn paper_name(paper: [f64; 2]) -> String {
+    const SIZES: &[(&str, [f64; 2])] = &[
+        ("ISO_A0", [841.0, 1189.0]),
+        ("ISO_A1", [594.0, 841.0]),
+        ("ISO_A2", [420.0, 594.0]),
+        ("ISO_A3", [297.0, 420.0]),
+        ("ISO_A4", [210.0, 297.0]),
+        ("ANSI_A", [215.9, 279.4]),
+        ("ANSI_B", [279.4, 431.8]),
+        ("ANSI_C", [431.8, 558.8]),
+        ("ANSI_D", [558.8, 863.6]),
+        ("ANSI_E", [863.6, 1117.6]),
+    ];
+    let close = |a: f64, b: f64| (a - b).abs() <= 1e-6;
+    for (name, dims) in SIZES {
+        if (close(paper[0], dims[0]) && close(paper[1], dims[1]))
+            || (close(paper[0], dims[1]) && close(paper[1], dims[0]))
+        {
+            return format!("{name}_({:.2}_x_{:.2}_MM)", paper[0], paper[1]);
+        }
+    }
+    format!("CUSTOM_({:.2}_x_{:.2}_MM)", paper[0], paper[1])
 }
 
 /// A layer or entity linetype name. A solid style is Continuous; a dashed one

@@ -2416,7 +2416,8 @@ impl Deriver {
             sheet_primitives(&self.last, sheet),
             style::LAYERS,
         )
-        .with_styles(styles);
+        .with_styles(styles)
+        .with_paper(sheet.paper);
         Some(dxf::write_dxf_filtered(&drawing, layers).into_bytes())
     }
 }

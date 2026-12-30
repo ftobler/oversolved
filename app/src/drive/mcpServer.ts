@@ -103,6 +103,9 @@ export interface McpExportRequest extends McpDocArguments {
   out: string
   // A drawing export's sheet id (svg and dxf); omitted means the first sheet.
   sheet?: string
+  // DXF only: keep only these layers (matched case-insensitively, trimmed
+  // before the kernel sees them); omitted means every layer.
+  layers?: string[]
   body?: string
   // The fixed face of an untracked body, for a flat export.
   face?: string
@@ -746,7 +749,9 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'For a drawing, pass kind: "drawing" (or a drawing docHash), format "svg", "pdf" or "dxf", and sources. '
       + 'A drawing view of an assembly projects every leaf of its sub-assembly tree at the solved composed poses. '
       + 'SVG and DXF take an optional sheet (default the first sheet) and are written in sheet millimetres at 1:1; '
-      + 'PDF writes every sheet as its own page, in sheet order. A drawing reply names the file unit (mm, or pt for PDF). '
+      + 'PDF writes every sheet as its own page, in sheet order. A DXF export also takes an optional layers list, '
+      + 'keeping only the named layers (matched case-insensitively) and filtering the reply notes the same way; '
+      + 'omitting layers exports every layer. A drawing reply names the file unit (mm, or pt for PDF). '
       + 'A PDF note names any text character WinAnsi had to write as "?".',
     inputSchema: {
       type: 'object',
@@ -760,6 +765,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         format: { type: 'string', enum: ['step', 'stl', 'dxf_flat', 'svg', 'pdf', 'dxf'] },
         out: { type: 'string', description: 'The file to write; the path must resolve inside tmp/ or bugreports/ (relative paths resolve against the repo root). A missing parent directory is created.' },
         sheet: { type: 'string', description: 'svg and dxf only: the sheet feature id; omitted exports the first sheet. PDF always exports every sheet.' },
+        layers: { type: 'array', description: 'dxf only: keep only these layers, matched case-insensitively (names are trimmed); omitted exports every layer.', items: { type: 'string' } },
         body: { type: 'string', description: 'Export this single part id (stored as `body`); parts only. An assembly export takes no part and refuses one.' },
         face: { type: 'string', description: 'dxf_flat only: the fixed face of an untracked body, which is recognized on request.' },
         flat: { type: 'boolean', description: 'step only: write the flat solid (laser shops take a STEP blank).' },
@@ -1211,7 +1217,7 @@ function parseCompareArgs(raw: unknown): McpCompareRequest {
 
 function parseExportArgs(raw: unknown): McpExportRequest {
   const record = asObject(raw ?? {}, 'arguments')
-  rejectUnknown(record, ['doc', 'docHash', 'kind', 'parts', 'sources', 'format', 'out', 'sheet', 'body', 'face', 'flat', 'docId', 'files', 'detail'])
+  rejectUnknown(record, ['doc', 'docHash', 'kind', 'parts', 'sources', 'format', 'out', 'sheet', 'layers', 'body', 'face', 'flat', 'docId', 'files', 'detail'])
   const docArguments = readDocArguments(record, 'exactly-one')
   const kind = readKind(record.kind)
   const format = record.format
@@ -1234,6 +1240,27 @@ function parseExportArgs(raw: unknown): McpExportRequest {
   const sheet = optionalString(record.sheet, 'sheet')
   if (sheet !== undefined && format !== 'svg' && format !== 'dxf') {
     throw new McpInvalidParams('field "sheet" applies to format "svg" or "dxf" only')
+  }
+  let layers: string[] | undefined
+  if (record.layers !== undefined) {
+    if (format !== 'dxf') {
+      throw new McpInvalidParams('field "layers" applies to format "dxf" only')
+    }
+    // The same shape rule as import_dxf's layer filter: a non-empty list of
+    // non-empty names. Names are trimmed here, because the Rust filter
+    // matches case-insensitively without trimming.
+    if (!Array.isArray(record.layers)) {
+      throw new McpInvalidParams('field "layers" must be a list of layer names')
+    }
+    if (record.layers.length === 0) {
+      throw new McpInvalidParams('field "layers" must name at least one layer; omit it to export every layer')
+    }
+    layers = record.layers.map((name, index) => {
+      if (typeof name !== 'string' || name.trim().length === 0) {
+        throw new McpInvalidParams(`field "layers[${index}]" must be a non-empty layer name`)
+      }
+      return name.trim()
+    })
   }
   if (record.flat !== undefined && typeof record.flat !== 'boolean') {
     throw new McpInvalidParams('field "flat" must be a boolean')
@@ -1258,6 +1285,7 @@ function parseExportArgs(raw: unknown): McpExportRequest {
     format,
     out,
     ...(sheet !== undefined && { sheet }),
+    ...(layers !== undefined && { layers }),
     ...(part !== undefined && { body: part }),
     ...(face !== undefined && { face }),
     ...(record.flat === true && { flat: true }),
