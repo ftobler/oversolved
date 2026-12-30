@@ -8,7 +8,7 @@ There is no server and no database process.
 ## Structure
 - `app/` - React app, the whole product (must `cd app` before running app commands)
 - `sketch-solver/`, `geom-core/`, `mate-solver/`, `solver-core/`, `sheet-core/`, `export-2d/`, `doc-core/`, `drawing-core/`, `part-core/`, `doc-wasm/` - Rust workspace (solvers and the document engine), built to WASM
-- `oversolved/` - dev tooling only: build-time icon generation (`icons/` package, `icon_cairo.py`; `icons.py` is the launcher) and the webview MCP server (`webview.py`, see "Webview")
+- `oversolved/` - dev tooling only: build-time icon generation (`icons/` package, `icon_cairo.py`; `icons.py` is the launcher) and the webview MCP server (`webview.py` and its supervisor `webview_server.py`, see "Webview")
 - `tests/` - pytest suite for the Python tooling and the docs/config invariants
 - `lint.py` - the project's own comment-style and file-hygiene linter
 - `external/oversolved-occt` - gitignored checkout of the OCCT build repo (see "OCCT build repo")
@@ -174,6 +174,28 @@ becomes a file drop); both take only files inside the project. `reset` deletes
 the browser and relaunches one that has never seen this page. Use it to look at
 a UI change in the real app, not as a substitute for tests.
 
+The host runs `webview.py`, whose `webview_server.py` supervisor owns the MCP
+stdio connection and spawns the engine again with `OVERSOLVED_WEBVIEW_ENGINE=1`
+as a child process in its own process group; the engine owns Playwright, the
+browser and the tab. Every proxied tool call has a hard 60 second deadline. On
+deadline, or when the CPU watchdog sees the engine group use more than 90% of
+one core for 20 consecutive seconds, the supervisor SIGKILLs the engine group
+and clears the browser and tab, and every in-flight call on that engine fails
+with the same reason; the next tool call starts a fresh engine. Engine startup
+and the initial `tools/list` fetch have a 10 second deadline: `tools/list` still
+answers with `restart_server` plus the last cached engine tools (or just
+`restart_server` before any cache), and retries on a later call. The tool list
+always adds `restart_server`, which kills the current engine and answers
+immediately even while another call is hung or the engine is burning CPU; use
+it to restart the server from inside the session. A restart clears the browser,
+profile, tab, console log, viewport and capture scale because all of that lives
+in the engine process. Editing `webview.py` is picked up by the next engine;
+editing `webview_server.py` still needs a host reconnect. The CPU threshold and
+window are overridden with `OVERSOLVED_WEBVIEW_CPU_LIMIT` and
+`OVERSOLVED_WEBVIEW_CPU_WINDOW_S` (the call, startup and sample timings with
+`OVERSOLVED_WEBVIEW_CALL_TIMEOUT_S`, `OVERSOLVED_WEBVIEW_START_TIMEOUT_S` and
+`OVERSOLVED_WEBVIEW_CPU_SAMPLE_S`).
+
 - Find and aim through the bridge, act only through real input. `scene` reads
   `window.__oversolved` (a dev build, part editor pages only) with its read-only
   methods (`inspect`, `idle`, `handles`, `pickAt`, `worldToScreen`); the
@@ -189,10 +211,10 @@ a UI change in the real app, not as a substitute for tests.
 
 - Agents never start the dev server. The user runs `just dev`; if it is not
   up, ask for it instead of launching it.
-- The server's tests never need the dev server. `tests/test_webview.py` answers
-  every call with a fake tab and refuses to start Playwright, so no pytest may
-  depend on `just dev` being up. Only a hand-written probe script in `tmp/`
-  talks to the running app.
+- The server's tests never need the dev server. `tests/test_webview.py` and
+  `tests/test_webview_server.py` answer every call with fake tabs or engines
+  and refuse to start Playwright, so no pytest may depend on `just dev` being
+  up. Only a hand-written probe script in `tmp/` talks to the running app.
 - Ask the user before using the webview, unless they granted it for the task
   at hand. Permission covers that task only, not later ones.
 - Local machine only. `open_page` declines any host outside `_ALLOWED_HOSTS`
