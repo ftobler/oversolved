@@ -1072,6 +1072,7 @@ pub(super) fn view_marks(
                     center: None,
                     radius: None,
                     circle_label: None,
+                    line_labels: None,
                     boundary: Some(local_cut.boundary.clone()),
                     traced: Some(traced),
                 });
