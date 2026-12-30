@@ -138,7 +138,7 @@ describe('DVP1 cosmetic threads', () => {
     u32(0) // regions
     u32(1) // threads
     u32(thread.face); for (const v of [...thread.center, ...thread.axis, thread.length, thread.minor, thread.major]) f64(v)
-    u32(2) // designation index
+    u32(2)  // designation index
     f64(12.5)  // depth_near
     f64(-3.25) // depth_far
     f64(0)  // hlr_ms
