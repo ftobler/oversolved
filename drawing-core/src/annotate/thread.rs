@@ -720,6 +720,7 @@ mod tests {
             segments,
             regions,
             threads: vec![row(axis)],
+            depth_extent: None,
             hlr_ms: 0.0,
         }
     }

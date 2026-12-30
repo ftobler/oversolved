@@ -213,7 +213,7 @@ async function setup() {
   })
   for (const view of ['open', 'hidden']) run({
     type: 'add_local_cut', id: `c_${view}`, view: `@${view}`,
-    boundary: { rect: [[-2, -2], [50, 32]] }, depth: { type: 'at', depth: 10 },
+    boundary: [[-2, -2], [50, -2], [50, 32], [-2, 32]], depth: 10,
   })
   const host = createProjectionHost({ engine: session.handle, workspace, projector, occPinTag: OCC_PIN_TAG })
   const refresh = async () => {

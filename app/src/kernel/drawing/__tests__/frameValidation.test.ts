@@ -51,6 +51,23 @@ describe('projection frame validation', () => {
     }
   })
 
+  it('refuses a local cut border with a Bezier piece', () => {
+    const frame: ViewFrame = {
+      ...FRONT,
+      cuts: [{
+        origin: [0, 0, 0],
+        normal: [0, 0, 1],
+        boundary: [
+          [[0, 0], [1, 0]],
+          [[1, 0], [1, 1]],
+          [[1, 1], [0.5, 1], [0.5, 0], [0, 0]],
+        ],
+      }],
+    }
+    expect(() => validateProjectionRequest([frame], 1))
+      .toThrow(/frame 0 has a local cut whose border is not made of straight edges/)
+  })
+
   it('projectViews refuses before it tries to build', async () => {
     await expect(projectViews({ id: 'd' }, undefined, [{ ...FRONT, dir: [1, 1, 1] }], [], 1))
       .rejects.toThrow(/frame 0 dir is not unit length/)

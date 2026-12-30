@@ -652,6 +652,7 @@ pub(crate) fn synthetic_projection(unit_to_mm: f64, segments: Vec<Curve2d>) -> P
             .collect(),
         regions: Vec::new(),
         threads: Vec::new(),
+        depth_extent: None,
         hlr_ms: 0.0,
     }
 }

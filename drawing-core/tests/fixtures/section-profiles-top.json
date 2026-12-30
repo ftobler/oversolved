@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "unit_to_mm": 1,
   "frame": {
     "origin": [
@@ -2347,5 +2347,7 @@
   ],
   "regions": [],
   "threads": [],
+  "depth_near": 60,
+  "depth_far": 0,
   "hlr_ms": 0
 }

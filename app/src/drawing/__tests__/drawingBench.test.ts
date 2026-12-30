@@ -38,6 +38,8 @@ function sheetProjection(): Uint8Array {
     vertices: [],
     faces: [],
     segments,
+    depthNear: 0,
+    depthFar: 0,
     hlrMs: 0,
   }
   return encodeDvp(projection)

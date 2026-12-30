@@ -20,6 +20,9 @@ export interface ViewFrame {
   origin: Vec3
   dir: Vec3
   x_dir: Vec3
+  // The bodies or assembly instance paths this view shows, when filtered.
+  bodies?: readonly string[]
+  instances?: readonly string[]
   algo?: 'exact' | 'poly'
   // A section view's cut plane, resolved by Rust to a model point and a
   // normal pointing toward the viewer. Absent for a normal view.
@@ -146,6 +149,7 @@ export const HLR_BREAK = 32
  *  layout of 3 and changes what a section says: region loops are in walking
  *  order, and the body table has a row for a body the cut removed. Version 5
  *  ends a thread row with its designation. Version 6 adds the break line, a
- *  segment that names a body, and a region curve without a face. */
+ *  segment that names a body, and a region curve without a face. Version 7
+ *  adds the uncut bodies' nearest and farthest depth along the view normal. */
 export const DVP_MAGIC = 'DVP1'
-export const DVP_VERSION = 6
+export const DVP_VERSION = 7

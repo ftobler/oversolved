@@ -40,6 +40,7 @@ import {
 } from './sourceTables'
 import { drawnOnce } from './breakLines'
 import { breakTolerance, cutLocally } from './localCut'
+import { depthExtent, type DepthExtent } from './depthExtent'
 import { cutSection, type SectionPart } from './sectionCut'
 import { canonicalArcParams } from './canonicalArc'
 import {
@@ -68,6 +69,7 @@ import {
   type ProjectionNote,
   type ProjectViewsResult,
   type RequestAnchor,
+  type Vec3,
   type ViewFrame,
 } from './types'
 import { edgeOnSilhouette } from './silhouetteGeometry'
@@ -354,6 +356,22 @@ function projectFrame(
     let extraFaces: Set<number>[] = []
     let regions: DvpRegion[] = []
     let failed: readonly number[] = []
+    // The depth extent is measured on the uncut bodies the view shows: a cut
+    // must not move the front it is measured from, and a filtered-out body
+    // must not either.
+    const normal: Vec3 = [-frame.dir[0], -frame.dir[1], -frame.dir[2]]
+    const shown = frame.bodies === undefined && frame.instances === undefined
+      ? solids
+      : solids.filter((_, index) => {
+        const table = tables[index]
+        if (table === undefined) return false
+        if (frame.bodies !== undefined && !frame.bodies.includes(table.bodyId)) return false
+        if (frame.instances !== undefined && (table.instancePath === null || !frame.instances.includes(table.instancePath))) {
+          return false
+        }
+        return true
+      })
+    const extent = depthExtent(built.oc, built.scope, shown, normal)
     if (frame.section !== undefined || frame.cuts !== undefined) {
       const cut = frame.section !== undefined && frame.section.ends === undefined
         ? cutSection(built.oc, built.scope, tables, solids, frame, parts)
@@ -377,7 +395,7 @@ function projectFrame(
     const tubeSeams = raw.algo === 'exact'
       ? tubeOutline(built.oc, built.scope, frameTables, frameShapes, byPart, frame)
       : frameTables.map(() => [])
-    return encodeFrame(byPart, frameTables, frame, unitScale, extraFaces, regions, notes, index, siteSets, tubeSeams)
+    return encodeFrame(byPart, frameTables, frame, unitScale, extraFaces, regions, notes, index, siteSets, tubeSeams, extent)
   })
   return { projections, ms }
 }
@@ -398,6 +416,7 @@ function encodeFrame(
   frameIndex: number,
   siteSets: readonly (ThreadSiteIndex | null)[],
   tubeSeams: readonly (readonly TubeSeam[])[],
+  extent: DepthExtent,
 ): Uint8Array {
   // Which faces own an outline in this view: the helper names a silhouette by
   // its face, and a freeform face has to be in the table to be referenced.
@@ -652,6 +671,8 @@ function encodeFrame(
     segments,
     ...(mappedRegions.length > 0 ? { regions: mappedRegions } : {}),
     ...(threads.length > 0 ? { threads } : {}),
+    depthNear: extent.near,
+    depthFar: extent.far,
     hlrMs: raw.ms,
   }
   return encodeDvp(projection)
@@ -720,8 +741,8 @@ export function validateProjectionRequest(frames: readonly ViewFrame[], unitScal
       if (Math.abs(dot(normal, frame.dir) + 1) > 1e-9) {
         throw new Error(`projection: frame ${index} has a local cut that does not face the viewer`)
       }
-      if (boundary.length < 3 || boundary.some(piece => piece.length !== 2 && piece.length !== 4)) {
-        throw new Error(`projection: frame ${index} has a local cut whose border is not closed`)
+      if (boundary.length < 3 || boundary.some(piece => piece.length !== 2)) {
+        throw new Error(`projection: frame ${index} has a local cut whose border is not made of straight edges`)
       }
     }
   })

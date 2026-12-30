@@ -579,6 +579,8 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
             ...(build.derivedSources !== undefined && { derivedSources: build.derivedSources }),
             frames: misses.map(miss => ({
               ...miss.request.frame,
+              ...(miss.request.bodies !== undefined ? { bodies: miss.request.bodies } : {}),
+              ...(miss.request.instances !== undefined ? { instances: miss.request.instances } : {}),
               ...(miss.request.options.algo === 'poly' ? { algo: 'poly' as const } : {}),
               ...(miss.request.section ? { section: miss.request.section } : {}),
               ...(miss.request.cuts

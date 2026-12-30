@@ -95,6 +95,12 @@ export const PART_NAMING_KEEP: readonly PartNamingKeep[] = [
   {
     name: 'bodies',
     kinds: ['property'],
+    files: ['drawing/engine.ts'],
+    reason: 'projection request wire field: the view\'s stored body filter rides from Rust to the OCC Worker for the depth extent',
+  },
+  {
+    name: 'bodies',
+    kinds: ['property'],
     files: ['kernel/assemblyBundle.ts', 'kernel/assemblyComposite.ts'],
     reason: 'the composite reads the solve reply\'s own bodies field; its payload types mirror that wire shape rather than naming the parts again',
   },

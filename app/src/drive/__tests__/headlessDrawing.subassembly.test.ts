@@ -62,7 +62,7 @@ describeReal('headless drawing of a nested assembly source', () => {
         projections: job.frames.map(frame => encodeDvp({
           unitToMm: 1,
           frame: { origin: frame.origin, dir: frame.dir, x_dir: frame.x_dir },
-          bodies: [], edges: [], vertices: [], faces: [], segments: [], hlrMs: 0,
+          bodies: [], edges: [], vertices: [], faces: [], segments: [], depthNear: 0, depthFar: 0, hlrMs: 0,
         })),
         resolutions: [],
         notes: [],

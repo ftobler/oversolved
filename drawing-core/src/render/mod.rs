@@ -32,7 +32,7 @@ use crate::doc::DrawingDoc;
 use crate::frames::ViewFrame;
 use crate::last_good::LastGood;
 use crate::layout::{plan_views, plan_views_around, Placement};
-use crate::local_cut::{self, CutRequest, DepthNow, ViewCut};
+use crate::local_cut::{self, CutRequest};
 use crate::projection::{decode, DecodeError, Frame as DvpFrame, Projection, Vec3};
 use crate::resolutions::ResolutionStore;
 use crate::section_cut::{self, CutLine, CutParent};
@@ -59,6 +59,12 @@ pub struct ProjectionRequest {
     pub source: SourceRef,
     pub frame: RequestFrameOut,
     pub options: RequestOptions,
+    /// The bodies the view shows, when it filters to some of them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bodies: Option<Vec<String>>,
+    /// The assembly instance paths the view shows, when it filters to some.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instances: Option<Vec<String>>,
     /// The cut plane of a section view, already resolved to a model point and
     /// normal; absent for a normal view.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -128,6 +134,10 @@ struct KeyInput<'a> {
     source: &'a SourceRef,
     frame: RequestFrameOut,
     options: RequestOptions,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bodies: Option<&'a [String]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    instances: Option<&'a [String]>,
     section: Option<&'a SectionRequest>,
     /// Keeps a section without a line apart from the uncut view that looks the
     /// same way, whose picture it would show otherwise.
@@ -147,23 +157,20 @@ fn view_key(
         source: &placement.source,
         frame: request_frame(placement.frame),
         options: request_options(placement),
+        bodies: placement.bodies.as_deref(),
+        instances: placement.instances.as_deref(),
         section,
         waiting,
         cuts,
     })
 }
 
-/// A view's shown local cuts with how deep each goes now. They are read from
-/// the view's own projection without cuts, never from the picture they make.
-fn cuts_of<'a>(
-    doc: &'a DrawingDoc,
-    placement: &Placement,
-    store: &ProjectionStore,
-    resolutions: &ResolutionStore,
-    last_good: &LastGood,
-) -> Vec<ViewCut<'a>> {
+/// A view's shown local cuts as requests. Their depth is measured from the
+/// front of the part, which is read from the view's own projection without
+/// cuts, never from the picture they make.
+fn cuts_of(doc: &DrawingDoc, placement: &Placement, store: &ProjectionStore) -> Vec<CutRequest> {
     let plain = store.stored(&view_key(placement, None, false, &[]));
-    local_cut::view_cuts(doc, placement, plain, resolutions, last_good)
+    local_cut::requests(doc, placement, plain)
 }
 
 /// Place every view around what it shows, and one with local cuts around what
@@ -248,8 +255,7 @@ pub fn projection_requests_recalling(
     let cuts: HashMap<&str, Vec<CutRequest>> = placements
         .iter()
         .map(|placement| {
-            let cuts = cuts_of(doc, placement, store, resolutions, last_good);
-            let cuts = local_cut::requests_of(&cuts, placement);
+            let cuts = cuts_of(doc, placement, store);
             (placement.id.as_str(), cuts)
         })
         .collect();
@@ -284,15 +290,6 @@ pub fn projection_requests_recalling(
                     }
                 }
             }
-            for anchor in local_cut::depth_anchors(doc, &placement.id) {
-                let wanted = RequestAnchor {
-                    query: anchor.r#ref.clone(),
-                    instance: anchor.instance.clone(),
-                };
-                if !anchors.contains(&wanted) {
-                    anchors.push(wanted);
-                }
-            }
             let section = section_request(
                 doc,
                 placement,
@@ -315,6 +312,8 @@ pub fn projection_requests_recalling(
                 source: placement.source.clone(),
                 frame,
                 options,
+                bodies: placement.bodies.clone(),
+                instances: placement.instances.clone(),
                 waiting,
                 section,
                 cuts,
@@ -339,6 +338,8 @@ pub fn projection_requests_recalling(
             source: placement.source.clone(),
             frame: request_frame(placement.frame),
             options: request_options(placement),
+            bodies: placement.bodies.clone(),
+            instances: placement.instances.clone(),
             waiting: false,
             section: None,
             cuts: Vec::new(),
@@ -1499,9 +1500,6 @@ pub struct Deriver {
     groups: HashMap<String, CachedText>,
     last: DrawingModel,
     last_good: LastGood,
-    /// The view whose hidden lines are drawn although its options leave them
-    /// out, while a tool needs them to be clicked. It is no edit.
-    revealed: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1691,12 +1689,6 @@ impl Deriver {
         self.last_good.carry_dimension(before, after, id);
     }
 
-    /// Draw the hidden lines of one view from the next update on, whatever its
-    /// options say; `None` ends it. Answers the view that was revealed so far.
-    pub fn reveal_hidden(&mut self, view: Option<String>) -> Option<String> {
-        std::mem::replace(&mut self.revealed, view)
-    }
-
     /// Rebuild the model, reusing a view's geometry and notes when their inputs
     /// did not move.
     pub fn update(
@@ -1717,25 +1709,7 @@ impl Deriver {
                 projection_map.insert(view.clone(), &slot.projection);
             }
         }
-        let mut placements = place_views(doc, &projection_map, store);
-        let mut lost_cuts: HashMap<String, &'static str> = HashMap::new();
-        for placement in &placements {
-            for cut in cuts_of(doc, placement, store, resolutions, &self.last_good) {
-                if let DepthNow::At(depth) = cut.depth {
-                    self.last_good.record_local_cut(doc, cut.id, depth);
-                }
-                if let Some(why) = cut.depth.lost_message() {
-                    lost_cuts.insert(cut.id.to_string(), why);
-                }
-            }
-        }
-        // Only what is drawn changes: the requests above still follow the
-        // view's own options.
-        for placement in &mut placements {
-            if self.revealed.as_ref() == Some(&placement.id) {
-                placement.options.hidden_lines = true;
-            }
-        }
+        let placements = place_views(doc, &projection_map, store);
 
         let mut views = Vec::with_capacity(placements.len());
         let mut groups = Vec::new();
@@ -2177,15 +2151,12 @@ impl Deriver {
                         message: (!messages.is_empty()).then(|| messages.join("; ")),
                     }
                 }
-                DrawingFeature::LocalCut { id, .. } => {
-                    let lost = lost_cuts.get(id);
-                    FeatureStatus {
-                        id: id.clone(),
-                        kind: "local_cut",
-                        status: if lost.is_some() { "error" } else { "ok" },
-                        message: lost.map(|why| why.to_string()),
-                    }
-                }
+                DrawingFeature::LocalCut { id, .. } => FeatureStatus {
+                    id: id.clone(),
+                    kind: "local_cut",
+                    status: "ok",
+                    message: None,
+                },
                 DrawingFeature::Note { id, .. } => {
                     let report = note_reports.iter().find(|report| report.id == *id);
                     FeatureStatus {
@@ -2530,6 +2501,7 @@ mod tests {
             ],
             regions: Vec::new(),
             threads: Vec::new(),
+            depth_extent: None,
             hlr_ms: 0.0,
         }
     }

@@ -7,10 +7,9 @@ use doc_core::refusal::Refusal;
 use serde::{Deserialize, Serialize};
 
 use crate::doc::features::DrawingFeature;
-use crate::doc::local_cut::{CutBoundary, CutDepth, LocalCutDef};
+use crate::doc::local_cut::{border_edges, LocalCutDef};
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
-use crate::mutations::dimensions::anchor_is_usable;
 use crate::mutations::pick_id;
 use crate::mutations::views::value_does_not_fit;
 
@@ -30,8 +29,8 @@ pub enum LocalCutField {
 #[serde(untagged)]
 #[cfg_attr(test, ts(untagged))]
 pub enum LocalCutFieldValue {
-    Boundary(CutBoundary),
-    Depth(CutDepth),
+    Boundary(Vec<[f64; 2]>),
+    Depth(f64),
     Uncut { uncut: Vec<String> },
 }
 
@@ -40,8 +39,8 @@ pub(crate) fn add_local_cut(
     ids: &mut IdSource,
     given_id: Option<&str>,
     view: &str,
-    boundary: &CutBoundary,
-    depth: &CutDepth,
+    boundary: &[[f64; 2]],
+    depth: f64,
     uncut: Option<&[String]>,
 ) -> Result<Applied, Refusal> {
     let Some(feature) = doc.feature(view) else {
@@ -55,12 +54,11 @@ pub(crate) fn add_local_cut(
     let view_id = feature.id().to_string();
     let def = LocalCutDef {
         view: Ref::new(&view_id),
-        boundary: boundary.clone(),
-        depth: depth.clone(),
+        boundary: boundary.to_vec(),
+        depth,
         uncut: stored_uncut(uncut.unwrap_or_default()),
-        last: None,
     };
-    usable(doc, &def)?;
+    usable(&def)?;
     let id = pick_id(doc, ids, given_id)?;
     doc.features.push(DrawingFeature::LocalCut {
         id: id.clone(),
@@ -93,13 +91,13 @@ pub(crate) fn set_local_cut_field(
         (LocalCutField::Boundary, LocalCutFieldValue::Boundary(boundary)) => {
             next.boundary = boundary.clone()
         }
-        (LocalCutField::Depth, LocalCutFieldValue::Depth(depth)) => next.depth = depth.clone(),
+        (LocalCutField::Depth, LocalCutFieldValue::Depth(depth)) => next.depth = *depth,
         (LocalCutField::Uncut, LocalCutFieldValue::Uncut { uncut }) => {
             next.uncut = stored_uncut(uncut)
         }
         _ => return Err(value_does_not_fit()),
     }
-    usable(doc, &next)?;
+    usable(&next)?;
     let view = next.view.target().to_string();
     if let Some(DrawingFeature::LocalCut { local_cut, .. }) = doc.feature_mut(&id) {
         *local_cut = next;
@@ -117,13 +115,13 @@ fn stored_uncut(uncut: &[String]) -> Option<Vec<String>> {
     (!uncut.is_empty()).then(|| uncut.to_vec())
 }
 
-fn usable(doc: &DrawingDoc, def: &LocalCutDef) -> Result<(), Refusal> {
-    def.boundary.curves().map_err(Refusal::refused)?;
-    match &def.depth {
-        CutDepth::Through { anchor } => anchor_is_usable(doc, def.view.target(), anchor),
-        CutDepth::At { depth } if !depth.is_finite() => {
-            Err(Refusal::refused("the depth must be a finite number"))
-        }
-        CutDepth::At { .. } => Ok(()),
+fn usable(def: &LocalCutDef) -> Result<(), Refusal> {
+    border_edges(&def.boundary).map_err(Refusal::refused)?;
+    if !def.depth.is_finite() {
+        return Err(Refusal::refused("the depth must be a finite number"));
     }
+    if def.depth <= 0.0 {
+        return Err(Refusal::refused("the depth must be greater than zero"));
+    }
+    Ok(())
 }

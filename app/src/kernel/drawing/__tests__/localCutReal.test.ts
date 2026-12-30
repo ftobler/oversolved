@@ -9,7 +9,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { yieldToEventLoop } from '@/testing/yieldToEventLoop'
 import type { DvpProjection } from '../dvpCodec'
 import { HLR_BREAK, HLR_VISIBLE } from '../types'
-import { front, isBreak, loop, openAt, pointsOf, rect, regionArea, type P } from './localCutTestUtils'
+import { front, isBreak, openAt, pointsOf, polygon, rect, regionArea, type P } from './localCutTestUtils'
 import {
   blocksAlongX,
   circleSketch,
@@ -109,9 +109,9 @@ describe.skipIf(!ready)('a local cut', () => {
     expect(highest).toBeCloseTo(30, 6)
   }, 60_000)
 
-  it('ends the hatching at a freehand border and draws it thin', async () => {
+  it('ends the hatching at a jagged border and draws it thin', async () => {
     const points: P[] = [[10, 15], [20, 8], [30, 15], [27, 25], [14, 26]]
-    const { view, notes } = await front(blockWithBlindHole(), openAt(10, loop(points)))
+    const { view, notes } = await front(blockWithBlindHole(), openAt(10, polygon(points)))
     expect(notes).toEqual([])
     const border = view.regions!.flatMap(({ loops }) => loops)
       .flatMap(({ curves }) => curves).filter(curve => curve.face === null)
@@ -127,6 +127,17 @@ describe.skipIf(!ready)('a local cut', () => {
     for (const segment of view.segments.filter(one => !isBreak(one))) {
       expect(segment.sourceKind).not.toBe(2)
     }
+  }, 60_000)
+
+  it('cuts a jagged concave border on a box with straight break lines', async () => {
+    const points: P[] = [[10, 5], [35, 5], [35, 16], [22, 16], [22, 25], [10, 25]]
+    const { view, notes } = await front(blockWithBlindHole(), openAt(5, polygon(points)))
+    expect(notes).toEqual([])
+    expect(view.regions).toHaveLength(1)
+    expect(regionArea(view)).toBeGreaterThan(0)
+    const lines = view.segments.filter(isBreak)
+    expect(lines.length).toBeGreaterThan(0)
+    for (const line of lines) expect(line.curve).toBe(0)
   }, 60_000)
 
   it('makes two cuts in one view, the second in what the first left', async () => {

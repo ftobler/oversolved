@@ -743,97 +743,6 @@
         "gap"
       ]
     },
-    "CutBoundary": {
-      "description": "The area a local cut opens, in the view's own axes: model units, x right and\ny up, from the projected model origin. A change of scale leaves it alone.",
-      "oneOf": [
-        {
-          "description": "A smooth closed line through these points; the first is not repeated.",
-          "type": "object",
-          "properties": {
-            "points": {
-              "type": "array",
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "number",
-                  "format": "double"
-                },
-                "minItems": 2,
-                "maxItems": 2
-              }
-            }
-          },
-          "required": [
-            "points"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "description": "Two opposite corners.",
-          "type": "object",
-          "properties": {
-            "rect": {
-              "type": "array",
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "number",
-                  "format": "double"
-                },
-                "minItems": 2,
-                "maxItems": 2
-              },
-              "minItems": 2,
-              "maxItems": 2
-            }
-          },
-          "required": [
-            "rect"
-          ],
-          "additionalProperties": false
-        }
-      ]
-    },
-    "CutDepth": {
-      "description": "How deep a local cut goes. `Through` keeps a query identity and follows what\nit names; `At` is a fixed place along the view's normal, in model units from\nthe model origin, larger towards the viewer.",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "through"
-            },
-            "anchor": {
-              "$ref": "#/$defs/Anchor"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "anchor"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "at"
-            },
-            "depth": {
-              "type": "number",
-              "format": "double"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "depth"
-          ]
-        }
-      ]
-    },
     "LocalCutField": {
       "description": "The fields a local cut owns. Its view is fixed: a border has no meaning in\nanother one.",
       "type": "string",
@@ -846,10 +755,20 @@
     "LocalCutFieldValue": {
       "anyOf": [
         {
-          "$ref": "#/$defs/CutBoundary"
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
         },
         {
-          "$ref": "#/$defs/CutDepth"
+          "type": "number",
+          "format": "double"
         },
         {
           "type": "object",
@@ -1795,10 +1714,20 @@
             "type": "string"
           },
           "boundary": {
-            "$ref": "#/$defs/CutBoundary"
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
           },
           "depth": {
-            "$ref": "#/$defs/CutDepth"
+            "type": "number",
+            "format": "double"
           },
           "uncut": {
             "type": [
@@ -1821,30 +1750,25 @@
         "type": "add_local_cut",
         "id": "c1",
         "view": "@v1",
-        "boundary": {
-          "points": [
-            [
-              -12,
-              -8
-            ],
-            [
-              14,
-              -10
-            ],
-            [
-              16,
-              9
-            ],
-            [
-              -10,
-              11
-            ]
+        "boundary": [
+          [
+            -12,
+            -8
+          ],
+          [
+            14,
+            -10
+          ],
+          [
+            16,
+            9
+          ],
+          [
+            -10,
+            11
           ]
-        },
-        "depth": {
-          "type": "at",
-          "depth": 0
-        }
+        ],
+        "depth": 2.5
       }
     },
     {
@@ -1874,18 +1798,24 @@
         "type": "set_local_cut_field",
         "target": "@c1",
         "field": "boundary",
-        "value": {
-          "rect": [
-            [
-              -12,
-              -8
-            ],
-            [
-              16,
-              11
-            ]
+        "value": [
+          [
+            -12,
+            -8
+          ],
+          [
+            16,
+            -8
+          ],
+          [
+            16,
+            11
+          ],
+          [
+            -12,
+            11
           ]
-        }
+        ]
       }
     },
     {

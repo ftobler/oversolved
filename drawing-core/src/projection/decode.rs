@@ -9,8 +9,8 @@ use std::fmt;
 
 use super::bytes::{Eof, Reader};
 use super::types::{
-    Body, Curve2d, EdgeGeom, EdgeRow, FaceRow, Frame, Projection, Region, RegionCurve, RegionLoop,
-    Segment, SurfaceFacts, ThreadRow, Vec3, VertexRow, DVP_MAGIC, DVP_VERSION,
+    Body, Curve2d, DepthExtent, EdgeGeom, EdgeRow, FaceRow, Frame, Projection, Region, RegionCurve,
+    RegionLoop, Segment, SurfaceFacts, ThreadRow, Vec3, VertexRow, DVP_MAGIC, DVP_VERSION,
 };
 
 /// Why a `DVP1` buffer was refused.
@@ -48,6 +48,8 @@ pub enum DecodeError {
     BadStringRef { row: usize, index: u32 },
     /// An edge or face source is outside its row table.
     BadRowRef { row: usize, index: u32 },
+    /// The depth extent is not a finite near >= far pair.
+    BadDepthExtent,
     /// Bytes remain after the last field.
     Trailing { bytes: usize },
 }
@@ -98,6 +100,9 @@ impl fmt::Display for DecodeError {
                     f,
                     "DVP1: segment {row} names source row {index} outside its table"
                 )
+            }
+            DecodeError::BadDepthExtent => {
+                write!(f, "DVP1: depth extent is not a finite near >= far pair")
             }
             DecodeError::Trailing { bytes } => {
                 write!(f, "DVP1: {bytes} trailing bytes after the projection")
@@ -272,8 +277,9 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
     let version = r.u8()?;
     // Version 1 is the section-less layout; version 2 appends the region table
     // and version 3 the thread table before `hlr_ms`; version 5 names each
-    // thread; version 6 allows break segments and region curves of no face. All
-    // decode, so an older cached projection keeps drawing.
+    // thread; version 6 allows break segments and region curves of no face;
+    // version 7 adds the depth extent along the view normal. All decode, so an
+    // older cached projection keeps drawing.
     if !(1..=DVP_VERSION).contains(&version) {
         return Err(DecodeError::UnknownVersion(version));
     }
@@ -409,6 +415,16 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
         });
     }
 
+    let depth_extent = if version >= 7 {
+        let near = r.f64()?;
+        let far = r.f64()?;
+        if !near.is_finite() || !far.is_finite() || near < far {
+            return Err(DecodeError::BadDepthExtent);
+        }
+        Some(DepthExtent { near, far })
+    } else {
+        None
+    };
     let hlr_ms = r.f64()?;
     if r.remaining() != 0 {
         return Err(DecodeError::Trailing {
@@ -430,6 +446,7 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
         segments,
         regions,
         threads,
+        depth_extent,
         hlr_ms,
     };
     validate(&projection)?;

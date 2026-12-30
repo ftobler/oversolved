@@ -129,6 +129,10 @@ export interface DvpProjection {
   regions?: DvpRegion[]
   // Cosmetic thread table. Absent when empty and on a version 1 or 2 buffer.
   threads?: DvpThread[]
+  // The uncut bodies' extent along the view normal, from the model origin.
+  // Zero on a buffer older than version 7.
+  depthNear: number
+  depthFar: number
   hlrMs: number
 }
 
@@ -326,6 +330,8 @@ export function encodeDvp(projection: DvpProjection): Uint8Array {
     w.u32(intern(thread.designation))
   }
 
+  w.f64(projection.depthNear)
+  w.f64(projection.depthFar)
   w.f64(projection.hlrMs)
   return w.finish()
 }
@@ -416,7 +422,8 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
   const version = reader.u8()
   // Version 1 is the section-less layout; version 2 adds the region table and
   // version 3 the thread table. Version 4 has the layout of 3, version 5 names
-  // each thread and version 6 has the layout of 5.
+  // each thread, version 6 has the layout of 5 and version 7 adds the depth
+  // extent.
   if (version < 1 || version > DVP_VERSION) throw new Error(`DVP1: unknown version ${version}`)
   for (let i = 0; i < 3; i++) reader.u8()
   const unitToMm = reader.f64()
@@ -511,6 +518,8 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
     }
   }
 
+  const depthNear = version >= 7 ? reader.f64() : 0
+  const depthFar = version >= 7 ? reader.f64() : 0
   const hlrMs = reader.f64()
   return {
     unitToMm,
@@ -523,6 +532,8 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
     segments,
     ...(version >= 2 ? { regions } : {}),
     ...(version >= 3 ? { threads } : {}),
+    depthNear,
+    depthFar,
     hlrMs,
   }
 }

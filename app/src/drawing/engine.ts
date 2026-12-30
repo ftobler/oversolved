@@ -10,8 +10,6 @@
 import type {
   Anchor,
   AnchorRole,
-  CutBoundary,
-  CutDepth,
   DimensionDef,
   DimKind,
   DrawingDoc,
@@ -126,6 +124,9 @@ export interface DrawingProjectionRequest {
   // the view never shows them.
   measure_only?: boolean
   options: { hidden: boolean; smooth: boolean; algo: 'exact' | 'poly' }
+  // The bodies or instance paths the view shows, when filtered.
+  bodies?: string[]
+  instances?: string[]
   anchors: import('@/kernel/drawing/types').RequestAnchor[]
 }
 
@@ -192,16 +193,11 @@ export interface DrawingViewAt {
   origin: [number, number]
 }
 
-/** The view a rectangle or a click is meant for, and whether it reaches it. */
+/** The view a click or the span between two points is meant for, and whether
+ *  it reaches it. */
 export interface DrawingCutView {
   view: string
   touches: boolean
-}
-
-/** A clicked line that sets no depth, and the reason to show. */
-export interface DrawingNoDepth {
-  type: 'none'
-  problem: string
 }
 
 /** A fresh pick's answer: where it anchors, in which view, and the source build
@@ -362,16 +358,19 @@ export interface DrawingSectionMove {
   mutation: DrawingMutation
 }
 
+/** The corners of a local cut border, in order. */
+export type DrawingBorderPoints = [number, number][]
+
 /** The border of a local cut while it is drawn or reshaped. */
 export interface DrawingCutBorder {
   // The line as SVG in the paper's coordinates.
   svg: string
   // The border in sheet millimetres, what the next question takes back.
-  sheet: CutBoundary
+  sheet: DrawingBorderPoints
   // The points it is shaped by, in sheet millimetres.
   handles: [number, number][]
   // The border as the document stores it.
-  boundary: CutBoundary
+  boundary: DrawingBorderPoints
   // Why it cannot be stored as it is.
   problem?: string
 }
@@ -586,27 +585,29 @@ export interface DrawingHandle {
   sectionPartAt(section: string, pick: string): string | null
   // A border drawn in sheet millimetres, or the one a local cut has now. Null
   // for a view that takes no local cut or is not drawn.
-  localCutBorder(view: string, boundary: CutBoundary): DrawingCutBorder | null
+  localCutBorder(view: string, boundary: DrawingBorderPoints): DrawingCutBorder | null
   localCutBorderOf(cut: string): DrawingCutBorder | null
   // What a press holds of a border in sheet millimetres, and the border after
   // the held part moved to a sheet point.
-  localCutGrab(boundary: CutBoundary, sheetX: number, sheetY: number, mmPerPx: number): DrawingBorderGrab | null
+  localCutGrab(boundary: DrawingBorderPoints, sheetX: number, sheetY: number, mmPerPx: number): DrawingBorderGrab | null
   localCutDrag(
     view: string,
-    boundary: CutBoundary,
+    boundary: DrawingBorderPoints,
     grab: DrawingBorderGrab,
     sheetX: number,
     sheetY: number,
+    mmPerPx: number,
   ): DrawingCutBorder | null
-  // Of the sheet's views that take a border, the one a rectangle between two
-  // points covers most of, else the nearest; null when there is none. A click
-  // is a rectangle of no size.
+  // Of the sheet's views that take a border, the one a point or the span
+  // between two points covers most of, else the nearest; null when there is
+  // none. A click is a span of no size.
   localCutView(sheet: string, from: [number, number], to: [number, number]): DrawingCutView | null
-  // The depth a click on a line of the view names, or null when it is on none.
-  localCutDepth(view: string, pick: string, sheetX: number, sheetY: number): CutDepth | DrawingNoDepth | null
-  // From the next derive on, draw one view's hidden lines whatever its options
-  // say. No edit, and no export shows it. Null ends it.
-  revealHidden(view: string | null): void
+  // The view's uncut thickness along its normal in the drawing's unit, or null
+  // while it is not known.
+  localCutThickness(view: string): number | null
+  // Model units per drawing unit for the card's Depth field, or null while the
+  // view has no projection.
+  localCutUnitScale(view: string): number | null
   // The topmost placed view on the sheet whose box contains the point, or null.
   viewAt(sheet: string, sheetX: number, sheetY: number): DrawingViewAt | null
   // The anchors a predicate matches in one view, ready for add_dimension.
@@ -892,15 +893,14 @@ function wrap(
       JSON.parse(
         engine.local_cut_grab(JSON.stringify(boundary), sheetX, sheetY, mmPerPx),
       ) as DrawingBorderGrab | null,
-    localCutDrag: (view, boundary, grab, sheetX, sheetY) =>
+    localCutDrag: (view, boundary, grab, sheetX, sheetY, mmPerPx) =>
       JSON.parse(
-        engine.local_cut_drag(view, JSON.stringify(boundary), JSON.stringify(grab), sheetX, sheetY),
+        engine.local_cut_drag(view, JSON.stringify(boundary), JSON.stringify(grab), sheetX, sheetY, mmPerPx),
       ) as DrawingCutBorder | null,
     localCutView: (sheet, from, to) =>
       JSON.parse(engine.local_cut_view(sheet, from[0], from[1], to[0], to[1])) as DrawingCutView | null,
-    localCutDepth: (view, pick, sheetX, sheetY) =>
-      JSON.parse(engine.local_cut_depth(view, pick, sheetX, sheetY)) as CutDepth | DrawingNoDepth | null,
-    revealHidden: view => engine.reveal_hidden(view ?? ''),
+    localCutThickness: view => JSON.parse(engine.local_cut_thickness(view)) as number | null,
+    localCutUnitScale: view => JSON.parse(engine.local_cut_unit_scale(view)) as number | null,
     viewAt: (sheet, sheetX, sheetY) =>
       JSON.parse(engine.view_at(sheet, sheetX, sheetY)) as DrawingViewAt | null,
     selectAnchors: (view, predicate) =>

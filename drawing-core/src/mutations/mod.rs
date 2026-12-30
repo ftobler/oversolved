@@ -162,8 +162,8 @@ pub enum DrawingMutation {
         #[cfg_attr(test, ts(optional))]
         id: Option<String>,
         view: String,
-        boundary: crate::doc::local_cut::CutBoundary,
-        depth: crate::doc::local_cut::CutDepth,
+        boundary: Vec<[f64; 2]>,
+        depth: f64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         uncut: Option<Vec<String>>,
@@ -546,7 +546,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 id.as_deref(),
                 view,
                 boundary,
-                depth,
+                *depth,
                 uncut.as_deref(),
             ),
             Self::SetLocalCutField {

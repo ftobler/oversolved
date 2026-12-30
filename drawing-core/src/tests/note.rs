@@ -347,6 +347,7 @@ fn a_face_leader_ends_on_the_cut_curve() {
             }],
         }],
         threads: Vec::new(),
+        depth_extent: None,
         hlr_ms: 0.0,
     };
     let doc = base_doc(NoteDef {

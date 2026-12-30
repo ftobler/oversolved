@@ -16,6 +16,7 @@ import type { DrawingPartChoice } from '@/session/drawingCommandSpecs'
 import { annotationStatusRefs, rollUpViewStatus, statusMark, type DrawingViewStatus } from '@/drawing/status'
 import {
   anchorElementLabel,
+  bareRef,
   featureById,
   featureLabel,
   setTextItemField,
@@ -29,6 +30,7 @@ import { StatusPanel } from '@/components/shared/StatusPanel'
 import { QuickDocContent } from '@/components/shared/QuickDocTip'
 import { quickDocFor } from '@/registry/featureQuickDocs'
 import { replaceDocumentLabel } from '@/utils/replaceDocumentItem'
+import { refusalText } from '@/utils/core/statusMark'
 import { Switch } from '@/components/shared/Switch'
 import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 import { PickChip } from '@/components/sketch/PickChip'
@@ -62,15 +64,13 @@ export interface DrawingEditPanelProps {
   onCommit: () => void
   onCancel: () => void
   // The field to focus and select: a note's or text's 'text' (freshly placed
-  // or double-clicked), or a title-block field named by a double-clicked
-  // title cell. `seq` changes on every request, so a repeat still refocuses.
+  // or double-clicked), a new local cut's 'depth', or a title-block field named
+  // by a double-clicked title cell. `seq` changes on every request, so a
+  // repeat still refocuses.
   focus?: { field: string; seq: number } | null
   // The page's half of the Not cut field of a section or a local cut; without it
   // the field is absent.
   uncutParts?: UncutParts
-  // The page's half of a local cut's Depth chip: whether the next click on the
-  // sheet sets the depth.
-  localCutDepth?: { picking: boolean; onTogglePick: () => void }
 }
 
 export interface UncutParts {
@@ -276,25 +276,47 @@ function TextItemTextarea({ value, onChange, focusKey }: {
 // An undefined value is an unset field: the box is empty and `placeholder` says
 // what applies instead. `onClear` unsets it when the box is emptied; without it
 // an emptied box is only a pause in the typing.
-function NumberField({ label, value, onChange, placeholder, onClear }: {
+function NumberField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  onClear,
+  validate,
+  focusKey = null,
+}: {
   label: string
   value: number | undefined
   onChange: (value: number) => void
   placeholder?: string
   onClear?: () => void
+  validate?: (value: number) => string | null
+  focusKey?: number | null
 }) {
   const external = value === undefined ? '' : String(value)
   const [text, setText] = useState(external)
   useEffect(() => { setText(external) }, [external])
+  const ref = useFocusRequest<HTMLInputElement>(focusKey)
+  const parsed = text.trim() === '' ? null : Number(text)
+  const reason = text === external || text.trim() === ''
+    ? null
+    : parsed === null || !Number.isFinite(parsed)
+      ? 'cannot be read'
+      : validate?.(parsed) ?? null
+  const refusal = refusalText('Value', reason)
   return (
     <label className="feature-field-row">
       <span className="feature-field-label">{label}</span>
       <input
+        ref={ref}
         type="number"
         step="any"
-        className="feature-field-input"
+        className={`feature-field-input${reason !== null ? ' feature-field-input--error' : ''}`}
         value={text}
         placeholder={placeholder}
+        title={refusal ?? undefined}
+        aria-invalid={reason !== null}
+        aria-description={refusal ?? undefined}
         // Half-typed text such as "-" also reads as '', told apart only by
         // badInput. Deleting it moves that flag and not the value, which
         // onChange never reports, so the clear listens to every input.
@@ -304,8 +326,10 @@ function NumberField({ label, value, onChange, placeholder, onClear }: {
         }}
         onChange={event => {
           setText(event.target.value)
-          const parsed = Number(event.target.value)
-          if (event.target.value.trim() !== '' && Number.isFinite(parsed)) onChange(parsed)
+          const next = Number(event.target.value)
+          if (event.target.value.trim() === '' || !Number.isFinite(next)) return
+          if ((validate?.(next) ?? null) !== null) return
+          onChange(next)
         }}
       />
     </label>
@@ -369,7 +393,6 @@ export function DrawingEditPanel({
   onCancel,
   focus,
   uncutParts,
-  localCutDepth,
 }: DrawingEditPanelProps) {
   if (!doc || !editingId || !session) return null
   const feature = featureById(doc, editingId)
@@ -637,22 +660,26 @@ export function DrawingEditPanel({
 
   if (feature.kind === 'local_cut') {
     const cut = feature.local_cut
-    const depth = cut.depth.type === 'through' ? anchorElementLabel(cut.depth.anchor) : 'Fixed'
+    const scale = session.handle.localCutUnitScale(bareRef(cut.view))
+    const size = scale === null ? null : Number((cut.depth / scale).toPrecision(12))
     return header(
       <div className="plane-editor">
-        <div className="feature-field-row feature-field-row--stacked">
-          <span className="feature-field-label">Depth</span>
-          <PickChipView
-            values={[depth]}
-            labels={null}
-            isPicking={localCutDepth?.picking ?? false}
-            removable={false}
-            // The one thing a local cut loses is what sets its depth.
-            unresolvedValues={new Set(mark.level === 'error' ? [depth] : [])}
-            onActivate={localCutDepth?.onTogglePick ?? noRemove}
-            onRemove={noRemove}
+        {scale === null || size === null ? (
+          <ReadOnlyRow label="Depth" value="Waiting for the view" />
+        ) : (
+          <NumberField
+            label="Depth"
+            value={size}
+            focusKey={focus?.field === 'depth' ? focus.seq : null}
+            validate={value => value > 0 ? null : 'the depth must be greater than zero'}
+            onChange={value => execute({
+              type: 'set_local_cut_field',
+              target,
+              field: 'depth',
+              value: value * scale,
+            })}
           />
-        </div>
+        )}
         {uncutParts && (
           <UncutField
             uncut={cut.uncut ?? []}
