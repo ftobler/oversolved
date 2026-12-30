@@ -194,12 +194,13 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     summary: 'Revolves a sketch profile about an axis by an angle, adding, cutting or creating a new part.',
     steps: [
       'Pick one or more profiles from sketch areas or flat part faces.',
-      'Pick the Axis (an edge, face or plane) and set Angle.',
+      'Pick the Axis (a straight or circular edge, sketch line or circle/arc, cylinder face or plane) and set Angle.',
       'Choose Direction: Normal, Reverse or Symmetric.',
       'Choose Operation and, for Add or Cut, a Merge Target.',
     ],
     notes: [
       'An axis is required; there is no default world axis.',
+      'A cylinder face turns about its own axis; a flat face gives a direction, not an axis.',
       'A plane is an axis too: its normal through its origin.',
       'Direction Reverse turns the sweep the other way.',
     ],

@@ -254,22 +254,22 @@ describe('resolveRevolveAxis fail-loud guards', () => {
     expect(() => resolveRevolveAxis({ axis: '' }, repo, {})).toThrow(/axis is required/)
   })
 
-  it('throws when the axis query does not resolve (stale pick)', () => {
+  it('throws naming the pick when the axis query does not resolve (stale pick)', () => {
     const repo = new Repository()
     expect(() =>
       resolveRevolveAxis({ axis: '@missing' }, repo, {}),
-    ).toThrow(/axis query did not resolve/)
+    ).toThrow(/axis pick "@missing" yields no usable axis/)
   })
 
-  it('throws when the resolved payload has an unrecognised shape', () => {
+  it('throws naming the pick when the resolved payload has an unrecognised shape', () => {
     const repo = new Repository()
     repo.register('weird', { type: 'flatface', body_id: 'b1' })
     expect(() =>
       resolveRevolveAxis({ axis: '@weird' }, repo, {}),
-    ).toThrow(/carries no usable axis/)
+    ).toThrow(/axis pick "@weird" yields no usable axis/)
   })
 
-  it('throws on a degenerate line edge (start == end)', () => {
+  it('throws naming the pick on a degenerate line edge (start == end)', () => {
     const repo = new Repository()
     repo.register('degenerate', {
       type: 'straightedge',
@@ -278,10 +278,10 @@ describe('resolveRevolveAxis fail-loud guards', () => {
     })
     expect(() =>
       resolveRevolveAxis({ axis: '@degenerate' }, repo, {}),
-    ).toThrow(/carries no usable axis/)
+    ).toThrow(/axis pick "@degenerate" yields no usable axis/)
   })
 
-  it('throws on a zero-length circle axis (no plane normal)', () => {
+  it('throws naming the pick on a zero-length circle axis (no plane normal)', () => {
     const repo = new Repository()
     repo.register('flatcircle', {
       type: 'edge',
@@ -290,12 +290,13 @@ describe('resolveRevolveAxis fail-loud guards', () => {
     })
     expect(() =>
       resolveRevolveAxis({ axis: '@flatcircle' }, repo, {}),
-    ).toThrow(/carries no usable axis/)
+    ).toThrow(/axis pick "@flatcircle" yields no usable axis/)
   })
 
-  it('throws when a sketch-line axis has no registered sketch plane', () => {
-    // The branch mirrors the bug-report-style silent fallback for sketch-line
-    // axis picks when the owning sketch (and its _pt_<id> plane) was removed.
+  it('throws naming the pick when a sketch-line axis has no registered sketch plane', () => {
+    // The shared resolver yields null when the owning sketch (and its _pt_<id>
+    // plane) was removed; the revolve names the pick and the missing plane
+    // rather than falling back to a default axis.
     const repo = new Repository()
     repo.register('sk_line', {
       type: 'straightedge',
@@ -305,7 +306,23 @@ describe('resolveRevolveAxis fail-loud guards', () => {
     })
     expect(() =>
       resolveRevolveAxis({ axis: '@sk_line' }, repo, {}),
-    ).toThrow(/carries no usable axis/)
+    ).toThrow(/axis pick "@sk_line" yields no usable axis.*missing sketch plane/)
+  })
+
+  it('throws naming the pick on a cylinder face without a surface_frame', () => {
+    // The older hand-built cylinder payload has a bare axis and centroid, but
+    // no analytic frame, so the shared resolver refuses rather than guess an
+    // origin from the off-axis centroid.
+    const repo = new Repository()
+    repo.register('bare_cyl', {
+      type: 'cylinderface',
+      axis: [0, 0, 1],
+      centroid: [9, 9, 0],
+      normal: [1, 0, 0],
+    })
+    expect(() =>
+      resolveRevolveAxis({ axis: '@bare_cyl' }, repo, {}),
+    ).toThrow(/axis pick "@bare_cyl" yields no usable axis.*surface_frame/)
   })
 
   it('applies the line edge direction when the payload carries start/end', () => {
@@ -355,6 +372,33 @@ describe('resolveRevolveAxis fail-loud guards', () => {
     expect(origin).toEqual([10, 0, 0])
     expect(direction).toEqual([1, 0, 0])
   })
+
+  it('takes a sketch circle axis from its center and sketch plane normal', () => {
+    const repo = new Repository()
+    repo.register('sk_circle', {
+      kind: 'circle',
+      external_params: [2, 3, 5],
+      sketch_id: 'sk',
+    })
+    repo.register('_pt_sk', { origin: [10, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, -2] })
+    const [origin, direction] = resolveRevolveAxis({ axis: '@sk_circle' }, repo, {})
+    expect(origin).toEqual([12, 3, 0])
+    expect(direction).toEqual([0, 0, -1])
+  })
+
+  it('takes a cylinder face axis from its surface frame, not its centroid', () => {
+    const repo = new Repository()
+    repo.register('cyl', {
+      type: 'cylinderface',
+      axis: [1, 0, 0],
+      centroid: [9, 9, 0],
+      normal: [1, 0, 0],
+      surface_frame: { origin: [1, 2, 3], axis: [0, 0, 2], radius: 4 },
+    })
+    const [origin, direction] = resolveRevolveAxis({ axis: '@cyl' }, repo, {})
+    expect(origin).toEqual([1, 2, 3])
+    expect(direction).toEqual([0, 0, 1])
+  })
 })
 
 describe('resolveRevolveAxis plane picks', () => {
@@ -378,19 +422,19 @@ describe('resolveRevolveAxis plane picks', () => {
     expect(resolveRevolveAxis({ axis: '@pl1' }, repo, {})).toEqual([[0, 0, 10], [0, 0, 1]])
   })
 
-  it('names a plane in the missing-axis refusal', () => {
+  it('names the accepted kinds in the missing-axis refusal', () => {
     expect(() => resolveRevolveAxis({}, new Repository(), {})).toThrow(
-      /pick an edge, sketch line, circular edge or a plane \(Front\/Top\/Right\)/,
+      /pick a straight or circular edge, a sketch line or circle\/arc, a cylinder face, or a plane \(Front\/Top\/Right\)/,
     )
   })
 
-  it('names a plane in the unusable-payload refusal', () => {
+  it('names the pick in a zero-normal plane refusal', () => {
     const repo = new Repository()
     repo.register('pl1', {
       type: 'plane', origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 0],
     })
     expect(() => resolveRevolveAxis({ axis: '@pl1' }, repo, {})).toThrow(
-      /a plane with a non-zero normal/,
+      /axis pick "@pl1" yields no usable axis.*zero plane normal/,
     )
   })
 })

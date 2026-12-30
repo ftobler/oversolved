@@ -138,8 +138,9 @@ export const REVOLVE_SCHEMA: FeatureEditorSchema = {
       showWhen: showMergeTarget, transform: resolvePartPickRef, names: 'body', removeValue: undefined,
       emptyText: '(all parts)' },
     // An axis pick is required: a revolve has no default axis, so an unpicked
-    // one is a solve error rather than a silent sweep about world Z. A plane is
-    // an axis too: its normal through its origin.
+    // one is a solve error rather than a silent sweep about world Z. Accepts a
+    // straight or circular edge, sketch line or circle/arc, cylinder face on
+    // its own axis, or a plane (its normal through its origin).
     { type: 'pick', key: 'axis', label: 'Axis', transform: resolveAxisQuery,
       emptyText: '(pick axis)' },
   ],

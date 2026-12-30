@@ -2364,7 +2364,7 @@ function addRevolve(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   const axis = raw.axis
   if (typeof axis !== 'string' || axis.trim().length === 0) {
     return invalid(
-      'axis must be a non-empty pick such as "@<sketchId>/<entityId>" or an edge query from `select`, '
+      'axis must be a non-empty pick such as "@<sketchId>/<entityId>" or an edge, circle, cylinder face or plane query from `select`, '
       + 'got ' + json(axis),
     )
   }

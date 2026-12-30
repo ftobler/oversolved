@@ -14,12 +14,28 @@ import { SharedHarness } from '../../occ/sharedHarness'
 import { DisposeScope } from '../../occ/disposeScope'
 import { volumeOf } from '../../occ/volume'
 import { setSketchSolver, resetSketchSolver } from '../sketch'
+import { resolveRevolveAxis } from '../revolve'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import type { OccShape } from '../../occ/occTypes'
-import type { BuildResponse } from '../../builder'
+import { repoFromSnapshot, type BuildResponse } from '../../builder'
 import type { PartSolid } from '../../types3d'
 const oc = await loadOcc()
 const solveBytes = loadSolver()
+
+function circleSketch(
+  sketchId: string,
+  cx: number,
+  cy: number,
+  r: number,
+  plane = '@builtin_plane_front',
+) {
+  return {
+    id: sketchId, kind: 'sketch' as const, label: 'Circle', plane,
+    entities: [{ id: 'c1', kind: 'circle' as const }],
+    initial: { c1: [cx, cy, r] },
+    constraints: [{ id: 'd1', kind: 'diameter' as const, target: { entity: 'c1' }, value: 2 * r }],
+  }
+}
 
 function rectSketch(
   sketchId: string,
@@ -110,6 +126,57 @@ describe.skipIf(!oc || !solveBytes)('revolve axis from query (real OCC + Rust so
       expect(Math.abs(handle.direction[0])).toBeLessThan(1e-6)
     }
   })
+
+  it('revolve axis resolves from a body cylinder-face query and revolves about its axis', () => {
+    // The user's pick was a `:cylinderface` ancestry query; it carries the
+    // cylinder's own axis in its analytic surface frame. The cylinder sits at
+    // y = 5, z = 0 with its axis along X (circle on the Right plane at v = 5,
+    // extruded along +X), so a revolve about the world X axis through the
+    // origin would sweep a different radius and volume.
+    const cylinderSpec = {
+      features: [
+        circleSketch('cyl', 0, 5, 3, '@builtin_plane_right'),
+        { id: 'ex1', kind: 'extrude', sketch: '$cyl', distance: 10, direction: 'normal', operation: 'new' },
+      ] as Array<Record<string, unknown>>,
+    }
+    const probe = h.run(cylinderSpec)
+    const mesh = h.part(probe, 'body_ex1').mesh as {
+      face_data?: Array<{ surface_type?: string }>,
+      face_queries?: string[],
+    } | undefined
+    const faceIndex = (mesh?.face_data ?? []).findIndex((fd) => fd.surface_type === 'cylinderface')
+    expect(faceIndex).toBeGreaterThanOrEqual(0)
+    const cylinderQuery = mesh?.face_queries?.[faceIndex] ?? ''
+    expect(cylinderQuery).toContain(':cylinderface')
+    expect(cylinderQuery.startsWith('?')).toBe(true)
+
+    const checkpoint = probe._build_state!.checkpoints.ex1
+    const repo = repoFromSnapshot(checkpoint.repo_snapshot as Record<string, unknown>)
+    const partStore = checkpoint.body_store_snapshot as Record<string, PartSolid>
+    const [origin, direction] = resolveRevolveAxis({ axis: cylinderQuery }, repo, partStore)
+    expect(origin[1]).toBeCloseTo(5, 6)
+    expect(origin[2]).toBeCloseTo(0, 6)
+    expect(Math.abs(direction[0])).toBeCloseTo(1, 6)
+    expect(Math.abs(direction[1])).toBeLessThan(1e-6)
+    expect(Math.abs(direction[2])).toBeLessThan(1e-6)
+
+    // Profile on Front (z = 0), x in [12, 14] and y in [8, 10]: 3..5 mm from
+    // the cylinder axis y = 5, swept 360 degrees into a tube of volume
+    // pi * (5^2 - 3^2) * 2 = 32*pi.
+    const spec = {
+      features: [
+        ...cylinderSpec.features,
+        rectSketch('prof', 2, 2, 12, 8),
+        {
+          id: 'rev1', kind: 'revolve', label: 'Revolve',
+          revolve: { sketch: ['$prof'], angle: 360, axis: cylinderQuery, operation: 'new' },
+        },
+      ],
+    }
+    const r = h.run(spec)
+    expect(h.res(r, 'rev1').status, String(h.res(r, 'rev1').exception)).toBe('ok')
+    expect(volumeAt(r, 'rev1', 'body_rev1')).toBeCloseTo(Math.PI * (25 - 9) * 2, 4)
+  }, 240_000)
 
   it('revolve axis survives extrude distance change (UUID identity)', () => {
     // A revolve axis query picked at extrude distance 5 must resolve
