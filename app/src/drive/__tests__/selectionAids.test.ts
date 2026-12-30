@@ -59,6 +59,24 @@ function partsWithSourceShapes(): Record<string, PartResult> {
 }
 const circleEdgeSelector = { selector: { kind: 'edge', where: { type: 'circle' } } }
 const cornerVertexSelector = { selector: { kind: 'vertex' } }
+const cylinderFaceSelector = { selector: { kind: 'face', where: { type: 'cylinderface' } } }
+function partsWithCylinderFace(): Record<string, PartResult> {
+  const faces: FaceData[] = [{ centroid: [0, 0, 5], normal: [-1, 0, 0], surface_type: 'cylinderface' }]
+  return {
+    body_a: {
+      id: 'body_a',
+      created_by: 'ex1',
+      modified_by: [],
+      edges: [] as EdgeData[],
+      edge_queries: [],
+      mesh: {
+        vertices: [], faces: [], face_data: faces,
+        face_queries: faces.map((f, i) => q('body_a', [`@u|f_${i}`], f.surface_type!)),
+        face_edge_queries: faces.map(() => []),
+      },
+    },
+  }
+}
 function twoParts(): Record<string, PartResult> {
   const part = (id: string, faces: FaceData[]): PartResult => ({
     id,
@@ -486,6 +504,26 @@ describe('resolveSelectionAids', () => {
     if (wrong.ok) return
     expect(wrong.message).toContain('add_revolve axis')
     expect(wrong.message).toContain('non-edge')
+  })
+
+  it('allows a cylinder face selector on the revolve axis add and setter fields', () => {
+    const parts = partsWithCylinderFace()
+    const expected = q('body_a', ['@u|f_0'], 'cylinderface')
+    const added = resolveSelectionAids(
+      { type: 'add_revolve', featureId: 'rv1', axis: cylinderFaceSelector },
+      parts,
+    )
+    expect(added.ok).toBe(true)
+    if (!added.ok) return
+    expect((added.mutation as { axis: string }).axis).toBe(expected)
+
+    const set = resolveSelectionAids(
+      { type: 'set_revolve_field', featureId: 'rv1', field: 'axis', value: cylinderFaceSelector },
+      parts,
+    )
+    expect(set.ok).toBe(true)
+    if (!set.ok) return
+    expect((set.mutation as { value: string }).value).toBe(expected)
   })
 
   it('resolves a setter value only for the pick field it names', () => {
