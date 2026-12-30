@@ -65,6 +65,33 @@ export interface EdgeFallback {
     edge: OccShape,
     names: NewNames | null,
   ): { shape: OccShape; names: NewNames | null; diff: BrepDiff } | null
+  // Optional: picks that share a face whose width their setbacks use up form a
+  // group that must be cut as one unit. Groups are read once on the pre-modifier
+  // shape, before the maker runs: their edges leave the maker, and a failed
+  // group refuses every edge in it (half a group is a shape nobody asked for).
+  planGroups?(
+    oc: OccModule,
+    scope: DisposeScope,
+    shape: OccShape,
+    picks: readonly OccShape[],
+  ): EdgeFallbackPlan
+}
+
+/** One qualified group of cuts; the group owns the exact fits measured on the
+ *  pre-modifier shape and cuts its edges one after another on the current one. */
+export interface EdgeFallbackGroup {
+  edges: OccShape[]
+  build(
+    oc: OccModule,
+    scope: DisposeScope,
+    shape: OccShape,
+    names: NewNames | null,
+  ): { shape: OccShape; names: NewNames | null; diff: BrepDiff } | null
+}
+
+export interface EdgeFallbackPlan {
+  buildable: EdgeFallbackGroup[]
+  refused: OccShape[]
 }
 
 export interface EdgeModifierResult {
@@ -545,6 +572,16 @@ function applyEdgeModifier(
     return faces
   }
 
+  type GroupEntry = { group: EdgeFallbackGroup; indices: number[] }
+  const fallbackPlan = spec.fallback?.planGroups?.(oc, scope, shape, edges) ?? { buildable: [], refused: [] }
+  const groupOfEdge = new Map<OccShape, EdgeFallbackGroup>()
+  for (const group of fallbackPlan.buildable) {
+    for (const edge of group.edges) groupOfEdge.set(edge, group)
+  }
+  const refusedGroup = new Set<OccShape>(fallbackPlan.refused)
+  const groupEntries: GroupEntry[] = []
+  const groupEntryOf = new Map<EdgeFallbackGroup, GroupEntry>()
+
   const appliedEdges: OccShape[] = []
   const appliedIdx: number[] = []
   const skippedIdx: number[] = []
@@ -559,6 +596,24 @@ function applyEdgeModifier(
       skippedIdx.push(i)
       continue
     }
+    if (refusedGroup.has(edge)) {
+      // One edge of a linked group failed its check, so the whole group is
+      // refused rather than half built (or handed to the maker, which may
+      // accept only some of the group).
+      skippedIdx.push(i)
+      continue
+    }
+    const group = groupOfEdge.get(edge)
+    if (group !== undefined) {
+      let entry = groupEntryOf.get(group)
+      if (entry === undefined) {
+        entry = { group, indices: [] }
+        groupEntryOf.set(group, entry)
+        groupEntries.push(entry)
+      }
+      entry.indices.push(i)
+      continue
+    }
     try {
       spec.addEdge(maker, edge, { scope, faces: oldFaces })
       appliedEdges.push(edge)
@@ -570,7 +625,7 @@ function applyEdgeModifier(
     }
   }
 
-  if (appliedEdges.length === 0) return fail('no_edges_applied')
+  if (appliedEdges.length === 0 && groupEntries.length === 0) return fail('no_edges_applied')
 
   // Build one fresh maker over `list`; used by the failure diagnosis below.
   const buildFresh = (
@@ -683,19 +738,40 @@ function applyEdgeModifier(
   // The leaf's second builder, one cut per refused edge, on the result the
   // previous cut produced. The qualify gate always reads the PRE-modifier
   // `shape`: the end face and the chain are properties of the pick, and an
-  // earlier cut elsewhere on the body cannot change them.
+  // earlier cut elsewhere on the body cannot change them. A qualified group
+  // builds as one unit first, then the single refused edges.
   const runFallback = (
     base: OccShape,
     baseNames: NewNames | null,
     baseDiff: BrepDiff,
     ownBase: boolean,
     candidates: number[],
+    entries: GroupEntry[] = [],
   ): { shape: OccShape; names: NewNames | null; diff: BrepDiff; built: number[] } => {
     let current = base
     let names = baseNames
     let diff = baseDiff
     let own = ownBase
     const builtIndices: number[] = []
+    for (const entry of entries) {
+      let cut: { shape: OccShape; names: NewNames | null; diff: BrepDiff } | null = null
+      try {
+        cut = entry.group.build(oc, scope, current, names)
+      } catch (e) {
+        swallowUnlessTrap(e)
+      }
+      const accepted = cut === null ? null : acceptCut(cut)
+      if (accepted === null) {
+        skippedIdx.push(...entry.indices)
+        continue
+      }
+      if (own) scope.release(current)
+      current = accepted.shape
+      names = accepted.names
+      diff = mergeBrepDiff(diff, accepted.diff)
+      own = true
+      builtIndices.push(...entry.indices)
+    }
     const fallback = spec.fallback
     if (fallback === undefined) return { shape: current, names, diff, built: builtIndices }
     for (const index of candidates) {
@@ -726,6 +802,23 @@ function applyEdgeModifier(
 
   const initialNames: NewNames | null = trackLineage && oldNames !== null ? oldNames : null
 
+  if (appliedEdges.length === 0) {
+    // Every applied pick belongs to a qualified group, so the maker never runs.
+    const retried = runFallback(shape, initialNames, emptyBrepDiff(), false, [], groupEntries)
+    if (retried.built.length > 0) {
+      return {
+        shape: retried.shape,
+        success: true,
+        reason: null,
+        names: retried.names,
+        diff: retried.diff,
+        skippedEdgeIndices: [...skippedIdx].sort((a, b) => a - b),
+        prismEdgeIndices: retried.built,
+      }
+    }
+    return fail('no_edges_applied')
+  }
+
   let built: OccShape | null = null
   let buildReason = 'build_not_done'
   let bisected = false
@@ -746,7 +839,10 @@ function applyEdgeModifier(
       // even be constructed is an environment failure, not a geometric refusal,
       // so it is not handed to the fallback.
       if (buildReason !== 'maker_failed') {
-        const retried = runFallback(shape, initialNames, emptyBrepDiff(), false, [...appliedIdx].sort((a, b) => a - b))
+        const retried = runFallback(
+          shape, initialNames, emptyBrepDiff(), false,
+          [...appliedIdx].sort((a, b) => a - b), groupEntries,
+        )
         if (retried.built.length > 0) {
           return {
             shape: retried.shape,
@@ -942,7 +1038,7 @@ function applyEdgeModifier(
   // A refused edge the maker isolated can still build as a cut on the
   // result. One at a time, because each cut reshapes the body the next one sees.
   const refused = skippedIdx.filter((i) => appliedIdx.includes(i) && !overlapDropped.has(i))
-  const retried = runFallback(outShape, outNames, outDiff, true, refused)
+  const retried = runFallback(outShape, outNames, outDiff, true, refused, groupEntries)
 
   // BRepFilletAPI can report done while silently leaving one of the picks
   // untouched (two r3 blends on a 5 mm pin: it blends one end and leaves the
