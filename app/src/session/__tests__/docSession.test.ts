@@ -21,6 +21,7 @@ import type { PartDoc, Mutation, SketchData } from '@/types/cad'
 import { createFakeSolveScheduler, type FakeSolveScheduler } from './fakeSolveScheduler'
 import { sketchAt } from '@/testing/featureAccess'
 import { PartSessionHandle } from '@/session/partSession'
+import { applyAddCenterRect } from '@/utils/yamlMutations'
 
 const baseDoc = (): PartDoc => ({
   version: 1,
@@ -445,6 +446,157 @@ describe('created ids of the sketch copy sugar', () => {
     expect(result).toEqual({
       ok: true, createdIds: arcs.map(e => e.id), constraints: createdConstraints,
     })
+  })
+
+  it('fillet_corners repeats the merged circle id once per corner', () => {
+    const { session } = makeSession(makeDoc(makeSketch('sk1', {
+      entities: [
+        { id: 'b', kind: 'line' }, { id: 'r', kind: 'line' },
+        { id: 't', kind: 'line' }, { id: 'l', kind: 'line' },
+      ],
+      initial: {
+        b: [-5, -5, 5, -5], r: [5, -5, 5, 5],
+        t: [5, 5, -5, 5], l: [-5, 5, -5, -5],
+      },
+      constraints: [
+        { id: 'k0', kind: 'coincident', a: '$bend', b: '$rstart' },
+        { id: 'k1', kind: 'coincident', a: '$rend', b: '$tstart' },
+        { id: 'k2', kind: 'coincident', a: '$tend', b: '$lstart' },
+        { id: 'k3', kind: 'coincident', a: '$lend', b: '$bstart' },
+      ],
+    })))
+    const beforeIds = new Set(sketchAt(session.getDoc()!).constraints!.map(c => c.id))
+    const result = session.execute({
+      type: 'fillet_corners', featureId: 'sk1', radius: 5,
+      corners: [
+        { a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' },
+        { a: 'r', aVertex: 'end', b: 't', bVertex: 'start' },
+        { a: 't', aVertex: 'end', b: 'l', bVertex: 'start' },
+        { a: 'l', aVertex: 'end', b: 'b', bVertex: 'start' },
+      ],
+    })
+    const sketch = sketchAt(session.getDoc()!)
+    const circles = sketch.entities!.filter(e => e.kind === 'circle')
+    expect(circles).toHaveLength(1)
+    expect(result).toEqual({
+      ok: true,
+      createdIds: [circles[0].id, circles[0].id, circles[0].id, circles[0].id],
+      constraints: sketch.constraints!.filter(c => !beforeIds.has(c.id)).length,
+    })
+  })
+
+  it('fillet_corners repeats a merged arc id and keeps an extended arc id', () => {
+    const mergedDoc = makeSketch('sk1', {
+      entities: [
+        { id: 'b', kind: 'line' }, { id: 'r', kind: 'line' },
+        { id: 't', kind: 'line' }, { id: 'l', kind: 'line' },
+      ],
+      initial: {
+        b: [-10, -3, 10, -3], r: [10, -3, 10, 3],
+        t: [10, 3, -10, 3], l: [-10, 3, -10, -3],
+      },
+      constraints: [
+        { id: 'k0', kind: 'coincident', a: '$bend', b: '$rstart' },
+        { id: 'k1', kind: 'coincident', a: '$rend', b: '$tstart' },
+        { id: 'k2', kind: 'coincident', a: '$tend', b: '$lstart' },
+        { id: 'k3', kind: 'coincident', a: '$lend', b: '$bstart' },
+      ],
+    })
+    const merged = makeSession(makeDoc(mergedDoc))
+    const mergedResult = merged.session.execute({
+      type: 'fillet_corners', featureId: 'sk1', radius: 3,
+      corners: [
+        { a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' },
+        { a: 'r', aVertex: 'end', b: 't', bVertex: 'start' },
+      ],
+    })
+    const arc = sketchAt(merged.session.getDoc()!).entities!
+      .find(entity => entity.kind === 'arc')!
+    expect(mergedResult).toMatchObject({ ok: true, createdIds: [arc.id, arc.id] })
+
+    const extendedDoc = makeSketch('sk1', {
+      entities: [
+        { id: 'b', kind: 'line' }, { id: 'r', kind: 'line' },
+        { id: 't', kind: 'line' }, { id: 'l', kind: 'line' },
+      ],
+      initial: {
+        b: [-5, -5, 5, -5], r: [5, -5, 5, 5],
+        t: [5, 5, -5, 5], l: [-5, 5, -5, -5],
+      },
+      constraints: [],
+    })
+    const extended = makeSession(makeDoc(extendedDoc))
+    const first = extended.session.execute({
+      type: 'fillet_corners', featureId: 'sk1', radius: 5,
+      corners: [{ a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' }],
+    })
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    const arcId = first.createdIds[0]
+    const second = extended.session.execute({
+      type: 'fillet_corners', featureId: 'sk1', radius: 5,
+      corners: [{ a: 'r', aVertex: 'end', b: 't', bVertex: 'start' }],
+    })
+    expect(second).toMatchObject({ ok: true, createdIds: [arcId] })
+  })
+
+  it('fillet_corners does not pair a dropped length with a placement line_distance', () => {
+    const doc = makeDoc(makeSketch('sk1', { entities: [], initial: {}, constraints: [] }))
+    applyAddCenterRect(
+      doc, 'sk1', [0, 0], [10, 5], '@builtin_origin', null,
+      ['b', 'r', 't', 'l', 'c'], true,
+    )
+    const feature = sketchAt(doc)
+    feature.entities!.push({ id: 'q', kind: 'line' })
+    feature.initial!.q = [0, 0, 0, 1]
+    const midpoint = feature.constraints!.find(c => c.kind === 'midpoint')!
+    midpoint.point = '$qstart'
+    feature.constraints!.push({ id: 'len_l', kind: 'length', target: '$l', value: 10 })
+    const { session } = makeSession(doc)
+    const result = session.execute({
+      type: 'fillet_corners', featureId: 'sk1', radius: 5,
+      corners: [
+        { a: 't', aVertex: 'end', b: 'l', bVertex: 'start' },
+        { a: 'l', aVertex: 'end', b: 'b', bVertex: 'start' },
+      ],
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const from = (result.replacedConstraints ?? []).map(pair => pair.from)
+    expect(from).not.toContain('len_l')
+    const after = sketchAt(session.getDoc()!)
+    expect(after.constraints!.some(c =>
+      c.kind === 'line_distance' && c.b === '$qstart' && c.value === 10)).toBe(true)
+  })
+
+  it('fillet_corners does not pair a dropped length with a same-value radius', () => {
+    const { session } = makeSession(makeDoc(makeSketch('sk1', {
+      entities: [
+        { id: 'b', kind: 'line' }, { id: 'r', kind: 'line' },
+        { id: 't', kind: 'line' }, { id: 'l', kind: 'line' },
+      ],
+      initial: {
+        b: [-5, -5, 5, -5], r: [5, -5, 5, 5],
+        t: [5, 5, -5, 5], l: [-5, 5, -5, -5],
+      },
+      constraints: [
+        { id: 'len', kind: 'length', target: '$b', value: 5 },
+      ],
+    })))
+    const result = session.execute({
+      type: 'fillet_corners', featureId: 'sk1', radius: 5,
+      corners: [
+        { a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' },
+        { a: 'r', aVertex: 'end', b: 't', bVertex: 'start' },
+        { a: 't', aVertex: 'end', b: 'l', bVertex: 'start' },
+        { a: 'l', aVertex: 'end', b: 'b', bVertex: 'start' },
+      ],
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.replacedConstraints).toBeUndefined()
+    const sketch = sketchAt(session.getDoc()!)
+    expect(sketch.constraints!.some(c => c.kind === 'radius' && c.value === 5)).toBe(true)
   })
 })
 

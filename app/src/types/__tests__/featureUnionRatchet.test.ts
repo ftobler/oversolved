@@ -50,7 +50,10 @@ const RATCHETS: Ratchet[] = [
     // 41: the centred-rectangle fillet helper reads a sketch constraint
     // through a loose record in `utils/yamlMutations/sketchFillet.ts`, the
     // same boundary read its sibling helpers spend.
-    baseline: 41,
+    // 40: the full-side fillet work replaced that loose-record read in
+    // `resolveField` with the constraint's typed fields, removing the
+    // double cast it spent.
+    baseline: 40,
   },
   {
     // 362 after the mutation catalog's family filter stopped constraining a
@@ -143,8 +146,10 @@ const RATCHETS: Ratchet[] = [
     // 363: the centred-rectangle fillet helper reads one sketch constraint
     // through a loose record in `utils/yamlMutations/sketchFillet.ts`, the
     // same boundary read its sibling helpers spend.
+    // 362: the full-side fillet work replaced that loose-record read in
+    // `resolveField` with the constraint's typed fields.
     token: 'Record<string, unknown>',
-    baseline: 363,
+    baseline: 362,
   },
 ]
 

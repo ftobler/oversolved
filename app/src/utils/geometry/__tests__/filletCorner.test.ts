@@ -198,6 +198,29 @@ describe('planFilletGeometry refusals', () => {
     expect(refused.reason).toContain('greatest radius is 50')
     expect(refused.maxRadius).toBe(50)
   })
+
+  it('accepts a radius that uses every side of a square up and refuses 5.1 naming 5', () => {
+    const entities = [
+      line('b', -5, -5, 5, -5),
+      line('r', 5, -5, 5, 5),
+      line('t', 5, 5, -5, 5),
+      line('l', -5, 5, -5, -5),
+    ]
+    const corners: FilletCorner[] = [
+      { a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' },
+      { a: 'r', aVertex: 'end', b: 't', bVertex: 'start' },
+      { a: 't', aVertex: 'end', b: 'l', bVertex: 'start' },
+      { a: 'l', aVertex: 'end', b: 'b', bVertex: 'start' },
+    ]
+    expect(cornerPlan(entities, corners, 5)).toHaveLength(4)
+    expect(cornerPlan(entities, corners, 4.999999)).toHaveLength(4)
+    expect(cornerPlan(entities, corners, 4.99)).toHaveLength(4)
+    const refused = planFilletGeometry(entities, corners, 5.1)
+    expect('reason' in refused).toBe(true)
+    if (!('reason' in refused)) throw new Error('expected refusal')
+    expect(refused.reason).toContain('greatest radius is 5')
+    expect(refused.maxRadius).toBe(5)
+  })
 })
 
 describe('buildFilletCornerMap', () => {
