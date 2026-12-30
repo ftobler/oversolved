@@ -425,7 +425,7 @@ def derive_part(ctx):
     # curve's end tangent, from the last control point to the tip.
     start = (0.16, 0.2)
     control1 = (0.22, 0.52)
-    control2 = (0.4, 0.7)
+    control2 = (0.38, 0.68)
     end = (0.48, 0.62)
     ctx.move_to(*start)
     ctx.curve_to(*control1, *control2, *end)
