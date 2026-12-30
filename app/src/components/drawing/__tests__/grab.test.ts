@@ -39,6 +39,7 @@ const INFO = {
   mark: { kind: 'centre_mark', feature: 'm1', view: 'v1' },
   title: { kind: 'title', feature: 's1', field: 'title' },
   cut: { kind: 'section_line', view: 'v2' },
+  sectionLabel: { kind: 'section_label', view: 'v2', end: 'start' },
   circle: { kind: 'detail_circle', view: 'v3' },
   circleLabel: { kind: 'detail_label', view: 'v3' },
 } satisfies Record<string, DrawingPickInfo>
@@ -62,6 +63,7 @@ describe('what a press would drag', () => {
     ['a view name', press([20, 60], 'label'), { kind: 'label', id: 'v1' }],
     ['a projection', press([20, 20], 'edge'), { kind: 'view', id: 'v1' }],
     ['a cut line', press([20, 20], 'cut'), { kind: 'section_line', id: 'v2' }],
+    ['a label at its end', press([20, 20], 'sectionLabel'), { kind: 'section_label', id: 'v2', end: 'start' }],
     ['a detail\'s circle', press([20, 20], 'circle'), { kind: 'detail_circle', id: 'v3' }],
     ['the label beside it', press([20, 20], 'circleLabel'), { kind: 'detail_label', id: 'v3' }],
     ['a centre mark', press([20, 20], 'mark'), null],

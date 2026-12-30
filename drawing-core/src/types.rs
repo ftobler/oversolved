@@ -98,6 +98,8 @@ mod tests {
             LineOrientation,
             SectionLine,
             SectionEnds,
+            SectionLabelPlace,
+            SectionLineLabels,
             SectionViewDef,
             CircleLabelPlace,
             DetailViewDef,

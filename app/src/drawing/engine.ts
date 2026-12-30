@@ -456,12 +456,14 @@ export interface DrawingPickInfo {
   feature?: string
   field?: string
   instance?: string
-  // Where a drag starts: the sheet point a view's title or the label of a
-  // detail's circle is centred on, a point on a section's cut line, or the
-  // middle of a detail's circle.
+  // Where a drag starts: the sheet point a view's title or a label beside a
+  // detail or section line is centred on, a point on a section's cut line, or
+  // the middle of a detail's circle.
   at?: [number, number]
   // The radius of a detail's circle on its parent, in sheet millimetres.
   radius?: number
+  // Which end of a section's cut line a label belongs to.
+  end?: 'start' | 'end'
 }
 
 export interface DrawingSnapshot {

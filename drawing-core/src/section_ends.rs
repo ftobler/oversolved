@@ -251,11 +251,21 @@ fn piece_of(curve: &Curve2d, from: f64, to: f64) -> Curve2d {
 
 // ─── Dragging an end ───
 
-/// Which end of a cut line.
+/// Which end of a cut line: the lower or left one is `Start`, the upper or
+/// right one is `End`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineEnd {
     Start,
     End,
+}
+
+impl LineEnd {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::End => "end",
+        }
+    }
 }
 
 /// A cut line while one of its ends is dragged.
@@ -322,6 +332,7 @@ impl ParentLine<'_> {
                 line,
                 self.def.from,
                 self.parent,
+                self.def.line_labels,
                 self.paper_height,
             ),
             grips: line.segment(self.parent),

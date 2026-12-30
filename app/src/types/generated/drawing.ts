@@ -143,6 +143,27 @@ position: number, };
 export type SectionEnds = { start?: number, end?: number, };
 
 /**
+ * Where one label at an end of a section's cut line stands, seen from the tip
+ * at that end, so it follows a moved line, a shortened end and a direction
+ * switch. Sheet millimetres from the tip to the text's centre.
+ */
+export type SectionLabelPlace = { 
+/**
+ * Along the line away from its middle.
+ */
+out: number, 
+/**
+ * In the direction the arrows point.
+ */
+ahead: number, };
+
+/**
+ * Where the two labels at the ends of a section's cut line stand once dragged.
+ * `start` is the lower or left end, as in `ends`.
+ */
+export type SectionLineLabels = { start?: SectionLabelPlace, end?: SectionLabelPlace, };
+
+/**
  * A section view: a parent view, a cut line in it, where the viewer stands to
  * look at the cut, and its offset from the parent. Scale, source, tangent and
  * algorithm are inherited; the plane contains the line and the parent's view
@@ -181,6 +202,17 @@ ends?: SectionEnds,
  * `offset`.
  */
 at?: [number, number], 
+/**
+ * Where the section's title stands once dragged: sheet millimetres from the
+ * section's place to the text's centre. Absent keeps the title above the
+ * section, following its size.
+ */
+label_offset?: [number, number], 
+/**
+ * Where the two labels at the cut line's ends stand once dragged. Absent
+ * keeps each at its default place beyond its own end.
+ */
+line_labels?: SectionLineLabels, 
 /**
  * Where a `through` line last ran, written when the drawing is saved: the
  * parent's view coordinate in model units, so a line that lost its target
@@ -547,9 +579,9 @@ export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | Nam
  * The fields a section view owns. Its scale, source, tangent and algorithm
  * are inherited from the parent, so they are not fields here.
  */
-export type SectionField = "line" | "from" | "letter" | "hidden_lines" | "uncut" | "ends" | "at";
+export type SectionField = "line" | "from" | "letter" | "hidden_lines" | "uncut" | "ends" | "at" | "line_labels";
 
-export type SectionFieldValue = SectionLine | { from: Side, } | { letter: string, } | { uncut: Array<string>, } | { ends: SectionEnds, } | { at: [number, number], } | boolean | Clear;
+export type SectionFieldValue = SectionLine | { from: Side, } | { letter: string, } | { uncut: Array<string>, } | { ends: SectionEnds, } | { at: [number, number], } | { line_labels: SectionLineLabels, } | boolean | Clear;
 
 /**
  * The fields a detail view owns. Its source is its parent's.

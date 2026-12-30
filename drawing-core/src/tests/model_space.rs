@@ -1017,6 +1017,8 @@ fn a_section_cut_edge_dimension_uses_the_cut_plane_depth() {
             uncut: None,
             ends: None,
             at: None,
+            label_offset: None,
+            line_labels: None,
             last: None,
         },
     });

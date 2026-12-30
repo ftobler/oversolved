@@ -208,6 +208,62 @@ describe('drawing canvas grab outline', () => {
     expect(spies.onDetailCircleDragStart).not.toHaveBeenCalled()
   })
 
+  it('outlines and drags a section label alone while its line drags by its stroke and arrows', () => {
+    const spies = {
+      onSectionLabelDragStart: vi.fn(),
+      onSectionLabelDragMove: vi.fn(),
+      onSectionLabelDragEnd: vi.fn(),
+      onSectionLineDragStart: vi.fn(),
+      onSectionLineDragMove: vi.fn(),
+      onSectionLineDragEnd: vi.fn(),
+    }
+    const info: Record<string, DrawingPickInfo> = {
+      'cl:v3': { kind: 'section_line', view: 'v3', at: [100, 150] },
+      'sl:v3:start': { kind: 'section_label', view: 'v3', end: 'start', at: [100, 140] },
+      'sl:v3:end': { kind: 'section_label', view: 'v3', end: 'end', at: [100, 160] },
+    }
+    const shapes: Record<string, DrawingGrabShapes> = {
+      'sl:v3:start': { text: { centre: [100, 140], size: [4, 5], angle: 0 }, points: [] },
+      'sl:v3:end': { text: { centre: [100, 160], size: [4, 5], angle: 0 }, points: [] },
+    }
+    const groups: DrawingEngineGroup[] = [{
+      key: 'annotations:v1',
+      rev: '1',
+      svg: '<g data-group="annotations:v1"><line data-pick="cl:v3"/><polygon data-pick="cl:v3"/><text data-pick="sl:v3:start">A&apos;</text><text data-pick="sl:v3:end">A</text></g>',
+    }]
+    const { container } = render(
+      <DrawingCanvas
+        {...props}
+        groups={groups}
+        pickInfo={pick => info[pick] ?? null}
+        grabShapes={id => shapes[id] ?? null}
+        {...spies}
+      />,
+    )
+    const svg = container.querySelector('svg')!
+    fireEvent(pickOf(container, 'sl:v3:start'), at(container, 'pointermove', [101, 139]))
+    expect(outlines(container)).toEqual([{ name: 'sl:v3:start', box: [98, 154.5, 4, 5] }])
+    expect(colours(container)).toEqual([['sl:v3:start', 'var(--hover-ink)']])
+
+    fireEvent(pickOf(container, 'sl:v3:start'), at(container, 'pointerdown', [101, 139], { button: 0, buttons: 1 }))
+    fireEvent(svg, at(container, 'pointermove', [121, 129], { buttons: 1 }))
+    fireEvent(svg, at(container, 'pointerup', [121, 129]))
+    expect(spies.onSectionLabelDragStart).toHaveBeenCalledExactlyOnceWith('v3', 'start')
+    const [moved] = spies.onSectionLabelDragMove.mock.calls.at(-1) as [[number, number]]
+    expect(moved[0]).toBeCloseTo(120, 6)
+    expect(moved[1]).toBeCloseTo(130, 6)
+    expect(spies.onSectionLabelDragEnd).toHaveBeenCalledExactlyOnceWith(true)
+    expect(spies.onSectionLineDragStart).not.toHaveBeenCalled()
+
+    const [stroke, arrow] = [...container.querySelectorAll('.drawing-visible [data-pick="cl:v3"]')]
+    for (const part of [stroke!, arrow!]) {
+      fireEvent(part, at(container, 'pointerdown', [100, 150], { button: 0, buttons: 1 }))
+      fireEvent(svg, at(container, 'pointermove', [110, 150], { buttons: 1 }))
+      fireEvent(svg, at(container, 'pointerup', [110, 150]))
+    }
+    expect(spies.onSectionLineDragStart).toHaveBeenCalledTimes(2)
+  })
+
   it('starts the number drag from the line away from the number, and shows its box from then on', () => {
     const onDimensionDragStart = vi.fn()
     const { container } = render(<DrawingCanvas {...props} onDimensionDragStart={onDimensionDragStart} />)

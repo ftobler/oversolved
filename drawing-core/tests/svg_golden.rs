@@ -140,6 +140,8 @@ fn section_view(
             uncut: None,
             ends: None,
             at: None,
+            label_offset: None,
+            line_labels: None,
             last: None,
         },
     }
@@ -1272,7 +1274,7 @@ fn the_section_view_hatches_both_sides_of_the_hole() {
         .count();
     assert!(hatches >= 4, "two regions are hatched: {hatches} lines");
     let svg = deriver.export_sheet("s1").expect("exports");
-    assert!(svg.contains("A-A"), "the section label");
+    assert!(svg.contains("A-A&apos;"), "the section label");
 }
 
 #[test]
@@ -1537,7 +1539,7 @@ fn every_text_of_a_sheet_draws_at_a_size_from_the_table() {
         ("Steel", 250),
         ("Left hand", 250),
         ("A&amp;B Bracket", 500),
-        ("A-A", 500),
+        ("A-A&apos;", 500),
         ("B (5:1)", 500),
         ("B", 500),
     ] {

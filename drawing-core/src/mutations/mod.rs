@@ -118,9 +118,9 @@ pub enum DrawingMutation {
         letter: Option<String>,
     },
     /// Set one section field: its line, viewer side, letter, hidden lines, the
-    /// parts it leaves whole, the `ends` it stops at along its line or `at`, a
-    /// free place on its sheet. `null` clears the last five. `letter` is what the
-    /// edit card calls Label.
+    /// parts it leaves whole, the `ends` it stops at along its line, a free
+    /// place `at` on its sheet or the `line_labels` at its cut line's ends.
+    /// `null` clears the last six. `letter` is what the edit card calls Label.
     SetSectionField {
         target: String,
         field: SectionField,
@@ -264,9 +264,9 @@ pub enum DrawingMutation {
     },
     /// Move a dimension's text to a view-local sheet point.
     MoveDimensionText { target: String, to: [f64; 2] },
-    /// Move the title of a base or detail view, its name or label with the scale,
-    /// so that the text is centred on a sheet point. The title then keeps its
-    /// place relative to the view.
+    /// Move the title of a base, section or detail view, its name or label with
+    /// the scale, so that the text is centred on a sheet point. The title then
+    /// keeps its place relative to the view.
     MoveViewLabel { target: String, to: [f64; 2] },
     /// Set one dimension field: its text, precision, tolerance, kind, space,
     /// linear direction or an angle's rays. A new angle has no rays, so its
@@ -326,6 +326,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 SectionField::Uncut => "set uncut parts".to_string(),
                 SectionField::Ends => "set section ends".to_string(),
                 SectionField::At => "move view".to_string(),
+                SectionField::LineLabels => "move section label".to_string(),
             },
             Self::AddDetailView { .. } => "add detail view".to_string(),
             Self::SetDetailField { field, .. } => match field {

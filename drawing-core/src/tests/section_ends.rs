@@ -369,18 +369,34 @@ fn the_line_its_arrows_and_letters_stand_between_the_ends() {
         assert!(near(a[along], low) && near(b[along], high), "{from}");
         let mut letters = 0;
         for primitive in &line {
-            match primitive {
-                Primitive::Line { a, b, .. } => {
-                    for point in [a, b] {
-                        assert!(point[along] >= low - 1e-9 && point[along] <= high + 1e-9);
-                    }
+            if let Primitive::Line { a, b, .. } = primitive {
+                for point in [a, b] {
+                    assert!(point[along] >= low - 1e-9 && point[along] <= high + 1e-9);
                 }
-                Primitive::Text { at, .. } => {
+            }
+        }
+        let notes = &case.deriver.model().views[0].notes.primitives;
+        for primitive in notes {
+            if let Primitive::Text {
+                at, height, text, ..
+            } = primitive
+            {
+                if primitive
+                    .style()
+                    .pick
+                    .as_deref()
+                    .is_some_and(|pick| pick.starts_with("sl:"))
+                {
                     letters += 1;
-                    let gap = (at[along] - low).abs().min((at[along] - high).abs());
-                    assert!(gap < 6.0, "{from}: a letter {gap} from its end");
+                    let centre = [
+                        at[0] + export_2d::text::width(text, *height) * 0.5,
+                        at[1] + height * 0.5,
+                    ];
+                    let gap = (centre[along] - low)
+                        .abs()
+                        .min((centre[along] - high).abs());
+                    assert!(gap < 7.0, "{from}: a letter centre {gap} from its end");
                 }
-                _ => {}
             }
         }
         assert_eq!(letters, 2, "{from}");

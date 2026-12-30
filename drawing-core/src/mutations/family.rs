@@ -129,6 +129,7 @@ pub enum SectionField {
     Uncut,
     Ends,
     At,
+    LineLabels,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -151,6 +152,9 @@ pub enum SectionFieldValue {
     },
     At {
         at: [f64; 2],
+    },
+    LineLabels {
+        line_labels: crate::doc::features::SectionLineLabels,
     },
     Toggle(bool),
     Clear(Clear),

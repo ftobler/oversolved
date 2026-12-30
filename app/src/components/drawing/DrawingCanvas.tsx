@@ -138,8 +138,8 @@ export interface DrawingCanvasProps {
   onViewDragStart?: (viewId: string) => void
   onViewDragMove?: (to: [number, number]) => void
   onViewDragEnd?: (moved: boolean) => void
-  // A drag of a base or detail view's title alone. The move reports the sheet
-  // point the text is centred on.
+  // A drag of a base, section or detail view's title alone. The move reports
+  // the sheet point the text is centred on.
   onViewLabelDragStart?: (viewId: string) => void
   onViewLabelDragMove?: (to: [number, number]) => void
   onViewLabelDragEnd?: (moved: boolean) => void
@@ -148,6 +148,10 @@ export interface DrawingCanvasProps {
   onSectionLineDragStart?: (sectionId: string, at: [number, number]) => void
   onSectionLineDragMove?: (at: [number, number], options: DrawingSnapOptions) => void
   onSectionLineDragEnd?: (moved: boolean) => void
+  // A drag of one label at an end of that line, reported like a view's title.
+  onSectionLabelDragStart?: (sectionId: string, end: 'start' | 'end') => void
+  onSectionLabelDragMove?: (to: [number, number]) => void
+  onSectionLabelDragEnd?: (moved: boolean) => void
   // A drag of the sheet itself, such as a local cut's border: it comes before
   // every pick and tool, and a press of it without travel is an ordinary click.
   sheetDrag?: DrawingSheetDrag | null
@@ -266,17 +270,21 @@ interface PinchState {
 const PICK_SELECTOR = '[data-pick]'
 /** The lines of a view: its edges, outlines, section cuts and threads. */
 const VIEW_LINE_PICK = /^[eosh]:/
-/** The marks a view draws for its children, a section's cut line, a detail's
- *  circle and the label beside that: each is one thing with its child in two
- *  places. */
-const CHILD_MARKS = ['cl', 'dc', 'dl'] as const
+/** The marks a view draws for its children, a section's cut line and its two
+ *  labels, a detail's circle and the label beside that: each is one thing with
+ *  its child in two places. */
+const CHILD_MARKS = ['cl', 'sl', 'dc', 'dl'] as const
 /** The picks that select a view without being part of its picture. */
-const NOT_IN_LASSO: ReadonlySet<string> = new Set(['view_label', 'section_line', 'detail_circle', 'detail_label'])
+const NOT_IN_LASSO: ReadonlySet<string> = new Set([
+  'view_label', 'section_line', 'section_label', 'detail_circle', 'detail_label',
+])
 const NO_CHILD_MARK = CHILD_MARKS.map(kind => `:not([data-pick^="${kind}:"])`).join('')
 
 /** Every pick a child view's marks can have on its parent. */
 function childMarksOf(viewId: string): string[] {
-  return CHILD_MARKS.map(kind => `${kind}:${viewId}`)
+  return CHILD_MARKS.flatMap(kind => kind === 'sl'
+    ? [`sl:${viewId}:start`, `sl:${viewId}:end`]
+    : [`${kind}:${viewId}`])
 }
 
 /** Where the free pointer rests: the pick under it and its point on the sheet,
@@ -429,6 +437,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onSectionLineDragStart,
     onSectionLineDragMove,
     onSectionLineDragEnd,
+    onSectionLabelDragStart,
+    onSectionLabelDragMove,
+    onSectionLabelDragEnd,
     sheetDrag,
     sectionOverlay,
     onDetailCircleDragStart,
@@ -515,11 +526,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     else if (drag.kind === 'note' || drag.kind === 'tip') onNoteDragEnd?.(moved)
     else if (drag.kind === 'label') onViewLabelDragEnd?.(moved)
     else if (drag.kind === 'section_line') onSectionLineDragEnd?.(moved)
+    else if (drag.kind === 'section_label') onSectionLabelDragEnd?.(moved)
     else if (drag.kind === 'detail_circle') onDetailCircleDragEnd?.(moved)
     else if (drag.kind === 'detail_label') onDetailLabelDragEnd?.(moved)
     else if (drag.kind === 'sheet') sheetDrag?.onEnd(moved)
     else onViewDragEnd?.(moved)
-  }, [onDimensionDragEnd, onDimensionEndDragEnd, onNoteDragEnd, onViewLabelDragEnd, onSectionLineDragEnd, onDetailCircleDragEnd, onDetailLabelDragEnd, sheetDrag, onViewDragEnd])
+  }, [onDimensionDragEnd, onDimensionEndDragEnd, onNoteDragEnd, onViewLabelDragEnd, onSectionLineDragEnd, onSectionLabelDragEnd, onDetailCircleDragEnd, onDetailLabelDragEnd, sheetDrag, onViewDragEnd])
   const abandonDrag = useCallback(() => {
     const drag = dragRef.current
     if (drag?.active) endDrag(drag, false)
@@ -804,6 +816,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     note: onNoteDragStart !== undefined,
     tip: onNoteDragStart !== undefined,
     section_line: onSectionLineDragStart !== undefined,
+    section_label: onSectionLabelDragStart !== undefined,
     detail_circle: onDetailCircleDragStart !== undefined,
     detail_label: onDetailLabelDragStart !== undefined,
   }
@@ -901,7 +914,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       // Only a view, its title and a detail's label are dragged by their middle.
       const middle = grab?.kind === 'view'
         ? viewCenterOf(grab.id)
-        : grab?.kind === 'label' || grab?.kind === 'detail_label' ? info?.at : [0, 0] as [number, number]
+        : grab?.kind === 'label' || grab?.kind === 'detail_label' || grab?.kind === 'section_label'
+          ? info?.at
+          : [0, 0] as [number, number]
       if (grab !== null && middle) {
         dragRef.current = {
           kind: grab.kind,
@@ -1028,6 +1043,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         else if (drag.kind === 'note' || drag.kind === 'tip') onNoteDragStart?.(drag.viewId, drag.kind === 'tip' ? 'tip' : 'text')
         else if (drag.kind === 'label') onViewLabelDragStart?.(drag.viewId)
         else if (drag.kind === 'section_line') onSectionLineDragStart?.(drag.viewId, drag.startSheet)
+        else if (drag.kind === 'section_label') onSectionLabelDragStart?.(drag.viewId, drag.grab?.end ?? 'start')
         else if (drag.kind === 'detail_circle') onDetailCircleDragStart?.(drag.viewId, drag.circle ?? 'resize', drag.startSheet)
         else if (drag.kind === 'detail_label') onDetailLabelDragStart?.(drag.viewId)
         else if (drag.kind === 'sheet') sheetDrag?.onStart(drag.startSheet, drag.viewId || null, snapOptions(event))
@@ -1063,7 +1079,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       }
       const reportMove = drag.kind === 'label'
         ? onViewLabelDragMove
-        : drag.kind === 'detail_label' ? onDetailLabelDragMove : onViewDragMove
+        : drag.kind === 'detail_label'
+          ? onDetailLabelDragMove
+          : drag.kind === 'section_label' ? onSectionLabelDragMove : onViewDragMove
       reportMove?.([
         drag.viewAt[0] + (sheet[0] - drag.startSheet[0]),
         drag.viewAt[1] + (sheet[1] - drag.startSheet[1]),
@@ -1236,7 +1254,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (marksStepAside) passThrough.push(...CHILD_MARKS.map(kind => `[data-pick^="${kind}:"]`))
     if (titlesStepAside) passThrough.push('[data-pick^="vl:"]')
     if (draggedLine !== null) {
-      rules.push(`.drawing-visible [data-pick="cl:${cssString(draggedLine)}"] { visibility: hidden; }`)
+      const id = cssString(draggedLine)
+      rules.push(`.drawing-visible [data-pick="cl:${id}"], .drawing-visible [data-pick="sl:${id}:start"], .drawing-visible [data-pick="sl:${id}:end"] { visibility: hidden; }`)
     }
     for (const pick of passThrough) {
       rules.push(`.drawing-hit ${pick}[data-pick], .drawing-visible ${pick} { pointer-events: none !important; }`)
@@ -1249,11 +1268,11 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     const isLit = (pick: string) => pick === litPick || hoveredMarks.includes(pick)
     for (const view of failedViews ?? []) {
       if (selection.includes(view)) continue
-      const id = cssString(view)
       // A hovered view stays red: its outline already shows the hover.
       rules.push(...inkRules(viewInkSelectors(view), '#ff6b61'))
-      if (!isLit(`cl:${view}`)) {
-        rules.push(...inkRules([`.drawing-visible [data-group] [data-pick="cl:${id}"]`], '#ff6b61'))
+      for (const mark of [`cl:${view}`, `sl:${view}:start`, `sl:${view}:end`]) {
+        if (isLit(mark)) continue
+        rules.push(...inkRules([`.drawing-visible [data-group] [data-pick="${cssString(mark)}"]`], '#ff6b61'))
       }
     }
     for (const [id, level] of dimensionMarks ?? []) {
@@ -1372,7 +1391,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
             key={name}
             of={shape}
             name={name}
-            colour={grab.kind === 'label' || grab.kind === 'detail_label' ? 'var(--hover-ink)' : 'var(--pick)'}
+            colour={grab.kind === 'label' || grab.kind === 'detail_label' || grab.kind === 'section_label' ? 'var(--hover-ink)' : 'var(--pick)'}
             paperHeight={paper[1]}
             mmPerPx={mmPerPx}
           />

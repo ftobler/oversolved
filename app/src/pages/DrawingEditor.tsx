@@ -87,6 +87,7 @@ import { useDetailTool } from '@/pages/hooks/useDetailTool'
 import { useDimensionTool } from '@/pages/hooks/useDimensionTool'
 import { useLocalCutBorder } from '@/pages/hooks/useLocalCutBorder'
 import { useLocalCutTool } from '@/pages/hooks/useLocalCutTool'
+import { useSectionLabelDrag } from '@/pages/hooks/useSectionLabelDrag'
 import { useSectionLineDrag } from '@/pages/hooks/useSectionLineDrag'
 import { useSectionTool } from '@/pages/hooks/useSectionTool'
 import { useUncutPick } from '@/pages/hooks/useUncutPick'
@@ -905,6 +906,7 @@ export default function DrawingEditor({
 
   const viewLabelDrag = useViewLabelDrag({ session, closeEdit, select: selectOnly, reject })
   const detailLabelDrag = useDetailLabelDrag({ session, closeEdit, select: selectOnly, reject })
+  const sectionLabelDrag = useSectionLabelDrag({ session, closeEdit, select: selectOnly, reject })
 
   const dimensionMarks = useMemo(() => {
     const marks = new Map<string, 'error' | 'pending'>()
@@ -1562,6 +1564,9 @@ export default function DrawingEditor({
                 onSectionLineDragStart={sectionLineDrag.onDragStart}
                 onSectionLineDragMove={sectionLineDrag.onDragMove}
                 onSectionLineDragEnd={sectionLineDrag.onDragEnd}
+                onSectionLabelDragStart={sectionLabelDrag.onDragStart}
+                onSectionLabelDragMove={sectionLabelDrag.onDragMove}
+                onSectionLabelDragEnd={sectionLabelDrag.onDragEnd}
                 sheetDrag={localCutTool.sheetDrag ?? localCutBorder.sheetDrag ?? sectionLineDrag.sheetDrag}
                 sectionOverlay={sectionTool.overlay ?? sectionLineDrag.overlay
                   ?? localCutTool.overlay ?? localCutBorder.overlay}
