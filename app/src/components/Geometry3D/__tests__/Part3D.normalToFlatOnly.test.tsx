@@ -31,7 +31,7 @@ const mesh: Mesh3D = {
 
 const noop = () => {}
 const callbacks: BuildContextMenuCallbacks = {
-  onRebuild: noop, onRemoveDanglingContent: noop, onToggleVisibility: noop,
+  onRebuild: noop, onRemoveDanglingContent: noop,
   onToggleSuppression: noop, onExitSketch: noop,
   onDeleteFeature: noop, onRequestRename: noop, onAlignToFace: noop,
   onNormalToPlane: noop, onAlignCameraToSketchPlane: noop, onToggleConstraintTiles: noop,
