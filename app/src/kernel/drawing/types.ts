@@ -149,8 +149,9 @@ export const HLR_BREAK = 32
  *  layout of 3 and changes what a section says: region loops are in walking
  *  order, and the body table has a row for a body the cut removed. Version 5
  *  ends a thread row with its designation. Version 6 adds the break line, a
- *  segment that names a body, and a region curve without a face. Version 8
- *  carries the wall radius, an external flag and a tagged mark on a thread row,
- *  and adds the uncut bodies' nearest and farthest depth along the view normal. */
+ *  segment that names a body, and a region curve without a face. Version 7
+ *  adds the uncut bodies' nearest and farthest depth along the view normal.
+ *  Version 8 carries the wall radius, an external flag and a tagged mark on a
+ *  thread row. */
 export const DVP_MAGIC = 'DVP1'
 export const DVP_VERSION = 8

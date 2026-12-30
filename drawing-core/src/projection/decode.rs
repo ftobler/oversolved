@@ -281,8 +281,8 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
     // Version 1 is the section-less layout; version 2 appends the region table
     // and version 3 the thread table before `hlr_ms`; version 5 names each
     // thread; version 6 allows break segments and region curves of no face;
-    // version 8 writes the wall radius, external flag and tagged mark on each
-    // thread row and adds the depth extent along the view normal. All decode,
+    // version 7 adds the depth extent along the view normal; version 8 writes
+    // the wall radius, external flag and tagged mark on each thread row. All decode,
     // so an older cached projection keeps drawing.
     if !(1..=DVP_VERSION).contains(&version) {
         return Err(DecodeError::UnknownVersion(version));
@@ -407,7 +407,7 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
 
     let thread_count = if version >= 3 { r.u32()? as usize } else { 0 };
     let mut threads = Vec::with_capacity(r.capacity_for(thread_count, 76));
-    // One optional string-table index per row: the name of a v7 thread mark, or
+    // One optional string-table index per row: the name of a v8 thread mark, or
     // the designation of an older buffer. Resolved after all rows are read.
     let mut thread_refs: Vec<Option<u32>> = Vec::with_capacity(thread_count);
     for _ in 0..thread_count {
@@ -475,7 +475,7 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
         }
     }
 
-    let depth_extent = if version >= 8 {
+    let depth_extent = if version >= 7 {
         let near = r.f64()?;
         let far = r.f64()?;
         if !near.is_finite() || !far.is_finite() || near < far {

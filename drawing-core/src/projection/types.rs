@@ -14,10 +14,10 @@ pub type Vec3 = [f64; 3];
 /// what a section says: region loops are in walking order, and the body table
 /// has a row for a body the cut removed. Version 5 ends a thread row with its
 /// designation. Version 6 adds what a local cut draws: break segments, and
-/// region curves that belong to no face. Version 8 carries a tagged mark and
+/// region curves that belong to no face. Version 7 adds the depth extent of
+/// the uncut bodies along the view normal. Version 8 carries a tagged mark and
 /// the wall radius on every thread row, with a bool telling an external shaft
-/// from an internal bore, and adds the depth extent of the uncut bodies along
-/// the view normal. Any layout or meaning change bumps it again
+/// from an internal bore. Any layout or meaning change bumps it again
 /// (architecture R12).
 pub const DVP_VERSION: u8 = 8;
 
@@ -217,7 +217,7 @@ pub struct Region {
     pub loops: Vec<RegionLoop>,
 }
 
-/// The tagged mark a thread row carries. Version 7 writes a `Thread` mark;
+/// The tagged mark a thread row carries. Version 8 writes a `Thread` mark;
 /// older buffers carried only a designation string and decode as `Legacy`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ThreadMark {

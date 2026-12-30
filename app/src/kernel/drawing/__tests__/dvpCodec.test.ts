@@ -51,8 +51,8 @@ describe('DVP1 section regions', () => {
 
   it('still decodes a version 1 buffer with no region table', () => {
     const bytes = encodeDvp({ ...projection(), regions: [] })
-    // Version 7 ends with region_count, thread_count, depth_near, depth_far
-    // and hlr_ms. Version 1 kept only hlr_ms.
+    // The current version ends with region_count, thread_count, depth_near,
+    // depth_far and hlr_ms. Version 1 kept only hlr_ms.
     const v1 = new Uint8Array(bytes.length - 24)
     v1.set(bytes.subarray(0, bytes.length - 32))
     v1[4] = 1
@@ -112,6 +112,43 @@ describe('DVP1 cosmetic threads', () => {
       ...thread, wall: thread.minor, external: false,
       mark: { type: 'thread', nominal: 0, pitch: 0 },
     }])
+  })
+
+  it('decodes a version 7 buffer: legacy thread row, then the depth extent', () => {
+    const thread = { face: 0, center: [1, 2, 3] as [number, number, number], axis: [0, 0, 1] as [number, number, number], length: 8, minor: 2.5, major: 3 }
+    const strings = ['body', 'face', 'M4x0.7']
+    const text = new TextEncoder()
+    const parts: number[] = []
+    const u32 = (v: number): void => { parts.push(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff) }
+    const f64 = (v: number): void => {
+      const b = new Uint8Array(8)
+      new DataView(b.buffer).setFloat64(0, v, true)
+      parts.push(...b)
+    }
+    parts.push(...new TextEncoder().encode('DVP1'), 7, 0, 0, 0)
+    f64(1)
+    for (const v of [0, 0, 0, 0, 0, -1, 1, 0, 0]) f64(v)
+    u32(strings.length)
+    for (const s of strings) { const b = text.encode(s); u32(b.length); parts.push(...b) }
+    u32(1); u32(0); u32(0xffffffff)  // body
+    u32(0) // edges
+    u32(0) // vertices
+    u32(1); u32(0); u32(1); parts.push(1); f64(0); f64(0); f64(0); f64(0); f64(0); f64(1); f64(1.5)  // one cylinder face
+    u32(0) // segments
+    u32(0) // regions
+    u32(1) // threads
+    u32(thread.face); for (const v of [...thread.center, ...thread.axis, thread.length, thread.minor, thread.major]) f64(v)
+    u32(2) // designation index
+    f64(12.5)  // depth_near
+    f64(-3.25) // depth_far
+    f64(0)  // hlr_ms
+    const decoded = decodeDvp(new Uint8Array(parts))
+    expect(decoded.threads).toEqual([{
+      ...thread, wall: thread.minor, external: false,
+      mark: { type: 'thread', nominal: 0, pitch: 0, name: 'M4x0.7' },
+    }])
+    expect(decoded.depthNear).toBe(12.5)
+    expect(decoded.depthFar).toBe(-3.25)
   })
 
   it('decodes a version 2 buffer with an empty thread table', () => {

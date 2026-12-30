@@ -919,9 +919,26 @@ fn older_bytes_with_thread(version: u8, face: u32, designation: u32) -> Vec<u8> 
     if version >= 5 {
         bytes.extend_from_slice(&designation.to_le_bytes());
     }
+    if version >= 7 {
+        bytes.extend_from_slice(&depth);
+    }
     bytes.extend_from_slice(&hlr);
     bytes[4] = version;
     bytes
+}
+
+#[test]
+fn a_version_seven_buffer_decodes_its_depth_extent_and_legacy_thread_row() {
+    // Version 7 predates the tagged mark: the thread row is the legacy
+    // minor/major/designation shape, and the depth extent follows it.
+    let decoded = decode(&older_bytes_with_thread(7, 0, 1)).expect("a version 7 buffer decodes");
+    assert_eq!(decoded.version, 7);
+    assert_eq!(decoded.depth_extent, Some(crate::projection::DepthExtent { near: 0.0, far: 0.0 }));
+    assert_eq!(decoded.threads.len(), 1);
+    assert_eq!(decoded.threads[0].major, 2.0);
+    assert_eq!(decoded.threads[0].wall, decoded.threads[0].minor);
+    assert!(!decoded.threads[0].external);
+    assert_eq!(decoded.thread_name(&decoded.threads[0]), Some("M4x0.7".to_string()));
 }
 
 #[test]

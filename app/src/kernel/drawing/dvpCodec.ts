@@ -437,8 +437,8 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
   const version = reader.u8()
   // Version 1 is the section-less layout; version 2 adds the region table and
   // version 3 the thread table. Version 4 has the layout of 3, version 5 names
-  // each thread, version 8 writes the wall radius, external flag and tagged
-  // mark on each thread row and adds the depth extent.
+  // each thread, version 7 adds the depth extent, and version 8 writes the
+  // wall radius, external flag and tagged mark on each thread row.
   if (version < 1 || version > DVP_VERSION) throw new Error(`DVP1: unknown version ${version}`)
   for (let i = 0; i < 3; i++) reader.u8()
   const unitToMm = reader.f64()
@@ -557,8 +557,8 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
     }
   }
 
-  const depthNear = version >= 8 ? reader.f64() : 0
-  const depthFar = version >= 8 ? reader.f64() : 0
+  const depthNear = version >= 7 ? reader.f64() : 0
+  const depthFar = version >= 7 ? reader.f64() : 0
   const hlrMs = reader.f64()
   return {
     unitToMm,

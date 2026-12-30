@@ -200,6 +200,7 @@ describe.skipIf(!oc || !solveBytes)('surface mark (real OCC + Rust solver)', { t
     expect(markedPart.mesh).toEqual(basePart.mesh)
     expect(markedPart.edges).toEqual(basePart.edges)
     expect(markedPart.modified_by).toEqual(basePart.modified_by)
+    expect(markedPart.mesh_rev).toBe(basePart.mesh_rev)
     expect(partVolume(h, marked, 'sm1', 'body_ex1')).toBeCloseTo(partVolume(h, base, 'ex1', 'body_ex1'), 9)
   })
 
@@ -212,21 +213,19 @@ describe.skipIf(!oc || !solveBytes)('surface mark (real OCC + Rust solver)', { t
     const result = h.run({
       features: [
         ...(doc.features as Dict[]),
-        surfaceMark([inner], { type: 'thread', nominal: 6, pitch: 1 }),
-        surfaceMark([outer], { type: 'thread', nominal: 10, pitch: 1.5 }, {}, 'sm2'),
+        surfaceMark([inner, outer], { type: 'thread', nominal: 6, pitch: 1 }),
       ],
     })
-    const [innerSite] = sitesOf(h, result, 'sm1')
-    const [outerSite] = sitesOf(h, result, 'sm2')
+    const [innerSite, outerSite] = sitesOf(h, result, 'sm1')
     expect(innerSite).toMatchObject({ external: false, mark: { type: 'thread', nominal: 6, pitch: 1 } })
     expect(innerSite.radius).toBeCloseTo(2.5, 9)
     expect(innerSite.length).toBeCloseTo(20, 9)
-    expect(outerSite).toMatchObject({ external: true, mark: { type: 'thread', nominal: 10, pitch: 1.5 } })
+    expect(outerSite).toMatchObject({ external: true, mark: { type: 'thread', nominal: 6, pitch: 1 } })
     expect(outerSite.radius).toBeCloseTo(5, 9)
     expect(reportOf(h, result, 'sm1').faces[0]).toMatchObject({
       external: false, diameter: 5, proposed: { nominal: 6, pitch: 1 },
     })
-    expect(reportOf(h, result, 'sm2').faces[0]).toMatchObject({
+    expect(reportOf(h, result, 'sm1').faces[1]).toMatchObject({
       external: true, diameter: 10, proposed: { nominal: 10, pitch: 1.5 },
     })
   })
