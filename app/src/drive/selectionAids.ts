@@ -186,7 +186,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   add_derive_part: [pick('targets', 'list', ANY_LIST)],
   add_wrap: [pick('target', 'single', FACE_PICK)],
   add_extrude: [pick('up_to', 'single', FACE_OR_VERTEX_PICK)],
-  add_revolve: [pick('axis', 'single', EDGE_PICK)],
+  add_revolve: [pick('axis', 'single', EDGE_OR_FACE_PICK)],
   add_mirror: [pick('plane', 'single', PLANE_PICK)],
   add_split: [pick('plane', 'single', PLANE_PICK)],
   add_sheet_metal_start: [pick('fixed_face', 'single', FACE_PICK)],
@@ -222,7 +222,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
 
   set_wrap_field: [setter('target', 'single', FACE_PICK)],
   set_extrude_field: [setter('up_to', 'single', FACE_OR_VERTEX_PICK)],
-  set_revolve_field: [setter('axis', 'single', EDGE_PICK)],
+  set_revolve_field: [setter('axis', 'single', EDGE_OR_FACE_PICK)],
   set_mirror_field: [setter('plane', 'single', PLANE_PICK)],
   set_split_field: [setter('plane', 'single', PLANE_PICK)],
   set_sheet_metal_start_field: [setter('fixed_face', 'single', FACE_PICK)],

@@ -458,7 +458,7 @@ clears an authored `twist` in the same edit, exactly as it clears a `taper`.
   revolve:
     sketch: "@sk1"
     angle: 360.0
-    axis: "@sk1/axisLine"       # required pick: line edge, sketch line, circular edge, or a plane (its normal through its origin)
+    axis: "@sk1/axisLine"       # required pick: straight or circular edge, sketch line or circle/arc, cylinder face, or plane (its normal through its origin)
     operation: new
     merge_target: "@body_ex1"   # optional
 ```

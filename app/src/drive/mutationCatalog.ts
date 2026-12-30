@@ -557,11 +557,13 @@ const TRANSFORM_NOTE =
   'One call may carry the whole transform: `bodies` and every field `set_transform_field` sets are accepted inline.'
 
 // The revolve axis resolves through the feature-level query repository, not the
-// sketch-local `$` namespace: @sk/entity and edge queries work, `$sk` does not.
+// sketch-local `$` namespace: @sk/entity and select queries work, `$sk` does not.
 const REVOLVE_AXIS_NOTE =
   '`axis` is required and is a feature-level ref, not the profile\'s sketch-local $ form: name a sketch entity as ' +
-  '@<sketchId>/<entityId> (a line, or a circle/arc whose center sits on the axis), or an edge query from `select`. ' +
-  'A $<sketchId> ref does not resolve in `axis`. The axis may touch the profile boundary but must not cut through ' +
+  '@<sketchId>/<entityId> (a line, or a circle/arc whose center sits on the axis), or a query from `select` ' +
+  '(a straight edge, circular edge, cylinder face on its own axis, or plane). ' +
+  'A $<sketchId> ref does not resolve in `axis`. A flat face gives a direction, not an axis and is refused. ' +
+  'The axis may touch the profile boundary but must not cut through ' +
   'its interior. Interior means one area\'s: a line drawn along the axis splits a closed curve into two areas that ' +
   'each touch it, so a full circle or ellipse plus its diameter line revolves into a sphere or spheroid. ' +
   PLANE_AS_AXIS_NOTE

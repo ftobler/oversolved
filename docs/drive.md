@@ -1235,7 +1235,7 @@ banner on stdout, so a client config must use the direct node invocation.
   but is not constrained to a neighbour; its step reply carries `vertexKeys`
   (`{ start, end }`), naming the stored vertex key that holds each given point;
   `add_revolve` takes the required
-  `axis` inline (`@<sketchId>/<entityId>` or an edge query from `select`) plus
+  `axis` inline (`@<sketchId>/<entityId>` or an edge, circle, cylinder face or plane query from `select`) plus
   `direction`, `operation` and `merge_target`, the same keys
   `set_revolve_field` sets, and an axis that crosses a profile's interior is
   refused by name. Interior means one area's: a line drawn along the axis splits
