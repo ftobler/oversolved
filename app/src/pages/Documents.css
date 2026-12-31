@@ -20,6 +20,7 @@
   display: flex;
   flex: 1;
   overflow: hidden;
+  border-top: 1px solid #2a2a2a;
 }
 
 .documents-sidebar {
