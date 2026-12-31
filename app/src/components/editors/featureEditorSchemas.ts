@@ -1263,6 +1263,10 @@ export const INSTANCE_PATTERN_SCHEMA: FeatureEditorSchema = {
       options: [{ value: 'normal', label: 'Normal' }, { value: 'fixed', label: 'Fixed' }] },
     { type: 'checkbox', key: 'reverse_normal', label: 'Flip normal', default: false,
       showWhen: (d) => d.orientation !== 'fixed' },
+    // Only a body pattern that mints independent copies can drop the source;
+    // the add path fuses into the source and the feature path has none.
+    { type: 'checkbox', key: 'delete_original', label: 'Delete original', default: false,
+      showWhen: (d) => d.subject !== 'feature' && (d.operation ?? 'add') === 'new' },
     patternSkipField(),
   ],
 }

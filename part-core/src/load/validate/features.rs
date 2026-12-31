@@ -579,6 +579,7 @@ fn check_instance_pattern(sub: &Map<String, Value>, field: &str) -> R<()> {
         check_enum(value, field, &["normal", "fixed"])
     })?;
     check_optional(sub, "reverse_normal", field, check_boolean)?;
+    check_optional(sub, "delete_original", field, check_boolean)?;
     check_skip(sub, field, false, "an instance pattern")
 }
 
@@ -692,6 +693,22 @@ fn check_import_step(sub: &Map<String, Value>, field: &str) -> R<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_instance_pattern_accepts_delete_original_only_as_a_boolean() {
+        let sub = json!({ "subject": "body", "operation": "new", "delete_original": true });
+        check_instance_pattern(sub.as_object().unwrap(), "instance_pattern")
+            .expect("a boolean delete_original is accepted");
+        let bad = json!({ "delete_original": "yes" });
+        let refused = check_instance_pattern(bad.as_object().unwrap(), "instance_pattern")
+            .expect_err("a non-boolean delete_original is refused");
+        assert!(
+            refused.field.ends_with("delete_original"),
+            "{}",
+            refused.field
+        );
+        assert!(refused.message.contains("boolean"), "{}", refused.message);
+    }
 
     #[test]
     fn a_mid_plane_definition_carries_two_plane_refs() {

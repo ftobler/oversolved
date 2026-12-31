@@ -2375,6 +2375,9 @@
           "reverse_normal": {
             "$ref": "#/$defs/Given"
           },
+          "delete_original": {
+            "$ref": "#/$defs/Given"
+          },
           "skip": {
             "$ref": "#/$defs/Given"
           }
@@ -2390,6 +2393,8 @@
         "label": "Points",
         "subject": "body",
         "source_body": "body_ex1",
+        "operation": "new",
+        "delete_original": true,
         "targets": [
           "?v1"
         ]

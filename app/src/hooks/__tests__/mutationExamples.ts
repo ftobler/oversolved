@@ -152,7 +152,8 @@ const curvePatternDoc = (): PartDoc => makeDoc({
 const instancePatternDoc = (): PartDoc => makeDoc({
   id: 'ip1', kind: 'instance_pattern', label: 'Instance Pattern',
   instance_pattern: {
-    subject: 'body', source_body: '@body_ex1', targets: ['@sk1'], orientation: 'normal',
+    subject: 'body', source_body: '@body_ex1', operation: 'new',
+    targets: ['@sk1'], orientation: 'normal', delete_original: false,
   },
 })
 
@@ -704,11 +705,14 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
   },
   add_instance_pattern: {
     makeDoc: emptyDoc,
-    mutation: { type: 'add_instance_pattern', featureId: 'ip1', label: 'Instance Pattern' },
+    mutation: {
+      type: 'add_instance_pattern', featureId: 'ip1', label: 'Instance Pattern',
+      operation: 'new', delete_original: true,
+    },
   },
   set_instance_pattern_field: {
     makeDoc: instancePatternDoc,
-    mutation: { type: 'set_instance_pattern_field', featureId: 'ip1', field: 'orientation', value: 'fixed' },
+    mutation: { type: 'set_instance_pattern_field', featureId: 'ip1', field: 'delete_original', value: true },
   },
   add_instance_pattern_target: {
     makeDoc: instanceTargetsDoc,

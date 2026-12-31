@@ -523,6 +523,48 @@ fn instance_targets_fold_the_retired_sketch_key_in_front() {
 }
 
 #[test]
+fn an_instance_pattern_add_and_setter_carry_delete_original() {
+    let mut doc = base();
+    run(
+        &mut doc,
+        json!({
+            "type": "add_instance_pattern",
+            "featureId": "i1",
+            "operation": "new",
+            "delete_original": true,
+            "targets": ["@p"],
+        }),
+    );
+    assert_eq!(
+        last(&doc)["instance_pattern"]["delete_original"],
+        json!(true)
+    );
+    run(
+        &mut doc,
+        json!({
+            "type": "set_instance_pattern_field",
+            "featureId": "i1",
+            "field": "delete_original",
+            "value": false,
+        }),
+    );
+    assert_eq!(
+        last(&doc)["instance_pattern"]["delete_original"],
+        json!(false)
+    );
+    run(
+        &mut doc,
+        json!({
+            "type": "set_instance_pattern_field",
+            "featureId": "i1",
+            "field": "delete_original",
+            "value": null,
+        }),
+    );
+    assert_eq!(last(&doc)["instance_pattern"].get("delete_original"), None);
+}
+
+#[test]
 fn a_variable_add_makes_its_label_a_unique_identifier() {
     let mut doc = base();
     run(
