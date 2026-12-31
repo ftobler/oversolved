@@ -1,7 +1,7 @@
-// The colour model of the part viewport canvas: the page colour behind it, the
-// output transform its shader applies, and what a resolved MSAA pixel presents
+// The colour model of the viewport canvases: the page colour behind them, the
+// output transform their shaders apply, and what a resolved MSAA pixel presents
 // as. The beauty target is cleared to the inverse of the output transform at
-// the CSS background, so the canvas paints that background itself and every
+// the CSS background, so each canvas paints that background itself and every
 // edge pixel is one opaque layer instead of a coverage mix the output shader
 // cannot undo. Keeping the transform here lets a test run a pixel through it
 // without a GPU.
@@ -16,9 +16,9 @@
 // section below is the one coloured use: the transform run backwards.
 
 // The outer R3F `Canvas` div of both viewports paints this (their CANVAS_STYLE).
-// The part presenter clears its opaque beauty target to the same colour, so the
-// part canvas paints it itself. The assembly canvas (no presenter) has it as its
-// scene background. The thumbnail capture stays transparent in both for its
+// Both presenters clear their opaque beauty target to the same colour, so each
+// canvas paints the background itself and neither scene carries a background
+// of its own. The thumbnail capture stays transparent in both for its
 // empty-frame alpha check.
 export const VIEWPORT_BACKGROUND_CSS = '#0b0b0b'
 
@@ -74,14 +74,13 @@ export function outputSrgb(linear: Rgb, exposure = 1): Rgb {
 
 // ─── marks drawn as authored ───
 // A selection mark must show its token exactly, as the chip beside it does in
-// CSS. A material's `toneMapped={false}` cannot say that in the part viewport:
-// the scene renders into the presenter's target, where three tone-maps no
-// material, and the output pass then tone-maps the whole frame. So the mark is
-// handed the linear colour the output transform carries onto the token, which
-// holds in both viewports because the assembly's per-material chain is the same
-// ACES + sRGB at the same exposure. The values leave 0..1 (a saturated token
-// needs a channel above 1 or below 0), which the half-float target and a direct
-// draw both keep; the 8-bit fallback target clamps them and shows a paler mark.
+// CSS. A material's `toneMapped={false}` cannot say that: both viewports render
+// the scene into the presenter's target, where three tone-maps no material,
+// and the output pass then tone-maps the whole frame. So the mark is handed the
+// linear colour the output transform carries onto the token. The values leave
+// 0..1 (a saturated token needs a channel above 1 or below 0), which the
+// half-float target keeps; the 8-bit fallback target clamps them and shows a
+// paler mark.
 
 const transpose = (m: Mat3): Mat3 => [
   rgb(m[0][0], m[1][0], m[2][0]),

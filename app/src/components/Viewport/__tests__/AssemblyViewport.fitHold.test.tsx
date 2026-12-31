@@ -397,6 +397,42 @@ describe('assembly load-time zoom-to-fit', () => {
     view.unmount()
   })
 
+  it('keeps the camera when an undo/redo interaction reset rewinds without a refit', () => {
+    const parts = partsAround([0, 0, 0], 10)
+    const ref = createRef<AssemblyViewportHandle>()
+    const view = render(<AssemblyViewport ref={ref} />)
+    act(() => { publishSolve(parts) })
+    drawFrame()
+    const fittedZoom = testCamera.zoom
+    expect(fittedZoom).not.toBe(80)
+
+    // Move away from the fitted framing, then simulate undo's interaction reset
+    // and its re-solve: the marker stays set and the pending fit stays retired.
+    testCamera.zoom = 33
+    testCamera.updateProjectionMatrix()
+    act(() => { useAssemblyStore.getState().resetTransientInteractionState() })
+    expect(useAssemblyStore.getState().solveApplied).toBe(1)
+    act(() => { publishSolve(parts) })
+    expect(useAssemblyStore.getState().solveApplied).toBe(2)
+
+    expect(drawFrame()).toBe(33)
+    expect(testCamera.zoom).toBe(33)
+    view.unmount()
+  })
+
+  it('cancelPendingFit disarms a load fit before its first frame', () => {
+    const parts = partsAround([0, 0, 0], 10)
+    const ref = createRef<AssemblyViewportHandle>()
+    const view = render(<AssemblyViewport ref={ref} />)
+    act(() => { publishSolve(parts) })
+    act(() => { ref.current!.cancelPendingFit() })
+
+    expect(drawFrame()).toBe(80)
+    act(() => { publishSolve(parts) })
+    expect(drawFrame()).toBe(80)
+    view.unmount()
+  })
+
   it('re-arms the fit with marker 0 on a second document remount and frames its own parts', () => {
     const partsA = partsAround([0, 0, 0], 10)
     const first = render(<AssemblyViewport />)

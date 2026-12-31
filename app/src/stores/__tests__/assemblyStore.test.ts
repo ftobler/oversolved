@@ -469,6 +469,16 @@ describe('assemblyStore', () => {
       expect(getState().solveApplied).toBe(1)
     })
 
+    it('the undo/redo interaction reset keeps the applied marker', () => {
+      const { getState } = useAssemblyStore
+      getState().setSolveResult({ ...EMPTY_SOLVE, parts: solvedPart as never })
+      getState().selectPart('p1')
+      getState().resetTransientInteractionState()
+
+      expect(getState().subject).toBeNull()
+      expect(getState().solveApplied).toBe(1)
+    })
+
     it('a snapshot merge cannot clobber the marker and a document reset clears it', () => {
       const { getState } = useAssemblyStore
       useAssemblyStore.setState({ solveApplied: 3 })

@@ -457,6 +457,10 @@ interface AssemblyEditorState extends AssemblyEditorData {
   // tears down a half-open state (a live drag) that endPartManipulation would
   // try to commit into the new doc.
   resetTransientAssemblyState: () => void
+  // The undo/redo reset path: same interaction cleanup as
+  // resetTransientAssemblyState, but keeps solveApplied so an undo/redo rewind
+  // never looks like a fresh document load and re-arms the viewport's load fit.
+  resetTransientInteractionState: () => void
   // Set the tree subject to one part handle, or clear it. By construction a pick
   // drops any mate subject, so the two can never both be set. `from` is the pick's
   // origin: only a tree-origin subject tints the whole body, while a viewport
@@ -811,6 +815,16 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     // angles go with them: an undo runs this reset and must not turn an inferred
     // angle into a typed one.
     pickOwnedFields(createDefaultAssemblyEditorData(), STORE_OWNED_FIELDS, ['undoStack', 'redoStack', 'inferredMateAngles'] as const),
+  ),
+
+  resetTransientInteractionState: () => set(() =>
+    // Undo/redo is a rewind within the open document: keep solveApplied too,
+    // so the viewport does not treat the marker as a document reset.
+    pickOwnedFields(
+      createDefaultAssemblyEditorData(),
+      STORE_OWNED_FIELDS,
+      ['undoStack', 'redoStack', 'inferredMateAngles', 'solveApplied'] as const,
+    ),
   ),
 
   // The disarm is a required coupling, not incidental: the [Delete] path routes

@@ -126,8 +126,6 @@ const EMPTY_ENTITIES: ReadonlySet<string> = new Set()
 const pointerOf = (e: { pointerId: number; button: number }): PointerRef => ({ id: e.pointerId, button: e.button })
 
 const CANVAS_STYLE = { width: '100%', height: '100%', background: VIEWPORT_BACKGROUND_CSS }
-// Stable identity: new `args` would make R3F rebuild the colour on every render.
-const SCENE_BACKGROUND: [string] = [VIEWPORT_BACKGROUND_CSS]
 // The shared canvas profile: MsaaRender draws the scene into its own target
 // and hands this canvas a resolved image, as in the part viewport.
 const CANVAS_GL = VIEWPORT_CANVAS_GL
@@ -151,6 +149,9 @@ export interface AssemblyViewportHandle {
   // this instead of a fixed tick, which could photograph the default camera
   // before the fit landed.
   whenFramed: (onFramed: () => void) => void
+  // Disarm any pending load fit; undo/redo call this before they swap the
+  // document so a deferred or retried fit never moves the camera.
+  cancelPendingFit: () => void
   cancelGesture: () => void
   // The view cube's Home: the editor's view_home command reaches the fit here.
   homeView: () => void
@@ -243,6 +244,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // draws on demand, so camera moves outside React (fit/Home, alignment, the
   // gizmo's snap) and uniform-only writes have to ask for their frame here.
   const invalidateRef = useRef<(() => void) | null>(null)
+  // The load fit is armed by this viewport's mount, one viewport per document;
+  // undo/redo resets interactions without touching the marker and never
+  // re-arms it.
   // The latest solve publication as this render received it: the part record
   // and its applied-solve marker, which the store writes in one update. Pairing
   // them means the fit can never read a marker whose bodies have not been
@@ -575,17 +579,6 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     if (fitPendingRef.current) invalidateRef.current?.()
   }, [parts, solveApplied, sceneTick])
 
-  // The gesture record belongs to one document's load. A document reset puts
-  // the applied-solve marker back to zero, which re-arms the fit and clears
-  // the gesture count; a second document therefore frames its own parts.
-  useEffect(() => {
-    if (solveApplied !== 0) return
-    userCameraMovesRef.current = 0
-    fitPendingRef.current = true
-    fitKindRef.current = 'auto'
-    fitRetiredRef.current = false
-  }, [solveApplied])
-
   useEffect(() => {
     if (!manipulating) return
     // A grab retires the pending fit, so no thumbnail should be captured from
@@ -725,6 +718,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       if (framedRef.current) onFramed()
       else if (!fitRetiredRef.current) frameWaiterRef.current = onFramed
     },
+    cancelPendingFit,
     // The same teardown the Escape and unmount effects run: adapter.cancel()
     // clears the pointer machine and the store's manipulation and gizmoDrag, so
     // a drag abandoned from outside the viewport cannot linger as a live gesture.
@@ -737,7 +731,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     homeView: homeFit,
     partsCentre,
     shiftToCursor,
-  }), [adapter, pointerClaims, homeFit, partsCentre, shiftToCursor])
+  }), [adapter, pointerClaims, cancelPendingFit, homeFit, partsCentre, shiftToCursor])
 
   // The ID buffer is read in drawing-buffer pixels; the pointer speaks CSS.
   //
@@ -1328,11 +1322,6 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
         <IdPickingDriver onReady={onPipelineReady} />
         <AssemblyPickLayers parts={pickableGeometry} showFaces={shading} showEdges={edges} />
         {collisionDebug && <IdDebugOverlay />}
-
-        {/* The colour the canvas div already shows, but in the scene: three
-            draws what a glass part looks through into its own buffer, and
-            clears that to half transparent white unless the scene is opaque. */}
-        <color attach="background" args={SCENE_BACKGROUND} />
 
         <Suspense fallback={null}>
           <Environment files={ENV_HDR_URL} background={false} environmentIntensity={ENV_INTENSITY} />
