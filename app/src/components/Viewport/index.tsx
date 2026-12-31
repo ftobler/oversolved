@@ -20,6 +20,7 @@ import Part3D from '@/components/Geometry3D/Part3D'
 import PreviewEdgeOverlay from '@/components/Geometry3D/PreviewEdgeOverlay'
 import OriginMarker from '@/components/Viewport/OriginMarker'
 import FeatureHandles from '@/components/Viewport/FeatureHandles'
+import RevolveAxisGuide from '@/components/Viewport/RevolveAxisGuide'
 import { FlangeStartMarkers } from '@/components/Viewport/FlangeStartMarkers'
 import PartSectionHandle from '@/components/Viewport/PartSectionHandle'
 import SectionOverlapCap from '@/components/Geometry3D/SectionOverlapCap'
@@ -1036,6 +1037,8 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
 
         {/* Draggable editing arrow for the feature open in the editor panel. */}
         <FeatureHandles />
+        {/* The revolve axis line while the editor holds it or the Axis field hovers a candidate. */}
+        <RevolveAxisGuide />
         {/* The open edge flange editor marks each picked edge's start end. */}
         <FlangeStartMarkers />
         {/* The section plane's faint outline and its offset drag arrow. Only

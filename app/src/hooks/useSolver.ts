@@ -229,6 +229,8 @@ export function useSolver(
       failed_faces?: string[]
       handle?: FeatureHandleData
       handles?: FeatureHandleData[]
+      resolved_axis_origin?: number[]
+      resolved_axis_direction?: number[]
       helix?: Record<string, number>
       curve?: import('@/types/cad').EdgeDataSpline
       thread?: import('@/types/cad').ThreadDisplayData
@@ -422,6 +424,9 @@ export function useSolver(
           ...(feature.failed_faces !== undefined && { failed_faces: feature.failed_faces }),
           ...(feature.handle !== undefined && { handle: feature.handle }),
           ...(feature.handles !== undefined && { handles: feature.handles }),
+          // The resolved axis the viewport guide draws while the editor is open.
+          ...(feature.resolved_axis_origin !== undefined && { resolved_axis_origin: feature.resolved_axis_origin }),
+          ...(feature.resolved_axis_direction !== undefined && { resolved_axis_direction: feature.resolved_axis_direction }),
           // A helix's solved curve (the viewport draws it) and derived values.
           ...(feature.curve !== undefined && { curve: feature.curve }),
           ...(feature.helix !== undefined && { helix: feature.helix }),

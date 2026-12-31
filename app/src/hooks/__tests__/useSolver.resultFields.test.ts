@@ -202,6 +202,27 @@ describe('applySolveResult -- fields the feature tree reads', () => {
     expect(result.current.solveResults.fl1.edge_starts).toEqual(edgeStarts)
   })
 
+  it('keeps the resolved revolve axis for the viewport guide', async () => {
+    const result = setupHook()
+    const origin = [0, 0, 0]
+    const direction = [0, 1, 0]
+    await solveWith(result, {
+      rv1: {
+        status: 'ok', body_id: 'body_rv1', body_ids: ['body_rv1'],
+        resolved_axis_origin: origin, resolved_axis_direction: direction,
+      },
+    })
+    expect(result.current.solveResults.rv1.resolved_axis_origin).toEqual(origin)
+    expect(result.current.solveResults.rv1.resolved_axis_direction).toEqual(direction)
+  })
+
+  it('omits the resolved revolve axis when the result carries neither', async () => {
+    const result = setupHook()
+    await solveWith(result, { rv1: { status: 'ok', body_id: 'body_rv1' } })
+    expect(result.current.solveResults.rv1.resolved_axis_origin).toBeUndefined()
+    expect(result.current.solveResults.rv1.resolved_axis_direction).toBeUndefined()
+  })
+
   it('keeps per-entity constraint status, defaulting a missing one', async () => {
     const result = setupHook()
     await solveWith(result, {
