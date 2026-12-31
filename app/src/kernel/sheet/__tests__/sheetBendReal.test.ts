@@ -611,7 +611,8 @@ describe.skipIf(!ready)('the sheet bend (real OCC)', () => {
       ]
       const face = rectangle(oc!, scope, [corner(5, 3), corner(-5, 3), corner(-5, -3), corner(5, -3)])
       // The plane's normal is (0, s, s), within 0.99 of none of the three
-      // test axes, and its centroid is exactly radius 2 from the bend axis.
+      // test axes, and its centroid is exactly radius 2 from the axis
+      // through the origin along x (the edgeDir argument).
       const names = nameSheetPiece(
         oc!, scope, face, 'bend', 'k1', [0, 0, 0],
         { radius: 2, thickness: 1, direction: 'up' }, 'f1',
