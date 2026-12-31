@@ -56,8 +56,9 @@ export interface StepAssemblyOptions {
   fileName?: string
   // B1 or B2. Mode A never reaches this writer: it is adoption's own path.
   mode: Exclude<StepImportMode, 'part'>
-  // The per-solid STEP bytes, in splitSolids order, for `assembly_split`. A
-  // one-solid list is imported as the original bytes, so it yields exactly B1.
+  // The per-solid STEP bytes, in imported-solid STEP identity order, for
+  // `assembly_split`. A one-solid list is imported as the original bytes, so it
+  // yields exactly B1.
   solids?: readonly Uint8Array[]
   // The assembly's display name; defaults to the file's stem.
   name?: string

@@ -1,11 +1,11 @@
 // Split one STEP file into one STEP file per solid, at import time.
 //
 // This is the kernel half of the B2 import mode. The file is parsed exactly
-// once, its solids are ordered by the same `splitSolids` rule a multi-solid part
-// import uses (so the per-solid index here and the body order there agree), and
-// each solid is serialised on its own. The parts then import those small files
-// through the ordinary import_step leaf: nothing downstream knows a file was
-// ever bigger than one solid.
+// once, its solids are ordered by the same imported-solid STEP identity order a
+// multi-solid part import uses (`importOrder.ts`, so the per-solid index here
+// and the body order there agree), and each solid is serialised on its own. The
+// parts then import those small files through the ordinary import_step leaf:
+// nothing downstream knows a file was ever bigger than one solid.
 //
 // The solid keeps its world coordinates, so re-reading the split file places it
 // exactly where it sat in the source. The assembly places every instance at the
@@ -18,9 +18,9 @@
 
 import type { DisposeScope } from './disposeScope'
 import type { OccModule, OccShape } from './occTypes'
-import { stepBytesToShape, stepShapeToBytes } from './stepIo'
+import { stepBytesToShapeWithIdentity, stepShapeToBytes } from './stepIo'
 import { volumeOf } from './booleans'
-import { splitSolids } from '../features/partSplit'
+import { importedSolidOrder } from './importOrder'
 
 /** One solid of the source file, written as its own STEP bytes. */
 export interface StepSplitSolid {
@@ -31,7 +31,8 @@ export interface StepSplitSolid {
 }
 
 export interface StepSplitResult {
-  // In splitSolids order: the order a multi-solid import's bodies are minted.
+  // In imported-solid STEP identity order: the order a multi-solid import's
+  // bodies are minted.
   solids: StepSplitSolid[]
   // Shells and faces outside every solid (a surfaces-only file reports 0 solids
   // and its leftovers here).
@@ -49,8 +50,9 @@ export function splitStepSolids(
   bytes: Uint8Array,
   scale = 1.0,
 ): StepSplitResult {
-  const shape = scope.track(stepBytesToShape(oc, scope, bytes, scale))
-  const solids = splitSolids(oc, scope, shape).map(solid => ({
+  const read = stepBytesToShapeWithIdentity(oc, scope, bytes, scale)
+  const shape = scope.track(read.shape)
+  const solids = importedSolidOrder(oc, scope, shape, read.faceStepIds).map(solid => ({
     bytes: stepShapeToBytes(oc, scope, solid),
     volume: Math.abs(volumeOf(oc, scope, solid)),
   }))

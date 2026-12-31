@@ -13,19 +13,23 @@
  * was missing outright from boolean union/intersect, pattern add, mirror merge,
  * hole and fillet/chamfer -- so those silently produced one Part holding
  * several solids, i.e. one Parts-list row that was really N parts. Every leaf
- * now routes through `registerSplitParts` (a shape becomes new bodies) or
+ * now routes through `registerSplitParts` (a shape becomes new bodies),
+ * `registerPreorderedSplitParts` (an already ordered imported-solid list) or
  * `resplitBody` (an existing body's shape was replaced and may have split).
  * `exploreSolids` must not be called for body creation anywhere else.
  *
- * Sibling ORDER is geometric on purpose and only here: the split children are
- * sorted by their centroid in the parent's own normalized frame, which is the
- * single use of geometry the identity design allows (the same "confined
- * split-sibling ordering key" `orderSplitChildren` already provides for faces,
- * edges and vertices). It makes `body_x_1` denote the same half across a
- * rebuild instead of whatever order OCC's TopExp walk happened to produce.
- * A near-tie is a LOUD refusal (an exception): naming a flipped half `body_x`
- * and its mirror `body_x_1` would silently swap the persisted id a part's
- * name/colour ride on, so the solve fails instead (user decision 2026-08-12).
+ * Sibling ORDER for parametric splits is geometric on purpose and only here:
+ * the split children are sorted by their centroid in the parent's own
+ * normalized frame, which is the single use of geometry the identity design
+ * allows (the same "confined split-sibling ordering key" `orderSplitChildren`
+ * already provides for faces, edges and vertices). It makes `body_x_1` denote
+ * the same half across a rebuild instead of whatever order OCC's TopExp walk
+ * happened to produce. A near-tie is a LOUD refusal (an exception): naming a
+ * flipped half `body_x` and its mirror `body_x_1` would silently swap the
+ * persisted id a part's name/colour ride on, so the solve fails instead (user
+ * decision 2026-08-12). Imported STEP solids never use this geometric rank:
+ * their symbolic identity order comes from `occ/importOrder.ts` and reaches
+ * the store through `registerPreorderedSplitParts`.
  */
 
 import type { DisposeScope } from '../occ/disposeScope'
@@ -324,7 +328,40 @@ export function registerSplitParts(
   shape: OccShape,
   template: PartTemplate,
 ): string[] {
-  const solids = splitSolids(oc, scope, shape)
+  return registerPartsFromSolids(
+    oc, scope, table, partStore, shape, splitSolids(oc, scope, shape), template,
+  )
+}
+
+/**
+ * The preordered-solids entry point: register an already ordered solid list
+ * for `shape` without re-running `splitSolids`' geometric ordering or its
+ * near-tie refusal. Imported STEP geometry uses this with the symbolic STEP
+ * identity order (`occ/importOrder.ts`), so body ids, face UUID indices and
+ * the B2 per-solid split all share one order. `shape` is still the fallback
+ * body when `solids` is empty (a surfaces-only STEP has no solid).
+ */
+export function registerPreorderedSplitParts(
+  oc: OccModule,
+  scope: DisposeScope,
+  table: HandleTable,
+  partStore: Record<string, PartSolid>,
+  shape: OccShape,
+  solids: readonly OccShape[],
+  template: PartTemplate,
+): string[] {
+  return registerPartsFromSolids(oc, scope, table, partStore, shape, solids, template)
+}
+
+function registerPartsFromSolids(
+  oc: OccModule,
+  scope: DisposeScope,
+  table: HandleTable,
+  partStore: Record<string, PartSolid>,
+  shape: OccShape,
+  solids: readonly OccShape[],
+  template: PartTemplate,
+): string[] {
   const parts = solids.length > 0 ? solids : [shape]
   const ids: string[] = []
   parts.forEach((part, i) => {

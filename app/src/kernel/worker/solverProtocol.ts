@@ -262,7 +262,8 @@ export interface SplitStepRequest {
 export interface SplitStepOkResponse {
   id: number
   ok: true
-  // In splitSolids order: the order a multi-solid import's bodies are minted.
+  // In imported-solid STEP identity order: the order a multi-solid import's
+  // bodies are minted.
   solids: SplitStepSolid[]
   // Shells and faces outside every solid, the shapes a surfaces-only file has
   // instead of solids.

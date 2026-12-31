@@ -17,15 +17,18 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import { loadOcc } from '../../occ/loadOcc'
 import { DisposeScope } from '../../occ/disposeScope'
 import { HandleTable } from '../../occ/handleTable'
-import { volumeOf } from '../../occ/booleans'
+import { exploreSolids, volumeOf } from '../../occ/booleans'
 import { makeBoxAt } from '../../occ/primitives'
-import { makeTranslationTrsf } from '../../occ/transforms'
-import { stepShapeToBytes, base64ToBytes } from '../../occ/stepIo'
+import { makeRotationTrsf, makeTranslationTrsf } from '../../occ/transforms'
+import { stepBytesToShapeWithIdentity, stepShapeToBytes, base64ToBytes } from '../../occ/stepIo'
+import { canonicalFaces } from '../../occ/partNames'
+import { shapeBbox } from '../../occ/faceBounds'
 import { SharedHarness } from '../../occ/sharedHarness'
 import { repoFromSnapshot } from '../../builder'
 import { readFileSync } from 'node:fs'
 import { Repository } from '../../query'
 import { solveImportStep } from '../importStep'
+import { splitSolids } from '../partSplit'
 import type { PartSolid } from '../../types3d'
 import type { OccModule, OccShape } from '../../occ/occTypes'
 import { noProgress } from '../../occ/defaultArgs'
@@ -74,25 +77,107 @@ function twoBoxStepB64(occ: OccModule): string {
 
 /**
  * A STEP file holding TWO placements of the SAME part (a repeated assembly
- * instance): one 10^3 box placed twice, 40 apart. Both copies share their
- * TShape, so the file gives them the same face entities -- the case the
- * per-solid index exists for.
+ * instance): one 10^3 box placed at the identity and one rotated 90 degrees
+ * about Z then translated +20 in X. Both copies share their TShape, so the file
+ * gives them the same face entities -- the case the per-solid index exists for.
+ * The rotated copy's matrix starts with r11 = 0 (before the identity copy's
+ * r11 = 1), while its centroid sits at x = 15 (after the identity copy's x = 5)
+ * and the identity copy is added first, so placement order differs from both
+ * centroid order and explorer order.
  */
-function twoPlacementStepB64(occ: OccModule): string {
+function twoPlacementStepBytes(occ: OccModule): Uint8Array {
   const scope = new DisposeScope()
   try {
     const part = makeBoxAt(occ, scope, [0, 0, 0], 10, 10, 10)
-    const mover = scope.track(
-      new occ.BRepBuilderAPI_Transform_2(part, makeTranslationTrsf(occ, scope, 40, 0, 0), false, false),
-    )
+    const placement = scope.track(new occ.gp_Trsf_1())
+    // Multiply order: the right factor acts on the point first, so rotate then
+    // translate.
+    placement.Multiply(makeTranslationTrsf(occ, scope, 20, 0, 0))
+    placement.Multiply(makeRotationTrsf(occ, scope, [0, 0, 0], [0, 0, 1], Math.PI / 2))
+    const mover = scope.track(new occ.BRepBuilderAPI_Transform_2(part, placement, false, false))
     mover.Build(noProgress(occ))
     const builder = scope.track(new occ.BRep_Builder())
     const compound = scope.track(new occ.TopoDS_Compound())
     builder.MakeCompound(compound)
     builder.Add(compound, part)
     builder.Add(compound, mover.Shape())
-    return bytesToBase64(stepShapeToBytes(occ, scope, compound))
+    return stepShapeToBytes(occ, scope, compound)
   } finally {
+    scope.dispose()
+  }
+}
+
+function twoPlacementStepB64(occ: OccModule): string {
+  return bytesToBase64(twoPlacementStepBytes(occ))
+}
+
+/**
+ * A near-tie shape: a long anchor bar plus two tiny disjoint solids whose
+ * normalized centroid separation is below SPLIT_EPS, each far above the debris
+ * volume budget. The right solid is added before the left one, so STEP
+ * entity-id order is the reverse of centroid order.
+ */
+function nearTieStepBytes(occ: OccModule): Uint8Array {
+  const scope = new DisposeScope()
+  try {
+    const anchor = makeBoxAt(occ, scope, [0, 0, 0], 1000, 10, 10)
+    const left = makeBoxAt(occ, scope, [500, 20, 0], 0.2, 0.2, 0.2)
+    const right = makeBoxAt(occ, scope, [500.5, 20, 0], 0.2, 0.2, 0.2)
+    const builder = scope.track(new occ.BRep_Builder())
+    const compound = scope.track(new occ.TopoDS_Compound())
+    builder.MakeCompound(compound)
+    builder.Add(compound, anchor)
+    builder.Add(compound, right)
+    builder.Add(compound, left)
+    return stepShapeToBytes(occ, scope, compound)
+  } finally {
+    scope.dispose()
+  }
+}
+
+/** Two solids with the same STEP face signature and the same placement. */
+function duplicatePlacementStepBytes(occ: OccModule): Uint8Array {
+  const scope = new DisposeScope()
+  try {
+    const part = makeBoxAt(occ, scope, [0, 0, 0], 10, 10, 10)
+    const builder = scope.track(new occ.BRep_Builder())
+    const compound = scope.track(new occ.TopoDS_Compound())
+    builder.MakeCompound(compound)
+    builder.Add(compound, part)
+    builder.Add(compound, part)
+    return stepShapeToBytes(occ, scope, compound)
+  } finally {
+    scope.dispose()
+  }
+}
+
+interface ImportRun {
+  partIds: string[]
+  volumes: number[]
+  boxes: number[][]
+  faceUuids: (string | null)[][]
+}
+
+/** Solve one imported STEP leaf and read back what the parts landed as. */
+function runImport(occ: OccModule, bytes: Uint8Array, id: string, scale?: number): ImportRun {
+  const scope = new DisposeScope()
+  const table = new HandleTable()
+  try {
+    const partStore: Record<string, PartSolid> = {}
+    const result = solveImportStep(
+      occ, scope, table,
+      { id, file_id: id, ...(scale !== undefined ? { scale } : {}) },
+      new Repository(), partStore, filesFor(id, bytes),
+    )
+    const partIds = result.body_ids
+    return {
+      partIds,
+      volumes: partIds.map((bid) => volumeOf(occ, scope, table.get<OccShape>(partStore[bid].shape!))),
+      boxes: partIds.map((bid) => shapeBbox(occ, scope, table.get<OccShape>(partStore[bid].shape!))),
+      faceUuids: partIds.map((bid) => [...(partStore[bid].face_uuids ?? [])]),
+    }
+  } finally {
+    table.disposeAll()
     scope.dispose()
   }
 }
@@ -270,6 +355,109 @@ describe.skipIf(!oc)('solveImportStep (real OCC)', () => {
   })
 })
 
+describe.skipIf(!oc)('imported multi-solid STEP identity order (real OCC)', () => {
+  let occ: OccModule
+  beforeAll(() => {
+    if (!oc) throw new Error('unreachable: skipIf guards this')
+    occ = oc
+  })
+
+  it('imports a near-tie shape in STEP identity order, not centroid order', () => {
+    const bytes = nearTieStepBytes(occ)
+    const scope = new DisposeScope()
+    try {
+      const read = stepBytesToShapeWithIdentity(occ, scope, bytes)
+      const shape = scope.track(read.shape)
+      // The old geometric order still refuses this shape: the fixture really
+      // reproduces the near-tie bug.
+      expect(() => splitSolids(occ, scope, shape)).toThrow(/near-tie/)
+    } finally {
+      scope.dispose()
+    }
+
+    const run = runImport(occ, bytes, 'impTie')
+    expect(run.partIds).toEqual(['body_impTie', 'body_impTie_1', 'body_impTie_2'])
+    expect(run.volumes[0]).toBeCloseTo(100000, 2)
+    expect(run.volumes[1]).toBeCloseTo(0.008, 6)
+    expect(run.volumes[2]).toBeCloseTo(0.008, 6)
+    // The right thin solid was added before the left one: STEP identity order
+    // is right then left, while centroid order would put the left one first.
+    expect(run.boxes[1][0]).toBeGreaterThan(run.boxes[2][0])
+    const uuids = run.faceUuids.flat().filter((u): u is string => u !== null)
+    expect(uuids).toHaveLength(18)
+    expect(new Set(uuids).size).toBe(uuids.length)
+  })
+
+  it('repeats the near-tie import identically across runs', () => {
+    const bytes = nearTieStepBytes(occ)
+    const first = runImport(occ, bytes, 'impTie')
+    const second = runImport(occ, bytes, 'impTie')
+    expect(second).toEqual(first)
+  })
+
+  it('orders a repeated instance by exact placement transform and keeps copies disjoint', () => {
+    const bytes = twoPlacementStepBytes(occ)
+    const scope = new DisposeScope()
+    try {
+      const read = stepBytesToShapeWithIdentity(occ, scope, bytes)
+      const shape = scope.track(read.shape)
+      const solids = exploreSolids(occ, scope, shape)
+      expect(solids).toHaveLength(2)
+      const signatures = solids.map((solid) =>
+        canonicalFaces(occ, scope, solid)
+          .map((face) => read.faceStepIds.get(face) ?? 0)
+          .sort((a, b) => a - b),
+      )
+      // One part definition placed twice: the face signatures are identical, so
+      // only the exact placement transform can order the copies.
+      expect(signatures[0]).toEqual(signatures[1])
+      expect(signatures[0]).toHaveLength(6)
+    } finally {
+      scope.dispose()
+    }
+
+    const base = runImport(occ, bytes, 'impRepeat')
+    const scaled = runImport(occ, bytes, 'impRepeat', 2.5)
+    for (const [run, factor] of [[base, 1], [scaled, 2.5]] as const) {
+      expect(run.partIds).toEqual(['body_impRepeat', 'body_impRepeat_1'])
+      // The rotated copy's matrix sorts first (r11 = 0 before 1), while its
+      // centroid (x = 15) and explorer position sort after the identity copy's
+      // (x = 5): only the exact placement transform puts it first.
+      expect(run.boxes[0][0]).toBeCloseTo(10 * factor, 6)
+      expect(run.boxes[1][0]).toBeCloseTo(0, 6)
+      const uuids0 = run.faceUuids[0].filter((u): u is string => u !== null)
+      const uuids1 = run.faceUuids[1].filter((u): u is string => u !== null)
+      expect(uuids0).toHaveLength(6)
+      expect(uuids1).toHaveLength(6)
+      expect(new Set([...uuids0, ...uuids1]).size).toBe(12)
+      // The same file and feature id mint the same UUIDs on a rebuild.
+      expect(run.faceUuids).toEqual(base.faceUuids)
+    }
+    // The scale copy is a separate shape path; TopLoc_Location survives it, so
+    // the placement order and per-part UUIDs stay identical.
+    expect(scaled.partIds).toEqual(base.partIds)
+    expect(scaled.faceUuids).toEqual(base.faceUuids)
+  })
+
+  it('refuses two solids with the same STEP face signature and exact placement', () => {
+    const bytes = duplicatePlacementStepBytes(occ)
+    const scope = new DisposeScope()
+    const table = new HandleTable()
+    try {
+      const partStore: Record<string, PartSolid> = {}
+      expect(() => solveImportStep(
+        occ, scope, table,
+        { id: 'impDup', file_id: 'impDup' },
+        new Repository(), partStore, filesFor('impDup', bytes),
+      )).toThrow(/same STEP face identity and placement transform/)
+      expect(Object.keys(partStore)).toEqual([])
+    } finally {
+      table.disposeAll()
+      scope.dispose()
+    }
+  })
+})
+
 // The leaf tests above prove the body store splits; this proves the split
 // survives the whole build, which is what fills the Parts list and the viewport.
 describe.skipIf(!oc)('multi-part STEP through a full build', () => {
@@ -419,11 +607,11 @@ describe.skipIf(!oc)('imported face queries are individually selectable', () => 
   }, 60000)
 
   it('mints the same per-placement UUIDs on a rebuild of the same file', () => {
-    // The per-solid index comes from the partSplit solid order (geometric,
-    // near-tie refusal falls back like body ids do), so a reload must hand the
-    // SAME uuid to the same (placement, face) -- or persisted picks would break.
-    // Per-BODY comparison (not one flattened multiset) also pins that a rebuild
-    // cannot swap which placement gets index 0 vs index 1.
+    // The per-solid index comes from the imported-solid STEP identity order
+    // (face entity-id tuple, then exact placement transform), so a reload must
+    // hand the SAME uuid to the same (placement, face) -- or persisted picks
+    // would break. Per-BODY comparison (not one flattened multiset) also pins
+    // that a rebuild cannot swap which placement gets index 0 vs index 1.
     const occ = oc!
     const file = twoPlacementStepB64(occ)
     const h = new SharedHarness(occ)

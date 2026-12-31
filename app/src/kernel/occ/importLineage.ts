@@ -21,11 +21,11 @@ import { SubShapeMap } from './subshapeIdentity'
 export type ImportedNameMaps = ShapeNames
 
 /**
- * Per face: which split solid of the import it belongs to. The caller hands in
- * `splitSolids` (features/partSplit.ts) so the index is the SAME order
- * `registerSplitParts` names the sibling bodies with (`body_x_1`'s faces carry
- * index 1), and a near-tie refusal falls back the same way body ids do. A face
- * with no entry (a shell-only shape has no solids) defaults to 0.
+ * Per face: which imported solid of the import it belongs to. The caller hands
+ * in the production imported-solid order (`importOrder.ts`), so the index is
+ * the SAME STEP identity order `registerPreorderedSplitParts` names the
+ * sibling bodies with (`body_x_1`'s faces carry index 1). A face with no entry
+ * (a shell-only shape has no solids) defaults to 0.
  */
 function solidIndexByFace(oc: OccModule, scope: DisposeScope, solids: OccShape[]): SubShapeMap<number> {
   const out = new SubShapeMap<number>()
@@ -42,11 +42,12 @@ function solidIndexByFace(oc: OccModule, scope: DisposeScope, solids: OccShape[]
  * `faceStepIds` is keyed by the faces of `shape` as its explorer walk yields
  * them.
  *
- * `solids` is the `splitSolids` order of `shape`. A repeated assembly instance
- * (one part placed twice) shares its STEP entity ids, so without a per-solid
- * index both copies would mint the SAME UUIDs and the resolver's UUID tier
- * would throw "collision by construction" on every pick -- `@<bodyId>` is only
- * consulted by the ancestral tier, which the UUID tier never reaches.
+ * `solids` is the STEP identity order of `shape` (`importOrder.ts`). A repeated
+ * assembly instance (one part placed twice) shares its STEP entity ids, so
+ * without a per-solid index both copies would mint the SAME UUIDs and the
+ * resolver's UUID tier would throw "collision by construction" on every pick --
+ * `@<bodyId>` is only consulted by the ancestral tier, which the UUID tier
+ * never reaches.
  *
  * The ancestry of an imported face is deliberately EMPTY. The `@u|<uuid>` token
  * resolves in the UUID tier before ancestry is consulted, `buildFaceQuery` skips

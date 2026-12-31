@@ -18,11 +18,11 @@ import { DisposeScope } from '../disposeScope'
 import type { OccModule, OccShape, OccSubShape } from '../occTypes'
 import { stepBytesToShapeWithIdentity, stepShapeToBytes, type StepReaderKind } from '../stepIo'
 import { importedNameMaps } from '../importLineage'
+import { importedSolidOrder } from '../importOrder'
 import { canonicalEdges, canonicalFaces } from '../partNames'
 import { volumeOf } from '../booleans'
 import { makeBoxAt } from '../primitives'
 import { makeTranslationTrsf } from '../transforms'
-import { splitSolids } from '../../features/partSplit'
 
 const oc = await loadOcc()
 
@@ -45,7 +45,8 @@ function identityRead(occ: OccModule, bytes: Uint8Array, scale: number, kind: St
   try {
     const { shape, faceStepIds } = stepBytesToShapeWithIdentity(occ, scope, bytes, scale, kind)
     scope.track(shape)
-    const maps = importedNameMaps(occ, scope, shape, faceStepIds, 'import1', splitSolids(occ, scope, shape))
+    const solids = importedSolidOrder(occ, scope, shape, faceStepIds)
+    const maps = importedNameMaps(occ, scope, shape, faceStepIds, 'import1', solids)
     const faces = canonicalFaces(occ, scope, shape) as OccShape[]
     const edges = canonicalEdges(occ, scope, shape) as OccShape[]
     return {
