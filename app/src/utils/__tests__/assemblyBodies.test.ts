@@ -272,6 +272,15 @@ describe('buildEntityRevealRefs', () => {
     ])
   })
 
+  it('a face reveals its arc edge centre and midpoint between its edge refs and corners', () => {
+    const part = boxFace()
+    part.entityAnchors.edges[0] = ['e0c', 'e0m']
+    const refs = buildEntityRevealRefs({ h1: [part] })
+    expect(refs[assemblyEntityKey('h1', 0, 'face', 0)].map(r => r.anchor)).toEqual([
+      'f0', 'e0c', 'e0m', 'e1', 'e2', 'e3', 'v0', 'v1', 'v2', 'v3',
+    ])
+  })
+
   it('skips a hidden seam edge and its vertices, and an anchor-less spline edge', () => {
     const part = { ...boxFace(), hiddenEdges: [4], hiddenVertices: [4] }
     part.entityAnchors.edges.push(['e4'], [])
