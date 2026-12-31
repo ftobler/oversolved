@@ -76,7 +76,14 @@ describe('STEP import cards CSS', () => {
     expect(card).toMatch(/border:\s*none\b/)
     expect(card).toMatch(/text-align:\s*left/)
     expect(card).toMatch(/background:/)
+    expect(card).toMatch(/max-width:\s*160px/)
     expect(card).not.toMatch(/(?:^|;)\s*width:\s*100%/)
+    const icon = rule(STEP, '.step-import-dialog-icon')
+    const iconSize = /width:\s*(\d+)px/.exec(icon)?.[1]
+    expect(iconSize).toBeDefined()
+    expect(Number(iconSize)).toBeGreaterThanOrEqual(32)
+    expect(Number(iconSize)).toBeLessThanOrEqual(36)
+    expect(icon).toMatch(new RegExp(`height:\\s*${iconSize}px`))
   })
 
   it('marks the chosen card with the shared fill and no border', () => {
