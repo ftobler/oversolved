@@ -1,9 +1,8 @@
-// The frame both dev-only design galleries share (/brand and /ui-style-lit):
-// a nav column of pages and a reading column. Each gallery reads its study
-// straight from design/<study> and draws it in an iframe, so the study's own
-// styles never reach the app's page. It shows the study alone, never the app's
-// own look. The selected page is the `c` query parameter, so a link or a reload
-// lands on the same page.
+// The frame for the dev-only design gallery (/brand): a nav column of pages
+// and a reading column. It reads its study straight from design/brand and
+// draws it in an iframe, so the study's own styles never reach the app's page.
+// It shows the study alone, never the app's own look. The selected page is the
+// `c` query parameter, so a link or a reload lands on the same page.
 import type { ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
@@ -13,8 +12,6 @@ import './StudyShell.css'
 export interface StudyNavItem {
   key: string
   label: string
-  // A heading printed above the first item of each group.
-  group?: string
 }
 
 export function Markdown({ text }: { text: string }) {
@@ -56,10 +53,7 @@ export function StudyShell({ title, items, children }: StudyShellProps) {
     <div className="dl-page">
       <nav className="dl-nav">
         <div className="dl-nav-title">{title}</div>
-        {items.map((item, i) => [
-          item.group && item.group !== items[i - 1]?.group && (
-            <div key={`g-${item.group}`} className="dl-nav-group">{item.group}</div>
-          ),
+        {items.map((item) => (
           <button
             key={item.key}
             type="button"
@@ -67,8 +61,8 @@ export function StudyShell({ title, items, children }: StudyShellProps) {
             onClick={() => setParams({ c: item.key })}
           >
             {item.label}
-          </button>,
-        ])}
+          </button>
+        ))}
       </nav>
       <main className="dl-main">{children(current)}</main>
     </div>

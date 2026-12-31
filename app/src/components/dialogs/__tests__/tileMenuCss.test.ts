@@ -1,5 +1,5 @@
-// The Lit TileMenu as the app draws it (design/ui-style-lit/components/TileMenu,
-// user 2026-12-05: context menus are tiles): a frosted surface at the menu
+// The Lit TileMenu as the app draws it (the TileMenu card, user 2026-12-05:
+// context menus are tiles): a frosted surface at the menu
 // radius holding 40px tiles four a row, the tile corner nesting exactly in the
 // surface padding, and a hover label that opens after 300ms. jsdom applies no
 // stylesheet, so the rules are read from the sheet and the geometry is summed

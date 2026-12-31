@@ -242,7 +242,7 @@ button.workspace-entry-open {
   color: #a8a8b3;
 }
 
-/* The explicit cover choice wears the Lit selected finish (design/ui-style-lit):
+/* The explicit cover choice wears the Lit selected finish:
    the raised gradient and its faint inner ring carry the state, the icon keeps
    the row's grey like its neighbours. The three-class selector outranks the
    generic tile-action hover fill, so the finish stays while hovered. */

@@ -1,4 +1,4 @@
-// The shared select (design/ui-style-lit/components/Select and Menu): a button
+// The shared select (the Lit study's Select and Menu): a button
 // trigger and a portalled listbox of option rows. jsdom applies no stylesheet,
 // so the look is read from the rules beside the behaviour it drives.
 import { describe, it, expect, vi, afterEach } from 'vitest'

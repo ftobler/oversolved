@@ -12,7 +12,7 @@ interface SwitchProps {
 
 /**
  * The on/off switch for a binary property that takes effect straight away
- * (the Lit study's Switch, design/ui-style-lit/components/Switch): a grey knob
+ * (the Lit study's Switch): a grey knob
  * over a track that turns accent when on. Lists of items to choose, and
  * options confirmed later with a button, stay checkboxes.
  */

@@ -1,9 +1,8 @@
-// The Lit design tokens live once, in components/shared/tokens.css, which the
-// study gallery links too. jsdom applies no stylesheet, so the sheets are read
-// as text: the set must load ahead of every other sheet and own its names
-// alone. The Vite template's token set once used the same names (`--text`,
-// `--bg`, `--accent`) with other values; a second definition would silently
-// win or lose by load order.
+// The app's design tokens live once, in components/shared/tokens.css. jsdom
+// applies no stylesheet, so the sheets are read as text: the set must load
+// ahead of every other sheet and own its names alone. The Vite template's
+// token set once used the same names (`--text`, `--bg`, `--accent`) with other
+// values; a second definition would silently win or lose by load order.
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'

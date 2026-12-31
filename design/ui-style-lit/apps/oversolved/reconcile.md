@@ -1,12 +1,15 @@
 # Reconciling Oversolved Lit with the app
 
+Frozen snapshot, taken when the study became a self-contained project on
+2026-12-27. The file paths and commit hashes below refer to Oversolved at that
+time and are not part of this repository. Nothing here is a live requirement
+or check; it is the record of how the study's claims were reconciled.
+
 The study was drawn from screenshots, without the repo. This sheet lined its
 claims up against the app, and most of it was ported by 2026-12-08. What stays
 here is the record: what the study could not know, how its names map onto the
 app's, and every decision the user made. The cards show only the result; a
-rejected version and its reason live under "Decided" and nowhere else. The
-gallery at `/ui-style-lit` (dev server only) shows each study preview with its
-README.
+rejected version and its reason live under "Decided" and nowhere else.
 
 ## Principle
 

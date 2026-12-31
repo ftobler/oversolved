@@ -24,7 +24,7 @@
   width: var(--sort-toggle-slot);
   height: var(--sort-toggle-slot);
   border-radius: 5px;
-  /* The one lit finish of a selected segment (design/ui-style-lit). */
+  /* The one lit finish of a selected segment (the Lit study's). */
   background: linear-gradient(var(--control-top), var(--control-bottom));
   box-shadow: var(--shadow-lit);
   transition: transform 0.2s ease;

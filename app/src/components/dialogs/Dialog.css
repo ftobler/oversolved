@@ -1,4 +1,4 @@
-/* The dialog shell: the Lit Dialog (design/ui-style-lit/components/Dialog).
+/* The dialog shell: the Lit Dialog.
    It lives beside Dialog.tsx rather than in a page sheet: a dialog has to look
    the same whichever page opened it. Every dialog in the app is this shell, so
    a dialog's own sheet only adds its width and the controls that are its own.
@@ -179,7 +179,7 @@
   font: var(--text-body-strong);
 }
 
-/* The Lit fills (design/ui-style-lit Button): the one primary wears the lit
+/* The Lit fills (the Lit Button): the one primary wears the lit
    accent finish, every other footer button is the flat control fill. Scoped to
    the footer so the pill `.btn` variants other pages still use are untouched. */
 .dialog-component-buttons .btn-primary {

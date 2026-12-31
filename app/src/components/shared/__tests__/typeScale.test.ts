@@ -1,6 +1,7 @@
-// The app's 11px and 10px text folded into one 12px small size (design/ui-style-lit
-// RECONCILE.md, "Type scale"; tokens.css `--text-small`). A 10 or 11 coming back
-// would split units, captions, hints and timings across sizes again, so these
+// The app's 11px and 10px text folded into one 12px small size (the Lit
+// study's "Type scale", user 2026-12-05; tokens.css `--text-small`). A 10 or
+// 11 coming back would split units, captions, hints and timings across sizes
+// again, so these
 // guard both the stylesheets and the inline styles of the components. Canvas,
 // three.js and drawing-sheet text is not UI type and is not reached here: it
 // sets its size through constants and canvas font strings, not `font-size`,

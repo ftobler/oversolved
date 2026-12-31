@@ -6,7 +6,7 @@ import '@/components/shared/Icon.css'
  * A generated icon (oversolved/icons/, `just icons`) drawn in `currentColor`:
  * the SVG is the alpha mask of a span filled with the text colour, so an icon
  * always wears the colour of the label or button it sits in (the Lit study's
- * rule, design/ui-style-lit/RECONCILE.md "Icon tint"). State colours (hover,
+ * "Icon tint" rule). State colours (hover,
  * active, editing, disabled) are a `color`, inherited from the button or set
  * on the icon's own class, never a filter.
  *

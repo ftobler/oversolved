@@ -280,7 +280,7 @@
 .btn.btn-tile-action,
 .btn.btn-delete-tile {
   flex-shrink: 0;
-  /* The Lit ghost icon button (design/ui-style-lit IconButton): a flat
+  /* The Lit ghost icon button (the Lit IconButton): a flat
      rounded square at h-md, text-2 at rest, `raised` and full text on hover. */
   background: transparent;
   color: var(--text-2);

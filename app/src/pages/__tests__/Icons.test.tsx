@@ -62,4 +62,15 @@ describe('Icons page', () => {
     fireEvent.change(screen.getByPlaceholderText('Filter by name'), { target: { value: 'toolbar-line' } })
     expect([...container.querySelectorAll('[data-icon]')].map((n) => n.getAttribute('data-icon'))).toEqual(['toolbar-line'])
   })
+
+  it('has no study comparison view', () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={['/docs/icons?study=1']}>
+        <Icons />
+      </MemoryRouter>,
+    )
+    expect(screen.queryByText(/Designer's take/i)).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(container.querySelectorAll('[data-icon]')).toHaveLength(appIcons.length)
+  })
 })

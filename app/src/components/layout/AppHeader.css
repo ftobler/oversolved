@@ -94,7 +94,7 @@
 }
 
 /* Unsaved edits draw a 7px accent dot on the Save button; the icon keeps its
-   colour (amber means warning, design/ui-style-lit IconButton). The chrome ring
+   colour (amber means warning, the Lit IconButton). The chrome ring
    cuts the dot out of the icon behind it, as the Lit study's `.os-dot` does. */
 .toolbar-btn.save-btn {
   position: relative;

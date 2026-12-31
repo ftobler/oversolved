@@ -1,5 +1,5 @@
-// Icons are tinted by currentColor through <Icon>'s mask (design/ui-style-lit
-// RECONCILE.md, "Icon tint"), not by filter chains on black <img>s. A filter
+// Icons are tinted by currentColor through <Icon>'s mask (the Lit study's
+// "Icon tint" rule), not by filter chains on black <img>s. A filter
 // coming back would mean an icon that no longer follows the text beside it, so
 // these guard both halves: no stylesheet or inline style inverts anything, and
 // every generated SVG stays single ink, which a mask needs (a second drawn

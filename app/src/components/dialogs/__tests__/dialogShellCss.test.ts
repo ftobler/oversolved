@@ -1,5 +1,5 @@
-// The Lit Dialog as the app draws it (design/ui-style-lit/components/Dialog,
-// user 2026-12-05): an opaque 24px-radius surface padded space-5, a 48px band
+// The Lit Dialog as the app draws it (the Dialog card, user 2026-12-05): an
+// opaque 24px-radius surface padded space-5, a 48px band
 // from the top edge to the header hairline, the head icon and the close button
 // square in their corners, and h-md fields and footer buttons. jsdom applies no
 // stylesheet, so the rules are read from the sheet and the geometry is summed

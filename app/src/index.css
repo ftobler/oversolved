@@ -121,8 +121,8 @@ textarea {
   font-family: inherit;
 }
 
-/* No focus ring on any control (design/ui-style-lit RECONCILE.md, "Focus
-   ring", user 2026-12-05): in the dense panels a ring collided with the next
+/* No focus ring on any control (the Lit study's "Focus ring", user
+   2026-12-05): in the dense panels a ring collided with the next
    row. This one rule clears the browser's ring for everything focusable in the
    app, links and the measurement list's summary included, so no control sets
    its own; a text field's caret is its focus mark. `:where` keeps it at zero

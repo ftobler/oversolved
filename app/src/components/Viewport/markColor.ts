@@ -2,7 +2,7 @@
 // authored. Selection marks (pick edges and overlays, selected sketch lines and
 // points, preview wires) carry the colour the output transform maps onto the
 // token; shaded face tints and every other material stay tone mapped, since
-// lighting sets their brightness anyway (RECONCILE, 2026-12-05). The reason
+// lighting sets their brightness anyway (user, 2026-12-05). The reason
 // this is a colour and not a material's `toneMapped={false}` is in
 // viewportColor.ts, beside the inverse it runs.
 import * as THREE from 'three'

@@ -1,4 +1,4 @@
-// The shared switch (design/ui-style-lit/components/Switch): a button with the
+// The shared switch (the Lit study's Switch): a button with the
 // switch role whose state is aria-checked, and the sheet that draws it. jsdom
 // applies no stylesheet, so the geometry and colours are read from the rules.
 import { describe, it, expect, vi } from 'vitest'

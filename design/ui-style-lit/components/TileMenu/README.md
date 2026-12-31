@@ -2,7 +2,7 @@
 
 A menu of commands made of icon tiles: every right-click and ⋮ menu (user, 2026-12-05).
 
-In the app since 2026-12-08: every command menu is the one component, `components/dialogs/TileMenu.tsx` with its sheet `TileMenu.css` (see RECONCILE), the workspace import menu included, with generator icons for its three items. A menu shorter than four items is as wide as its tiles. Not yet carried over: shortcuts in the hover label (the menu items carry none today).
+In Oversolved's app since 2026-12-08 (history; the app lives outside this repo): every command menu is the one component, the workspace import menu included, with generator icons for its three items. A menu shorter than four items is as wide as its tiles. Not yet carried over: shortcuts in the hover label (the menu items carry none today).
 
 **Layout**
 - A frosted small surface (`radius-menu` 12px, 5px padding) holding a grid of 40px tiles, four per row, 2px apart. Tile corners are `radius-control-sm` (7px), so 7 + 5 = 12 nests exactly.

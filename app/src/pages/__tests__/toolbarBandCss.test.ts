@@ -1,5 +1,5 @@
-// The Lit Toolbar as the app draws it (design/ui-style-lit/components/Toolbar,
-// user 2026-12-05): the app bar and the docked tool band are one square chrome
+// The Lit Toolbar as the app draws it (the Toolbar card, user 2026-12-05): the
+// app bar and the docked tool band are one square chrome
 // header, every button in both rows is h-md, groups are parted by space-6 of
 // empty space, and the active tool is the flat selection fill. jsdom applies no
 // stylesheet, so the rules are read from the sheets; the bar heights the card
