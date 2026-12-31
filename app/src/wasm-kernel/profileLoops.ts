@@ -33,6 +33,12 @@ import {
 // kernel re-exports it, so callers keep importing it from `kernel/profileLoops`.
 export type { LoopEdge } from '@/wasm-kernel/profileLoopsCodec'
 
+// Mirrors `CENTROID_ARC_SAMPLES` in `kernel/profileLoops.ts` and
+// `geom-core/src/profile_loops.rs`. Kept local rather than imported from the
+// kernel because the kernel imports this module; this is the centroid's fixed
+// sample count, so the default probe is verified on the polygon the user sees.
+export const CENTROID_ARC_SAMPLES = 64
+
 let installed: ProfileLoopsBytes | null = null
 
 /** Install the loaded `profile_loops_bytes` export. Null uninstalls, so a
@@ -120,6 +126,17 @@ export function pointInLoop(pt: number[], loop: LoopEdge[], arcSamples = 1): boo
 /** Area-weighted centroid of a 2D loop polygon. */
 export function loopCentroid(loop: LoopEdge[]): number[] {
   return reply(encodeProfileLoops(ProfileLoopOp.centroid, 0, [loop])).point()
+}
+
+/** A point verified inside the loop at `arcSamples`, or null when no candidate
+ *  verifies (degenerate, collinear or poisoned loops). Prefers the centroid
+ *  whenever it verifies; the centroid itself is still computed at 64 samples,
+ *  so `arcSamples` only changes the verification polygon. */
+export function loopInteriorPoint(
+  loop: LoopEdge[],
+  arcSamples = CENTROID_ARC_SAMPLES,
+): number[] | null {
+  return reply(encodeProfileLoops(ProfileLoopOp.interiorPoint, arcSamples, [loop])).optionalPoint()
 }
 
 /**

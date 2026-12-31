@@ -40,8 +40,8 @@
 use crate::profile_loops::ProfiledEdge;
 use crate::profile_loops::{
     arc_sample_points, ellipse_arc_sample_points, ellipse_sample_points, fit_spline_sample_points,
-    loop_centroid, loop_pts, loop_signed_area, point_in_loop, profile_loop_containment,
-    spline_sample_points, subdivide_loops, EdgeGeom, LoopEdge, Vec2,
+    interior_probe, loop_centroid, loop_pts, loop_signed_area, point_in_loop,
+    profile_loop_containment, spline_sample_points, subdivide_loops, EdgeGeom, LoopEdge, Vec2,
 };
 use solver_core::bytes::{Eof, Reader, Writer};
 
@@ -50,7 +50,8 @@ const MAGIC_IN: u32 = 0x314c_5047;
 /// Output magic, ASCII `GPR1` on the wire.
 const MAGIC_OUT: u32 = 0x3152_5047;
 /// Layout version. Bump BOTH sides (`app/src/wasm-kernel/profileLoopsCodec.ts`)
-/// on any change, exactly like the sketch solver's magics.
+/// on any layout change to an existing op; an append-only op addition does not
+/// bump it, exactly like the sketch solver's magics.
 pub const VERSION: u8 = 1;
 
 /// One op per public facade function the TS side calls.
@@ -65,6 +66,7 @@ pub const OP_ELLIPSE_ARC_SAMPLES: u8 = 7;
 pub const OP_SPLINE_SAMPLES: u8 = 8;
 pub const OP_FIT_SPLINE_SAMPLES: u8 = 9;
 pub const OP_ELLIPSE_SAMPLES: u8 = 10;
+pub const OP_INTERIOR_POINT: u8 = 11;
 
 /// A malformed buffer. A host bug on the wire, never a geometry verdict, so it
 /// surfaces as a thrown JS error rather than an empty result.
@@ -271,6 +273,17 @@ pub fn profile_loops_bytes(input: &[u8]) -> Result<Vec<u8>, WireError> {
             w.f64(c[0]);
             w.f64(c[1]);
         }
+        OP_INTERIOR_POINT => {
+            let loop_edges = one_loop(&loops)?;
+            match interior_probe(loop_edges, aux as usize) {
+                Some(p) => {
+                    w.u8(1);
+                    w.f64(p[0]);
+                    w.f64(p[1]);
+                }
+                None => w.u8(0),
+            }
+        }
         OP_CONTAINMENT => {
             let (depth, container) = profile_loop_containment(&loops, aux as usize);
             w.u32(depth.len() as u32);
@@ -464,6 +477,40 @@ mod tests {
             .collect()
     }
 
+    /// A C (the shape of "⊂"): back bar `x in [0, back]`, arms reaching to
+    /// `x = w`, arm thickness `t`. The mouth is the region between the arms.
+    fn c_shape(w: f64, h: f64, t: f64, back: f64) -> Vec<LoopEdge> {
+        let p = [
+            [0.0, 0.0],
+            [0.0, h],
+            [w, h],
+            [w, h - t],
+            [back, h - t],
+            [back, t],
+            [w, t],
+            [w, 0.0],
+        ];
+        (0..p.len())
+            .map(|i| {
+                edge(EdgeGeom::Line {
+                    start: p[i],
+                    end: p[(i + 1) % p.len()],
+                })
+            })
+            .collect()
+    }
+
+    fn decode_interior_point(bytes: &[u8]) -> Option<Vec2> {
+        let mut r = Reader::new(bytes);
+        assert_eq!(r.u32().unwrap(), MAGIC_OUT);
+        assert_eq!(r.u8().unwrap(), VERSION);
+        if r.u8().unwrap() == 0 {
+            None
+        } else {
+            Some([r.f64().unwrap(), r.f64().unwrap()])
+        }
+    }
+
     #[test]
     fn round_trips_every_edge_kind_through_the_polygon_reader() {
         let edges = vec![
@@ -551,6 +598,48 @@ mod tests {
         assert_eq!(r.u32().unwrap(), 1);
         assert_eq!(r.u32().unwrap(), 0);
         assert_eq!(r.u32().unwrap(), 0);
+    }
+
+    #[test]
+    fn interior_point_reply_round_trips_presence_and_verifies_at_the_same_samples() {
+        let aux = 8;
+        let rect = square();
+        let rect_out = profile_loops_bytes(&encode(
+            OP_INTERIOR_POINT,
+            aux,
+            None,
+            std::slice::from_ref(&rect),
+        ))
+        .unwrap();
+        let rect_probe =
+            decode_interior_point(&rect_out).expect("a rectangle has an interior probe");
+        assert!(point_in_loop(rect_probe, &rect, aux as usize));
+
+        let c = c_shape(10.0, 10.0, 2.0, 2.0);
+        let c_out = profile_loops_bytes(&encode(
+            OP_INTERIOR_POINT,
+            aux,
+            None,
+            std::slice::from_ref(&c),
+        ))
+        .unwrap();
+        let c_probe = decode_interior_point(&c_out).expect("a C loop has an interior probe");
+        assert!(point_in_loop(c_probe, &c, aux as usize));
+
+        let collinear: Vec<LoopEdge> = {
+            let p = [[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]];
+            (0..3)
+                .map(|i| {
+                    edge(EdgeGeom::Line {
+                        start: p[i],
+                        end: p[(i + 1) % 3],
+                    })
+                })
+                .collect()
+        };
+        let degenerate =
+            profile_loops_bytes(&encode(OP_INTERIOR_POINT, aux, None, &[collinear])).unwrap();
+        assert_eq!(decode_interior_point(&degenerate), None);
     }
 
     #[test]

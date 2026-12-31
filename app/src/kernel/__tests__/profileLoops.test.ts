@@ -3,9 +3,11 @@
 
 import { describe, it, expect } from 'vitest'
 import { interpolateFitSpline } from '@/utils/geometry/fitSpline'
-import { loopSignedArea, pointInLoop, classifyLoops, subdivideLoops, loopCentroid, loopContainment, dissolveAdjacentLoops, arcSamplePoints, ellipseArcSamplePoints, loopPts, loopGeometryKey, syncFitSplineEnds, fuseCollinearRuns, profileClusters, CENTROID_ARC_SAMPLES, type LoopEdge } from '../profileLoops'
+import { loopSignedArea, pointInLoop, classifyLoops, subdivideLoops, loopCentroid, loopContainment, loopInteriorPoint, dissolveAdjacentLoops, arcSamplePoints, ellipseArcSamplePoints, loopPts, loopGeometryKey, syncFitSplineEnds, fuseCollinearRuns, profileClusters, CENTROID_ARC_SAMPLES, type LoopEdge } from '../profileLoops'
+import { CENTROID_ARC_SAMPLES as WASM_CENTROID_ARC_SAMPLES } from '@/wasm-kernel/profileLoops'
 import { extractProfileLoops } from '../features/shared/profileLoops'
 import { JOINT_SNAP_TOL } from '../solverConstants'
+import { cShape } from './profileLoopsFixtures'
 
 const square = (s: number): LoopEdge[] => [
   { kind: 'line', start: [0, 0], end: [s, 0] },
@@ -305,13 +307,41 @@ describe('subdivideLoops', () => {
   })
 })
 
+describe('loopInteriorPoint', () => {
+  it('returns the centroid when the centroid verifies inside a rectangle', () => {
+    const r = rect(0, 0, 4, 2)
+    const centroid = loopCentroid(r)
+    expect(loopInteriorPoint(r)).toEqual(centroid)
+    expect(loopInteriorPoint(r, CENTROID_ARC_SAMPLES)).toEqual(centroid)
+  })
+
+  it('returns a verified interior point for a concave C loop', () => {
+    const c = cShape(10, 10, 2, 2)
+    expect(pointInLoop(loopCentroid(c), c, CENTROID_ARC_SAMPLES)).toBe(false)
+    const probe = loopInteriorPoint(c, CENTROID_ARC_SAMPLES)
+    expect(probe).not.toBeNull()
+    expect(pointInLoop(probe as number[], c, CENTROID_ARC_SAMPLES)).toBe(true)
+  })
+
+  it('returns null for empty and collinear loops', () => {
+    expect(loopInteriorPoint([])).toBeNull()
+    const collinear: LoopEdge[] = [
+      { kind: 'line', start: [0, 0], end: [1, 0] },
+      { kind: 'line', start: [1, 0], end: [2, 0] },
+      { kind: 'line', start: [2, 0], end: [0, 0] },
+    ]
+    expect(loopInteriorPoint(collinear)).toBeNull()
+  })
+
+  it('pins the wasm facade sample count to the kernel and Rust 64', () => {
+    expect(WASM_CENTROID_ARC_SAMPLES).toBe(64)
+    expect(WASM_CENTROID_ARC_SAMPLES).toBe(CENTROID_ARC_SAMPLES)
+  })
+})
+
 describe('loopContainment with concave containers', () => {
   // A C (the shape of "⊂"): back bar at x in [0, back], arms reaching to x = w,
   // arm thickness t. Its area centroid can sit in the mouth, outside the loop.
-  const cShape = (w: number, h: number, t: number, back: number): LoopEdge[] => {
-    const p = [[0, 0], [0, h], [w, h], [w, h - t], [back, h - t], [back, t], [w, t], [w, 0]]
-    return p.map((q, i) => ({ kind: 'line', start: q, end: p[(i + 1) % p.length] }))
-  }
   const poly = (p: number[][]): LoopEdge[] =>
     p.map((q, i) => ({ kind: 'line', start: q, end: p[(i + 1) % p.length] }))
   const circleLoop = (cx: number, cy: number, r: number): LoopEdge[] => [

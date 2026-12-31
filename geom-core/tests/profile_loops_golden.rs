@@ -13,8 +13,8 @@
 use geom_core::profile_loops::{EdgeGeom, LoopEdge, Vec2};
 use geom_core::wire::{
     profile_loops_bytes, OP_ARC_SAMPLES, OP_CENTROID, OP_CONTAINMENT, OP_ELLIPSE_ARC_SAMPLES,
-    OP_ELLIPSE_SAMPLES, OP_FIT_SPLINE_SAMPLES, OP_LOOP_PTS, OP_POINT_IN_LOOP, OP_SIGNED_AREA,
-    OP_SPLINE_SAMPLES, OP_SUBDIVIDE,
+    OP_ELLIPSE_SAMPLES, OP_FIT_SPLINE_SAMPLES, OP_INTERIOR_POINT, OP_LOOP_PTS, OP_POINT_IN_LOOP,
+    OP_SIGNED_AREA, OP_SPLINE_SAMPLES, OP_SUBDIVIDE,
 };
 use serde_json::{json, Value};
 use solver_core::bytes::{Reader, Writer};
@@ -225,6 +225,13 @@ fn read_op(op: &str, op_code: u8, aux: u32, point: Option<Vec2>, loops: &[Vec<Lo
         "signedArea" => json!(r.f64().unwrap()),
         "pointInLoop" => json!(r.u8().unwrap() != 0),
         "centroid" => json!([r.f64().unwrap(), r.f64().unwrap()]),
+        "interiorPoint" => {
+            if r.u8().unwrap() == 0 {
+                Value::Null
+            } else {
+                json!([r.f64().unwrap(), r.f64().unwrap()])
+            }
+        }
         "containment" => {
             let n = r.u32().unwrap() as usize;
             let mut depth = Vec::with_capacity(n);
@@ -306,7 +313,7 @@ fn every_golden_case_replays_on_the_rust_core() {
             let point = op["point"].as_array().map(|_| as_point(&op["point"]));
             let selected: Vec<Vec<LoopEdge>> = if matches!(
                 kind,
-                "loopPts" | "signedArea" | "centroid" | "pointInLoop" | "sampler"
+                "loopPts" | "signedArea" | "centroid" | "interiorPoint" | "pointInLoop" | "sampler"
             ) {
                 vec![loops[loop_index].clone()]
             } else {
@@ -317,6 +324,7 @@ fn every_golden_case_replays_on_the_rust_core() {
                 "signedArea" => OP_SIGNED_AREA,
                 "pointInLoop" => OP_POINT_IN_LOOP,
                 "centroid" => OP_CENTROID,
+                "interiorPoint" => OP_INTERIOR_POINT,
                 "containment" => OP_CONTAINMENT,
                 "subdivide" => OP_SUBDIVIDE,
                 "sampler" => match op["value"].as_str().unwrap() {

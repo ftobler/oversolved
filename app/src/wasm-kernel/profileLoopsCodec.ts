@@ -4,9 +4,10 @@
  *
  * One op byte and one layout per op: the TS facade keeps the old synchronous
  * function signatures, so one crossing per call is all the surface it needs.
- * The magic's trailing digit and the version byte beside it are the handshake;
- * bump both here and in the Rust codec on any layout change, like the sketch
- * solver's `SKG*`/`SKR*` pair.
+ * The magic's trailing digit and the version byte beside it are the handshake:
+ * bump both here and in the Rust codec on any layout change to an existing op;
+ * an append-only op addition does not bump it, like the sketch solver's
+ * `SKG*`/`SKR*` pair.
  */
 
 /** A loop edge as the kernel and the profile dump hold it: a stringly-typed
@@ -29,6 +30,7 @@ export const ProfileLoopOp = {
   splineSamples: 8,
   fitSplineSamples: 9,
   ellipseSamples: 10,
+  interiorPoint: 11,
 } as const
 
 export type ProfileLoopOpCode = (typeof ProfileLoopOp)[keyof typeof ProfileLoopOp]
@@ -298,6 +300,11 @@ export class ProfileLoopsReply {
   }
 
   point(): number[] {
+    return [this.r.f64(), this.r.f64()]
+  }
+
+  optionalPoint(): number[] | null {
+    if (this.r.u8() === 0) return null
     return [this.r.f64(), this.r.f64()]
   }
 
