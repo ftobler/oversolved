@@ -192,12 +192,6 @@ export function describeMutation(m: Mutation): string {
       return `remove instance pattern target at index ${m.index}`
     case 'add_derive_part':
       return `add derive part ${m.label ?? m.featureId}`
-    case 'set_derive_part_field':
-      return `set derive part ${m.field} to ${m.value}`
-    case 'add_derive_part_target':
-      return `add derive target ${m.targetQuery}`
-    case 'remove_derive_part_target':
-      return `remove derive target at index ${m.index}`
     case 'set_derive_source':
       return `relink ${m.featureId} to ${m.source}`
     case 'add_pattern':

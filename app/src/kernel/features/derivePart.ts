@@ -1,17 +1,16 @@
 // The derive_part leaf: copies another workspace part's live solids into the
-// host at one location per picked target (or one copy at the origin), oriented
-// and scaled into the host's frame. A derive is only new: each copy registers
-// as its own body beside the source bodies.
+// host once at its origin, scaled into the host's frame. A derive is only new:
+// each source body registers as its own body beside the host bodies. Placement
+// of further copies is Instance Pattern's job.
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape, OccTrsf } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
-import type { Vec3 } from '@/utils/vec3'
 import type { DerivedSourceLookup } from '../derivedSourceTypes'
 import type { SourceFaceRow } from '../occ/transformLineage'
-import { makeRigidTrsf, makeScaleTrsf } from '../occ/transforms'
+import { makeScaleTrsf } from '../occ/transforms'
 import {
   rebuildNamesForTransformedCopy, readSourceFaceRows, transformCopyWithMapping, type NameMaps,
 } from '../occ/transformLineage'
@@ -21,196 +20,10 @@ import { derivedFacePath, mintCopyUuid } from '../constructionName'
 import { carryMarkSites, markResult, sitesOnPart } from './markCarry'
 import type { ThreadSiteData } from '@/types/cad'
 import { markFeatureStart } from '../featureProgress'
-import { NeedsPickError, extractErrorMessage } from '../errors'
-import { placeOnTarget } from './instancePatternPlacement'
-import { rotateTransformAboutPoint } from '@/utils/transform3d'
 import { MM_PER_LENGTH_UNIT, lengthUnitOf } from '@/utils/lengthUnit'
-import { sketchPointSites } from './shared/sketchPointSites'
-import { INSTANCE_SITE_WORDING } from './shared/drillSite'
-import {
-  axisSenseContext, faceIndexCache, resolvePickTarget, type PickTarget, type PickTargetContext,
-} from './shared/pickTarget'
-import { resolveSketchPlane } from './postRegister'
-import { sketchToWorld2d, type PlaneLike } from './shared/planes'
-import { featureRows } from '@/utils/core/displayNames'
-import { pickPhrase } from '@/utils/query/pickName'
 import { INSTANCE_FUSE_CHUNK } from './patternPart'
 
 type Dict = Record<string, unknown>
-
-interface ResolvedTarget extends PickTarget {
-  identity?: string
-}
-
-interface ResolvedTargets {
-  targets: ResolvedTarget[]
-  warnings: string[]
-  empty: boolean
-}
-
-function sketchRow(ref: string, featuresById: Record<string, Dict>): { id: string; sketch: Dict } | null {
-  const id = ref.replace(/^@/, '')
-  if (id === '' || id.includes('/')) return null
-  const sketch = featuresById[id]
-  return sketch !== undefined && sketch.kind === 'sketch' ? { id, sketch } : null
-}
-
-function sketchPoints(
-  sketchId: string,
-  sketch: Dict,
-  globalRepo: Repository,
-  featuresById: Record<string, Dict>,
-): ResolvedTarget[] {
-  const entities = (sketch.entities as Dict[] | undefined) ?? []
-  const sites = sketchPointSites(entities, sketchId, INSTANCE_SITE_WORDING, {
-    sketch, features: featureRows(featuresById),
-  })
-  const initial = (sketch.initial as Record<string, number[]> | undefined) ?? {}
-  const solved = globalRepo.elements.get('_pt_' + sketchId) as PlaneLike | undefined
-  const plane = solved ?? resolveSketchPlane(sketch.plane as string | undefined, globalRepo, {
-    frameRule: sketch.frame_rule === 'legacy' ? 'legacy' : 'world-up',
-  }) as PlaneLike
-  const normal = unit(plane.normal)
-  const out: ResolvedTarget[] = []
-  for (const site of sites) {
-    const id = String(site.id ?? '')
-    const params = initial[id]
-    if (params === undefined) continue
-    const point = sketchToWorld2d([params[0] ?? 0, params[1] ?? 0], plane) as Vec3
-    out.push({
-      key: id,
-      label: id,
-      point,
-      normal,
-      identity: `${sketchId}:${id}`,
-    })
-  }
-  return out
-}
-
-function unit(v: readonly number[] | null | undefined): Vec3 | null {
-  if (v === null || v === undefined) return null
-  const len = Math.hypot(v[0], v[1], v[2])
-  return len < 1e-12 ? null : [v[0] / len, v[1] / len, v[2] / len]
-}
-
-function samePoint(a: Vec3, b: Vec3): boolean {
-  return Math.abs(a[0] - b[0]) <= 1e-9
-    && Math.abs(a[1] - b[1]) <= 1e-9
-    && Math.abs(a[2] - b[2]) <= 1e-9
-}
-
-function sameTarget(a: ResolvedTarget, b: ResolvedTarget): boolean {
-  if (a.identity !== undefined && b.identity !== undefined) return a.identity === b.identity
-  return samePoint(a.point, b.point)
-}
-
-function restatedPickMessage(error: unknown): Error {
-  const message = extractErrorMessage(error)
-  return new Error(message.replace(/^instance_pattern:/, 'derive_part:'))
-}
-
-function resolveTargets(
-  refs: readonly string[],
-  ctx: PickTargetContext,
-): ResolvedTargets {
-  if (refs.length === 0) {
-    return {
-      targets: [{ key: 'origin', label: 'origin', point: [0, 0, 0], normal: null }],
-      warnings: [],
-      empty: true,
-    }
-  }
-  const sense = axisSenseContext(ctx)
-  const indexFor = faceIndexCache(ctx)
-  const candidates: { target: ResolvedTarget; name: string }[] = []
-  const warnings: string[] = []
-  for (const ref of refs) {
-    const row = sketchRow(ref, ctx.featuresById)
-    if (row !== null) {
-      let expanded: ResolvedTarget[] = []
-      try {
-        expanded = sketchPoints(row.id, row.sketch, ctx.globalRepo, ctx.featuresById)
-      } catch {
-        // The shared site rule names the hole wording; drop this row with the
-        // derive's own sentence instead.
-      }
-      if (expanded.length === 0) {
-        warnings.push(
-          `derive_part: ${pickPhrase('target', ref, { featuresById: ctx.featuresById })} is not a point; it was dropped`,
-        )
-        continue
-      }
-      for (const target of expanded) {
-        candidates.push({ target, name: `entity:${row.id}:${target.key}` })
-      }
-      continue
-    }
-    let target: PickTarget | null
-    try {
-      target = resolvePickTarget(ctx, ref, sense, indexFor)
-    } catch (error) {
-      throw restatedPickMessage(error)
-    }
-    if (target === null) {
-      warnings.push(
-        `derive_part: ${pickPhrase('target', ref, { featuresById: ctx.featuresById })} is not a point; it was dropped`,
-      )
-      continue
-    }
-    candidates.push({ target: { ...target, identity: undefined } as ResolvedTarget, name: ref })
-  }
-  const targets: ResolvedTarget[] = []
-  for (const { target, name } of candidates) {
-    if (targets.some(kept => sameTarget(kept, target))) {
-      warnings.push(
-        `derive_part: ${pickPhrase('target', name, { featuresById: ctx.featuresById })} is the same point as ` +
-          'an earlier target; it was dropped',
-      )
-      continue
-    }
-    targets.push(target)
-  }
-  return { targets, warnings, empty: false }
-}
-
-function negate(v: Vec3): Vec3 {
-  return [-v[0], -v[1], -v[2]]
-}
-
-function scaledRigidTrsf(
-  oc: OccModule,
-  scope: DisposeScope,
-  transform: ReturnType<typeof placeOnTarget>,
-  unitScale: number,
-): OccTrsf {
-  const combined = scope.track(new oc.gp_Trsf_1())
-  combined.Multiply(makeRigidTrsf(oc, scope, transform))
-  if (unitScale !== 1) combined.Multiply(makeScaleTrsf(oc, scope, [0, 0, 0], unitScale))
-  return combined
-}
-
-function copyTransform(
-  oc: OccModule,
-  scope: DisposeScope,
-  target: ResolvedTarget,
-  orientation: 'normal' | 'fixed',
-  rotationDeg: number,
-  flip: boolean,
-  unitScale: number,
-): OccTrsf {
-  // The source's own frame is its origin with Front's +Z normal, so its XY
-  // plane lands on the target's plane.
-  let placed = placeOnTarget(
-    [0, 0, 0], [0, 0, 1], [1, 0, 0], target, orientation, flip,
-  )
-  if (rotationDeg !== 0 && Number.isFinite(rotationDeg)) {
-    const rawAxis = target.normal === null ? ([0, 0, 1] as Vec3) : (flip ? negate(target.normal) : target.normal)
-    const axis = unit(rawAxis) ?? ([0, 0, 1] as Vec3)
-    placed = rotateTransformAboutPoint(placed, axis, (rotationDeg * Math.PI) / 180, target.point)
-  }
-  return scaledRigidTrsf(oc, scope, placed, unitScale)
-}
 
 interface SourcePartCopyData {
   partId: string
@@ -313,9 +126,9 @@ export function solveDerivePart(
   scope: DisposeScope,
   table: HandleTable,
   feature: Dict,
-  globalRepo: Repository,
+  _globalRepo: Repository,
   partStore: Record<string, PartSolid>,
-  featuresById: Record<string, Dict> = {},
+  _featuresById: Record<string, Dict> = {},
   solveContext: {
     variables: Record<string, number>
     laterVariables: Record<string, number>
@@ -326,45 +139,18 @@ export function solveDerivePart(
   const featureId = String(feature.id ?? '')
   const sub = (feature.derive_part as Dict | undefined) ?? {}
   const sourceId = typeof sub.source === 'string' ? sub.source : ''
-  // Validate the source before any target/pick work so a missing or failed
-  // source is the named red the derive shows.
   const source = resolveDeriveSource(solveContext.derivedSources, sourceId)
   const sourcePartData = sourceParts(oc, scope, solveContext.derivedSources, sourceId)
   const unitScale = sourceScale(source.lengthUnit, solveContext.hostLengthUnit ?? 'mm')
 
-  const refs = Array.isArray(sub.targets)
-    ? (sub.targets as unknown[]).filter((ref): ref is string => typeof ref === 'string' && ref !== '')
-    : []
-  const ctx: PickTargetContext = { oc, scope, table, globalRepo, partStore, featuresById }
-  const resolved = resolveTargets(refs, ctx)
-  if (!resolved.empty && resolved.targets.length === 0) {
-    const message = `derive_part: no target resolved; ${resolved.warnings.join('; ') || 'the list is empty'}`
-    if (refs.length === 0) throw new NeedsPickError(message)
-    throw new Error(message)
-  }
-  const orientation = sub.orientation === 'fixed' ? 'fixed' : 'normal'
-  const rotation = typeof sub.rotation === 'number' && Number.isFinite(sub.rotation)
-    ? sub.rotation
-    : Number(sub.rotation ?? 0) || 0
-  const flip = sub.flip === true
-
-  // One logical copy per target and source body. An empty target list has the
-  // single identity placement at the origin (the derive-a-base case).
-  const transforms = resolved.empty
-    ? resolved.targets.map(() => null)
-    : resolved.targets.map(target => copyTransform(oc, scope, target, orientation, rotation, flip, unitScale))
   const identityTransform = (): OccTrsf => {
     const trsf = scope.track(new oc.gp_Trsf_1())
     if (unitScale !== 1) trsf.Multiply(makeScaleTrsf(oc, scope, [0, 0, 0], unitScale))
     return trsf
   }
-  const specs: CopySpec[] = []
-  for (const [targetIndex, target] of resolved.targets.entries()) {
-    const trsf = transforms[targetIndex] ?? identityTransform()
-    for (const sourcePart of sourcePartData) {
-      specs.push({ key: target.key, source: sourcePart, trsf })
-    }
-  }
+  const specs: CopySpec[] = sourcePartData.map(sourcePart => ({
+    key: 'origin', source: sourcePart, trsf: identityTransform(),
+  }))
 
   // The unit factor in the transform is a change of unit, not of size, so the
   // threads come along whatever it is.
@@ -372,14 +158,6 @@ export function solveDerivePart(
     oc, scope, spec.source.marks, spec.trsf,
     uuid => mintCopyUuid(uuid, source => derivedFacePath(featureId, spec.key, source)),
   ))
-
-  const warnings = resolved.warnings
-  const baseResult = {
-    resolved_targets: resolved.targets.map(target => target.label),
-    target_count: resolved.targets.length,
-    orientation,
-    ...(warnings.length > 0 && { solver_warning: warnings.join('; ') }),
-  }
 
   const partIds: string[] = []
   for (let start = 0; start < specs.length; start += INSTANCE_FUSE_CHUNK) {
@@ -407,7 +185,6 @@ export function solveDerivePart(
     status: 'ok',
     body_id: partIds[0] ?? '',
     body_ids: partIds,
-    ...baseResult,
     ...markResult(threads),
   }
 }

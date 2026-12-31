@@ -205,16 +205,13 @@ describeReal('part-core parity', () => {
     expect(authoredHashOf(framed)).toBe(authoredHashOf(base))
   })
 
-  it('round-trips a full and a minimal derive fixture in both hash forms', () => {
+  it('round-trips a labelled and a minimal derive fixture in both hash forms', () => {
     const full: PartDoc = {
       version: 10,
       kind: 'part',
       features: [{
-        id: 'dv1', kind: 'derive_part', label: 'Cutter',
-        derive_part: {
-          source: 'cutter-part', targets: ['@sk1', '?v1'], orientation: 'fixed',
-          rotation: 90, flip: true,
-        },
+        id: 'dv1', kind: 'derive_part', label: 'Cutter', visible: true, suppressed: false,
+        derive_part: { source: 'cutter-part' },
       }],
     }
     const minimal: PartDoc = {

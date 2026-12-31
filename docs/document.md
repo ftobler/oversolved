@@ -1168,14 +1168,15 @@ colour.
 
 ### derive_part
 
-A live copy of another workspace part's solids into this part, placed at the
-listed target picks or once at the origin. `source` is a workspace document id
-and is only a part (an assembly or drawing is refused); editing the source is
-seen on the next solve, and the derived copy's names follow the source's
-construction UUIDs. `targets` expands a sketch row to its non-construction
-points and takes any other pick as one point; empty means one copy at the
-origin. A derive is only new: each copy registers as its own body beside the
-source bodies, and a derive never names a target part.
+A live copy of another workspace part's solids into this part, once at the
+origin. `source` is a workspace document id and is only a part (an assembly or
+drawing is refused); editing the source is seen on the next solve, and the
+derived copy's names follow the source's construction UUIDs. A derive is only
+new: each copied body registers as its own body beside the host bodies, and a
+derive never names a target part. The card holds only `source`; to place copies
+at points or a sketch, pattern the derived body with Instance Pattern. An old
+document's empty `targets` list and its `orientation`, `rotation` and `flip`
+fields strip on load; a non-empty `targets` list is refused by name.
 
 ```yaml
 - id: dv1
@@ -1183,11 +1184,6 @@ source bodies, and a derive never names a target part.
   label: Bracket
   derive_part:
     source: a1b2c3d4
-    targets:
-      - "@sk1"
-    orientation: normal            # normal | fixed
-    rotation: 90                   # degrees about the target normal (expression-capable)
-    flip: false
 ```
 
 ### delete_body / import_step

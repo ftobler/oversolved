@@ -218,6 +218,28 @@ describe('validateMutation', () => {
     expect(validateMutation(mutation)).toEqual({ ok: true, mutation })
   })
 
+  it('refuses the retired derive mutations as unknown and its retired placement fields by name', () => {
+    for (const type of ['set_derive_part_field', 'add_derive_part_target', 'remove_derive_part_target']) {
+      const result = validateMutation({ type, featureId: 'dv1' })
+      expect(result).toMatchObject({ ok: false, error: { code: 'unknown-mutation' } })
+      if (result.ok) throw new Error('unreachable')
+      expect(result.error.message).toContain(type)
+    }
+    for (const [field, value] of [
+      ['targets', ['@sk1']],
+      ['orientation', 'fixed'],
+      ['rotation', 90],
+      ['flip', true],
+    ] as const) {
+      const result = validateMutation({
+        type: 'add_derive_part', featureId: 'dv1', source: 'src', [field]: value,
+      })
+      expect(result).toMatchObject({ ok: false, error: { code: 'invalid-mutation' } })
+      if (result.ok) throw new Error('unreachable')
+      expect(result.error.message).toContain(field)
+    }
+  })
+
   it('refuses k on an edge flange and names Convert as the place to set it', () => {
     for (const raw of [
       { type: 'add_sheet_edge_flange', featureId: 'fl1', edges: ['?e1'], k: 0.4 },
@@ -258,7 +280,6 @@ describe('set_*_field field names', () => {
     set_circular_pattern_field: 'angle',
     set_curve_pattern_field: 'spacing',
     set_instance_pattern_field: 'orientation',
-    set_derive_part_field: 'rotation',
     set_hole_field: 'diameter',
     set_surface_mark_field: 'length',
     set_transform_field: 'rotation_axis',
