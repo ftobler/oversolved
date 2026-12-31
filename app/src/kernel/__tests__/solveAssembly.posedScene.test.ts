@@ -326,6 +326,31 @@ describe('solveAssembly thread faces', () => {
     expect(thread.pitch).toBe(0.5)
   })
 
+  it('keeps a knurl pattern and wall on the posed face', async () => {
+    const { relay, partDocs } = makeRelay()
+    partDocs.set('doc-a', { kind: 'part', features: [] })
+    await bundleCachePut(makeBundle('doc-a', '1', {
+      bodies: [{
+        mesh: {
+          vertices: new Float32Array([0, 0, 0]),
+          indices: new Uint32Array([]),
+          faceIdsPerTriangle: new Uint32Array([]),
+        },
+        edges: [],
+        threads: [{ face: 3, center: [1, 0, 0], axis: [1, 0, 0], length: 6, pitch: 0.8, pattern: 'diamond', wall: 2.5 }],
+        entityAnchors: { faces: [], edges: [], vertices: [] },
+      }],
+    }))
+    const result = await solveAssembly(
+      [{ handle: 'p1', doc_id: 'doc-a', transform: identityTransform() }],
+      { 'doc-a': '1' }, [], relay, makeEchoSolver(),
+    )
+    const [thread] = result.bodies['p1'][0].threads!
+    expect(thread.pattern).toBe('diamond')
+    expect(thread.wall).toBe(2.5)
+    expect(thread.pitch).toBe(0.8)
+  })
+
   it('leaves a body without threads without a threads key', async () => {
     const { relay, partDocs } = makeRelay()
     partDocs.set('doc-a', { kind: 'part', features: [] })

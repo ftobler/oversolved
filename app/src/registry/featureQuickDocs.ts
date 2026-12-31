@@ -392,18 +392,18 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
   surface_mark: {
     label: 'surface mark',
     category: 'part',
-    summary: 'Declares a cosmetic thread on picked cylinder faces, a shaft outside or a bore wall, changing no geometry.',
+    summary: 'Declares a cosmetic thread or knurl on picked cylinder faces, a shaft outside or a bore wall, changing no geometry.',
     steps: [
-      'Pick one or more cylinder faces; the card shows whether each is a shaft or a bore.',
-      'Pick a Size entry, or type a Diameter and Pitch in millimetres.',
-      'Choose Own name for a thread the numbers do not name, such as 1/4-20 UNC or G 1/4.',
+      'Choose Thread or Knurl at the top of the card, then pick one or more cylinder faces.',
+      'For a thread pick a Size entry, or type a Diameter and Pitch in millimetres. Choose Own name for a thread the numbers do not name.',
+      'For a knurl pick a Pattern, set a Pitch in millimetres, and add a Name only for anything else.',
       'Leave Full length on, or turn it off to set a Length from one end and Reverse to count from the other.',
     ],
     notes: [
       'The face decides internal or external: material inside the cylinder is a shaft, outside a bore.',
-      'Any positive nominal and pitch are accepted; the pitch must be smaller than the nominal.',
-      'The diameter warning is a warning only and never changes the geometry.',
-      'Marking a face that already has a thread replaces it; deleting the mark brings an earlier one back.',
+      'A thread accepts any positive nominal and pitch with pitch smaller than nominal; the diameter warning never changes the geometry.',
+      'A knurl takes the face as its finished diameter; its text is DIN 82 RAA, RBL, RBR or RGE plus the pitch unless named.',
+      'Marking a face that already has a mark replaces it; deleting the mark brings an earlier one back.',
     ],
   },
   helix: {
@@ -773,7 +773,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     notes: [
       'A dimension stays in one view; both anchors must belong to it.',
       'A full circle defaults to diameter and an arc to radius.',
-      'Click a thread\'s three-quarter arc or one of its outer lines to print the thread, such as M6x1. The thread end line to the entry edge gives the tapped depth.',
+      'Click a thread\'s three-quarter arc or one of its outer lines to print the thread, such as M6x1, or a knurl patch to print its DIN 82 name. The thread end line to the entry edge gives the tapped depth.',
       'Text overrides the measured value when set, and <> in it stands for that value; Decimals sets how many decimals print, and empty means automatic, shown as auto.',
       'A dimension that lost its reference stays drawn in red with its last value; drag its lost side to a new place, or delete it.',
       'Dimension rename and per-dimension hide stay on MCP only.',

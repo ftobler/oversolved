@@ -7,7 +7,7 @@ use export_2d::text;
 use export_2d::{Primitive, Style};
 
 use crate::annotate::{self, AnchorState, GrabPoint, GrabShapes, GrabSlot};
-use crate::doc::features::{LeaderStyle, TextItem};
+use crate::doc::features::{Anchor, LeaderStyle, TextItem};
 use crate::doc::DrawingDoc;
 use crate::layout::Placement;
 use crate::projection::Projection;
@@ -34,9 +34,10 @@ pub(super) fn view_items(
     } = &mut derived;
     for item in items {
         let at = placement.to_sheet(item.at);
-        push_text(primitives, picks, item, at);
+        let text = item_text(item, projection);
+        push_text(primitives, picks, item, &text, at);
         let Some(leader) = item.leader else {
-            grabs.push(grab(item, at, None));
+            grabs.push(grab(item, &text, at, None));
             continue;
         };
         let stored = placement.to_sheet(leader.at);
@@ -55,11 +56,11 @@ pub(super) fn view_items(
                 _ => ("error", "Leader target lost"),
             }),
         };
-        grabs.push(grab(item, at, Some(tip.unwrap_or(stored))));
+        grabs.push(grab(item, &text, at, Some(tip.unwrap_or(stored))));
         let (status, message) = match tip {
             Ok(tip) => {
                 let leader_style = leader.styles.leader_style;
-                push_leader(primitives, item, leader_style, at, tip);
+                push_leader(primitives, item, &text, leader_style, at, tip);
                 ("ok", None)
             }
             // No line may claim a target that is gone.
@@ -85,13 +86,51 @@ pub(super) fn sheet_items(
     items: &[TextItem<'_>],
 ) {
     for item in items {
-        push_text(primitives, picks, item, item.at);
-        grabs.push(grab(item, item.at, item.leader.map(|leader| leader.at)));
+        let text = item_text(item, None);
+        push_text(primitives, picks, item, &text, item.at);
+        grabs.push(grab(
+            item,
+            &text,
+            item.at,
+            item.leader.map(|leader| leader.at),
+        ));
         if let Some(leader) = item.leader {
             let leader_style = leader.styles.leader_style;
-            push_leader(primitives, item, leader_style, item.at, leader.at);
+            push_leader(primitives, item, &text, leader_style, item.at, leader.at);
         }
     }
+}
+
+/// The words a note prints: its typed text, or when it has none, the surface
+/// mark name its anchor carries in this view. A mark note therefore follows a
+/// changed pitch or pattern until the user types a text of their own.
+fn item_text(item: &TextItem<'_>, projection: Option<&Projection>) -> String {
+    if let Some(text) = item.text {
+        return text.to_string();
+    }
+    let Some(anchor) = item
+        .leader
+        .as_ref()
+        .and_then(|leader| leader.anchor.as_ref())
+    else {
+        return String::new();
+    };
+    if !anchor.role.is_mark() {
+        return String::new();
+    }
+    let Some(projection) = projection else {
+        return String::new();
+    };
+    mark_text(projection, anchor).unwrap_or_default()
+}
+
+fn mark_text(projection: &Projection, anchor: &Anchor) -> Option<String> {
+    projection.threads.iter().find_map(|row| {
+        let face = projection.faces.get(row.face as usize)?;
+        let same = projection.body_matches_instance(face.body, anchor.instance.as_deref())
+            && projection.face_query(face) == Some(anchor.r#ref.as_str());
+        same.then(|| projection.thread_name(row)).flatten()
+    })
 }
 
 /// A view's own title. Every view with a title is a pick target of its own; a
@@ -125,9 +164,14 @@ pub(super) fn push_view_label(
 /// What a drag can take hold of on a note or a text: its words, and the tip of
 /// its leader. A lost target leaves the tip where it was stored, since
 /// dragging it is the repair.
-fn grab(item: &TextItem<'_>, at: [f64; 2], tip: Option<[f64; 2]>) -> (String, GrabShapes) {
+fn grab(
+    item: &TextItem<'_>,
+    text: &str,
+    at: [f64; 2],
+    tip: Option<[f64; 2]>,
+) -> (String, GrabShapes) {
     let shapes = GrabShapes {
-        text: annotate::note_box(at, item.text),
+        text: annotate::note_box(at, text),
         points: tip
             .map(|at| GrabPoint {
                 at,
@@ -149,13 +193,14 @@ fn push_text(
     primitives: &mut Vec<Primitive>,
     picks: &mut Vec<(String, PickTarget)>,
     item: &TextItem<'_>,
+    text: &str,
     at: [f64; 2],
 ) {
     let pick = item_pick(item);
     primitives.push(Primitive::Text {
         at,
         height: style::TEXT_NORMAL_MM,
-        text: item.text.to_string(),
+        text: text.to_string(),
         angle: 0.0,
         style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
             .with_pick(Some(pick.clone())),
@@ -177,13 +222,14 @@ fn push_text(
 fn push_leader(
     primitives: &mut Vec<Primitive>,
     item: &TextItem<'_>,
+    text: &str,
     leader_style: LeaderStyle,
     text_at: [f64; 2],
     tip: [f64; 2],
 ) {
     let height = style::TEXT_NORMAL_MM;
-    let width = text::width(item.text, height);
-    let last_line = item.text.matches('\n').count() as f64;
+    let width = text::width(text, height);
+    let last_line = text.matches('\n').count() as f64;
     let y = text_at[1] - last_line * height * text::LINE_ADVANCE - style::NOTE_UNDERLINE_GAP_MM;
     let left = [text_at[0], y];
     let right = [text_at[0] + width, y];

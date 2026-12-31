@@ -329,6 +329,38 @@ fn check_thread(value: &Value, field: &str) -> R<()> {
     Ok(())
 }
 
+/// A knurl is a pattern, a positive pitch and an optional name; any other key
+/// is refused by name.
+fn check_knurl(value: &Value, field: &str) -> R<()> {
+    let knurl = super::super::checks::check_record(value, field)?;
+    for key in knurl.keys() {
+        if !matches!(key.as_str(), "pattern" | "pitch" | "name") {
+            return fail(
+                &format!("{field}.{key}"),
+                format!(
+                    "is not a knurl field; a knurl carries pattern, pitch and an optional name, got `{key}`"
+                ),
+            );
+        }
+    }
+    let pattern = knurl.get("pattern").unwrap_or(&Value::Null);
+    check_enum(
+        pattern,
+        &format!("{field}.pattern"),
+        &["straight", "diagonal_left", "diagonal_right", "diamond"],
+    )?;
+    let pitch = knurl.get("pitch").unwrap_or(&Value::Null);
+    super::super::checks::check_finite(pitch, &format!("{field}.pitch"))?;
+    let pitch_value = pitch.as_f64().unwrap_or_default();
+    if pitch_value <= 0.0 {
+        return fail(&format!("{field}.pitch"), "must be positive");
+    }
+    if let Some(name) = knurl.get("name") {
+        check_string(name, &format!("{field}.name"))?;
+    }
+    Ok(())
+}
+
 fn check_surface_mark(sub: &Map<String, Value>, field: &str) -> R<()> {
     check_optional(sub, "faces", field, check_ref_list)?;
     check_optional(sub, "full_length", field, check_boolean)?;
@@ -349,9 +381,21 @@ fn check_surface_mark(sub: &Map<String, Value>, field: &str) -> R<()> {
             }
             check_thread(&Value::Object(thread), &mark_field)
         }
+        Some("knurl") => {
+            let mut knurl = Map::new();
+            for (key, value) in mark {
+                if key != "type" {
+                    knurl.insert(key.clone(), value.clone());
+                }
+            }
+            check_knurl(&Value::Object(knurl), &mark_field)
+        }
         other => fail(
             &format!("{mark_field}.type"),
-            format!("must be \"thread\", got {}", js_string_value(other)),
+            format!(
+                "must be \"thread\" or \"knurl\", got {}",
+                js_string_value(other)
+            ),
         ),
     }
 }

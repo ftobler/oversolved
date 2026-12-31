@@ -1,4 +1,4 @@
-// The surface mark leaf. It declares a cosmetic mark (a thread today) on
+// The surface mark leaf. It declares a cosmetic mark (a thread or a knurl) on
 // picked cylinder faces and changes no geometry: the body, its volume and its
 // mesh stay exactly what they were. Each picked face reports one site with the
 // analytic cylinder's centre, axis, wall radius and extent, whether material is
@@ -7,7 +7,9 @@
 // The mark's thread is two millimetre numbers and an optional name. Any
 // positive pair with pitch below nominal is accepted; the table is only a list
 // of proposals. The diameter warning is a warning, never a refusal, and never
-// writes the geometry's diameter.
+// writes the geometry's diameter. A knurl is a pattern, a positive pitch and an
+// optional name; the face is taken as the finished diameter, so it has no
+// diameter proposal and no fit warning.
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape } from '../occ/occTypes'
@@ -22,10 +24,11 @@ import { sortedFacesOf } from '../occ/faceLoops'
 import { findPartForRef, SLASH_FACE, remapFaceIndex } from './faceProfile'
 import { queryUuids } from '../markSites'
 import { nearestShaftThread, nearestThread, tapDrill, threadName, threadSpecOf, type ThreadLike } from '../threadTable'
+import { KNURL_PATTERNS } from '../markTable'
 import { MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
 import { DOC_GRID, round } from '@/utils/yamlMutations/helpers'
 import type {
-  LengthUnit, MarkSiteData, SurfaceMarkFaceReport, ThreadDisplayData, ThreadSpec,
+  KnurlPattern, LengthUnit, MarkSiteData, MarkSpec, SurfaceMarkFaceReport, ThreadDisplayData,
 } from '@/types/cad'
 
 type Vec3 = [number, number, number]
@@ -166,11 +169,7 @@ function readCylinder(
   }
 }
 
-function readMark(raw: unknown): ThreadSpec {
-  const spec = (raw ?? {}) as Dict
-  if (spec.type !== 'thread') {
-    throw new Error(`surface mark: mark type '${String(spec.type ?? '')}' is not thread`)
-  }
+function readThread(spec: Dict): MarkSpec {
   if ('designation' in spec) {
     throw new Error('surface mark: a thread is its nominal and pitch, with an optional name; designation is gone')
   }
@@ -180,7 +179,38 @@ function readMark(raw: unknown): ThreadSpec {
   if (!Number.isFinite(pitch) || pitch <= 0) throw new Error('surface mark: the thread pitch must be positive')
   if (pitch >= nominal) throw new Error('surface mark: the thread pitch must be smaller than its nominal')
   const name = typeof spec.name === 'string' && spec.name !== '' ? spec.name : undefined
-  return name === undefined ? { nominal, pitch } : { nominal, pitch, name }
+  return {
+    type: 'thread',
+    nominal,
+    pitch,
+    ...(name !== undefined && { name }),
+  }
+}
+
+function readKnurl(spec: Dict): MarkSpec {
+  if ('nominal' in spec || 'diameter' in spec) {
+    throw new Error('surface mark: a knurl has no diameter; it is its pattern and pitch')
+  }
+  const pattern = spec.pattern as KnurlPattern | undefined
+  if (!KNURL_PATTERNS.some(entry => entry.value === pattern)) {
+    throw new Error(`surface mark: knurl pattern '${String(spec.pattern ?? '')}' is not straight, diagonal_left, diagonal_right or diamond`)
+  }
+  const pitch = Number(spec.pitch ?? 0)
+  if (!Number.isFinite(pitch) || pitch <= 0) throw new Error('surface mark: the knurl pitch must be positive')
+  const name = typeof spec.name === 'string' && spec.name !== '' ? spec.name : undefined
+  return {
+    type: 'knurl',
+    pattern: pattern!,
+    pitch,
+    ...(name !== undefined && { name }),
+  }
+}
+
+function readMark(raw: unknown): MarkSpec {
+  const spec = (raw ?? {}) as Dict
+  if (spec.type === 'thread') return readThread(spec)
+  if (spec.type === 'knurl') return readKnurl(spec)
+  throw new Error(`surface mark: mark type '${String(spec.type ?? '')}' is not thread or knurl`)
 }
 
 /** Why a wall of this diameter does not fit its thread, or null from the tap
@@ -273,12 +303,6 @@ export function solveSurfaceMark(
     if (picked.uuids.length === 0) {
       throw new Error(`surface mark: the picked face ${JSON.stringify(ref)} carries no construction name`)
     }
-    const markSpec = {
-      type: 'thread' as const,
-      nominal: mark.nominal,
-      pitch: mark.pitch,
-      ...(mark.name !== undefined && { name: mark.name }),
-    }
     sites.push({
       center,
       axis,
@@ -286,18 +310,22 @@ export function solveSurfaceMark(
       length,
       external: geom.external,
       wall_uuids: picked.uuids,
-      mark: markSpec,
+      mark,
       ...(fullLength && { full_length: true }),
     })
     const diameterMm = geom.radius * 2 * perUnit
-    const rangeNote = wallRangeNote(mark, geom.radius * 2, geom.external, unit)
-    if (rangeNote !== null) notes.push(rangeNote)
-    const proposal = geom.external ? nearestShaftThread(diameterMm) : nearestThread(diameterMm)
-    reports.push({
-      external: geom.external,
-      diameter: diameterMm,
-      proposed: threadSpecOf(proposal),
-    })
+    if (mark.type === 'thread') {
+      const rangeNote = wallRangeNote(mark, geom.radius * 2, geom.external, unit)
+      if (rangeNote !== null) notes.push(rangeNote)
+      const proposal = geom.external ? nearestShaftThread(diameterMm) : nearestThread(diameterMm)
+      reports.push({
+        external: geom.external,
+        diameter: diameterMm,
+        proposed: threadSpecOf(proposal),
+      })
+    } else {
+      reports.push({ external: geom.external, diameter: diameterMm })
+    }
   }
   const result: SurfaceMarkResult = {
     status: 'ok',

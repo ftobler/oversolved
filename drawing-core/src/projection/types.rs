@@ -17,9 +17,10 @@ pub type Vec3 = [f64; 3];
 /// region curves that belong to no face. Version 7 adds the depth extent of
 /// the uncut bodies along the view normal. Version 8 carries a tagged mark and
 /// the wall radius on every thread row, with a bool telling an external shaft
-/// from an internal bore. Any layout or meaning change bumps it again
+/// from an internal bore. Version 9 adds the knurl mark, with its pattern and
+/// pitch, to the same row table. Any layout or meaning change bumps it again
 /// (architecture R12).
-pub const DVP_VERSION: u8 = 8;
+pub const DVP_VERSION: u8 = 9;
 
 /// How far the uncut bodies reach along the view normal, in model units from
 /// the model origin. `near` is the point nearest the viewer (the front),
@@ -217,8 +218,39 @@ pub struct Region {
     pub loops: Vec<RegionLoop>,
 }
 
-/// The tagged mark a thread row carries. Version 8 writes a `Thread` mark;
-/// older buffers carried only a designation string and decode as `Legacy`.
+/// A knurl's ridge pattern as the projection wire names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KnurlPattern {
+    Straight,
+    DiagonalLeft,
+    DiagonalRight,
+    Diamond,
+}
+
+impl KnurlPattern {
+    pub fn from_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(Self::Straight),
+            1 => Some(Self::DiagonalLeft),
+            2 => Some(Self::DiagonalRight),
+            3 => Some(Self::Diamond),
+            _ => None,
+        }
+    }
+
+    pub fn din_code(self) -> &'static str {
+        match self {
+            Self::Straight => "RAA",
+            Self::DiagonalLeft => "RBL",
+            Self::DiagonalRight => "RBR",
+            Self::Diamond => "RGE",
+        }
+    }
+}
+
+/// The tagged mark a thread row carries. Version 8 writes a `Thread` mark,
+/// version 9 adds `Knurl`; older buffers carried only a designation string and
+/// decode as `Legacy`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ThreadMark {
     Thread {
@@ -227,6 +259,13 @@ pub enum ThreadMark {
         /// The pitch in millimetres per turn.
         pitch: f64,
         /// Only a non-M thread's name; an M thread derives its text.
+        name: Option<String>,
+    },
+    Knurl {
+        pattern: KnurlPattern,
+        /// The pitch in millimetres.
+        pitch: f64,
+        /// A knurl's own name; a standard knurl derives its DIN 82 text.
         name: Option<String>,
     },
     Legacy {
@@ -319,9 +358,9 @@ impl Projection {
         self.strings.get(face.query as usize).map(String::as_str)
     }
 
-    /// The thread's text as the part states it: its own name when it has one,
-    /// else `M<nominal>x<pitch>`. `None` only for an old buffer that carried
-    /// no designation.
+    /// The mark's text as the part states it: a thread's own name or
+    /// `M<nominal>x<pitch>`, a knurl's own name or `DIN 82 <code> <pitch>`.
+    /// `None` only for an old buffer that carried no designation.
     pub fn thread_name(&self, thread: &ThreadRow) -> Option<String> {
         match &thread.mark {
             ThreadMark::Thread {
@@ -333,6 +372,17 @@ impl Projection {
                     .filter(|name| !name.is_empty())
                     .unwrap_or_else(|| {
                         format!("M{}x{}", format_number(*nominal), format_number(*pitch))
+                    }),
+            ),
+            ThreadMark::Knurl {
+                pattern,
+                pitch,
+                name,
+            } => Some(
+                name.clone()
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| {
+                        format!("DIN 82 {} {}", pattern.din_code(), format_number(*pitch))
                     }),
             ),
             ThreadMark::Legacy { designation } => designation

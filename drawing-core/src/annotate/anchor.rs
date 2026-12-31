@@ -237,6 +237,9 @@ pub(super) fn lookup(
         AnchorRole::Thread { part } => {
             thread(projection, frame, minted, *part, anchor.instance.as_deref())
         }
+        AnchorRole::Knurl => {
+            super::knurl::knurl_anchor(projection, frame, minted, anchor.instance.as_deref(), scale)
+        }
         role => {
             let edge = projection
                 .edges

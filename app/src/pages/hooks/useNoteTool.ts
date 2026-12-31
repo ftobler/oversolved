@@ -21,6 +21,13 @@ interface NoteTip {
   attach: NoteAttach
   origin: [number, number]
   leader: NoteLeader
+  // A mark note starts with no typed text, so its words come from the mark.
+  followsMark: boolean
+}
+
+function isMarkAnchor(anchor: Anchor): boolean {
+  return anchor.role === 'knurl'
+    || (typeof anchor.role === 'object' && anchor.role !== null && 'thread' in anchor.role)
 }
 
 export interface NoteToolOptions {
@@ -99,7 +106,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
   const startText = useCallback(() => arm('text'), [arm])
 
   // The view under a sheet point, else the sheet, as an attachment frame.
-  const frameAt = useCallback((at: [number, number]): Omit<NoteTip, 'leader'> | null => {
+  const frameAt = useCallback((at: [number, number]): Omit<NoteTip, 'leader' | 'followsMark'> | null => {
     if (!session || sheetId === null) return null
     const inside = session.handle.viewAt(sheetId, at[0], at[1])
     return inside !== null
@@ -131,7 +138,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
       type: 'add_note',
       attach: tip.attach,
       at: localAt,
-      text: 'NOTE',
+      ...(tip.followsMark ? {} : { text: 'NOTE' }),
       leader: tip.leader,
     })
     if (!added.ok || added.createdIds[0] === undefined) {
@@ -169,7 +176,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
         return
       }
       setStep('note')
-      tipRef.current = { ...frame, leader: { at: within(frame.origin, at) } }
+      tipRef.current = { ...frame, leader: { at: within(frame.origin, at) }, followsMark: false }
       return
     }
     seedAnchors(result.view, result.anchor)
@@ -179,6 +186,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
       attach: { view: `@${result.view}` },
       origin,
       leader: { anchor: result.anchor, at: within(origin, at) },
+      followsMark: isMarkAnchor(result.anchor),
     }
   }, [session, sheetId, frameAt, seedAnchors, reject, cancel, setStep])
 

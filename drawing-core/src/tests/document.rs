@@ -92,7 +92,7 @@ fn note(id: &str, attach: NoteAttach, text: &str) -> DrawingFeature {
         note: NoteDef {
             attach,
             at: [10.0, 10.0],
-            text: text.to_string(),
+            text: Some(text.to_string()),
             leader: NoteLeader {
                 anchor: None,
                 at: [0.0, 0.0],

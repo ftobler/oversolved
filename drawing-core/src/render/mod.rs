@@ -985,6 +985,12 @@ pub enum PickTarget {
         part: ThreadPart,
         instance: Option<String>,
     },
+    /// A line of a knurl patch; `face` is the marked cylinder face.
+    Knurl {
+        view: String,
+        face: String,
+        instance: Option<String>,
+    },
     View {
         view: String,
     },
@@ -1285,6 +1291,15 @@ impl DrawingModel {
                 instance,
                 ..
             } => PickInfo::new("thread")
+                .view(view.clone())
+                .minted(face.clone())
+                .face(face.clone())
+                .instance(instance.clone()),
+            PickTarget::Knurl {
+                view,
+                face,
+                instance,
+            } => PickInfo::new("knurl")
                 .view(view.clone())
                 .minted(face.clone())
                 .face(face.clone())

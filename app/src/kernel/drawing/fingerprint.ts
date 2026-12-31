@@ -33,8 +33,9 @@ import { DVP_VERSION } from './types'
  *    is even when an arc's middle lies on a sketch axis. A part can gain or lose
  *    material at an unchanged document.
  * 8: a thread row carries the wall radius, the external flag and its mark.
+ * 9: a knurl mark rides the same row with its pattern and pitch.
  */
-export const PROJECTION_BUILD_ID = 8
+export const PROJECTION_BUILD_ID = 9
 
 /** Deterministic short hash of the wire version and build id (djb2, base36). */
 export function projectionBuildFingerprint(dvpVersion: number, buildId: number): string {

@@ -169,6 +169,8 @@ export type {
   SweepFeature,
   SweepFeatureDef,
   ThreadSpec,
+  KnurlPattern,
+  KnurlSpec,
   Transform3D,
   TransformFeature,
   TransformFeatureDef,
@@ -248,8 +250,8 @@ export type LegacyPatternDef = PatternSourceDef & {
 }
 
 /** One marked wall's run, in document length units: the shared part of every
- *  surface mark plus the mark itself (a thread today). A part can hold several
- *  sizes, and a copy keeps each face's own. */
+ *  surface mark plus the mark itself (a thread or a knurl). A part can hold
+ *  several sizes, and a copy keeps each face's own. */
 export interface MarkSiteData {
   // Where the run starts, on the wall axis, and the direction it runs along.
   center: [number, number, number]
@@ -293,7 +295,9 @@ export interface ThreadDisplayData {
 export interface SurfaceMarkFaceReport {
   external: boolean
   diameter: number
-  proposed: ThreadSpec
+  // The nearest thread size; absent for a knurl, which takes the face as its
+  // finished diameter and proposes no second size.
+  proposed?: ThreadSpec
 }
 
 /** What a surface mark's solve reports besides its thread sites. */

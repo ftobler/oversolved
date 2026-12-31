@@ -225,6 +225,40 @@ describe('buildThreadAttributes', () => {
     const fromBundle = writeThreadAttributes(positions, indices, Uint32Array.from(mesh.triangle_to_face!), perFace)!
     expect([...fromBundle.coord]).toEqual([...fromPart.coord])
     expect([...fromBundle.axis]).toEqual([...fromPart.axis])
+    expect([...fromBundle.mark]).toEqual([...fromPart.mark])
+  })
+
+  it('writes a whole knurl ridge count and the pattern code on every vertex of the face', () => {
+    const knurlSites: ThreadSiteIndex = new Map([['u_bore', {
+      center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 0.8, wall: 2.5,
+      minor: 2.5, major: 2.5, name: 'DIN 82 RGE 0.8', external: false,
+      mark: { type: 'knurl', pattern: 'diamond', pitch: 0.8 },
+    }]])
+    for (const wall of [2.5, 3.1, 4.7, 5]) {
+      const set: ThreadSiteIndex = new Map([['u_bore', { ...knurlSites.get('u_bore')!, wall }]])
+      const attrs = buildThreadAttributes(mesh, set)!
+      const expected = Math.round(2 * Math.PI * wall / 0.8)
+      for (const v of [0, 1, 2]) {
+        expect(attrs.mark[v * 2]).toBe(4)
+        expect(attrs.mark[v * 2 + 1]).toBe(expected)
+        expect(Number.isInteger(attrs.mark[v * 2 + 1])).toBe(true)
+      }
+      // The pattern meets at the seam when the count is whole: the phase at
+      // theta = pi and theta = -pi differs by a whole number of turns.
+      const count = attrs.mark[1]!
+      expect(Number.isInteger(count)).toBe(true)
+      expect(Math.sin(count * (Math.PI + 2 * Math.PI))).toBeCloseTo(Math.sin(count * -Math.PI), 9)
+    }
+  })
+
+  it('marks a straight knurl with its pattern code and a thread with the thread code', () => {
+    const straight: ThreadSiteIndex = new Map([['u_bore', {
+      ...sites.get('u_bore')!,
+      name: 'DIN 82 RAA 1',
+      mark: { type: 'knurl', pattern: 'straight', pitch: 1 },
+    }]])
+    expect(buildThreadAttributes(mesh, straight)!.mark[0]).toBe(1)
+    expect(buildThreadAttributes(mesh, sites)!.mark[0]).toBe(0)
   })
 
   it('ignores a bundle face index past the mesh', () => {

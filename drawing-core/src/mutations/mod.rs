@@ -201,7 +201,10 @@ pub enum DrawingMutation {
         #[serde(deserialize_with = "normalized_attach")]
         attach: crate::doc::features::NoteAttach,
         at: [f64; 2],
-        text: String,
+        /// Typed words, or absent to follow the mark the leader anchors to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        text: Option<String>,
         leader: crate::doc::features::NoteLeader,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]

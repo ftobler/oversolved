@@ -77,6 +77,7 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
     if (threadAttributes !== null) {
       g.setAttribute('aThreadCoord', new THREE.BufferAttribute(threadAttributes.coord, 4))
       g.setAttribute('aThreadAxis', new THREE.BufferAttribute(threadAttributes.axis, 3))
+      g.setAttribute('aMark', new THREE.BufferAttribute(threadAttributes.mark, 2))
     }
     return g
   }, [item.mesh, curvatureActive, threadAttributes])
@@ -107,6 +108,11 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
   const translucent = isTranslucent(surface)
   const faceColor = surface.color
   const invalidate = useThree(s => s.invalidate)
+  const lastThreads = useRef<typeof threadAttributes | undefined>(undefined)
+  useEffect(() => {
+    if (lastThreads.current !== undefined && lastThreads.current !== threadAttributes) invalidate()
+    lastThreads.current = threadAttributes
+  }, [threadAttributes, invalidate])
   const { attachMaterial } = usePartAnalysisMaterial({
     mode: analysisMode,
     mixVertexColor: false,

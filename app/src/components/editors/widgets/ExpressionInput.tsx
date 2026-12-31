@@ -42,6 +42,8 @@ interface ExpressionInputProps {
   deduced?: boolean
   // One small button inside the box, after the unit (UnitBox).
   action?: ReactNode
+  // The id of a datalist offering usual values beside the free input.
+  listId?: string
 }
 
 interface DraftState {
@@ -69,7 +71,7 @@ interface DraftState {
  *  slot as though empty were a valid expression. */
 export function ExpressionInput({
   value, onChange, context, laterVariables, validate, quantity = 'none', lengthUnit = 'mm',
-  unitHint, disabled, ariaLabel, placeholder, emptyValue, deduced = false, action,
+  unitHint, disabled, ariaLabel, placeholder, emptyValue, deduced = false, action, listId,
 }: ExpressionInputProps) {
   // null = mirror external value; a held draft keeps the user's text.
   const [draft, setDraft] = useState<DraftState | null>(null)
@@ -147,6 +149,7 @@ export function ExpressionInput({
           value={raw}
           disabled={disabled}
           placeholder={placeholder}
+          list={listId}
           // A stored value that no longer passes and a refused draft look alike:
           // red border, reason on hover and in the accessible description, no line.
           title={refusal ?? undefined}

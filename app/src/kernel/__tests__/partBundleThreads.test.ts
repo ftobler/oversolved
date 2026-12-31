@@ -57,6 +57,28 @@ describe('toPartBundle thread faces', () => {
       .not.toHaveProperty('threads')
   })
 
+  it('carries a knurl pattern and finished wall through the bundle', () => {
+    const knurl = {
+      h1: {
+        solved: true,
+        thread: {
+          sites: [{
+            mark: { type: 'knurl', pattern: 'diagonal_left', pitch: 0.8 }, center: [0, 0, 10], axis: [0, 0, -1],
+            radius: 2.5, length: 6, external: false, wall_uuids: ['u_bore'],
+          }],
+        },
+      } as unknown as SketchData,
+    }
+    const bundle = toPartBundle('doc', 'h', { b: partWithBore('u_bore') }, undefined, undefined, knurl)
+    expect(bundle.bodies[0].threads).toEqual([{
+      face: 0, center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 0.8,
+      pattern: 'diagonal_left', wall: 2.5,
+    }])
+    scaleBundleToMillimetres(bundle, 25.4)
+    expect(bundle.bodies[0].threads![0].wall).toBeCloseTo(2.5 * 25.4, 9)
+    expect(bundle.bodies[0].threads![0].pattern).toBe('diagonal_left')
+  })
+
   it('divides the millimetre pitch by the unit, then scales every length back to millimetres', () => {
     // An inch part: the table's 1.27 mm pitch is 0.05 in in the part frame.
     const bundle = toPartBundle('doc', 'h', { b: partWithBore('u_bore') }, undefined, undefined, results(1.27), 'inch')

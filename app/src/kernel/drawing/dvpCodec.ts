@@ -13,8 +13,9 @@
  * as every other kernel wire does (`wireCodecF64.test.ts` guards it).
  */
 
-import type { EdgeData } from '../../types/cad'
+import type { EdgeData, KnurlPattern } from '../../types/cad'
 import { FACE_RESTRICTION_TYPES } from '../faceTypes'
+import { KNURL_PATTERNS } from '../markTable'
 import type { SurfaceFrame, SurfaceType } from '../occ/primitives'
 import { DVP_MAGIC, DVP_VERSION, type Vec3 } from './types'
 
@@ -94,20 +95,27 @@ export interface DvpRegion {
   loops: DvpRegionLoop[]
 }
 
-/** A thread mark as the projection wire carries it: its two millimetre numbers
- *  and the optional non-M name. */
-export interface DvpThreadMark {
-  type: 'thread'
-  nominal: number
-  pitch: number
-  name?: string
+/** A surface mark as the projection wire carries it: a thread's two millimetre
+ *  numbers and optional name, or a knurl's pattern, pitch and optional name. */
+export type DvpThreadMark =
+  | { type: 'thread'; nominal: number; pitch: number; name?: string }
+  | { type: 'knurl'; pattern: KnurlPattern; pitch: number; name?: string }
+
+function knurlPatternIndex(pattern: KnurlPattern): number {
+  return KNURL_PATTERNS.findIndex(entry => entry.value === pattern)
 }
 
-/** One marked wall (a cosmetic thread), in the frame the HLR ran in. The
- *  drawing derives the thread representation from it; no geometry carries it.
+function knurlPatternAt(code: number): KnurlPattern {
+  const pattern = KNURL_PATTERNS[code]?.value
+  if (pattern === undefined) throw new Error(`DVP1: unknown knurl pattern ${code}`)
+  return pattern
+}
+
+/** One marked wall (a cosmetic thread or knurl), in the frame the HLR ran in.
+ *  The drawing derives the mark representation from it; no geometry carries it.
  *  `wall` is the real face radius (bore wall or shaft outside), `minor` the
- *  thread's tap-drill radius, `major` the nominal radius, `length` the run from
- *  `center` along `axis`. */
+ *  thread's tap-drill radius (the wall for a knurl), `major` the nominal radius
+ *  (also the wall for a knurl), `length` the run from `center` along `axis`. */
 export interface DvpThread {
   // The face row of the wall (the first piece when a gap split it).
   face: number
@@ -119,7 +127,7 @@ export interface DvpThread {
   major: number
   // True on a shaft (material inside the cylinder), false in a bore.
   external: boolean
-  // The tagged mark the wall carries; only a thread today.
+  // The tagged mark the wall carries.
   mark: DvpThreadMark
 }
 
@@ -137,7 +145,8 @@ export interface DvpProjection {
   segments: DvpSegment[]
   // Section cut regions. Absent on a normal view and on a version 1 buffer.
   regions?: DvpRegion[]
-  // Cosmetic thread table. Absent when empty and on a version 1 or 2 buffer.
+  // Surface mark table (threads and knurls). Absent when empty and on a
+  // version 1 or 2 buffer.
   threads?: DvpThread[]
   // The uncut bodies' extent along the view normal, from the model origin.
   // Zero on a buffer older than version 7.
@@ -257,7 +266,7 @@ export function encodeDvp(projection: DvpProjection): Uint8Array {
   for (const face of projection.faces) intern(face.query)
   const threads = projection.threads ?? []
   for (const thread of threads) {
-    if (thread.mark.type === 'thread' && thread.mark.name !== undefined) intern(thread.mark.name)
+    if (thread.mark.name !== undefined) intern(thread.mark.name)
   }
 
   const w = new ByteWriter()
@@ -339,9 +348,15 @@ export function encodeDvp(projection: DvpProjection): Uint8Array {
     w.u32(thread.face)
     for (const v of [...thread.center, ...thread.axis, thread.length, thread.wall, thread.minor, thread.major]) w.f64(v)
     w.u8(thread.external ? 1 : 0)
-    w.u8(0)  // mark kind: thread
-    w.f64(thread.mark.nominal)
-    w.f64(thread.mark.pitch)
+    if (thread.mark.type === 'thread') {
+      w.u8(0)  // mark kind: thread
+      w.f64(thread.mark.nominal)
+      w.f64(thread.mark.pitch)
+    } else {
+      w.u8(1)  // mark kind: knurl
+      w.u8(knurlPatternIndex(thread.mark.pattern))
+      w.f64(thread.mark.pitch)
+    }
     w.u32(thread.mark.name === undefined ? 0xFFFFFFFF : intern(thread.mark.name))
   }
 
@@ -533,15 +548,23 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
         const major = reader.f64()
         const external = reader.u8() !== 0
         const markKind = reader.u8()
-        if (markKind !== 0) throw new Error(`DVP1: unknown mark kind ${markKind}`)
-        const nominal = reader.f64()
-        const pitch = reader.f64()
-        const nameIndex = reader.u32()
-        const name = nameIndex === 0xFFFFFFFF ? undefined : str(nameIndex)
-        threads.push({
-          face, center, axis, length, wall, minor, major, external,
-          mark: { type: 'thread', nominal, pitch, ...(name !== undefined && { name }) },
-        })
+        let mark: DvpThreadMark
+        if (markKind === 0) {
+          const nominal = reader.f64()
+          const pitch = reader.f64()
+          const nameIndex = reader.u32()
+          const name = nameIndex === 0xFFFFFFFF ? undefined : str(nameIndex)
+          mark = { type: 'thread', nominal, pitch, ...(name !== undefined && { name }) }
+        } else if (markKind === 1 && version >= 9) {
+          const pattern = knurlPatternAt(reader.u8())
+          const pitch = reader.f64()
+          const nameIndex = reader.u32()
+          const name = nameIndex === 0xFFFFFFFF ? undefined : str(nameIndex)
+          mark = { type: 'knurl', pattern, pitch, ...(name !== undefined && { name }) }
+        } else {
+          throw new Error(`DVP1: unknown mark kind ${markKind}`)
+        }
+        threads.push({ face, center, axis, length, wall, minor, major, external, mark })
       } else {
         const minor = reader.f64()
         const major = reader.f64()

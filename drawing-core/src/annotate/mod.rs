@@ -20,6 +20,7 @@ mod draw;
 mod extension;
 mod grab;
 mod infer;
+pub(crate) mod knurl;
 mod label;
 mod leader;
 pub(crate) mod model;

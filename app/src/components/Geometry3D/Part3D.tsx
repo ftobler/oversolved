@@ -454,6 +454,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
       // Indexed like aCurvature, for the same reason.
       indexed.setAttribute('aThreadCoord', new THREE.BufferAttribute(threadAttributes.coord, 4))
       indexed.setAttribute('aThreadAxis', new THREE.BufferAttribute(threadAttributes.axis, 3))
+      indexed.setAttribute('aMark', new THREE.BufferAttribute(threadAttributes.mark, 2))
     }
     // toNonIndexed gives each triangle its own vertex slots so faceColors[i*9..i*9+8]
     // maps 1:1 to face i without bleeding into shared-vertex neighbors. The
@@ -543,6 +544,11 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
   }, [occluder])
 
   const invalidate = useThree(s => s.invalidate)
+  const lastThreads = useRef<typeof threadAttributes | undefined>(undefined)
+  useEffect(() => {
+    if (lastThreads.current !== undefined && lastThreads.current !== threadAttributes) invalidate()
+    lastThreads.current = threadAttributes
+  }, [threadAttributes, invalidate])
   const { attachMaterial } = usePartAnalysisMaterial({
     mode: analysisMode,
     // The part editor is the one place with a vertex-colour highlight, so the

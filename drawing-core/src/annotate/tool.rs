@@ -60,7 +60,10 @@ pub fn anchor_at(
         cut_edge::in_front_of(pick, &picked, placement, projection, click).unwrap_or(picked);
     let line = geometry.as_ref().filter(|geometry| match geometry.class {
         AnchorClass::Line => {
-            matches!(anchor.role, AnchorRole::Whole | AnchorRole::Thread { .. })
+            matches!(
+                anchor.role,
+                AnchorRole::Whole | AnchorRole::Thread { .. } | AnchorRole::Knurl
+            )
         }
         AnchorClass::SectionEdge => !anchor.role.names_point(),
         // A straight outline is a line of the drawing like an edge.
@@ -265,6 +268,23 @@ pub fn anchor_at_with_geometry(
                 Anchor {
                     r#ref: face.clone(),
                     role: AnchorRole::Thread { part: *part },
+                    instance: instance.clone(),
+                },
+                answer.geometry,
+            ))
+        }
+        PickTarget::Knurl { face, instance, .. } => {
+            let answer = super::knurl::knurl_anchor(
+                projection,
+                placement.frame,
+                face,
+                instance.as_deref(),
+                placement.scale,
+            )?;
+            Some((
+                Anchor {
+                    r#ref: face.clone(),
+                    role: AnchorRole::Knurl,
                     instance: instance.clone(),
                 },
                 answer.geometry,

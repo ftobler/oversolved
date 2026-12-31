@@ -30,7 +30,7 @@ import { quatFromEulerXyz, quatToAxisAngle } from '@/utils/transform3d'
 import { NeedsPickError } from '../errors'
 import { arrayInstancePath, mintCopyUuid } from '../constructionName'
 import { carryMarkSites, FoldedWalls, markedWalls, markResult, markSitesOfPart } from './markCarry'
-import { threadName } from '../threadTable'
+import { markText } from '../markTable'
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 
 type Dict = Record<string, unknown>
@@ -315,9 +315,7 @@ export function solveTransform(
     if (operation === 'replace') {
       result.thread = { sites: [], dropped: scaledAway.flatMap((site) => site.wall_uuids) }
     }
-    const sizes = [...new Set(scaledAway.map((site) =>
-      site.mark.type === 'thread' ? threadName(site.mark) : site.mark.type,
-    ))].join(', ')
+    const sizes = [...new Set(scaledAway.map((site) => markText(site.mark)))].join(', ')
     result.solver_warning = `transform: the scaled part has no thread any more; a scaled ${sizes} is not a standard size`
   }
   return result

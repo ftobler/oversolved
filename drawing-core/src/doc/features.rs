@@ -791,9 +791,18 @@ pub enum AnchorRole {
     Thread {
         part: ThreadPart,
     },
+    /// A drawn knurl patch. The anchor's `ref` names the marked cylinder face,
+    /// which carries it through a change of pattern or pitch.
+    Knurl,
 }
 
 impl AnchorRole {
+    /// Whether the role names the drawn representation of a surface mark,
+    /// whose text follows the mark until the user types one.
+    pub(crate) fn is_mark(&self) -> bool {
+        matches!(self, Self::Thread { .. } | Self::Knurl)
+    }
+
     /// Whether the role names one point of its element and not the element.
     pub(crate) fn names_point(&self) -> bool {
         match self {
@@ -1186,7 +1195,12 @@ pub struct NoteDef {
     pub attach: NoteAttach,
     /// Sheet millimetres for a sheet note, view-local for a view note.
     pub at: [f64; 2],
-    pub text: String,
+    /// The typed words, or absent when the note follows the surface mark its
+    /// leader points at. A typed text stays when the mark changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "String"))]
+    pub text: Option<String>,
     pub leader: NoteLeader,
     /// Absent follows the tip: an arrow on an element, a dot anywhere else.
     /// It is not part of `leader`, which a tip drag replaces whole.
@@ -1230,7 +1244,7 @@ pub struct TextItem<'a> {
     pub id: &'a str,
     pub attach: &'a NoteAttach,
     pub at: [f64; 2],
-    pub text: &'a str,
+    pub text: Option<&'a str>,
     pub leader: Option<ItemLeader<'a>>,
 }
 
@@ -1493,7 +1507,7 @@ impl DrawingFeature {
                 id,
                 attach: &note.attach,
                 at: note.at,
-                text: &note.text,
+                text: note.text.as_deref(),
                 leader: Some(ItemLeader {
                     anchor: note.leader.anchor.as_ref(),
                     at: note.leader.at,
@@ -1504,7 +1518,7 @@ impl DrawingFeature {
                 id,
                 attach: &text.attach,
                 at: text.at,
-                text: &text.text,
+                text: Some(&text.text),
                 leader: None,
             }),
             _ => None,

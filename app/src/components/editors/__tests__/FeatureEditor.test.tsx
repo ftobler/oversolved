@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import type { FeatureEditorSchema } from '@/components/editors/FeatureEditor'
-import { EXTRUDE_SCHEMA, FILLET_SCHEMA, CHAMFER_SCHEMA, VARIABLE_SCHEMA, BOOLEAN_SCHEMA, EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
+import { EXTRUDE_SCHEMA, FILLET_SCHEMA, CHAMFER_SCHEMA, VARIABLE_SCHEMA, BOOLEAN_SCHEMA, SURFACE_MARK_SCHEMA, EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import type { ExtrudeFeature, PartFeature, Mutation } from '@/types/cad'
@@ -847,5 +847,45 @@ describe('VARIABLE_SCHEMA', () => {
     ;(feature as unknown as { variable: Record<string, unknown> }).variable.unit = 'mm'
     render(<FeatureEditor feature={feature} onMutation={vi.fn()} schema={VARIABLE_SCHEMA} />)
     expect(screen.getByText('mm')).toBeInTheDocument()
+  })
+})
+
+describe('FeatureEditor surface mark knurl fields', () => {
+  const feature = (mark: Record<string, unknown>) => ({
+    id: 'sm1', kind: 'surface_mark',
+    surface_mark: { faces: ['?f1'], full_length: true, mark },
+  }) as unknown as PartFeature
+
+  it('switches Thread to Knurl and shows the knurl controls without a diameter field', () => {
+    const onMutation = vi.fn()
+    const { rerender } = render(
+      <FeatureEditor
+        feature={feature({ type: 'thread', nominal: 6, pitch: 1 })}
+        onMutation={onMutation}
+        schema={SURFACE_MARK_SCHEMA}
+      />,
+    )
+    expect(screen.getByRole('tab', { name: 'Thread' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(screen.getByRole('tab', { name: 'Knurl' }))
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_surface_mark_field', featureId: 'sm1', field: 'mark',
+      value: { type: 'knurl', pattern: 'diamond', pitch: 0.8 },
+    })
+
+    rerender(
+      <FeatureEditor
+        feature={feature({ type: 'knurl', pattern: 'diamond', pitch: 0.8 })}
+        onMutation={onMutation}
+        schema={SURFACE_MARK_SCHEMA}
+      />,
+    )
+    expect(screen.getByRole('tab', { name: 'Knurl' })).toHaveAttribute('aria-selected', 'true')
+    const labels = [...document.querySelectorAll('.feature-field-label')].map(node => node.textContent)
+    expect(labels).toContain('Pattern')
+    expect(labels).toContain('Pitch')
+    expect(labels).toContain('Name')
+    expect(labels).not.toContain('Diameter')
+    expect(labels).not.toContain('Size')
+    expect(screen.getByDisplayValue('0.8')).toBeInTheDocument()
   })
 })

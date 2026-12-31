@@ -152,6 +152,6 @@ export const HLR_BREAK = 32
  *  segment that names a body, and a region curve without a face. Version 7
  *  adds the uncut bodies' nearest and farthest depth along the view normal.
  *  Version 8 carries the wall radius, an external flag and a tagged mark on a
- *  thread row. */
+ *  thread row. Version 9 adds the knurl mark with its pattern and pitch. */
 export const DVP_MAGIC = 'DVP1'
-export const DVP_VERSION = 8
+export const DVP_VERSION = 9

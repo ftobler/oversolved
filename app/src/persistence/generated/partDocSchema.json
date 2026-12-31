@@ -2198,7 +2198,7 @@
           "type": "boolean"
         },
         "mark": {
-          "description": "The mark itself, currently only a thread.",
+          "description": "The mark itself, a thread or a knurl.",
           "$ref": "#/$defs/MarkSpec"
         }
       },
@@ -2238,7 +2238,44 @@
             "nominal",
             "pitch"
           ]
+        },
+        {
+          "description": "A knurl's pattern, pitch and, only when the pattern and pitch do not say\nit, its name.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "knurl"
+            },
+            "pattern": {
+              "$ref": "#/$defs/KnurlPattern"
+            },
+            "pitch": {
+              "description": "The pitch in millimetres, the ridge spacing a knurl tool is named by.",
+              "type": "number"
+            },
+            "name": {
+              "description": "A knurl's own name, replacing the DIN 82 text. Absent for a standard\nknurl whose text is derived from its pattern and pitch.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "pattern",
+            "pitch"
+          ]
         }
+      ]
+    },
+    "KnurlPattern": {
+      "description": "The knurl pattern the tool makes: axial ridges, one diagonal hand, or the\ntwo crossing hands of a diamond knurl.",
+      "type": "string",
+      "enum": [
+        "straight",
+        "diagonal_left",
+        "diagonal_right",
+        "diamond"
       ]
     },
     "TransformFeature": {

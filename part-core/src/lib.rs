@@ -30,7 +30,7 @@ pub use assembly::{
     AssemblyDoc, AssemblyFeature, MateAnchorDescriptor, MateFeature, MateFeatureDef, MateOffset,
     MateOffsetVec, MateRef, PartInstance, Transform3D,
 };
-pub use doc::features::{PartFeature, ThreadSpec};
+pub use doc::features::{KnurlPattern, KnurlSpec, PartFeature, ThreadSpec};
 pub use doc::view::{CurvatureKind, ViewBlock};
 pub use doc::{
     Axis3, FeatureBase, PartConstraint, PartDoc, PartEntityDef, PartFinish, PartStyleEntry,

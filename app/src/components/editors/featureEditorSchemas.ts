@@ -10,6 +10,9 @@ import {
   THREAD_TABLE, nearestThread, matchingThreadEntry, threadName, threadLabel, threadSpecOf,
   DRILL_POINT_ANGLE, type ThreadEntry, type ThreadLike,
 } from '@/kernel/threadTable'
+import {
+  DEFAULT_KNURL, KNURL_PATTERNS, KNURL_PITCHES, knurlSpecOf, knurlText,
+} from '@/kernel/markTable'
 import { evalExpr } from '@/kernel/evalExpr'
 import { MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
 import { parseSketchLocationRef, parseSketchVertexRef, pickedSketchEntity, entityKindPhrase, noAreaReason } from '@/kernel/features/shared/partRef'
@@ -18,7 +21,9 @@ import { ENTITY_BY_KIND } from '@/registry/entityRegistry'
 import { circleDrillSiteReason, HOLE_SITE_WORDING } from '@/kernel/features/shared/drillSite'
 import { pickedVertexSiteReason } from '@/kernel/features/shared/sketchPointSites'
 import { sketchDisplayName } from '@/utils/core/displayNames'
-import type { MarkSpec, PartFeature, SheetView, ThreadSpec } from '@/types/cad'
+import type {
+  KnurlPattern, KnurlSpec, MarkSpec, PartFeature, SheetView, ThreadSpec,
+} from '@/types/cad'
 import { resolvePartPickRef, resolveAxisQuery } from '@/utils/query/resolvePartPickRef'
 import { planePickRefusal } from '@/utils/query/planePickRefusal'
 import { stripSelectionWrapper } from '@/utils/query/selectionId'
@@ -555,6 +560,16 @@ function threadSpecOfMark(raw: unknown): ThreadSpec | null {
   return threadSpecOfRaw(mark)
 }
 
+function knurlSpecOfMark(raw: unknown): KnurlSpec | null {
+  return knurlSpecOf(raw)
+}
+
+function markKind(raw: unknown): 'thread' | 'knurl' {
+  return raw !== null && typeof raw === 'object' && (raw as { type?: unknown }).type === 'knurl'
+    ? 'knurl'
+    : 'thread'
+}
+
 function markWithThread(spec: ThreadSpec): MarkSpec {
   return {
     type: 'thread',
@@ -562,6 +577,43 @@ function markWithThread(spec: ThreadSpec): MarkSpec {
     pitch: spec.pitch,
     ...(spec.name !== undefined && { name: spec.name }),
   }
+}
+
+function markWithKnurl(spec: KnurlSpec): MarkSpec {
+  return {
+    type: 'knurl',
+    pattern: spec.pattern,
+    pitch: spec.pitch,
+    ...(spec.name !== undefined && { name: spec.name }),
+  }
+}
+
+function currentKnurl(d: SchemaData): KnurlSpec {
+  return knurlSpecOfMark(d.mark) ?? DEFAULT_KNURL
+}
+
+function writeKnurl(spec: KnurlSpec): FieldWrite {
+  return { field: 'mark', value: markWithKnurl(spec) }
+}
+
+function writeKnurlPattern(pattern: string, d: SchemaData): FieldWrite {
+  return writeKnurl({ ...currentKnurl(d), pattern: pattern as KnurlPattern })
+}
+
+function writeKnurlPitch(value: number | string, d: SchemaData, context: WriteContext): FieldWrite {
+  const resolved = typeof value === 'number' ? value : evalExpr(String(value), context.variables)
+  if (!Number.isFinite(resolved)) return writeKnurl(currentKnurl(d))
+  return writeKnurl({ ...currentKnurl(d), pitch: resolved })
+}
+
+function writeKnurlName(value: string, d: SchemaData): FieldWrite {
+  const name = value.trim()
+  const current = currentKnurl(d)
+  return writeKnurl({
+    pattern: current.pattern,
+    pitch: current.pitch,
+    ...(name !== '' && { name }),
+  })
 }
 
 type ThreadHost = 'hole' | 'surface_mark'
@@ -693,6 +745,19 @@ function withThreadDraftData(raw: SchemaData, spec: ThreadSpec | null): SchemaDa
   }
 }
 
+function withMarkDraftData(raw: SchemaData, mark: MarkSpec): SchemaData {
+  const thread = mark.type === 'thread' ? mark : null
+  const knurl = mark.type === 'knurl' ? mark : null
+  return {
+    ...raw,
+    ...withThreadDraftData({}, thread),
+    _mark_type: mark.type,
+    _knurl_pattern: knurl?.pattern ?? DEFAULT_KNURL.pattern,
+    _knurl_pitch: knurl?.pitch ?? DEFAULT_KNURL.pitch,
+    _knurl_name: knurl?.name ?? '',
+  }
+}
+
 export const HOLE_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_hole',
   subKey: 'hole',
@@ -795,6 +860,18 @@ function solvedSurfaceMarkProposal(solved: unknown): ThreadSpec | null {
   return first === undefined ? null : threadSpecOfRaw(first.proposed)
 }
 
+const KNURL_PATTERN_OPTIONS = KNURL_PATTERNS.map(entry => ({
+  value: entry.value,
+  label: entry.label,
+}))
+
+function markDraft(raw: unknown): MarkSpec {
+  const knurl = knurlSpecOfMark(raw)
+  if (knurl !== null) return markWithKnurl(knurl)
+  const thread = threadSpecOfMark(raw) ?? DEFAULT_THREAD
+  return markWithThread(thread)
+}
+
 const cylinderFacePickRefusal = (id: string): string | null => {
   const reason = facePickRefusal(id)
   if (reason !== null) return reason
@@ -805,8 +882,9 @@ const cylinderFacePickRefusal = (id: string): string | null => {
   return null
 }
 
-/** The surface mark card's fields: picked cylinder faces, the shared thread
- *  size controls, and the run length. Detected side comes from the last solve. */
+/** The surface mark card's fields: picked cylinder faces, the Thread | Knurl
+ *  choice at the top, the chosen mark's controls, and the run length. Detected
+ *  side comes from the last solve. */
 export const SURFACE_MARK_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_surface_mark',
   subKey: 'surface_mark',
@@ -818,14 +896,22 @@ export const SURFACE_MARK_SCHEMA: FeatureEditorSchema = {
     mark: { type: 'thread', nominal: DEFAULT_THREAD.nominal, pitch: DEFAULT_THREAD.pitch },
   },
   normalize: (raw) => {
-    const mark = threadSpecOfMark(raw.mark) ?? DEFAULT_THREAD
-    return withThreadDraftData({
+    const mark = markDraft(raw.mark)
+    return withMarkDraftData({
       ...raw,
       faces: normalizeRefList(raw.faces),
-      mark: markWithThread(mark),
+      mark,
     }, mark)
   },
   fields: [
+    { type: 'select', key: '_mark_type', label: 'Type', presentation: 'tabs',
+      default: 'thread',
+      valueFrom: (d) => markKind(d.mark),
+      options: [{ value: 'thread', label: 'Thread' }, { value: 'knurl', label: 'Knurl' }],
+      getMutation: (option) => ({
+        field: 'mark',
+        value: option === 'knurl' ? markWithKnurl(DEFAULT_KNURL) : markWithThread(DEFAULT_THREAD),
+      }) },
     { type: 'pick', key: 'faces', label: 'Faces', multi: true,
       addMutationType: 'add_surface_mark_face', addValueKey: 'faceQuery',
       removeMutationType: 'remove_surface_mark_face',
@@ -844,8 +930,21 @@ export const SURFACE_MARK_SCHEMA: FeatureEditorSchema = {
     ...threadControls(
       'surface_mark',
       (d) => threadSpecOfMark(d.mark) ?? DEFAULT_THREAD,
-      () => true,
+      (d) => markKind(d.mark) === 'thread',
     ),
+    { type: 'select', key: '_knurl_pattern', label: 'Pattern',
+      showWhen: (d) => markKind(d.mark) === 'knurl',
+      valueFrom: (d) => currentKnurl(d).pattern,
+      options: KNURL_PATTERN_OPTIONS,
+      getMutation: (option, d) => writeKnurlPattern(option, d) },
+    { type: 'number', key: '_knurl_pitch', label: 'Pitch', default: DEFAULT_KNURL.pitch,
+      showWhen: (d) => markKind(d.mark) === 'knurl', validate: positive, quantity: 'none',
+      suggestions: KNURL_PITCHES,
+      getMutation: (value, d, context) => writeKnurlPitch(value, d, context) },
+    { type: 'text', key: '_knurl_name', label: 'Name',
+      showWhen: (d) => markKind(d.mark) === 'knurl',
+      placeholder: knurlText(DEFAULT_KNURL),
+      getMutation: (value, d) => writeKnurlName(value, d) },
     { type: 'checkbox', key: 'full_length', label: 'Full length', default: true,
       isChecked: (d) => d.full_length !== false,
       getMutation: (checked) => ({ field: 'full_length', value: checked }) },
@@ -856,7 +955,8 @@ export const SURFACE_MARK_SCHEMA: FeatureEditorSchema = {
   ],
   proposeOnFirstPick: {
     pickKey: 'faces',
-    mutation: (featureId, _data, solved) => {
+    mutation: (featureId, data, solved) => {
+      if (markKind(data.mark) !== 'thread') return null
       const proposed = solvedSurfaceMarkProposal(solved)
       if (proposed === null) return null
       return {

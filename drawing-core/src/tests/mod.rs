@@ -8,6 +8,7 @@ mod document;
 mod duplicate;
 mod extension_lines;
 mod grab;
+mod knurl;
 mod last_good;
 mod line_options;
 mod linear_diameter;

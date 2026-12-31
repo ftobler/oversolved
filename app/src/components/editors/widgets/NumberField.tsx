@@ -48,6 +48,7 @@ export function NumberFieldWidget({
       } as Mutation)}
     />
   )
+  const listId = field.suggestions !== undefined ? `suggestions-${fid}-${field.key}` : undefined
   return (
     <div className="feature-field-row">
       <span className="feature-field-label">{field.label}</span>
@@ -63,9 +64,15 @@ export function NumberFieldWidget({
         emptyValue={emptyValue}
         deduced={isDeduced}
         action={reverseAction}
+        listId={listId}
         validate={(v) => validateNumberFieldValue(field, v, data)}
         onChange={write}
       />
+      {listId !== undefined && (
+        <datalist id={listId}>
+          {field.suggestions!.map(suggestion => <option key={suggestion} value={suggestion} />)}
+        </datalist>
+      )}
     </div>
   )
 }

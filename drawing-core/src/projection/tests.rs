@@ -894,6 +894,56 @@ fn bytes_with_thread(face: u32, name_index: u32) -> Vec<u8> {
     bytes
 }
 
+/// The current-version bytes of a one-row knurl table, before `hlr_ms`.
+fn bytes_with_knurl(pattern: u8, name_index: u32) -> Vec<u8> {
+    let mut wire = TestProjection {
+        strings: vec![b"q".to_vec(), b"Rolled".to_vec()],
+        ..Default::default()
+    };
+    wire.faces.push(TestFace {
+        body: 0,
+        query: 0,
+        surface: 1,
+        params: vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.5],
+    });
+    let mut bytes = wire.encode();
+    let tail = bytes.split_off(bytes.len() - 24);
+    let _ = bytes.split_off(bytes.len() - 4);
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    for value in [1.0f64, 2.0, 3.0, 0.0, 0.0, 1.0, 8.0, 1.5, 1.5, 1.5] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes.push(1); // external
+    bytes.push(1); // mark kind: knurl
+    bytes.push(pattern);
+    bytes.extend_from_slice(&0.8f64.to_le_bytes());
+    bytes.extend_from_slice(&name_index.to_le_bytes());
+    bytes.extend_from_slice(&tail);
+    bytes
+}
+
+#[test]
+fn a_version_nine_buffer_decodes_a_knurl_row_and_its_din_text() {
+    for (code, din) in [(0, "RAA"), (1, "RBL"), (2, "RBR"), (3, "RGE")] {
+        let decoded = decode(&bytes_with_knurl(code, u32::MAX)).expect("a knurl row decodes");
+        assert_eq!(decoded.threads.len(), 1);
+        assert_eq!(
+            decoded.thread_name(&decoded.threads[0]),
+            Some(format!("DIN 82 {din} 0.8"))
+        );
+    }
+    let named = decode(&bytes_with_knurl(3, 1)).expect("a named knurl decodes");
+    assert_eq!(
+        named.thread_name(&named.threads[0]),
+        Some("Rolled".to_string())
+    );
+    match decode(&bytes_with_knurl(9, u32::MAX)) {
+        Err(DecodeError::BadKnurlPattern(9)) => {}
+        other => panic!("expected BadKnurlPattern(9), got {other:?}"),
+    }
+}
+
 /// An older buffer's thread row: minor, major and (from version 5) a
 /// designation string index.
 fn older_bytes_with_thread(version: u8, face: u32, designation: u32) -> Vec<u8> {

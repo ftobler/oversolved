@@ -507,7 +507,7 @@ fn a_leader_on_a_thread_touches_the_line_it_was_dropped_on() {
     let note = NoteDef {
         attach: NoteAttach::Sheet(Ref::new("s1")),
         at: [0.0, 0.0],
-        text: "thread".to_string(),
+        text: Some("thread".to_string()),
         leader: NoteLeader {
             anchor: Some(hit.anchor),
             at: on_line,

@@ -517,7 +517,7 @@ const surfaceMarkAddFields = () => {
     reverse: optBool('Count the length from the other end of the face; defaults to false.'),
     mark: mark === undefined
       ? optObj()
-      : shapedObj(mark, 'The tagged mark: {"type":"thread","nominal":M,"pitch":P,"name"?:text}.'),
+      : shapedObj(mark, 'The tagged mark: {"type":"thread","nominal":M,"pitch":P,"name"?:text} or {"type":"knurl","pattern":"straight"|"diagonal_left"|"diagonal_right"|"diamond","pitch":P,"name"?:text}.'),
   }
 }
 
@@ -2573,9 +2573,11 @@ export const MUTATION_CATALOG = {
     summary: 'Add a surface mark feature, declaring a cosmetic mark on picked cylinder faces.',
     note: 'The mark never changes geometry: the body, its volume and its mesh stay. Each face reports its ' +
       'centre, axis, wall radius, extent, whether it is a shaft or a bore, and its construction UUIDs. ' +
-      'The mark is tagged: {"type":"thread","nominal":M,"pitch":P,"name"?:text}. Any positive nominal and ' +
-      'pitch are accepted, with pitch smaller than nominal; the numbers are millimetres whatever the ' +
-      'document unit. A diameter outside the tap drill to nominal range warns without changing the geometry. ' +
+      'The mark is tagged: {"type":"thread","nominal":M,"pitch":P,"name"?:text} or ' +
+      '{"type":"knurl","pattern":"straight"|"diagonal_left"|"diagonal_right"|"diamond","pitch":P,"name"?:text}. ' +
+      'A thread accepts any positive nominal and pitch with pitch smaller than nominal, in millimetres; ' +
+      'a diameter outside the tap drill to nominal range warns without changing the geometry. A knurl takes ' +
+      'the face as its finished diameter, with a positive pitch and no fit warning. ' +
       'The optional `faces` entries also take `{selector}` the drive resolves. ' + SELECTOR_SHAPE_NOTE,
     fields: surfaceMarkAddFields(),
   },
