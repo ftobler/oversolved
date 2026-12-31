@@ -458,4 +458,8 @@ export interface SketchEditorState {
   setExtendPreview: (preview: ExtendPreview | null) => void
   finalizeDimensionPlacement: (clientPos: [number, number]) => void
   setActivePickField: (field: ActivePickField | null) => void
+  // Clear the armed field only when it is still the named one, taking its
+  // selection, mode entry and drag gesture with it. An unmounting row or a
+  // hide calls this so a hidden chip cannot stay armed in the viewport.
+  disarmPickField: (featureId: string, field: string) => void
 }

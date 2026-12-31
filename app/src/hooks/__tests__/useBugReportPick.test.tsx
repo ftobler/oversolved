@@ -234,18 +234,19 @@ describe('useBugReportPick', () => {
     )).not.toThrow()
   })
 
-  it('disarms its own field when the set row unmounts', () => {
+  it('disarms its own field when the set row unmounts', async () => {
     setId = seedSet()
     const { unmount } = render(<ReportHarness id={setId} />)
     armChip()
     expect(useEditorState.getState().activePickField?.featureId).toBe(`bug-report:${setId}`)
 
     unmount()
+    await Promise.resolve()
     expect(useEditorState.getState().activePickField).toBeNull()
     expect(useEditorState.getState().modeStack).toEqual([])
   })
 
-  it('leaves an unrelated armed field alone on unmount', () => {
+  it('leaves an unrelated armed field alone on unmount', async () => {
     setId = seedSet()
     const { unmount } = render(<ReportHarness id={setId} />)
     act(() => {
@@ -253,6 +254,7 @@ describe('useBugReportPick', () => {
     })
 
     unmount()
+    await Promise.resolve()
     expect(useEditorState.getState().activePickField).toEqual({
       featureId: 'ex1',
       field: 'edges',

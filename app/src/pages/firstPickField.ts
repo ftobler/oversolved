@@ -1,4 +1,5 @@
 import { EDITOR_SCHEMAS, featureSchemaData } from '@/components/editors/featureEditorSchemas'
+import { isFieldVisible } from '@/components/editors/fieldVisibility'
 import type { SchemaData } from '@/components/editors/widgets/fieldTypes'
 import type { PartFeature } from '@/types/cad'
 import { mirrorSubject } from '@/utils/core/mirrorSubject'
@@ -63,12 +64,21 @@ export const FIRST_PICK_FIELD: Record<string, FirstPickEntry> = {
 export function firstPickField(kind: string, data?: SchemaBag): FirstPickField | undefined {
   const entry = FIRST_PICK_FIELD[kind]
   if (!entry) return undefined
-  const choice = typeof entry === 'function' ? entry(data ?? {}) : entry
+  const schema = EDITOR_SCHEMAS[kind]
+  // A partial caller bag still sees the schema defaults a showWhen predicate
+  // may read, exactly as the form does.
+  const bag: SchemaBag = data === undefined
+    ? schema?.defaults ?? {}
+    : { ...schema?.defaults, ...data }
+  const choice = typeof entry === 'function' ? entry(bag) : entry
   // A kind with no schema editor (the plane pick) keeps its field as it is; the
   // rest carry the schema's own flag rather than a second copy of it here.
-  const definition = EDITOR_SCHEMAS[kind]?.fields.find(
+  const definition = schema?.fields.find(
     field => field.type === 'pick' && field.key === choice.field,
   )
+  // An entry the schema hides for the feature's current data is not offered:
+  // auto-arming it would send the next viewport click to a row nobody sees.
+  if (definition && !isFieldVisible(definition, bag)) return undefined
   return {
     ...choice,
     names: definition?.type === 'pick' ? definition.names : undefined,

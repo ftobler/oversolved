@@ -1576,6 +1576,16 @@ export const editorState = createStore<EditorState>((set, get) => ({
     }
   },
 
+  disarmPickField: (featureId, field) => {
+    const active = get().activePickField
+    if (active?.featureId !== featureId || active.field !== field) return
+    // setActivePickField null clears the chip mirror and pops the pick mode;
+    // the normal selection and drag belong to the abandoned gesture too.
+    get().setActivePickField(null)
+    get().clearNormalSelection()
+    get().clearDragState()
+  },
+
   syncChipSelection: (values) => {
     const s = get()
     const nextOwned = new Set(values)

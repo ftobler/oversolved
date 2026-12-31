@@ -16,6 +16,23 @@ import { describe, it, expect } from 'vitest'
 import {
   oc, solveBytes, extrudeTestHarness, extrudeSpec, fullRectExtrudeSpec,
 } from '../extrudeRealSupport'
+import { DisposeScope } from '../../occ/disposeScope'
+import { volumeOf } from '../../occ/booleans'
+import type { OccShape } from '../../occ/occTypes'
+import type { BuildResponse } from '../../builder'
+import type { SharedHarness } from '../../occ/sharedHarness'
+
+function partVolume(h: SharedHarness, result: BuildResponse, featureId: string, partId: string): number {
+  const snapshot = result._build_state!.checkpoints[featureId].body_store_snapshot
+  const handle = snapshot[partId]?.shape
+  if (handle === undefined || handle === null) throw new Error(`body '${partId}' is not live at ${featureId}`)
+  const scope = new DisposeScope()
+  try {
+    return volumeOf(oc!, scope, h.table.get<OccShape>(handle))
+  } finally {
+    scope.dispose()
+  }
+}
 
 /** A rectangle sketch at an arbitrary (x, y) corner; Front unless `plane` says otherwise. */
 function rectAt(
@@ -246,4 +263,63 @@ describe.skipIf(!oc || !solveBytes)('extrude add bridging two bodies (real OCC +
     expect(first.status).toBe('ok')
     expect(first.solver_warning).toBeUndefined()
   })
+
+  it('cuts every body when merge_target is empty, and narrows to the named body', () => {
+    const baseFeatures = () => [
+      rectAt('skA', 0, 0, 2, 2),
+      extrudeSpec('skA', 'exA', { distance: 3, operation: 'new' }),
+      rectAt('skB', 5, 0, 7, 2),
+      extrudeSpec('skB', 'exB', { distance: 3, operation: 'new' }),
+      rectAt('skCut', 1, 0.5, 6, 1.5),
+    ]
+    const automatic = h.run({
+      features: [
+        ...baseFeatures(),
+        extrudeSpec('skCut', 'exCut', { distance: 4, operation: 'cut' }),
+      ],
+    })
+    expect(h.res(automatic, 'exCut').status).toBe('ok')
+    expect(partVolume(h, automatic, 'exCut', 'body_exA')).toBeCloseTo(9, 4)
+    expect(partVolume(h, automatic, 'exCut', 'body_exB')).toBeCloseTo(9, 4)
+
+    const narrow = extrudeSpec('skCut', 'exCut', { distance: 4, operation: 'cut' })
+    narrow.extrude = { ...narrow.extrude, merge_target: 'body_exB' } as typeof narrow.extrude
+    const targeted = h.run({
+      features: [...baseFeatures(), narrow],
+    })
+    expect(h.res(targeted, 'exCut').status).toBe('ok')
+    expect(partVolume(h, targeted, 'exCut', 'body_exA')).toBeCloseTo(12, 4)
+    expect(partVolume(h, targeted, 'exCut', 'body_exB')).toBeCloseTo(9, 4)
+  }, 240_000)
+
+  it('adds into the first body reached with merge_target empty, and into the named body when set', () => {
+    const baseFeatures = () => [
+      rectAt('skA', 0, 0, 2, 2),
+      extrudeSpec('skA', 'exA', { distance: 3, operation: 'new' }),
+      rectAt('skB', 5, 0, 7, 2),
+      extrudeSpec('skB', 'exB', { distance: 3, operation: 'new' }),
+      rectAt('skBridge', 1, 0.5, 6, 1.5),
+    ]
+    const automatic = h.run({
+      features: [
+        ...baseFeatures(),
+        extrudeSpec('skBridge', 'exBridge', { distance: 4, operation: 'add' }),
+      ],
+    })
+    expect(h.res(automatic, 'exBridge').body_id).toBe('body_exA')
+    expect(String(h.res(automatic, 'exBridge').solver_warning)).toContain('also touches body_exB')
+    expect(partVolume(h, automatic, 'exBridge', 'body_exA')).toBeGreaterThan(12)
+    expect(partVolume(h, automatic, 'exBridge', 'body_exB')).toBeCloseTo(12, 4)
+
+    const narrow = extrudeSpec('skBridge', 'exBridge', { distance: 4, operation: 'add' })
+    narrow.extrude = { ...narrow.extrude, merge_target: 'body_exB' } as typeof narrow.extrude
+    const targeted = h.run({
+      features: [...baseFeatures(), narrow],
+    })
+    expect(h.res(targeted, 'exBridge').status).toBe('ok')
+    expect(h.res(targeted, 'exBridge').body_id).toBe('body_exB')
+    expect(h.res(targeted, 'exBridge').solver_warning).toBeUndefined()
+    expect(partVolume(h, targeted, 'exBridge', 'body_exA')).toBeCloseTo(12, 4)
+    expect(partVolume(h, targeted, 'exBridge', 'body_exB')).toBeGreaterThan(12)
+  }, 240_000)
 })

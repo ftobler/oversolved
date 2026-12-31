@@ -104,6 +104,34 @@ describe('firstPickField', () => {
       })
     }
   })
+
+  it('skips a first pick hidden by showWhen and never auto-arms it', () => {
+    const kind = '__conditional_first_pick__'
+    const schemas = EDITOR_SCHEMAS as Record<string, unknown>
+    const table = FIRST_PICK_FIELD as Record<string, unknown>
+    schemas[kind] = {
+      mutationPrefix: 'set_conditional', subKey: 'conditional', defaults: { mode: 'shown' },
+      fields: [
+        { type: 'select', key: 'mode', label: 'Mode',
+          options: [{ value: 'shown', label: 'Shown' }, { value: 'hidden', label: 'Hidden' }] },
+        { type: 'pick', key: 'target', label: 'Target', showWhen: (d: Record<string, unknown>) => d.mode === 'shown' },
+      ],
+    }
+    table[kind] = { field: 'target' }
+    try {
+      expect(firstPickField(kind, { mode: 'shown' })).toEqual({
+        field: 'target', multi: undefined, names: undefined,
+      })
+      expect(firstPickField(kind, { mode: 'hidden' })).toBeUndefined()
+      const hiddenFeature = {
+        id: 'c1', kind, conditional: { mode: 'hidden' },
+      } as unknown as PartFeature
+      expect(firstEmptyPickField(hiddenFeature)).toBeUndefined()
+    } finally {
+      delete schemas[kind]
+      delete table[kind]
+    }
+  })
 })
 
 // The same table, read against the feature's stored value: an editor opens

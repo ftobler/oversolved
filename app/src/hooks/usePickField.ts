@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import type { PartFeature } from '@/types/cad'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { failLoud } from '@/stores/stateInvariants'
@@ -130,6 +130,31 @@ export function usePickField(
   const isPicking = activePickField?.featureId === featureId && activePickField?.field === field
   const creators = usePartCreatorIndex()
   const reject = useToastSafe().reject
+
+  // An unmounting row (a hidden `showWhen` field, a closed dialog) or a row
+  // whose feature/field changed must not leave a pick armed in the store. The
+  // disarm is deferred one microtask so StrictMode's setup/cleanup/setup replay
+  // cancels it: a fresh setup for the same owner replaces the ref object, while
+  // a real unmount or another owner still clears the captured armed entry.
+  const ownerRef = useRef<{ featureId: string; field: string } | null>(null)
+  useEffect(() => {
+    const owner = { featureId, field }
+    ownerRef.current = owner
+    return () => {
+      const store = useSketchEditorStore.getState()
+      const armed = store.activePickField
+      if (armed?.featureId !== owner.featureId || armed.field !== owner.field) return
+      queueMicrotask(() => {
+        const latest = ownerRef.current
+        if (latest !== owner
+            && latest?.featureId === owner.featureId && latest.field === owner.field) return
+        const current = useSketchEditorStore.getState()
+        if (current.activePickField === armed) {
+          current.disarmPickField(owner.featureId, owner.field)
+        }
+      })
+    }
+  }, [featureId, field])
 
   useEffect(() => {
     if (!isPicking) return

@@ -88,8 +88,7 @@ export function SectionPartPick() {
   // gone. The store-owned field would stay armed and eat later clicks for a chip
   // nobody sees. Only our own field is dropped.
   useEffect(() => () => {
-    const store = useSketchEditorStore.getState()
-    if (store.activePickField?.featureId === SECTION_HANDLE_FEATURE_ID) store.setActivePickField(null)
+    useSketchEditorStore.getState().disarmPickField(SECTION_HANDLE_FEATURE_ID, FIELD)
   }, [])
 
   return (
