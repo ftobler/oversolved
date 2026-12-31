@@ -1,26 +1,23 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { parseTip, TIP_EDGE, TIP_GAP, TIP_SHOW_DELAY_MS, type TipContent } from './tooltipText'
+import { anchoredChipPlacement, type AnchoredChipPlacement } from './anchoredChipPlacement'
+import { parseTip, TIP_GAP, TIP_SHOW_DELAY_MS, type TipContent } from './tooltipText'
 import './TooltipLayer.css'
 
 // Every element that names itself takes the styled tip, by construction: no
 // control can fall back to the browser's grey native box by forgetting to be on
 // a class list. `data-native-tip` is the explicit opt-out for the rare control
-// that must keep the browser's own tip, and `data-tip` is for a label that
-// changes while the pointer rests on the control, so it never needs stashing.
-const TIP_TARGET = '[title]:not([data-native-tip]), [data-tip]'
+// that must keep the browser's own tip, `data-tip-suppressed` masks an anchor
+// while its own popover is open, and `data-tip` is for a label that changes
+// while the pointer rests on the control, so it never needs stashing.
+const TIP_TARGET = '[title]:not([data-native-tip]):not([data-tip-suppressed]), [data-tip]:not([data-tip-suppressed])'
 
 interface Shown extends TipContent {
-  // The anchor's centre and vertical bounds, kept so the layout effect can
+  // The anchor's horizontal and vertical bounds, kept so the layout effect can
   // centre the tip under it and flip above when the anchor sits low.
-  x: number
+  left: number
+  width: number
   top: number
   bottom: number
-}
-
-interface Placement {
-  left: number
-  top: number
-  above: boolean
 }
 
 function isDisabled(el: Element): boolean {
@@ -35,7 +32,7 @@ function labelOf(el: Element): string | null {
 
 export function TooltipLayer() {
   const [shown, setShown] = useState<Shown | null>(null)
-  const [placement, setPlacement] = useState<Placement | null>(null)
+  const [placement, setPlacement] = useState<AnchoredChipPlacement | null>(null)
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -56,7 +53,11 @@ export function TooltipLayer() {
       window.clearTimeout(timer)
       observer?.disconnect()
       observer = null
-      if (anchor && stashed !== null && !anchor.hasAttribute('title')) anchor.setAttribute('title', stashed)
+      // A suppressed anchor (its popover took over the surface) must not get
+      // its title back: that would resurrect a hover box over the popover.
+      if (anchor && stashed !== null && !anchor.hasAttribute('title') && !anchor.hasAttribute('data-tip-suppressed')) {
+        anchor.setAttribute('title', stashed)
+      }
       anchor = null
       stashed = null
       setShown(null)
@@ -70,6 +71,10 @@ export function TooltipLayer() {
     // show it at once.
     const refresh = () => {
       if (!anchor) return
+      if (anchor.hasAttribute('data-tip-suppressed')) {
+        release()
+        return
+      }
       const title = anchor.getAttribute('title')
       if (title !== null) {
         stashed = title
@@ -87,10 +92,14 @@ export function TooltipLayer() {
     // no pointerout: it may neither open a tip nor hold one.
     const open = () => {
       if (!anchor?.isConnected) return
+      if (anchor.hasAttribute('data-tip-suppressed')) {
+        release()
+        return
+      }
       const text = labelOf(anchor) ?? stashed
       if (text === null) return
       const rect = anchor.getBoundingClientRect()
-      setShown({ ...parseTip(text), x: rect.left + rect.width / 2, top: rect.top, bottom: rect.bottom })
+      setShown({ ...parseTip(text), left: rect.left, width: rect.width, top: rect.top, bottom: rect.bottom })
       warm = true
     }
 
@@ -123,7 +132,7 @@ export function TooltipLayer() {
       stashed = el.getAttribute('title')
       if (stashed !== null) el.removeAttribute('title')
       observer = new MutationObserver(refresh)
-      observer.observe(el, { attributes: true, attributeFilter: ['title', 'data-tip'] })
+      observer.observe(el, { attributes: true, attributeFilter: ['title', 'data-tip', 'data-tip-suppressed'] })
       window.clearTimeout(warmTimer)
       if (warm || e.type === 'focusin') open()
       else timer = window.setTimeout(open, TIP_SHOW_DELAY_MS)
@@ -167,13 +176,11 @@ export function TooltipLayer() {
   // when a row near the bottom of the window has no room below it.
   useLayoutEffect(() => {
     if (!shown || !ref.current) return
-    const half = ref.current.offsetWidth / 2
-    const height = ref.current.offsetHeight
-    const left = Math.min(Math.max(shown.x, half + TIP_EDGE), window.innerWidth - half - TIP_EDGE)
-    const below = shown.bottom + TIP_GAP
-    const above = shown.top - TIP_GAP - height
-    const fitsBelow = below + height <= window.innerHeight - TIP_EDGE
-    setPlacement({ left, top: fitsBelow ? below : Math.max(TIP_EDGE, above), above: !fitsBelow })
+    setPlacement(anchoredChipPlacement(
+      shown,
+      { width: ref.current.offsetWidth, height: ref.current.offsetHeight },
+      { width: window.innerWidth, height: window.innerHeight },
+    ))
   }, [shown])
 
   if (!shown) return null
@@ -184,7 +191,7 @@ export function TooltipLayer() {
       role="tooltip"
       data-placement={placement?.above ? 'above' : 'below'}
       style={{
-        left: placement?.left ?? shown.x,
+        left: placement?.left ?? shown.left + shown.width / 2,
         top: placement?.top ?? shown.bottom + TIP_GAP,
       }}
     >

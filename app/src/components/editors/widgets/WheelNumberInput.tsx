@@ -21,7 +21,7 @@ interface WheelNumberInputProps {
   // The document's unit for a length. An assembly has none and is millimetres.
   lengthUnit?: LengthUnit
   // Whether the box takes its row's spare width (a dialog field) or stays as
-  // wide as its input (the n-gon side count in the toolbar).
+  // wide as its input (the n-gon side count in its popover).
   grow?: boolean
   // One small button inside the box, after the unit (UnitBox).
   action?: ReactNode

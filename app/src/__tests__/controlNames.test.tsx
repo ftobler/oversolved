@@ -26,6 +26,7 @@ import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useBugReportStore } from '@/stores/bugReportStore'
 import { Wrapper, partDocStoreMock } from '@/__tests__/test-utils'
+import { initializeTools } from '@/tools'
 
 // The viewport needs WebGL; its mock renders the two HUD slots the real one
 // does, so the page's own View options control is part of the guarded DOM.
@@ -155,6 +156,23 @@ describe('control names', () => {
     await waitFor(() => expect(useEditorState.getState().editingFeatureId).toBe('sk1'))
     // The sketch toolbar is the surface an agent reaches for while drawing.
     expect(document.querySelector('[data-oversolved-handle="toolbar:set_tool_line"]')).not.toBeNull()
+    expectEveryControlNamed()
+  })
+
+  it('names the n-gon popover input and its button without the pieces suffix', async () => {
+    initializeTools()
+    await renderPartLoaded(SKETCH_PART_DOC)
+    fireEvent.click(within(featureRow("sketch 'Sketch 1'")).getByTitle('Edit sketch'))
+    await waitFor(() => expect(useEditorState.getState().editingFeatureId).toBe('sk1'))
+    const button = screen.getByRole('button', { name: /^N-gon/ })
+    fireEvent.click(button)
+
+    const dialog = await screen.findByRole('dialog', { name: 'N-gon sides' })
+    const input = within(dialog).getByRole('spinbutton')
+    expect(computeAccessibleName(input)).toBe('Number of sides')
+    expect(computeAccessibleName(button)).toBe('N-gon, 6 sides (regular polygon)')
+    expect(button.hasAttribute('title')).toBe(false)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
     expectEveryControlNamed()
   })
 
