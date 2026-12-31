@@ -1,11 +1,12 @@
 //! Golden replay for the profile-loop family.
 //!
-//! The fixture is generated from the TypeScript implementation that used to
-//! live in `app/src/kernel/profileLoops.ts` (see
-//! `app/src/kernel/__tests__/profileLoopsGolden.test.ts` for the generator
-//! and the case list). It covers every edge kind, the concave containment
-//! probe, and every surface of the frozen Python-parity topology fixture, so
-//! the corpus is real builder output rather than hand-built shapes only.
+//! The fixture was frozen from the TypeScript implementation that used to live
+//! in `app/src/kernel/profileLoops.ts`; new cases are written from the Rust
+//! core by `app/src/kernel/__tests__/profileLoopsGolden.test.ts` (see that file
+//! for the generator and the case list). It covers every edge kind, the concave
+//! containment probe, the loop interior point, and every surface of the frozen
+//! Python-parity topology fixture, so the corpus is real builder output rather
+//! than hand-built shapes only.
 //!
 //! Each case replays its ops through the real wire codec, so a decoder drift
 //! fails here as well as in the TS facade test.
