@@ -180,6 +180,40 @@ interface PendingMiss {
 interface PendingHit {
   request: DrawingProjectionRequest
   cacheKey: string
+  cached: ProjectionCacheEntry
+}
+
+function anchorKeysBySource(
+  requests: readonly DrawingProjectionRequest[],
+): Map<string, string[]> {
+  const sets = new Map<string, Set<string>>()
+  for (const request of requests) {
+    const source = request.source.doc_id
+    let keys = sets.get(source)
+    if (keys === undefined) {
+      keys = new Set()
+      sets.set(source, keys)
+    }
+    for (const anchor of request.anchors) keys.add(anchorKey(anchor))
+  }
+  const out = new Map<string, string[]>()
+  for (const [source, keys] of sets) out.set(source, [...keys].sort())
+  return out
+}
+
+function sameAnchorSnapshot(
+  snapshot: ReadonlyMap<string, string[]>,
+  current: ReadonlyMap<string, string[]>,
+): boolean {
+  if (snapshot.size !== current.size) return false
+  for (const [source, keys] of snapshot) {
+    const other = current.get(source)
+    if (other === undefined || other.length !== keys.length) return false
+    for (let index = 0; index < keys.length; index++) {
+      if (keys[index] !== other[index]) return false
+    }
+  }
+  return true
 }
 
 function errorText(error: unknown): string {
@@ -451,6 +485,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
   async function runOnce(): Promise<void> {
     const requests = engine.projectionRequests()
     const asked = new Set(requests.map(request => request.key))
+    const anchorSnapshot = anchorKeysBySource(requests)
     errors = new Map()
     missing = new Map()
     notes = new Map()
@@ -547,25 +582,48 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
           misses.push({ request, cacheKey })
           continue
         }
-        hits.push({ request, cacheKey })
-        touchedSources.add(sourceDocId)
-        if (cached.note && !request.measure_only) notes.set(request.view, cached.note)
-        resolutions.merge(sourceDocId, build.generation, cached.resolutions)
-        if (lostRows.length > 0) resolutions.merge(sourceDocId, build.generation, lostRows)
-        const rows = resolutions.rows(sourceDocId, build.generation)
-        const resolutionResult = engine.setResolutions(sourceDocId, build.generation, rows)
-        if (!resolutionResult.ok) {
-          errors.set(request.view, resolutionResult.message)
+        hits.push({ request, cacheKey, cached })
+      }
+
+      // A source edited while the cache reads were in flight must not have its
+      // old-generation bytes applied: check the batch once, after every read,
+      // and queue a fresh pass under the new generation instead of applying any.
+      if (hits.length > 0) {
+        if (disposed) continue
+        let currentGeneration: string
+        try {
+          const nowEntries = await workspace.listEntries()
+          currentGeneration = await sourceGeneration(sourceDocId, nowEntries)
+        } catch {
+          pending = true
           continue
         }
-        const result = engine.setProjection(request.key, build.generation, cached.bytes)
-        if (!result.ok) {
-          errors.set(request.view, result.message)
+        if (disposed) continue
+        if (currentGeneration !== build.generation) {
+          pending = true
           continue
         }
-        if (request.measure_only) continue
-        viewProjections.set(request.view, cached.bytes)
-        applied.set(request.view, { source: sourceDocId, generation: build.generation })
+        for (const hit of hits) {
+          const { request, cached } = hit
+          touchedSources.add(sourceDocId)
+          if (cached.note && !request.measure_only) notes.set(request.view, cached.note)
+          resolutions.merge(sourceDocId, build.generation, cached.resolutions)
+          if (lostRows.length > 0) resolutions.merge(sourceDocId, build.generation, lostRows)
+          const rows = resolutions.rows(sourceDocId, build.generation)
+          const resolutionResult = engine.setResolutions(sourceDocId, build.generation, rows)
+          if (!resolutionResult.ok) {
+            errors.set(request.view, resolutionResult.message)
+            continue
+          }
+          const result = engine.setProjection(request.key, build.generation, cached.bytes)
+          if (!result.ok) {
+            errors.set(request.view, result.message)
+            continue
+          }
+          if (request.measure_only) continue
+          viewProjections.set(request.view, cached.bytes)
+          applied.set(request.view, { source: sourceDocId, generation: build.generation })
+        }
       }
 
       if (misses.length > 0) {
@@ -711,7 +769,12 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
     // spinning.
     if (!disposed) {
       const next = engine.projectionRequests()
-      if (next.some(request => !asked.has(request.key))) pending = true
+      if (
+        next.some(request => !asked.has(request.key))
+        || !sameAnchorSnapshot(anchorSnapshot, anchorKeysBySource(next))
+      ) {
+        pending = true
+      }
     }
     notify()
   }

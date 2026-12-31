@@ -12,8 +12,13 @@ import type {
   DrawingResolutionRow,
   DrawingResult,
 } from '../engine'
-import { createProjectionHost, type ProjectionJob, type ProjectionWorkspace } from '../projectionHost'
-import { resetProjectionCacheConnection } from '../projectionCache'
+import {
+  createProjectionHost,
+  type ProjectionCache,
+  type ProjectionJob,
+  type ProjectionWorkspace,
+} from '../projectionHost'
+import { resetProjectionCacheConnection, type ProjectionCacheEntry } from '../projectionCache'
 
 const PART_TEXT = 'kind: part\nfeatures: []\n'
 const PART_TEXT_2 = 'kind: part\nfeatures: []\n# edited\n'
@@ -124,6 +129,21 @@ function freshCache(): void {
   resetProjectionCacheConnection()
 }
 
+function memoryCache(): { cache: ProjectionCache; entries: Map<string, ProjectionCacheEntry> } {
+  const entries = new Map<string, ProjectionCacheEntry>()
+  return {
+    entries,
+    cache: {
+      async get(cacheKey) {
+        return entries.get(cacheKey)
+      },
+      async put(entry) {
+        entries.set(entry.cacheKey, entry)
+      },
+    },
+  }
+}
+
 describe('projection host', () => {
   beforeEach(freshCache)
 
@@ -216,6 +236,81 @@ describe('projection host', () => {
     // The next pass sees the new generation and projects it.
     await host.refresh()
     expect(engine.projections).toHaveLength(1)
+  })
+
+  it('drops the whole cache-hit batch when the source changes during a cache read', async () => {
+    const workspace = new FakeWorkspace()
+    const shared = memoryCache()
+    const firstEngine = new FakeEngine([request('v1'), request('v2')])
+    const first = createProjectionHost({
+      engine: firstEngine,
+      workspace,
+      projector: projector(),
+      fingerprint: FINGERPRINT,
+      occPinTag: PIN,
+      cache: shared.cache,
+    })
+    await first.refresh()
+    const oldGeneration = firstEngine.projections[0].generation
+    expect(firstEngine.projections).toHaveLength(2)
+
+    // Edit on the second lookup: an earlier hit has already been read but must
+    // still be dropped because the batch is checked only once at the end.
+    let gets = 0
+    const racingCache: ProjectionCache = {
+      async get(cacheKey, options) {
+        const entry = await shared.cache.get(cacheKey, options)
+        gets++
+        if (gets === 2) workspace.setText(PART_TEXT_2)
+        return entry
+      },
+      async put(entry, options) {
+        await shared.cache.put(entry, options)
+      },
+    }
+    const secondEngine = new FakeEngine([request('v1'), request('v2')])
+    const secondProject = projector()
+    const second = createProjectionHost({
+      engine: secondEngine,
+      workspace,
+      projector: secondProject,
+      fingerprint: FINGERPRINT,
+      occPinTag: PIN,
+      cache: racingCache,
+    })
+    await second.refresh()
+    expect(secondProject).toHaveBeenCalledTimes(1)
+    expect(secondProject.mock.calls[0][0].generation).not.toBe(oldGeneration)
+    expect(secondEngine.projections).toHaveLength(2)
+    expect(secondEngine.projections.every(call => call.generation !== oldGeneration)).toBe(true)
+    expect(secondEngine.projections.every(call => call.generation === secondProject.mock.calls[0][0].generation)).toBe(true)
+  })
+
+  it('runs one more pass when the anchor set changes under the same request key', async () => {
+    class AnchorChangingEngine extends FakeEngine {
+      calls = 0
+
+      projectionRequests(): DrawingProjectionRequest[] {
+        this.calls++
+        return this.calls === 1 ? [request('v1', ['a1'])] : [request('v1', ['a1', 'a2'])]
+      }
+    }
+    const engine = new AnchorChangingEngine([request('v1', ['a1'])])
+    const project = projector()
+    const host = createProjectionHost({
+      engine,
+      workspace: new FakeWorkspace(),
+      projector: project,
+      fingerprint: FINGERPRINT,
+      occPinTag: PIN,
+    })
+    await host.refresh()
+    expect(project).toHaveBeenCalledTimes(2)
+    expect(project.mock.calls[0][0].anchors).toEqual([{ query: 'a1' }])
+    expect(project.mock.calls[1][0].frames).toEqual([])
+    expect(project.mock.calls[1][0].anchors).toEqual([{ query: 'a2' }])
+    const rows = engine.resolutions.flatMap(call => call.rows)
+    expect(rows.some(row => row.query === 'a2' && row.minted === 'a2')).toBe(true)
   })
 
   it('turns a failed job into the view error with the kernel message', async () => {
