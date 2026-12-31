@@ -18,7 +18,6 @@ import { loadOcc } from '../loadOcc'
 import { DisposeScope } from '../disposeScope'
 import { canonicalFaces, canonicalEdges } from '../partNames'
 import {
-  faceSurfaceType,
   makeBox,
   makeBoxAt,
   makeCircleEdge,
@@ -33,7 +32,7 @@ import { neighbourRing } from '../defeature'
 import { modifierWedge, onGroupFace } from '../defeatureWedge'
 import { faceSurfaceName, sameAnalyticSurface, surfaceSamplePoints } from '../moveFaceSurfaces'
 import { noProgress } from '../defaultArgs'
-import { OCC_CONFUSION } from '../../solverConstants'
+import { OCC_CONFUSION, TOL_SURFACE_IDENTITY } from '../../solverConstants'
 import { liveText } from '@/testing/sourceScan'
 import type { OccDisposable, OccModule, OccShape } from '../occTypes'
 
@@ -167,7 +166,7 @@ describe.skipIf(!oc)('delete-face seeding (real OCC)', () => {
     const scope = new DisposeScope()
     try {
       const { fillet } = sphereCapFillet(occ, scope)
-      expect(faceSurfaceType(occ, scope, fillet)).toBe('face')
+      expect(faceSurfaceName(occ, scope, fillet)).toBe('BSplineSurface')
       const samples = surfaceSamplePoints(occ, scope, fillet)
       expect(samples.length).toBeGreaterThan(0)
       for (const { point, uv } of samples) {
@@ -283,10 +282,34 @@ describe.skipIf(!oc)('delete-face seeding (real OCC)', () => {
       expect(maker.IsDone()).toBe(true)
       const piece = fixedFace(occ, scope, scope.track(maker.Face()))
       expect(faceSurfaceName(occ, scope, piece)).toBe('BSplineSurface')
+      const adaptor = scope.track(new occ.BRepAdaptor_Surface_2(piece, true))
+      const u0 = adaptor.FirstUParameter()
+      const v0 = adaptor.FirstVParameter()
+      const du = adaptor.LastUParameter() - u0
+      const dv = adaptor.LastVParameter() - v0
+      const stateAt = (uv: [number, number]): number => {
+        const pnt2d = scope.track(new occ.gp_Pnt2d_3(uv[0], uv[1]))
+        const classifier = scope.track(new occ.BRepClass_FaceClassifier_1())
+        classifier.Perform_1(piece, pnt2d, TOL_SURFACE_IDENTITY, false, 0.1)
+        return classifier.State().value
+      }
+      const coarse: [number, number][] = []
+      for (let i = 1; i <= 3; i++) {
+        for (let j = 1; j <= 3; j++) coarse.push([u0 + (du * i) / 4, v0 + (dv * j) / 4])
+      }
+      const coarseStates = coarse.map(stateAt)
+      // No 3x3 point is strictly IN: the diagonal ones classify ON (the strict
+      // filter rejects them) and the rest are outside the triangle.
+      expect(coarseStates.filter((s) => s === occ.TopAbs_State.TopAbs_IN.value)).toEqual([])
+      expect(coarseStates.some((s) => s === occ.TopAbs_State.TopAbs_ON.value)).toBe(true)
       const samples = surfaceSamplePoints(occ, scope, piece)
       expect(samples.length).toBeGreaterThan(0)
-      // The 3x3 grid has no survivor; a refined grid found these.
-      expect(samples.some(({ uv }) => uv[0] % 0.25 !== 0 || uv[1] % 0.25 !== 0)).toBe(true)
+      // Refinement, not a coarse grid point, produced every accepted seed.
+      for (const { uv } of samples) {
+        expect(stateAt(uv)).toBe(occ.TopAbs_State.TopAbs_IN.value)
+        expect(coarse.some(([cu, cv]) =>
+          Math.abs(uv[0] - cu) <= TOL_SURFACE_IDENTITY && Math.abs(uv[1] - cv) <= TOL_SURFACE_IDENTITY)).toBe(false)
+      }
       expect(onGroupFace(occ, scope, piece, [group])).toBe(true)
     } finally {
       scope.dispose()
@@ -324,8 +347,10 @@ describe.skipIf(!oc)('delete-face seeding (real OCC)', () => {
       scope.dispose()
     }
   })
+})
 
-  it('seeding sources never mesh or triangulate', () => {
+describe('seeding sources never mesh or triangulate', () => {
+  it('bans mesh seeding in moveFaceSurfaces and defeatureWedge', () => {
     const files = [
       join(__dirname, '../moveFaceSurfaces.ts'),
       join(__dirname, '../defeatureWedge.ts'),

@@ -89,7 +89,7 @@ export interface MovedSurface {
 // `onPickedPlane` before the refactor, and the parameter-space test) and its
 // angular companion at 1e-9. The parameter-space test stays tight on purpose:
 // an exact sampled point's residual is far below the piece's own size, and a
-// point near a wire classifies ON either way.
+// point near a wire classifies ON, which the strict-IN seed filter rejects.
 
 const norm = (v: Vec3): number => Math.hypot(v[0], v[1], v[2])
 
