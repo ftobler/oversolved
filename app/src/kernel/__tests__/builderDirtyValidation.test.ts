@@ -180,6 +180,20 @@ describe('hashResultDict', () => {
       sk1: { status: 'ok', features: { l1: { status: 'fully_constrained' } } },
     })
   })
+
+  it('strips the display-only revolve axis fields before hashing', () => {
+    const live = {
+      rv1: {
+        status: 'ok',
+        resolved_axis_origin: [0, 0, 0],
+        resolved_axis_direction: [0, 1, 0],
+        geometry: { e1: [1, 2, 3] },
+      },
+    }
+    expect(stripNonGeometricResult(live)).toEqual({
+      rv1: { status: 'ok', geometry: { e1: [1, 2, 3] } },
+    })
+  })
 })
 
 describe('validateIncremental', () => {

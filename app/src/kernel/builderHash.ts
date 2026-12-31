@@ -65,11 +65,17 @@ function _roundFloats(obj: unknown, ndigits: number): unknown {
   return obj
 }
 
-const RESULT_NON_GEOMETRIC_KEYS = new Set(['solve_ms'])
+const RESULT_NON_GEOMETRIC_KEYS = new Set([
+  'solve_ms',
+  // Display-only axis guide fields; they follow the picked axis rather than
+  // the solved geometry, so goldens and result hashes do not freeze them.
+  'resolved_axis_origin',
+  'resolved_axis_direction',
+])
 
-/** Remove the non-geometric keys (wall-clock timings) from a result. Used by
- *  the result hash and by the corpus generator before freezing a golden, so a
- *  regen diffs only real geometry changes. */
+/** Remove the non-geometric keys (wall-clock timings and display-only guide
+ *  fields) from a result. Used by the result hash and by the corpus generator
+ *  before freezing a golden, so a regen diffs only real geometry changes. */
 export function stripNonGeometricResult<T>(result: T): T {
   return _stripNonGeometric(result) as T
 }

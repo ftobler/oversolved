@@ -43,6 +43,10 @@ interface RevolveResult {
   body_id: string
   // Every body the operation produced; `body_id` is just the first (features/partSplit.ts).
   body_ids?: string[]
+  // The resolved axis the sweep actually used, carried on the solve result so
+  // the viewport can draw the guide while the editor stays open.
+  resolved_axis_origin?: number[]
+  resolved_axis_direction?: number[]
 }
 
 function fuse(oc: OccModule, scope: DisposeScope, a: OccShape, b: OccShape): OccShape {
@@ -509,6 +513,8 @@ export function solveRevolve(
 
   // Throws when no axis was picked -- never a sweep about a default axis.
   const [axisOrigin, axisDirection] = resolveRevolveAxis(sub, globalRepo, partStore)
+  result.resolved_axis_origin = [...axisOrigin]
+  result.resolved_axis_direction = [...axisDirection]
   const ao = axisOrigin as Vec3
   const ad = axisDirection as Vec3
 
