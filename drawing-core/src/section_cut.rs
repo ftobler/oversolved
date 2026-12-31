@@ -70,7 +70,7 @@ pub(crate) fn cut_line(
     let SectionLine::Through { anchor, .. } = &def.line else {
         return line_coordinate(&def.line, placement, None).map_or(CutLine::Waiting, CutLine::At);
     };
-    let answer = anchor::resolve(
+    let answer = anchor::resolve_with_placement(
         anchor,
         Some(projection),
         placement.frame,
@@ -78,6 +78,7 @@ pub(crate) fn cut_line(
         placement.source.doc_id.as_str(),
         resolutions,
         placement.scale,
+        Some(placement),
     );
     let point = answer.geometry.map(|geometry| geometry.point);
     if let Some(place) = line_coordinate(&def.line, placement, point) {

@@ -14,8 +14,7 @@ use crate::render::PickTarget;
 use crate::resolutions::ResolutionStore;
 
 use super::anchor::{
-    edge_geometry, edge_on, edge_on_span, face_on, outline, project, resolve, AnchorClass,
-    AnchorGeometry,
+    edge_geometry, edge_on, edge_on_span, face_on, outline, project, AnchorClass, AnchorGeometry,
 };
 use super::cut_edge;
 use super::outline::offered;
@@ -96,7 +95,7 @@ pub fn marked_anchor(
     generation: &str,
     resolutions: &ResolutionStore,
 ) -> Option<AnchorAt> {
-    let mut geometry = resolve(
+    let mut geometry = super::anchor::resolve_with_placement(
         anchor,
         Some(projection),
         placement.frame,
@@ -104,6 +103,7 @@ pub fn marked_anchor(
         placement.source.doc_id.as_str(),
         resolutions,
         placement.scale,
+        Some(placement),
     )
     .geometry?;
     if anchor.role == AnchorRole::Center {
@@ -280,6 +280,7 @@ pub fn anchor_at_with_geometry(
                 face,
                 instance.as_deref(),
                 placement.scale,
+                Some(placement),
             )?;
             Some((
                 Anchor {

@@ -785,7 +785,7 @@ fn centre_mark_state(
     resolutions: &ResolutionStore,
     def: &CentreMarkDef,
 ) -> MarkState {
-    let answer = annotate::anchor::resolve(
+    let answer = annotate::anchor::resolve_with_placement(
         &def.anchor,
         projection,
         placement.frame,
@@ -793,6 +793,7 @@ fn centre_mark_state(
         placement.source.doc_id.as_str(),
         resolutions,
         placement.scale,
+        Some(placement),
     );
     if answer.state == AnchorState::Pending {
         return MarkState::Pending;

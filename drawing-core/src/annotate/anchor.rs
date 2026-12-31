@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::doc::features::{Anchor, AnchorRole, Extreme};
 use crate::frames::ViewFrame;
-use crate::layout;
+use crate::layout::{self, Placement};
 use crate::projection::{Curve2d, EdgeGeom, Projection, SurfaceFacts, Vec3};
 use crate::resolutions::{anchor_state, ResolutionStore};
 
@@ -147,10 +147,10 @@ impl AnchorAnswer {
     }
 }
 
-/// Resolve one anchor against one view's projection. `scale` is sheet
-/// millimetres per model unit, for what has a size on the sheet: the 1e-6
-/// tie rule and a centre line's overshoot.
+/// Resolve one anchor without a view placement, for callers that have no body
+/// or instance filter. `scale` is sheet millimetres per model unit.
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn resolve(
     anchor: &Anchor,
     projection: Option<&Projection>,
@@ -159,6 +159,31 @@ pub(crate) fn resolve(
     source_doc_id: &str,
     resolutions: &ResolutionStore,
     scale: f64,
+) -> AnchorAnswer {
+    resolve_with_placement(
+        anchor,
+        projection,
+        frame,
+        generation,
+        source_doc_id,
+        resolutions,
+        scale,
+        None,
+    )
+}
+
+/// Resolve one anchor with the view placement's body and instance filters, so
+/// an element the view leaves out can neither shade nor anchor.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_with_placement(
+    anchor: &Anchor,
+    projection: Option<&Projection>,
+    frame: ViewFrame,
+    generation: Option<&str>,
+    source_doc_id: &str,
+    resolutions: &ResolutionStore,
+    scale: f64,
+    placement: Option<&Placement>,
 ) -> AnchorAnswer {
     let state = anchor_state(
         resolutions,
@@ -182,7 +207,7 @@ pub(crate) fn resolve(
             let Some(projection) = projection else {
                 return AnchorAnswer::failed(AnchorState::Pending);
             };
-            return lookup(projection, frame, &minted, anchor, scale)
+            return lookup(projection, frame, &minted, anchor, scale, placement)
                 .unwrap_or_else(|| AnchorAnswer::unresolved("its reference is not in this view"));
         }
     };
@@ -195,6 +220,7 @@ pub(super) fn lookup(
     minted: &str,
     anchor: &Anchor,
     scale: f64,
+    placement: Option<&Placement>,
 ) -> Option<AnchorAnswer> {
     let on_instance =
         |body: u32| projection.body_matches_instance(body, anchor.instance.as_deref());
@@ -237,9 +263,14 @@ pub(super) fn lookup(
         AnchorRole::Thread { part } => {
             thread(projection, frame, minted, *part, anchor.instance.as_deref())
         }
-        AnchorRole::Knurl => {
-            super::knurl::knurl_anchor(projection, frame, minted, anchor.instance.as_deref(), scale)
-        }
+        AnchorRole::Knurl => super::knurl::knurl_anchor(
+            projection,
+            frame,
+            minted,
+            anchor.instance.as_deref(),
+            scale,
+            placement,
+        ),
         role => {
             let edge = projection
                 .edges

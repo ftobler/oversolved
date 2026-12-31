@@ -101,7 +101,14 @@ fn tip_on(
         .chain(&thread)
         .chain(&knurl);
     let tip = nearest_on_curves(curves, hint).or_else(|| {
-        let answer = anchor::lookup(projection, placement.frame, minted, anchor, placement.scale)?;
+        let answer = anchor::lookup(
+            projection,
+            placement.frame,
+            minted,
+            anchor,
+            placement.scale,
+            Some(placement),
+        )?;
         Some(analytic_tip(&anchor.role, &answer.geometry?, hint))
     })?;
     Some(placement.model_to_sheet(tip))

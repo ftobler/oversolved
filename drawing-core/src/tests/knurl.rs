@@ -229,6 +229,70 @@ fn a_side_view_draws_a_thin_patch_inside_the_outline_at_one_end() {
 }
 
 #[test]
+fn a_body_filtered_out_hides_its_knurl_curves_and_anchor() {
+    let projection = projection([0.0, 1.0, 0.0], 8.0, true, 0.8);
+    let allowed = placement(true);
+    assert!(!crate::annotate::knurl::knurl_curves(&projection, &allowed, FACE, None).is_empty());
+    assert!(crate::annotate::knurl::knurl_anchor(
+        &projection,
+        allowed.frame,
+        FACE,
+        None,
+        allowed.scale,
+        Some(&allowed),
+    )
+    .is_some());
+
+    let mut hidden = placement(true);
+    hidden.bodies = Some(vec!["other".to_string()]);
+    assert!(crate::annotate::knurl::knurl_marks(&hidden, &projection, None).is_empty());
+    assert!(crate::annotate::knurl::knurl_curves(&projection, &hidden, FACE, None).is_empty());
+    assert!(crate::annotate::knurl::knurl_anchor(
+        &projection,
+        hidden.frame,
+        FACE,
+        None,
+        hidden.scale,
+        Some(&hidden),
+    )
+    .is_none());
+}
+
+#[test]
+fn diagonal_left_and_right_patches_have_opposite_handedness() {
+    // The shader's diagonal_left uses phase = ridges*theta/tau + tan30*s and
+    // diagonal_right the opposite sign. On the visible front half theta rises
+    // while sheet x falls along the wall, so diagonal_left slopes down-left
+    // here (dx/dy = -tan30) and diagonal_right mirrors it.
+    for (pattern, expected) in [
+        (KnurlPattern::DiagonalLeft, -0.577350269),
+        (KnurlPattern::DiagonalRight, 0.577350269),
+    ] {
+        let mut projection = projection([0.0, 1.0, 0.0], 8.0, true, 0.8);
+        projection.threads[0].mark = ThreadMark::Knurl {
+            pattern,
+            pitch: 0.8,
+            name: None,
+        };
+        let lines = crate::annotate::knurl::knurl_curves(&projection, &placement(true), FACE, None);
+        assert!(!lines.is_empty());
+        for curve in lines {
+            let Curve2d::Line { p0, p1 } = curve else {
+                panic!("a knurl patch draws straight lines");
+            };
+            let dx = p1[0] - p0[0];
+            let dy = p1[1] - p0[1];
+            assert!(dy > 0.0, "the line runs along the axis");
+            assert!(
+                (dx / dy - expected).abs() < 1e-6,
+                "{pattern:?}: dx/dy {} vs {expected}",
+                dx / dy
+            );
+        }
+    }
+}
+
+#[test]
 fn a_partial_length_shortens_the_patch_to_its_run() {
     let full = projection([0.0, 1.0, 0.0], 8.0, true, 0.8);
     let part = projection([0.0, 1.0, 0.0], 4.0, true, 0.8);

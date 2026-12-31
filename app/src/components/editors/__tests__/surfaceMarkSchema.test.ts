@@ -24,6 +24,7 @@ const markName = (): TextFieldDef => field<TextFieldDef>('_mark_name')
 const markType = (): SelectFieldDef => field<SelectFieldDef>('_mark_type')
 const knurlPattern = (): SelectFieldDef => field<SelectFieldDef>('_knurl_pattern')
 const knurlPitch = (): NumberFieldDef => field<NumberFieldDef>('_knurl_pitch')
+const knurlOwnName = (): CheckboxFieldDef => field<CheckboxFieldDef>('_knurl_own_name')
 const knurlName = (): TextFieldDef => field<TextFieldDef>('_knurl_name')
 const fullLength = (): CheckboxFieldDef => field<CheckboxFieldDef>('full_length')
 const lengthField = (): NumberFieldDef => field<NumberFieldDef>('length')
@@ -192,13 +193,27 @@ describe('the surface mark schema', () => {
     expect(stored._knurl_pitch).toBe(1.2)
     expect(stored._knurl_name).toBe('Cross 16')
     const knurl = { mark: { type: 'knurl', pattern: 'diamond', pitch: 0.8 } }
+    const named = { mark: { type: 'knurl', pattern: 'diagonal_left', pitch: 1.2, name: 'Cross 16' } }
     expect(markType().valueFrom!(knurl)).toBe('knurl')
     expect(markType().valueFrom!({ mark: { type: 'thread', nominal: 6, pitch: 1 } })).toBe('thread')
     expect(markDiameter().showWhen!(knurl)).toBe(false)
     expect(markPitch().showWhen!(knurl)).toBe(false)
     expect(knurlPattern().showWhen!(knurl)).toBe(true)
     expect(knurlPitch().showWhen!(knurl)).toBe(true)
-    expect(knurlName().showWhen!(knurl)).toBe(true)
+    expect(knurlOwnName().showWhen!(knurl)).toBe(true)
+    expect(knurlName().showWhen!(knurl)).toBe(false)
+    expect(knurlName().showWhen!(named)).toBe(true)
+    expect(knurlOwnName().isChecked!(knurl)).toBe(false)
+    expect(knurlOwnName().isChecked!(named)).toBe(true)
+    expect(knurlOwnName().getMutation!(true, knurl, MM)).toEqual({
+      field: 'mark',
+      value: { type: 'knurl', pattern: 'diamond', pitch: 0.8, name: 'DIN 82 RGE 0.8' },
+    })
+    expect(knurlOwnName().getMutation!(false, named, MM)).toEqual({
+      field: 'mark',
+      value: { type: 'knurl', pattern: 'diagonal_left', pitch: 1.2 },
+    })
+    expect(knurlName().placeholder).toBe('Knurl name')
     expect(knurlPattern().options.map(option => option.value)).toEqual([
       'straight', 'diagonal_left', 'diagonal_right', 'diamond',
     ])

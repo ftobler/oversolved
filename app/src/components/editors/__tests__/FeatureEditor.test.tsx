@@ -880,12 +880,30 @@ describe('FeatureEditor surface mark knurl fields', () => {
       />,
     )
     expect(screen.getByRole('tab', { name: 'Knurl' })).toHaveAttribute('aria-selected', 'true')
-    const labels = [...document.querySelectorAll('.feature-field-label')].map(node => node.textContent)
-    expect(labels).toContain('Pattern')
-    expect(labels).toContain('Pitch')
-    expect(labels).toContain('Name')
-    expect(labels).not.toContain('Diameter')
-    expect(labels).not.toContain('Size')
+    const labels = () => [...document.querySelectorAll('.feature-field-label')].map(node => node.textContent)
+    expect(labels()).toContain('Pattern')
+    expect(labels()).toContain('Pitch')
+    expect(labels()).toContain('Own name')
+    expect(labels()).not.toContain('Name')
+    expect(labels()).not.toContain('Diameter')
+    expect(labels()).not.toContain('Size')
     expect(screen.getByDisplayValue('0.8')).toBeInTheDocument()
+    onMutation.mockClear()
+    fireEvent.click(screen.getByRole('switch', { name: 'Own name' }))
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_surface_mark_field', featureId: 'sm1', field: 'mark',
+      value: { type: 'knurl', pattern: 'diamond', pitch: 0.8, name: 'DIN 82 RGE 0.8' },
+    })
+
+    rerender(
+      <FeatureEditor
+        feature={feature({ type: 'knurl', pattern: 'diamond', pitch: 0.8, name: 'Cross 16' })}
+        onMutation={onMutation}
+        schema={SURFACE_MARK_SCHEMA}
+      />,
+    )
+    expect(screen.getByRole('switch', { name: 'Own name' })).toBeChecked()
+    expect(labels()).toContain('Name')
+    expect(screen.getByDisplayValue('Cross 16')).toBeInTheDocument()
   })
 })

@@ -616,6 +616,18 @@ function writeKnurlName(value: string, d: SchemaData): FieldWrite {
   })
 }
 
+function writeKnurlOwnName(checked: boolean, d: SchemaData): FieldWrite {
+  const current = currentKnurl(d)
+  if (!checked) {
+    return writeKnurl({ pattern: current.pattern, pitch: current.pitch })
+  }
+  return writeKnurl({
+    pattern: current.pattern,
+    pitch: current.pitch,
+    name: current.name ?? knurlText(current),
+  })
+}
+
 type ThreadHost = 'hole' | 'surface_mark'
 
 function threadWrite(host: ThreadHost, spec: ThreadSpec): FieldWrite {
@@ -941,9 +953,13 @@ export const SURFACE_MARK_SCHEMA: FeatureEditorSchema = {
       showWhen: (d) => markKind(d.mark) === 'knurl', validate: positive, quantity: 'none',
       suggestions: KNURL_PITCHES,
       getMutation: (value, d, context) => writeKnurlPitch(value, d, context) },
-    { type: 'text', key: '_knurl_name', label: 'Name',
+    { type: 'checkbox', key: '_knurl_own_name', label: 'Own name', default: false,
       showWhen: (d) => markKind(d.mark) === 'knurl',
-      placeholder: knurlText(DEFAULT_KNURL),
+      isChecked: (d) => currentKnurl(d).name !== undefined,
+      getMutation: (checked, d) => writeKnurlOwnName(checked, d) },
+    { type: 'text', key: '_knurl_name', label: 'Name',
+      showWhen: (d) => markKind(d.mark) === 'knurl' && currentKnurl(d).name !== undefined,
+      placeholder: 'Knurl name',
       getMutation: (value, d) => writeKnurlName(value, d) },
     { type: 'checkbox', key: 'full_length', label: 'Full length', default: true,
       isChecked: (d) => d.full_length !== false,

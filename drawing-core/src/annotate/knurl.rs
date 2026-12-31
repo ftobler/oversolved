@@ -38,6 +38,9 @@ fn knurl_mark(row: &ThreadRow) -> Option<KnurlPattern> {
 }
 
 fn slopes(pattern: KnurlPattern) -> Vec<f64> {
+    // The signs match KNURL_GLSL: diagonal_left tilts +tan30 in the shader's
+    // phase = ridges*theta/tau + tilt*s, and because t falls as theta grows on
+    // the visible half the projected ridge has the same slope here.
     match pattern {
         KnurlPattern::Straight => vec![0.0],
         KnurlPattern::DiagonalLeft => vec![KNURL_HELIX_TAN],
@@ -122,6 +125,9 @@ pub(crate) fn knurl_lines(
     placement: &Placement,
     row: &ThreadRow,
 ) -> Vec<Curve2d> {
+    if !row_allowed(placement, projection, row) {
+        return Vec::new();
+    }
     patch_of(projection, row, placement.frame, placement.scale)
         .map(|patch| patch.lines)
         .unwrap_or_default()
@@ -147,8 +153,12 @@ pub(crate) fn knurl_anchor(
     minted: &str,
     instance: Option<&str>,
     scale: f64,
+    placement: Option<&Placement>,
 ) -> Option<AnchorAnswer> {
     let (face_index, row) = find_row(projection, minted, instance)?;
+    if placement.is_some_and(|placement| !row_allowed(placement, projection, row)) {
+        return None;
+    }
     let face = projection.faces.get(face_index)?;
     let patch = patch_of(projection, row, frame, scale);
     let axis = normalised(row.axis)?;
