@@ -14,6 +14,7 @@ import { downloadBlob } from '@/utils/core/downloadBlob'
 import { randomUuid } from '@/utils/randomUuid'
 import { EmptyExportError } from '@/utils/partExport'
 import { getWorkspaceStore, type WorkspaceSummary } from '@/workspace/store'
+import { defaultDocName } from '@/workspace/defaultDocName'
 import { subscribeWorkspaceStore, workspaceStoreRevision } from '@/workspace/storeEvents'
 import { buildZipBytes } from '@/workspace/zipCarrier'
 import { deserializeTree } from '@/workspace/serializer'
@@ -313,13 +314,14 @@ export default function WorkspaceView() {
   const commitWrite = (workspace: string) => store.checkpoint(workspace)
 
   const handleAdd = () => runBusy('add', 'Failed to add the entry', async () => {
-    if (!workspaceId || !addKind || !newName.trim()) return
+    if (!workspaceId || !addKind) return
+    const name = newName.trim() || defaultDocName(addKind, rows.map(entry => entry.name))
     const id = randomUuid()
     // A drawing is born from the Rust default, never from an empty payload: the
     // engine is the document's only author, and its first sheet is the one the
     // editor opens. Parts and assemblies still start from the loader's defaults.
     const text = addKind === 'drawing' ? await newDrawingText() : ''
-    await store.addEntry(workspaceId, { id, kind: 'document', name: newName.trim(), docKind: addKind, text })
+    await store.addEntry(workspaceId, { id, kind: 'document', name, docKind: addKind, text })
     setAddKind(null)
     setNewName('')
     const target = `/workspaces/${workspaceId}/entries/${id}`
@@ -756,7 +758,7 @@ export default function WorkspaceView() {
         title={addKind === 'assembly' ? 'New Assembly' : addKind === 'drawing' ? 'New Drawing' : 'New Part'}
         onClose={() => { setAddKind(null); setDialogError(null) }}
         onConfirm={() => { void handleAdd() }}
-        confirmLabel="Add"
+        confirmLabel="Create"
         busy={busy.has('add')}
       >
         <input

@@ -18,6 +18,7 @@ import { formatBytes } from '@/utils/formatBytes'
 import { errorMessage } from '@/utils/core/errorMessage'
 import { downloadBlob } from '@/utils/core/downloadBlob'
 import { getWorkspaceStore, type WorkspaceSummary } from '@/workspace/store'
+import { defaultDocName } from '@/workspace/defaultDocName'
 import { subscribeWorkspaceStore } from '@/workspace/storeEvents'
 import { buildZipBytes } from '@/workspace/zipCarrier'
 import { deserializeTree } from '@/workspace/serializer'
@@ -174,14 +175,13 @@ export default function Workspaces() {
     // second press while the first create is still writing would create a
     // second workspace. The busy key is the seal.
     if (isBusy('create')) return
-    if (!newName.trim()) {
-      setAddError('Workspace name cannot be empty')
-      return
-    }
     try {
       await withBusy('create', async () => {
+        // The list read lives inside the busy seal, so a second Enter while
+        // the first create is writing is sealed out before a second read.
+        const name = newName.trim() || defaultDocName(newKind, (await store.list({ includeTrashed: true })).map(summary => summary.name))
         const text = newKind === 'drawing' ? await newDrawingText() : undefined
-        const { workspace } = await store.create(newName.trim(), { docKind: newKind, text })
+        const { workspace } = await store.create(name, { docKind: newKind, text })
         setNewName('')
         setAddError(null)
         setShowCreate(false)

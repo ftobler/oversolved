@@ -31,11 +31,11 @@ function wrap() {
   )
 }
 
-async function openAddDialog() {
+async function openAddDialog(buttonTitle = 'New part workspace') {
   wrap()
   await waitFor(() => expect(screen.getByText('Workspaces', { selector: '.sidebar-item-label' })).toBeInTheDocument())
   await act(async () => {
-    fireEvent.click(screen.getByTitle('New part workspace'))
+    fireEvent.click(screen.getByTitle(buttonTitle))
   })
   await waitFor(() => expect(screen.getByPlaceholderText('Workspace name')).toBeInTheDocument())
 }
@@ -50,28 +50,80 @@ describe('Workspaces header create buttons', () => {
 })
 
 describe('Workspaces create dialog', () => {
-  it('shows the empty-name message when submitting a blank name', async () => {
+  it('creates a workspace titled part 1 when the name is left blank', async () => {
     await openAddDialog()
 
     await act(async () => {
       fireEvent.click(screen.getByText('Create'))
     })
 
-    expect(screen.getByText('Workspace name cannot be empty')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTitle('part 1')).toBeInTheDocument())
+    expect(screen.queryByText('Create New Part Workspace')).not.toBeInTheDocument()
   })
 
-  it('clears the message once a non-empty name is typed', async () => {
+  it.each([
+    ['New part workspace', 'part 1'],
+    ['New assembly workspace', 'assembly 1'],
+    ['New drawing workspace', 'drawing 1'],
+  ])('creates a blank %s with the default name %s', async (buttonTitle, expectedName) => {
+    await openAddDialog(buttonTitle)
+
+    await act(async () => {
+      fireEvent.click(screen.getByText('Create'))
+    })
+
+    await waitFor(() => expect(screen.getByTitle(expectedName)).toBeInTheDocument())
+  })
+
+  it('increments the default name when a blank create follows one that landed', async () => {
     await openAddDialog()
     await act(async () => {
       fireEvent.click(screen.getByText('Create'))
     })
-    expect(screen.getByText('Workspace name cannot be empty')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTitle('part 1')).toBeInTheDocument())
+
+    await act(async () => {
+      fireEvent.click(screen.getByTitle('New part workspace'))
+    })
+    await waitFor(() => expect(screen.getByPlaceholderText('Workspace name')).toBeInTheDocument())
+    await act(async () => {
+      fireEvent.click(screen.getByText('Create'))
+    })
+
+    await waitFor(() => expect(screen.getByTitle('part 2')).toBeInTheDocument())
+  })
+
+  it('fills a gap in the default names against the store', async () => {
+    const store = seedStore()
+    await store.create('part 1', { docKind: 'part' })
+    await store.create('part 3', { docKind: 'part' })
+
+    await openAddDialog()
+    await act(async () => {
+      fireEvent.click(screen.getByText('Create'))
+    })
+
+    await waitFor(() => expect(screen.getByTitle('part 2')).toBeInTheDocument())
+  })
+
+  it('clears a failed-create message once a non-empty name is typed', async () => {
+    await openAddDialog()
+    const store = seedStore()
+    vi.spyOn(store, 'create').mockRejectedValueOnce(new Error('quota exceeded'))
 
     await act(async () => {
       fireEvent.change(screen.getByPlaceholderText('Workspace name'), { target: { value: 'bracket' } })
     })
+    await act(async () => {
+      fireEvent.click(screen.getByText('Create'))
+    })
+    await waitFor(() => expect(screen.getByText('quota exceeded')).toBeInTheDocument())
 
-    expect(screen.queryByText('Workspace name cannot be empty')).not.toBeInTheDocument()
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText('Workspace name'), { target: { value: 'other' } })
+    })
+
+    expect(screen.queryByText('quota exceeded')).not.toBeInTheDocument()
   })
 
   it('creates the workspace and closes the form after the message cleared', async () => {
@@ -202,5 +254,24 @@ describe('Workspaces create opens the new document', () => {
 
     await screen.findByText(/^EDITOR /)
     expect(await seedStore().list()).toHaveLength(1)
+  })
+
+  it('creates exactly one default-named workspace when Enter lands twice on a blank name', async () => {
+    renderApp()
+    await waitFor(() => expect(screen.getByText('Workspaces', { selector: '.sidebar-item-label' })).toBeInTheDocument())
+
+    await act(async () => { fireEvent.click(screen.getByTitle('New part workspace')) })
+    const input = screen.getByPlaceholderText('Workspace name')
+    // The field's Enter bypasses the disabled button, so the first press must
+    // seal the dialog before the second can reach the store. The list read
+    // that picks the default name runs inside the same seal.
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByText('Create')).toBeDisabled()
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await screen.findByText(/^EDITOR /)
+    const summaries = await seedStore().list()
+    expect(summaries).toHaveLength(1)
+    expect(summaries[0].name).toBe('part 1')
   })
 })
