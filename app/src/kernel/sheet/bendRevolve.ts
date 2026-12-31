@@ -94,8 +94,8 @@ export interface BendNameParams {
 }
 
 /** Name the faces of one bend zone or one flange. Geometry decides only
- *  *role*: a cylinder's radius says inner or outer, a plane's normal or radial
- *  distance says skin or side. The name strings themselves are symbolic, so
+ *  *role*: a framed cylinder's radius says inner or outer, a plane's normal
+ *  says which side or cap it is. The name strings themselves are symbolic, so
  *  the same feature re-derives the same UUIDs after a resize. */
 export function nameSheetPiece(
   oc: OccModule,
@@ -106,8 +106,6 @@ export function nameSheetPiece(
   edgeMid: Vec3,
   params: BendNameParams,
   featureId: string,
-  axisOrigin: Vec3,
-  axisDir: Vec3,
   tangentStart: Vec3,
   tangentEnd: Vec3,
   edgeDir: Vec3,
@@ -115,7 +113,6 @@ export function nameSheetPiece(
   const faceNames = new SubShapeMap<string>()
   const faceAncestry: Record<string, string[]> = {}
   const faceOwner: Record<string, string> = {}
-  const up = params.direction === 'up'
   for (const face of canonicalFaces(oc, scope, shape)) {
     const frame = faceSurfaceFrame(oc, scope, face)
     let role: string | null = null
@@ -127,10 +124,6 @@ export function nameSheetPiece(
     } else {
       const normal = faceNormal(oc, scope, face)
       const centroid = faceCentroid(oc, scope, face)
-      const radial = sub(centroid, axisOrigin)
-      const radialLen = length(sub(radial, scale(axisDir, dot(radial, axisDir))))
-      const nearInner = Math.abs(radialLen - params.radius) <= 1e-4
-      const nearOuter = Math.abs(radialLen - (params.radius + params.thickness)) <= 1e-4
       if (Math.abs(dot(normal, edgeDir)) > 0.99) {
         // The bend and flange lateral faces stay separate after the fuse, so
         // the flange's own faces take the start/end slots and the bend's end
@@ -144,9 +137,6 @@ export function nameSheetPiece(
       } else if (Math.abs(dot(normal, tangentStart)) > 0.99) {
         role = 'flange_side'
         suffix = piece === 'flange' ? '|near' : '|bend_start'
-      } else if (nearInner || nearOuter) {
-        // A skin face: the near-axis skin is A when the bend goes up.
-        role = (nearInner === up) ? 'flange_a' : 'flange_b'
       } else {
         // A planar cap a weird angle left on the bend. Geometry still gives it
         // a stable end name; it is a side face to the recognizer.

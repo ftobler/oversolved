@@ -370,7 +370,7 @@ export function solveSheetBend(
   const bendNames = nameSheetPiece(
     oc, scope, bendShape, 'bend', line.key, clipMidA,
     { radius, thickness: t, direction }, featureId,
-    axisOrigin, axisDir, tangentStart, tangentEnd, Lworld,
+    tangentStart, tangentEnd, Lworld,
   )
 
   const originalNames = readPartNames(oc, scope, partShape, part)

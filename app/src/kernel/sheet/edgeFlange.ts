@@ -247,11 +247,11 @@ export function buildFlangePiece(
 
   const bendNames = nameSheetPiece(
     oc, scope, bend, 'bend', spec.key, edgeMid, params, featureId,
-    center, axisDir, tangentStart, tangentEnd, edgeDir,
+    tangentStart, tangentEnd, edgeDir,
   )
   const flangeNames = nameSheetPiece(
     oc, scope, flange, 'flange', spec.key, edgeMid, params, featureId,
-    center, axisDir, tangentStart, tangentEnd, edgeDir,
+    tangentStart, tangentEnd, edgeDir,
   )
   const names: ProducedNames = {
     faceNames: bendNames.faceNames,
