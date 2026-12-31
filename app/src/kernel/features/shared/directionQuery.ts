@@ -176,12 +176,13 @@ export function resolveCircularReference(
  * through its origin) go through resolveCircularReference; a planar face falls
  * back to its normal (the array runs along it).
  *
- * `origin` is null for a record with a normal and no point (a coerced body pick
- * read as a direction): a direction needs no origin, and no caller may invent a
- * world-origin one. `faceType` names the face record the normal came from; an
- * axis consumer refuses a flat face (its centroid is an arbitrary line beside
- * the true axis, off-centre the same way the gear's flat top face was) and
- * reads nothing from any other face, because a face gives a direction only.
+ * `origin` is null for a record with a normal and no explicit origin (a coerced
+ * body pick read as a direction, or a curved face without a frame): a direction
+ * needs no origin, a face centroid is not a point on an axis, and no caller may
+ * invent a world-origin one. `faceType` names the face record the normal came
+ * from; an axis consumer refuses a flat face (its centroid is an arbitrary line
+ * beside the true axis, off-centre the same way the gear's flat top face was)
+ * and reads nothing from any other face, because a face gives a direction only.
  */
 function resolveQueryLine(
   query: string,
@@ -195,11 +196,13 @@ function resolveQueryLine(
   const data = globalRepo.query(query, null, partStore) as Dict | null
   if (!data) return null
 
-  // Planar face: the array runs along the face normal.
+  // Planar face: the array runs along the face normal. Its origin is explicit
+  // (a flat face registers its centroid as a valid plane point); a curved face
+  // gets none here, because its centroid is not on its axis.
   if ('normal' in data) {
     const dir = normalize3(data.normal as number[])
     if (dir) {
-      const origin = (data.origin as number[] | undefined) ?? (data.centroid as number[] | undefined)
+      const origin = data.origin as number[] | undefined
       return {
         dir,
         origin: Array.isArray(origin) ? [...origin] : null,
@@ -238,44 +241,10 @@ function resolveAxisLine(
 }
 
 /**
- * Resolve a direction query to a unit vector (mirrors `_resolve_direction_query`).
- * Handles both 3D edge results ({start, end}) and 2D sketch-line results
- * ({external_params, kind: "line", sketch_id}) lifted through their plane.
- * Returns `fallback` when the query is empty or yields no usable direction.
- */
-export function resolveDirectionQuery(
-  query: string,
-  globalRepo: Repository,
-  fallback: number[],
-  partStore: Record<string, unknown> | null = null,
-): number[] {
-  const line = resolveQueryLine(query, globalRepo, partStore)
-  return line ? line.dir : fallback
-}
-
-/**
- * Resolve an axis query to (origin, unit direction) (mirrors `_resolve_axis_query`).
- * Same data shapes as `resolveDirectionQuery`; the axis origin is the line start.
- * Returns the fallbacks when the query is empty or yields no usable axis, and a
- * record that carries a direction but no point is no usable axis.
- */
-export function resolveAxisQuery(
-  query: string,
-  globalRepo: Repository,
-  fallbackOrigin: number[],
-  fallbackDirection: number[],
-  partStore: Record<string, unknown> | null = null,
-): [number[], number[]] {
-  const line = resolveQueryLine(query, globalRepo, partStore)
-  if (line === null || line.origin === null) return [fallbackOrigin, fallbackDirection]
-  return [[...line.origin], line.dir]
-}
-
-/**
  * Resolve a direction query to a unit vector, or `null` when the query is empty
- * or does not resolve to a usable edge/face. Unlike `resolveDirectionQuery`
- * there is no silent world-axis fallback: the pattern leaf treats `null` as a
- * solve error so an unpicked direction never arrays along an arbitrary axis.
+ * or does not resolve to a usable edge/face. There is no silent world-axis
+ * fallback: the pattern leaf treats `null` as a solve error so an unpicked
+ * direction never arrays along an arbitrary axis.
  *
  * An axis carrier (cylindrical face, conical face, circular edge, sketch
  * circle) resolves to its own axis, then to the free-end sense when a context
@@ -338,9 +307,9 @@ export function resolveAxisCarrierRef(
 
 /**
  * Resolve an axis query to (origin, unit direction), or `null` when the query is
- * empty or does not resolve to a usable edge/face. The strict counterpart to
- * `resolveAxisQuery`; the circular pattern leaf treats `null` as a solve error so
- * an unpicked axis never rotates about an arbitrary line.
+ * empty or does not resolve to a usable edge/face. The circular pattern leaf
+ * treats `null` as a solve error so an unpicked axis never rotates about an
+ * arbitrary line.
  *
  * A flat face is refused outright (a face is a direction, not an axis), and
  * `leaf` names the calling feature in that sentence.

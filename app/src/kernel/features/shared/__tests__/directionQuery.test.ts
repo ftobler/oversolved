@@ -72,6 +72,9 @@ describe('a face gives a direction, never an axis', () => {
     // The caller names it in its own sentence; the resolver never returns the
     // centroid as an axis point.
     expect(resolveAxisQueryStrict('@c1', repo)).toBeNull()
+    // A direction needs no origin, so the bare axis still resolves through the
+    // carrier branch, not the normal.
+    expect(resolveDirectionQueryStrict('@c1', repo)).toEqual([0, 0, 1])
   })
 
   it('resolves a cylinder face axis and origin from its surface frame only', () => {

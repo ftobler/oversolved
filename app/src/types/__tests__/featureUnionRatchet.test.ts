@@ -148,8 +148,10 @@ const RATCHETS: Ratchet[] = [
     // same boundary read its sibling helpers spend.
     // 362: the full-side fillet work replaced that loose-record read in
     // `resolveField` with the constraint's typed fields.
+    // 360: the non-strict direction and axis query resolvers were deleted; each
+    // spelled its own loose `partStore` record.
     token: 'Record<string, unknown>',
-    baseline: 362,
+    baseline: 360,
   },
 ]
 
