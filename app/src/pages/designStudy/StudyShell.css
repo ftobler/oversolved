@@ -1,4 +1,4 @@
-/* The design galleries' own frame: a nav column and a reading column. Plain values on
+/* The design gallery's own frame: a nav column and a reading column. Plain values on
    purpose; the gallery shows the study, it is not part of it. */
 .dl-page {
   display: flex;

@@ -15,7 +15,7 @@ The same geometry is drawn in `mutation-light` in the viewport while it's refere
 - Where it will land, a 2px `insert-line` (white) shows between chips, centred in the 4px gap so the chips around it do not move. White, not `accent`: the drag moves a pick inside the open edit, it does not select anything.
 - Esc cancels and the chip drops back to its place; nothing else in the panel moves during the drag.
 
-**Faults on a pick** (the app's three states, `components/sketch/PickChip.tsx`). Shape, handle and remove stay; only the fill and label change, and each takes its hue job:
+**Faults on a pick** (history: Oversolved's app draws the same three states, outside this repo). Shape, handle and remove stay; only the fill and label change, and each takes its hue job:
 - **Unresolved** (`.is-unresolved`, app `.unresolved`): the last solve matched the pick to nothing (stale or deleted). `warn-chip` fill, `text` label struck through, hover title "Could not be resolved; re-pick it".
 - **Failed** (`.is-failed`, app `.failed`): the pick resolved but the feature could not be applied with it (a radius past what the edge admits). `error-chip` fill, `text` label, not struck through, hover title "Could not be applied in the last solve".
 - **Inactive** (`.is-inactive`, app `.inactive`, bug report only): a valid pick that is not in the current view, such as one made at another rollback position. The normal pink chip at 0.45 opacity, not struck through: the pick is not stale. A fault wins over inactive.
