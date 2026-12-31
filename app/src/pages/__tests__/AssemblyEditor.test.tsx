@@ -27,7 +27,7 @@ const h = vi.hoisted(() => ({
   list: [] as Array<{ uuid: string; name: string; kind?: string; meta?: { rev: number } }>,
   save: vi.fn(),
   previewPut: vi.fn(),
-  captureScreenshotForSaving: vi.fn(),
+  capturePreviewThumbnail: vi.fn(),
   solveAssemblyViaWorker: vi.fn(),
   setRelayHandlers: vi.fn(),
   clearRelayHandlers: vi.fn(),
@@ -72,7 +72,7 @@ vi.mock('@/adapters/backend', () => ({
 vi.mock('@/components/Viewport/AssemblyViewport', () => ({
   default: forwardRef(({ readout }: { readout?: ReactNode }, ref) => {
     useImperativeHandle(ref, () => ({
-      captureScreenshotForSaving: h.captureScreenshotForSaving,
+      capturePreviewThumbnail: h.capturePreviewThumbnail,
       // The cursor is not over the canvas: a paste keeps the clip's own poses.
       shiftToCursor: () => null,
     }))
@@ -188,7 +188,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     })
     h.save.mockResolvedValue(undefined)
     h.previewPut.mockResolvedValue(undefined)
-    h.captureScreenshotForSaving.mockResolvedValue('data:image/png;base64,QVNN')
+    h.capturePreviewThumbnail.mockResolvedValue('data:image/png;base64,QVNN')
     useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
     useAssemblyStore.getState().selectPart(null)
     useAssemblyStore.getState().closeContextMenu()
@@ -215,7 +215,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     await renderLoaded()
     fireEvent.click(screen.getByLabelText('Save'))
     await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1))
-    expect(h.captureScreenshotForSaving).toHaveBeenCalled()
+    expect(h.capturePreviewThumbnail).toHaveBeenCalled()
     const [savedUuid, body] = h.save.mock.calls[0]
     expect(savedUuid).toBe('asm-1')
     expect(body).toEqual({ content: expect.any(String) })

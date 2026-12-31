@@ -35,7 +35,7 @@ vi.mock('@/adapters/backend', () => ({
 vi.mock('@/components/Viewport/AssemblyViewport', () => ({
   default: forwardRef((_props, ref) => {
     useImperativeHandle(ref, () => ({
-      captureScreenshotForSaving: h.capture,
+      capturePreviewThumbnail: h.capture,
       // The test scene is framed as far as this mock is concerned.
       whenFramed: (onFramed: () => void) => { onFramed() },
     }))

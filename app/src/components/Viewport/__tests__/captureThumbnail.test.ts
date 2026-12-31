@@ -30,6 +30,46 @@ function makeFakeGl(overrides: Partial<{
 }
 
 describe('captureThumbnail', () => {
+  it('calls restoreCamera after the capture draw and size restore, before the repaint', async () => {
+    stubImage(320, 200)
+    stubCanvas()
+    const { gl, render, setSize } = makeFakeGl()
+    const restoreCamera = vi.fn()
+
+    await captureThumbnail(gl, {} as THREE.Scene, {} as THREE.Camera, { restoreCamera })
+
+    expect(render).toHaveBeenCalledTimes(2)
+    expect(setSize).toHaveBeenNthCalledWith(1, 200, 150)
+    expect(setSize).toHaveBeenLastCalledWith(800, 600)
+    expect(restoreCamera).toHaveBeenCalledTimes(1)
+    const restoreOrder = restoreCamera.mock.invocationCallOrder[0]
+    expect(restoreOrder).toBeGreaterThan(render.mock.invocationCallOrder[0])
+    expect(restoreOrder).toBeGreaterThan(setSize.mock.invocationCallOrder[1])
+    expect(restoreOrder).toBeLessThan(render.mock.invocationCallOrder[1])
+  })
+
+  it('calls restoreCamera even when the capture draw throws', async () => {
+    const renderError = new Error('WebGL context lost')
+    const { gl, setSize } = makeFakeGl({
+      render: () => {
+        throw renderError
+      },
+    })
+    const restoreCamera = vi.fn()
+
+    await expect(captureThumbnail(gl, {} as THREE.Scene, {} as THREE.Camera, { restoreCamera }))
+      .rejects.toThrow(renderError)
+
+    expect(restoreCamera).toHaveBeenCalledTimes(1)
+    expect(setSize).toHaveBeenLastCalledWith(800, 600)
+  })
+
+  it('does not call restoreCamera when the capture returns early', async () => {
+    const restoreCamera = vi.fn()
+    expect(await captureThumbnail(null, {} as THREE.Scene, {} as THREE.Camera, { restoreCamera })).toBeNull()
+    expect(restoreCamera).not.toHaveBeenCalled()
+  })
+
   it('restores the live renderer size even when gl.render throws', async () => {
     const renderError = new Error('WebGL context lost')
     const { gl, setSize, render } = makeFakeGl({

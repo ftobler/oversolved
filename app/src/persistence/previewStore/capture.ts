@@ -22,12 +22,13 @@ export async function writePreview(
 }
 
 // The first-solve capture. `capture` is the viewport's
-// `captureScreenshotForSaving`, absent whenever no viewport is mounted; a null
+// `capturePreviewThumbnail`, absent whenever no viewport is mounted; a null
 // return (no GL context yet) is a miss, not a failure.
 //
-// A saved preview is the user's: it shows the view they left the document in.
-// Opening a document must not replace it with whatever the first solve happens
-// to see, so the capture only fills an empty key.
+// Every preview is taken from the standard home direction at the thumbnail
+// margin, not from the view the user left the document in. Opening a document
+// must not replace its saved preview with whatever the first solve happens to
+// see, so the capture only fills an empty key.
 export async function capturePreview(
   capture: (() => Promise<string | null>) | undefined,
   workspace: string | undefined,

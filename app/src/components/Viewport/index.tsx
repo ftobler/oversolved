@@ -39,7 +39,7 @@ import { usePartSectionFrame, useSectionPipelineEffects } from '@/viewport/useSe
 import { autoRangeFromMeshes } from '@/components/Geometry3D/curvature'
 import { MsaaRender } from '@/components/Viewport/MsaaRender'
 import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
-import { fitToContent, alignToFrame, alignToFace, scaleViewAbout, traceCamera } from '@/components/Viewport/cameraController'
+import { fitToContent, alignToFrame, alignToFace, scaleViewAbout, traceCamera, beginThumbnailCamera } from '@/components/Viewport/cameraController'
 import type { TurntableControls } from '@/components/Viewport/turntable'
 import EnvLight, { ENV_INTENSITY } from '@/components/Viewport/EnvLight'
 import { ENV_HDR_URL } from '@/components/Viewport/envMap'
@@ -157,6 +157,9 @@ function hiddenPlaneMask(planes: ReadonlySet<string>): number {
 
 export interface ViewportHandle {
   captureScreenshotForSaving: () => Promise<string | null>
+  // A preview thumbnail: frames the standard home direction at the tighter
+  // thumbnail margin, captures, then restores the live camera exactly.
+  capturePreviewThumbnail: () => Promise<string | null>
   // `onSettled` runs once the camera actually framed content, on the attempt
   // that succeeds rather than on the call that armed the fit. The first-solve
   // thumbnail hangs off it: a capture taken a tick after the request photographs
@@ -347,6 +350,35 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     [],
   )
 
+  // Preview thumbnails use the standard home direction at the tighter margin
+  // and put the live camera back before resolving, so a save never leaves the
+  // user looking at the home view. One at a time: a second request while a
+  // capture is in flight is a miss so the snapshot and restore cannot
+  // interleave with the running capture.
+  const thumbnailCaptureRef = useRef(false)
+  const capturePreviewThumbnail = useCallback(async (): Promise<string | null> => {
+    if (thumbnailCaptureRef.current) return null
+    const camera = cameraRef.current as THREE.OrthographicCamera | null
+    const gl = glRef.current
+    const scene = sceneRef.current
+    if (!camera || !gl || !scene) return null
+    thumbnailCaptureRef.current = true
+    try {
+      const restoreCamera = beginThumbnailCamera(camera, controlsRef.current, publishedRef.current.parts, scene)
+      if (!restoreCamera) return null
+      try {
+        return await captureThumbnail(gl, scene, camera, { restoreCamera })
+      } finally {
+        // Idempotent: captureThumbnail's own cleanup already restored unless
+        // it returned before its try block.
+        restoreCamera()
+      }
+    } finally {
+      thumbnailCaptureRef.current = false
+      invalidateRef.current?.()
+    }
+  }, [])
+
   // Auto-fit: frame a document's content once, when its geometry first becomes
   // available. `fitPending` is armed by autoZoomToFit() (called imperatively on
   // each document's first solve) and disarmed once fitToContent succeeds. Because
@@ -521,13 +553,14 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     ref,
     () => ({
       captureScreenshotForSaving,
+      capturePreviewThumbnail,
       autoZoomToFit,
       cancelPendingFit,
       alignCameraToFrame,
       alignCameraToFace,
       scaleCameraAbout,
     }),
-    [captureScreenshotForSaving, autoZoomToFit, cancelPendingFit, alignCameraToFrame, alignCameraToFace, scaleCameraAbout],
+    [captureScreenshotForSaving, capturePreviewThumbnail, autoZoomToFit, cancelPendingFit, alignCameraToFrame, alignCameraToFace, scaleCameraAbout],
   )
 
   // Which button opened the gesture and how far it travelled. Shared with the

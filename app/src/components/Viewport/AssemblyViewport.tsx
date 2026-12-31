@@ -28,7 +28,7 @@ import ShaderWarmup from '@/components/Viewport/ShaderWarmup'
 import EnvLight, { ENV_INTENSITY } from '@/components/Viewport/EnvLight'
 import { ENV_HDR_URL } from '@/components/Viewport/envMap'
 import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
-import { fitToContent, shouldAutoFit } from '@/components/Viewport/cameraController'
+import { beginThumbnailCamera, fitToContent, shouldAutoFit } from '@/components/Viewport/cameraController'
 import type { TurntableControls } from '@/components/Viewport/turntable'
 import AnchorGizmos from '@/components/Viewport/assembly/AnchorGizmos'
 import AssemblyPartMesh from '@/components/Viewport/assembly/AssemblyPartMesh'
@@ -143,6 +143,9 @@ const PARENT_STYLE: React.CSSProperties = { position: 'absolute', top: 0, left: 
 // alone would leave a gesture the adapter still believes is live.
 export interface AssemblyViewportHandle {
   captureScreenshotForSaving: () => Promise<string | null>
+  // A preview thumbnail: frames the standard home direction at the tighter
+  // thumbnail margin, captures, then restores the live camera exactly.
+  capturePreviewThumbnail: () => Promise<string | null>
   // Run `onFramed` once the first auto-fit has actually framed the assembly, or
   // immediately when it already has. The editor's first-solve thumbnail rides
   // this instead of a fixed tick, which could photograph the default camera
@@ -563,9 +566,38 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     [groups, transforms, instances],
   )
 
+  // Preview thumbnails use the standard home direction at the tighter margin
+  // and put the live camera back before resolving. One at a time: a second
+  // request while a capture is in flight is a miss so the snapshot and restore
+  // cannot interleave with the running capture. The canvas draws continuously,
+  // so restoring the camera needs no extra repaint request.
+  const thumbnailCaptureRef = useRef(false)
+  const capturePreviewThumbnail = useCallback(async (): Promise<string | null> => {
+    if (thumbnailCaptureRef.current) return null
+    const camera = cameraRef.current as THREE.OrthographicCamera | null
+    const gl = glRef.current
+    const scene = sceneRef.current
+    if (!camera || !gl || !scene) return null
+    thumbnailCaptureRef.current = true
+    try {
+      const restoreCamera = beginThumbnailCamera(camera, controlsRef.current, parts, scene)
+      if (!restoreCamera) return null
+      try {
+        return await captureThumbnail(gl, scene, camera, { restoreCamera })
+      } finally {
+        // Idempotent: captureThumbnail's own cleanup already restored unless
+        // it returned before its try block.
+        restoreCamera()
+      }
+    } finally {
+      thumbnailCaptureRef.current = false
+    }
+  }, [parts])
+
   // Below the callbacks the handle hands to the editor.
   useImperativeHandle(ref, () => ({
     captureScreenshotForSaving: () => captureThumbnail(glRef.current, sceneRef.current, cameraRef.current),
+    capturePreviewThumbnail,
     whenFramed: (onFramed: () => void) => {
       if (framedRef.current) onFramed()
       else if (!fittedRef.current) frameWaiterRef.current = onFramed
@@ -582,7 +614,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     homeView: homeFit,
     partsCentre,
     shiftToCursor,
-  }), [adapter, pointerClaims, homeFit, partsCentre, shiftToCursor])
+  }), [adapter, pointerClaims, homeFit, partsCentre, shiftToCursor, capturePreviewThumbnail])
 
   // The ID buffer is read in drawing-buffer pixels; the pointer speaks CSS.
   //

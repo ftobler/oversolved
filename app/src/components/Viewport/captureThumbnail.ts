@@ -9,12 +9,17 @@ import { setAoCapturing } from '@/components/Viewport/ambientOcclusion'
 // quarter, drawn once, then restored, and the result is capped at MAX_SIZE so
 // the stored preview stays small. Returns null when the GL context, scene
 // or camera is not ready (e.g. the editor mounted headless in a unit test).
+//
+// `options.restoreCamera` runs in the cleanup after the renderer is restored
+// and before the full-size repaint, so a preview capture that temporarily
+// reframed the camera leaves the live view showing the original pose.
 const MAX_SIZE = 1024
 
 export async function captureThumbnail(
   gl: THREE.WebGLRenderer | null,
   scene: THREE.Scene | null,
   camera: THREE.Camera | null,
+  options?: { restoreCamera?: () => void },
 ): Promise<string | null> {
   if (!gl || !scene || !camera) return null
 
@@ -65,6 +70,9 @@ export async function captureThumbnail(
     useSectionStore.getState().setCapturing(false)
     setAoCapturing(false)
     gl.setSize(originalSize.width, originalSize.height)
+    // Restore the camera before the repaint so the last frame drawn is the
+    // live view, not the thumbnail's framing. Runs on the throw path too.
+    options?.restoreCamera?.()
     // A resize clears the drawing buffer, and the part viewport draws on demand
     // (frameloop="demand"): without a redraw the quarter-size capture would be
     // the last frame drawn and the viewport would sit blank until the next

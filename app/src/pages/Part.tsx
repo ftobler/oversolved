@@ -317,13 +317,15 @@ export default function Part() {
     // solved scene on the fit's own settled signal. Saving was the only writer
     // of a preview, so a document opened and never saved had none and its row
     // painted a placeholder; the first solve is the earliest moment there is
-    // geometry to photograph. Capturing on a fixed tick instead of the settled
-    // fit photographed whatever camera happened to be live, often the default
-    // one, and an empty frame then replaced a good thumbnail. Best-effort and
-    // fire-and-forget: the key is the save path's, and a failed capture never
-    // reaches the editor. A null Viewport is an intentional no-op.
+    // geometry to photograph. The live fit is still the settled one, but the
+    // capture re-frames home at the thumbnail margin and restores the camera.
+    // Capturing on a fixed tick instead of the settled fit photographed
+    // whatever camera happened to be live, often the default one, and an empty
+    // frame then replaced a good thumbnail. Best-effort and fire-and-forget:
+    // the key is the save path's, and a failed capture never reaches the
+    // editor. A null Viewport is an intentional no-op.
     viewportRef.current?.autoZoomToFit(false, () => {
-      void capturePreview(viewportRef.current?.captureScreenshotForSaving, workspaceId, uuid)
+      void capturePreview(viewportRef.current?.capturePreviewThumbnail, workspaceId, uuid)
     })
   }, [uuid, workspaceId])
   const [contextMenu, setContextMenu] = useState<{ position: [number, number]; items: ContextMenuItem[] } | null>(null)
@@ -1616,7 +1618,7 @@ export default function Part() {
 
   const handleSave = async () => {
     if (!uuid || !doc) return false
-    const success = await saveDoc(uuid, doc, viewportRef.current?.captureScreenshotForSaving)  // screenshot is optional; save proceeds without Viewport
+    const success = await saveDoc(uuid, doc, viewportRef.current?.capturePreviewThumbnail)  // preview capture is optional; save proceeds without Viewport
     if (success) setError(null)
     // The toolbar flashes its saved check off this, so a failed save must
     // resolve false rather than vanish into a void promise.
