@@ -3,10 +3,12 @@
 // the hit test skipped, which is how a greyed toolbar button still shows its
 // tip; the tip is the action name, the same one an enabled button shows.
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { createRef } from 'react'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import ToolbarButton from '@/components/Toolbar/ToolbarButton'
 import { TooltipLayer } from '@/components/shared/TooltipLayer'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
+import toolbarNgonIcon from '@/assets/icons/toolbar-ngon.svg'
 
 // jsdom has no PointerEvent, and a plain Event drops the coordinates the
 // geometry fallback reads.
@@ -66,5 +68,58 @@ describe('ToolbarButton disabled hint', () => {
     } finally {
       delete (document as unknown as Record<string, unknown>).elementsFromPoint
     }
+  })
+
+  it('suppressTip removes the title but keeps the name and opens no hover tip', () => {
+    vi.useFakeTimers()
+    const ref = createRef<HTMLButtonElement>()
+    render(
+      <>
+        <TooltipLayer />
+        <ToolbarButton
+          ref={ref}
+          title="N-gon, 6 sides (regular polygon)"
+          icon={toolbarNgonIcon}
+          onClick={() => {}}
+          suppressTip
+        />
+      </>,
+    )
+    const button = screen.getByRole('button', { name: 'N-gon, 6 sides (regular polygon)' })
+    expect(button.hasAttribute('title')).toBe(false)
+    expect(button).toHaveAttribute('data-tip-suppressed')
+    expect(ref.current).toBe(button)
+
+    fireEvent.pointerOver(button)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('turning suppressTip on an already hovered button drops the tip without restoring its title', async () => {
+    vi.useFakeTimers()
+    const { rerender } = render(
+      <>
+        <TooltipLayer />
+        <ToolbarButton title="N-gon, 6 sides" icon={toolbarNgonIcon} onClick={() => {}} />
+      </>,
+    )
+    const button = screen.getByRole('button', { name: 'N-gon, 6 sides' })
+    fireEvent.pointerOver(button)
+    act(() => { vi.advanceTimersByTime(300) })
+    expect(screen.getByRole('tooltip').textContent).toContain('N-gon, 6 sides')
+
+    await act(async () => {
+      rerender(
+        <>
+          <TooltipLayer />
+          <ToolbarButton title="N-gon, 6 sides" icon={toolbarNgonIcon} onClick={() => {}} suppressTip />
+        </>,
+      )
+    })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    expect(button.hasAttribute('title')).toBe(false)
+    fireEvent.pointerOver(button)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(screen.queryByRole('tooltip')).toBeNull()
   })
 })
