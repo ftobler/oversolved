@@ -59,19 +59,15 @@ import { extensionKind, type ExtensionKind } from './moveFaceExtend'
 import {
   extendedNeighbourSolid,
   faceSurfaceName,
-  MOVE_FACE_MESH_TOL,
-  representativePoints,
+  pointInFaceUv,
   sameAnalyticSurface,
+  surfaceSamplePoints,
 } from './moveFaceSurfaces'
 import { classifyFaceEdges } from './moveFace'
 import { exploreSolids } from './booleans'
 import { volumeOf } from './volume'
 import { OCC_CONFUSION, TOL_SURFACE_IDENTITY } from '../solverConstants'
-import {
-  FACE_CLASSIFIER_GAP_CHECK_TOL,
-  FACE_CLASSIFIER_USE_BND_BOX,
-  noProgress,
-} from './defaultArgs'
+import { noProgress } from './defaultArgs'
 import type { EdgeKind } from '@/types/cad'
 import type { Vec3 } from '@/utils/vec3'
 import { rungCatalog } from './moveFaceRungs'
@@ -637,8 +633,10 @@ function withinFace(
 /** Is the wedge face `piece` a piece of one of the picked modifier faces? The
  *  modifier's own pieces must stay unnamed (the operation deletes those faces);
  *  a tangency with a support makes a plain proximity test ambiguous, so the
- *  point must be strictly INSIDE the trimmed band, not on its boundary. */
-function onGroupFace(
+ *  point must be strictly INSIDE the trimmed band, not on its boundary. The
+ *  analytic fast path compares surfaces only; it is trim-blind and its cases
+ *  never reach the sampled grid below. */
+export function onGroupFace(
   oc: OccModule,
   scope: DisposeScope,
   piece: OccShape,
@@ -648,14 +646,24 @@ function onGroupFace(
     if (sameAnalyticSurface(oc, scope, piece, face)) return true
   }
   const pieceName = faceSurfaceName(oc, scope, piece)
-  for (const p of representativePoints(oc, scope, piece)) {
-    for (const face of groupFaces) {
-      if (faceSurfaceName(oc, scope, face) !== pieceName) continue
-      if (!withinFace(oc, scope, p, face, MOVE_FACE_MESH_TOL)) continue
-      const pnt = scope.track(new oc.gp_Pnt_3(p[0], p[1], p[2]))
-      const classifier = scope.track(new oc.BRepClass_FaceClassifier_1())
-      classifier.Perform_2(face, pnt, MOVE_FACE_MESH_TOL, FACE_CLASSIFIER_USE_BND_BOX, FACE_CLASSIFIER_GAP_CHECK_TOL)
-      if (classifier.State().value === oc.TopAbs_State.TopAbs_IN.value) return true
+  const matching = groupFaces.filter((face) => faceSurfaceName(oc, scope, face) === pieceName)
+  if (matching.length === 0) return false
+  const samples = surfaceSamplePoints(oc, scope, piece)
+  if (samples.length === 0) return false
+  for (const face of matching) {
+    const adaptor = scope.track(new oc.BRepAdaptor_Surface_2(face, true))
+    const vPeriodic = adaptor.IsVPeriodic()
+    const periods = {
+      u: adaptor.IsUPeriodic() ? adaptor.UPeriod() : null,
+      v: vPeriodic ? adaptor.VPeriod() : null,
+    }
+    for (const { point, uv } of samples) {
+      if (!withinFace(oc, scope, point, face, OCC_CONFUSION)) continue
+      // A piece cut from a modifier face shares its surface parameterization,
+      // so the retained UV classifies there without the unreliable 3D
+      // projection on closed/periodic surfaces; both tests and the strict IN
+      // keep a near-tangent piece out.
+      if (pointInFaceUv(oc, scope, face, uv, OCC_CONFUSION, vPeriodic, periods)) return true
     }
   }
   return false
