@@ -48,7 +48,7 @@ const LIP = { features: [lipSketch('sk1'), extrude('sk1', 'ex1', 20)] }
 async function project(spec: Record<string, unknown>, frame: ViewFrame): Promise<DvpProjection> {
   const result = await projectViews(spec, undefined, [frame], [], 1)
   expect(result).not.toBeNull()
-  return decodeDvp(result!.projections[0])
+  return decodeDvp(result!.projections[0]!)
 }
 
 /** The edge-sourced pieces drawn from the two wall-to-round joins. */

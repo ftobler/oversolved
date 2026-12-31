@@ -576,6 +576,8 @@ struct TestProjection {
     unit_to_mm: f64,
     depth_near: f64,
     depth_far: f64,
+    hlr_ms: f64,
+    frame: [f64; 9],
     strings: Vec<Vec<u8>>,
     bodies: Vec<(u32, u32)>,
     edges: Vec<TestEdge>,
@@ -590,6 +592,8 @@ impl Default for TestProjection {
             unit_to_mm: 1.0,
             depth_near: 0.0,
             depth_far: 0.0,
+            hlr_ms: 0.0,
+            frame: [0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0],
             strings: vec![b"q".to_vec()],
             bodies: vec![(0, u32::MAX)],
             edges: vec![TestEdge::default()],
@@ -607,8 +611,7 @@ impl TestProjection {
         out.push(super::types::DVP_VERSION);
         out.extend_from_slice(&[0, 0, 0]);
         out.extend_from_slice(&self.unit_to_mm.to_le_bytes());
-        let frame: [f64; 9] = [0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0];
-        for value in frame {
+        for value in self.frame {
             out.extend_from_slice(&value.to_le_bytes());
         }
         out.extend_from_slice(&(self.strings.len() as u32).to_le_bytes());
@@ -664,7 +667,7 @@ impl TestProjection {
         out.extend_from_slice(&0u32.to_le_bytes());
         out.extend_from_slice(&self.depth_near.to_le_bytes());
         out.extend_from_slice(&self.depth_far.to_le_bytes());
-        out.extend_from_slice(&0.0f64.to_le_bytes());
+        out.extend_from_slice(&self.hlr_ms.to_le_bytes());
         out
     }
 }
@@ -1087,6 +1090,152 @@ fn bad_unit_refuses_by_name() {
             ..Default::default()
         };
         expect_error(&wire, |e| *e == DecodeError::BadUnit, "BadUnit");
+    }
+}
+
+#[test]
+fn corrupt_frame_refuses_by_name() {
+    let bad_dir = TestProjection {
+        frame: [0.0, 0.0, 0.0, f64::NAN, 0.0, -1.0, 1.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    expect_error(
+        &bad_dir,
+        |e| matches!(e, DecodeError::NonFinite { field } if *field == "frame dir"),
+        "non-finite frame dir",
+    );
+    let zero_axis = TestProjection {
+        frame: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    expect_error(
+        &zero_axis,
+        |e| matches!(e, DecodeError::NotUnit { field } if *field == "frame dir"),
+        "zero frame dir",
+    );
+    let scaled_x = TestProjection {
+        frame: [0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 2.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    expect_error(
+        &scaled_x,
+        |e| matches!(e, DecodeError::NotUnit { field } if *field == "frame x_dir"),
+        "non-unit frame x_dir",
+    );
+    let tilted_x = TestProjection {
+        frame: [0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0],
+        ..Default::default()
+    };
+    expect_error(
+        &tilted_x,
+        |e| matches!(e, DecodeError::NotPerpendicular { field } if *field == "frame x_dir"),
+        "tilted frame x_dir",
+    );
+    let bad_origin = TestProjection {
+        frame: [f64::INFINITY, 0.0, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    expect_error(
+        &bad_origin,
+        |e| matches!(e, DecodeError::NonFinite { field } if *field == "frame origin"),
+        "non-finite frame origin",
+    );
+}
+
+#[test]
+fn corrupt_geometry_values_refuse_by_name() {
+    let wire = TestProjection {
+        edges: vec![TestEdge {
+            kind: 1,
+            params: vec![0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    expect_error(
+        &wire,
+        |e| matches!(e, DecodeError::NotPositive { field } if *field == "edge circle radius"),
+        "negative edge circle radius",
+    );
+
+    let mut wire = TestProjection::default();
+    wire.faces.push(TestFace {
+        body: 0,
+        query: 0,
+        surface: 1,
+        params: vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+    });
+    expect_error(
+        &wire,
+        |e| matches!(e, DecodeError::NotPositive { field } if *field == "face radius"),
+        "zero face radius",
+    );
+
+    let wire = TestProjection {
+        vertices: vec![(0, 0, [0.0, f64::NAN, 0.0])],
+        ..Default::default()
+    };
+    expect_error(
+        &wire,
+        |e| matches!(e, DecodeError::NonFinite { field } if *field == "vertex point"),
+        "non-finite vertex point",
+    );
+
+    let wire = TestProjection {
+        segments: vec![TestSegment {
+            curve: 1,
+            params: vec![0.0, 0.0, -2.0, 0.0, 1.0],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    expect_error(
+        &wire,
+        |e| matches!(e, DecodeError::NotPositive { field } if *field == "curve arc radius"),
+        "negative curve arc radius",
+    );
+
+    let wire = TestProjection {
+        segments: vec![TestSegment {
+            curve: 0,
+            params: vec![0.0, 0.0, f64::INFINITY, 0.0],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    expect_error(
+        &wire,
+        |e| matches!(e, DecodeError::NonFinite { field } if *field == "curve line point"),
+        "non-finite curve line point",
+    );
+
+    let wire = TestProjection {
+        segments: vec![TestSegment {
+            curve: 1,
+            params: vec![0.0, 0.0, 2.0, 0.0, f64::NAN],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    expect_error(
+        &wire,
+        |e| matches!(e, DecodeError::NonFinite { field } if *field == "curve arc angle"),
+        "non-finite curve arc angle",
+    );
+}
+
+#[test]
+fn corrupt_hlr_ms_refuses_by_name() {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let wire = TestProjection {
+            hlr_ms: value,
+            ..Default::default()
+        };
+        expect_error(
+            &wire,
+            |e| matches!(e, DecodeError::NonFinite { field } if *field == "hlr_ms"),
+            "non-finite hlr_ms",
+        );
     }
 }
 

@@ -24,7 +24,7 @@
  * edge or face"); poly drew it.
  */
 
-import { extractOccErrorMessage, isKernelTrap } from '../errors'
+import { extractOccErrorMessage, isKernelTrap, KernelFault } from '../errors'
 import type { BuildState } from '../types3d'
 import { repoFromSnapshot } from '../builderSnapshot'
 import { placeAssemblyParts, runEphemeralBuild, type EphemeralBuild } from '../solveLocally'
@@ -66,9 +66,12 @@ import {
   HLR_SMOOTH,
   HLR_VISIBLE,
   type AssemblyProjectionSource,
+  type ProjectionFrameError,
   type ProjectionNote,
   type ProjectViewsResult,
+  type BorderPiece,
   type RequestAnchor,
+  type SectionFrame,
   type Vec3,
   type ViewFrame,
 } from './types'
@@ -347,57 +350,78 @@ function projectFrame(
   notes: ProjectionNote[],
   parts: readonly SectionPart[],
   siteSets: readonly (ThreadSiteIndex | null)[],
-): { projections: Uint8Array[]; ms: number } {
+): { projections: (Uint8Array | null)[]; errors: ProjectionFrameError[]; ms: number } {
   let ms = 0
-  const projections = frames.map((frame, index) => {
-    let frameTables = tables
-    let frameShapes = solids
-    let shapeParts: readonly number[] | null = null
-    let extraFaces: Set<number>[] = []
-    let regions: DvpRegion[] = []
-    let failed: readonly number[] = []
-    // The depth extent is measured on the uncut bodies the view shows: a cut
-    // must not move the front it is measured from, and a filtered-out body
-    // must not either.
-    const normal: Vec3 = [-frame.dir[0], -frame.dir[1], -frame.dir[2]]
-    const shown = frame.bodies === undefined && frame.instances === undefined
-      ? solids
-      : solids.filter((_, index) => {
-        const table = tables[index]
-        if (table === undefined) return false
-        if (frame.bodies !== undefined && !frame.bodies.includes(table.bodyId)) return false
-        if (frame.instances !== undefined && (table.instancePath === null || !frame.instances.includes(table.instancePath))) {
-          return false
-        }
-        return true
+  const projections: (Uint8Array | null)[] = []
+  const errors: ProjectionFrameError[] = []
+  frames.forEach((frame, index) => {
+    const frameNotes: ProjectionNote[] = []
+    let frameMs = 0
+    try {
+      let frameTables = tables
+      let frameShapes = solids
+      let shapeParts: readonly number[] | null = null
+      let extraFaces: Set<number>[] = []
+      let regions: DvpRegion[] = []
+      let failed: readonly number[] = []
+      // The depth extent is measured on the uncut bodies the view shows: a cut
+      // must not move the front it is measured from, and a filtered-out body
+      // must not either.
+      const normal: Vec3 = [-frame.dir[0], -frame.dir[1], -frame.dir[2]]
+      const shown = frame.bodies === undefined && frame.instances === undefined
+        ? solids
+        : solids.filter((_, bodyIndex) => {
+          const table = tables[bodyIndex]
+          if (table === undefined) return false
+          if (frame.bodies !== undefined && !frame.bodies.includes(table.bodyId)) return false
+          if (frame.instances !== undefined && (table.instancePath === null || !frame.instances.includes(table.instancePath))) {
+            return false
+          }
+          return true
+        })
+      const extent = depthExtent(built.oc, built.scope, shown, normal)
+      if (frame.section !== undefined || frame.cuts !== undefined) {
+        const cut = frame.section !== undefined && frame.section.ends === undefined
+          ? cutSection(built.oc, built.scope, tables, solids, frame, parts)
+          : cutLocally(built.oc, built.scope, tables, solids, frame, parts, unitScale)
+        frameTables = cut.tables
+        frameShapes = cut.shapes
+        shapeParts = cut.shapeParts
+        extraFaces = cut.requiredFaces
+        regions = cut.regions
+        failed = cut.failed
+      }
+      const raw = runFrame(built, frameShapes, frame, frameNotes, index, unitScale)
+      frameMs += raw.ms
+      if (failed.length > 0) addNote(frameNotes, notCutNote(index, failed.map(body => parts[body]?.name)))
+      // HLR numbers the shapes it was given; a cut that removed a body leaves
+      // fewer of them than there are body rows.
+      const byPart = shapeParts === null
+        ? raw
+        : { ...raw, segShape: raw.segShape.map(shape => shapeParts[shape] ?? -1) }
+      // The polygonal line removal splits a torus seam rightly by itself.
+      const tubeSeams = raw.algo === 'exact'
+        ? tubeOutline(built.oc, built.scope, frameTables, frameShapes, byPart, frame)
+        : frameTables.map(() => [])
+      const bytes = encodeFrame(byPart, frameTables, frame, unitScale, extraFaces, regions, frameNotes, index, siteSets, tubeSeams, extent)
+      ms += frameMs
+      notes.push(...frameNotes)
+      projections.push(bytes)
+    } catch (e) {
+      // A trap poisons the module and a KernelFault already discarded it; both
+      // must leave this job so the ephemeral-build retry and worker respawn run.
+      if (isKernelTrap(e) || e instanceof KernelFault) throw e
+      ms += frameMs
+      projections.push(null)
+      const message = extractOccErrorMessage(built.oc, e)
+      errors.push({
+        frame: index,
+        code: 'projection-failed',
+        message: `view ${index}: ${message}`,
       })
-    const extent = depthExtent(built.oc, built.scope, shown, normal)
-    if (frame.section !== undefined || frame.cuts !== undefined) {
-      const cut = frame.section !== undefined && frame.section.ends === undefined
-        ? cutSection(built.oc, built.scope, tables, solids, frame, parts)
-        : cutLocally(built.oc, built.scope, tables, solids, frame, parts, unitScale)
-      frameTables = cut.tables
-      frameShapes = cut.shapes
-      shapeParts = cut.shapeParts
-      extraFaces = cut.requiredFaces
-      regions = cut.regions
-      failed = cut.failed
     }
-    const raw = runFrame(built, frameShapes, frame, notes, index, unitScale)
-    ms += raw.ms
-    if (failed.length > 0) addNote(notes, notCutNote(index, failed.map(body => parts[body]?.name)))
-    // HLR numbers the shapes it was given; a cut that removed a body leaves
-    // fewer of them than there are body rows.
-    const byPart = shapeParts === null
-      ? raw
-      : { ...raw, segShape: raw.segShape.map(shape => shapeParts[shape] ?? -1) }
-    // The polygonal line removal splits a torus seam rightly by itself.
-    const tubeSeams = raw.algo === 'exact'
-      ? tubeOutline(built.oc, built.scope, frameTables, frameShapes, byPart, frame)
-      : frameTables.map(() => [])
-    return encodeFrame(byPart, frameTables, frame, unitScale, extraFaces, regions, notes, index, siteSets, tubeSeams, extent)
   })
-  return { projections, ms }
+  return { projections, errors, ms }
 }
 
 /**
@@ -696,11 +720,77 @@ export function validateProjectionRequest(frames: readonly ViewFrame[], unitScal
   if (!Number.isFinite(unitScale) || unitScale <= 0) {
     throw new Error(`projection: unitScale must be a positive finite number (got ${unitScale})`)
   }
+  const samePoint = (a: readonly number[], b: readonly number[]): boolean => {
+    const tol = 1e-9 * Math.max(1, Math.abs(a[0]), Math.abs(a[1]), Math.abs(b[0]), Math.abs(b[1]))
+    return Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - b[1]) <= tol
+  }
+  const validateEnds = (index: number, ends: NonNullable<SectionFrame['ends']>): void => {
+    const { start, end } = ends
+    if (![start ?? 0, end ?? 0].every(Number.isFinite)) {
+      throw new Error(`projection: frame ${index} has a section end that is not finite`)
+    }
+    if (ends.axis !== 0 && ends.axis !== 1) {
+      throw new Error(`projection: frame ${index} section ends axis must be 0 or 1 (got ${String(ends.axis)})`)
+    }
+    if (start !== undefined && end !== undefined && start > end) {
+      throw new Error(`projection: frame ${index} section ends cross (start ${start} > end ${end})`)
+    }
+    if (ends.wave.length === 0) {
+      throw new Error(`projection: frame ${index} has a section end without a course`)
+    }
+    ends.wave.forEach((piece, at) => {
+      if (!Array.isArray(piece) || piece.length !== 4) {
+        throw new Error(`projection: frame ${index} section end wave piece ${at} needs four poles`)
+      }
+      if (piece.some(point => !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite))) {
+        throw new Error(`projection: frame ${index} section end wave piece ${at} is not finite`)
+      }
+      for (let pole = 1; pole < piece.length; pole++) {
+        if (piece[pole][0] < piece[pole - 1][0]) {
+          throw new Error(`projection: frame ${index} section end wave piece ${at} is not ordered along the end`)
+        }
+      }
+      if (!(piece[3][0] > piece[0][0])) {
+        throw new Error(`projection: frame ${index} section end wave piece ${at} has no extent`)
+      }
+      if (at > 0 && !samePoint(ends.wave[at - 1][3], piece[0])) {
+        throw new Error(`projection: frame ${index} section end wave piece ${at} does not continue piece ${at - 1}`)
+      }
+    })
+    const first = ends.wave[0][0]
+    const last = ends.wave[ends.wave.length - 1][3]
+    if (!(last[0] > first[0])) {
+      throw new Error(`projection: frame ${index} section end wave must span at least one period`)
+    }
+    if (!samePoint([first[0], first[1]], [first[0], last[1]])) {
+      throw new Error(`projection: frame ${index} section end wave does not close across one period`)
+    }
+  }
+  const validateCutBorder = (index: number, boundary: readonly BorderPiece[]): void => {
+    if (boundary.length < 3) {
+      throw new Error(`projection: frame ${index} has a local cut whose border has fewer than three edges`)
+    }
+    if (boundary.some(piece => piece.length !== 2)) {
+      throw new Error(`projection: frame ${index} has a local cut whose border is not made of straight edges`)
+    }
+    boundary.forEach((piece, at) => {
+      if (samePoint(piece[0], piece[1])) {
+        throw new Error(`projection: frame ${index} local cut border piece ${at} is degenerate`)
+      }
+      const next = boundary[(at + 1) % boundary.length]
+      if (!samePoint(piece[1], next[0])) {
+        throw new Error(`projection: frame ${index} local cut border piece ${(at + 1) % boundary.length} does not start where piece ${at} ends`)
+      }
+    })
+  }
   frames.forEach((frame, index) => {
     for (const [name, vector] of [['origin', frame.origin], ['dir', frame.dir], ['x_dir', frame.x_dir]] as const) {
       if (!vector.every(Number.isFinite)) {
         throw new Error(`projection: frame ${index} ${name} is not a finite vector`)
       }
+    }
+    if (frame.origin.some(value => value !== 0)) {
+      throw new Error(`projection: frame ${index} origin must be [0, 0, 0]`)
     }
     const dirLength = length(frame.dir)
     if (Math.abs(dirLength - 1) > 1e-9) {
@@ -723,15 +813,7 @@ export function validateProjectionRequest(frames: readonly ViewFrame[], unitScal
       if (!normal.every(Number.isFinite) || Math.abs(normalLength - 1) > 1e-9) {
         throw new Error(`projection: frame ${index} section normal is not a unit vector (${normalLength})`)
       }
-      const { ends } = frame.section
-      if (ends !== undefined) {
-        if (![ends.start ?? 0, ends.end ?? 0, ...ends.wave.flat(2)].every(Number.isFinite)) {
-          throw new Error(`projection: frame ${index} has a section end that is not finite`)
-        }
-        if (ends.wave.length === 0 || ends.wave.some(piece => piece.length !== 4 || !(piece[3][0] > piece[0][0]))) {
-          throw new Error(`projection: frame ${index} has a section end without a course`)
-        }
-      }
+      if (frame.section.ends !== undefined) validateEnds(index, frame.section.ends)
     }
     for (const { origin, normal, boundary } of frame.cuts ?? []) {
       if (frame.section !== undefined) throw new Error(`projection: frame ${index} has a section and local cuts`)
@@ -741,9 +823,7 @@ export function validateProjectionRequest(frames: readonly ViewFrame[], unitScal
       if (Math.abs(dot(normal, frame.dir) + 1) > 1e-9) {
         throw new Error(`projection: frame ${index} has a local cut that does not face the viewer`)
       }
-      if (boundary.length < 3 || boundary.some(piece => piece.length !== 2)) {
-        throw new Error(`projection: frame ${index} has a local cut whose border is not made of straight edges`)
-      }
+      validateCutBorder(index, boundary)
     }
   })
 }
@@ -841,7 +921,7 @@ export async function projectViews(
           { instancePath: part.handle, sourceSolid: part.source },
         ))
         solids.push(part.shape)
-        parts.push({ name: instance?.label })
+        parts.push({ name: instance?.label, precision: part.precision ?? null })
         const bodies = part.response.bodies as Record<string, BodySourcePayload>
         sources.set(part.handle, {
           repo: repoFromSnapshot(finalRepoSnapshot(part.response._build_state)),
@@ -849,9 +929,9 @@ export async function projectViews(
         })
       }
       const notes: ProjectionNote[] = []
-      const { projections, ms } = projectFrame(built, tables, solids, frames, unitScale, notes, parts, siteSets)
+      const { projections, errors, ms } = projectFrame(built, tables, solids, frames, unitScale, notes, parts, siteSets)
       const resolutions = resolveAssemblyAnchors(sources, requested)
-      return { projections, resolutions, notes, ms }
+      return { projections, resolutions, notes, errors, ms }
     })
   }
   return runEphemeralBuild(spec, files, (built) => {
@@ -873,15 +953,15 @@ export async function projectViews(
       solids.push(solid)
       parts.push({
         name: partDisplayName(bodyId, names, partIds),
-        precision: (part as SectionPart).precision ?? null,
+        precision: body.precision ?? null,
       })
     }
 
     const notes: ProjectionNote[] = []
     const sites = threadSitesOf(built.response.result as Record<string, SketchData>, spec)
-    const { projections, ms } = projectFrame(built, tables, solids, frames, unitScale, notes, parts, tables.map(() => sites))
+    const { projections, errors, ms } = projectFrame(built, tables, solids, frames, unitScale, notes, parts, tables.map(() => sites))
     const repo = repoFromSnapshot(finalRepoSnapshot(built.response._build_state))
     const resolutions = resolveAnchors(repo, bodyResult as Record<string, BodySourcePayload>, requested.map(anchor => anchor.query))
-    return { projections, resolutions, notes, ms }
+    return { projections, resolutions, notes, errors, ms }
   }, derivedSources !== undefined ? { derivedSources } : {})
 }

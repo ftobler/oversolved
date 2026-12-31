@@ -158,7 +158,7 @@ describe.skipIf(!oc || !solveBytes)('projection drop accounting (real OCC)', () 
     expect(result, 'the fixture must project').not.toBeNull()
     const failures: string[] = []
     built.frames.forEach((frame, index) => {
-      const dvp = decodeDvp(result!.projections[index])
+      const dvp = decodeDvp(result!.projections[index]!)
       failures.push(...accountView('fixture', index, frame.raw, frame.seams, built.tables, dvp.segments))
     })
     return failures

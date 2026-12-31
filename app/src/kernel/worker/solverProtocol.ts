@@ -165,11 +165,14 @@ export interface ProjectViewsOkResponse {
   ok: true
   // Echoed so the host can never stamp a reply against a newer source build.
   generation: string
-  // One DVP1 buffer per requested frame, in request order (transferred).
-  projections: Uint8Array[]
+  // One DVP1 buffer per requested frame, in request order (transferred); null
+  // for a frame named in `errors`.
+  projections: (Uint8Array | null)[]
   resolutions: import('../drawing/types').AnchorResolution[]
   // Per-view findings: a polygonal fallback, or a seam-only silhouette.
   notes?: import('../drawing/types').ProjectionNote[]
+  // Per-frame failures; present only when a frame failed while others ran.
+  errors?: import('../drawing/types').ProjectionFrameError[]
   // HLR time spent, summed over the frames.
   ms: number
 }

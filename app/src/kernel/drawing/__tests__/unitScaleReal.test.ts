@@ -19,7 +19,7 @@ describe.skipIf(!oc || !solveBytes)('unit scale at the projection boundary (real
     const { spec } = (await fixtureSpecs())['inch-plate']
     const result = await projectViews(spec, undefined, [FRAMES.front], [], 25.4)
     expect(result).not.toBeNull()
-    const dvp = decodeDvp(result!.projections[0])
+    const dvp = decodeDvp(result!.projections[0]!)
     expect(dvp.unitToMm).toBe(25.4)
 
     // The plate is 4 x 3 x 0.5 inch in the document. A boundary that scaled the
@@ -62,6 +62,6 @@ describe.skipIf(!oc || !solveBytes)('unit scale at the projection boundary (real
     const { spec } = (await fixtureSpecs()).box
     const result = await projectViews(spec, undefined, [FRAMES.front], [], 1)
     expect(result).not.toBeNull()
-    expect(decodeDvp(result!.projections[0]).unitToMm).toBe(1)
+    expect(decodeDvp(result!.projections[0]!).unitToMm).toBe(1)
   })
 })

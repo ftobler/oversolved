@@ -131,7 +131,7 @@ describe.skipIf(!oc || !solveBytes)('arc sense of projected conics (real OCC)', 
     it(`draws the authored 270 degree arcs in the ${name} view`, async () => {
       const result = await projectViews(pacmanDoc(), undefined, [frame], [], 1)
       expect(result).not.toBeNull()
-      const projection = decodeDvp(result!.projections[0])
+      const projection = decodeDvp(result!.projections[0]!)
       const arcs = arcSegments(projection).filter((segment) => {
         const geom = projection.edges[segment.source].geom
         return geom.kind === 'arc' && Math.abs(geom.radius - R) < 1e-6
@@ -158,7 +158,7 @@ describe.skipIf(!oc || !solveBytes)('arc sense of projected conics (real OCC)', 
     it(`puts the cut face's arc on the authored arc in a ${name} section`, async () => {
       const result = await projectViews(pacmanDoc(), undefined, [frame], [], 1)
       expect(result).not.toBeNull()
-      const projection = decodeDvp(result!.projections[0])
+      const projection = decodeDvp(result!.projections[0]!)
       const curves = (projection.regions ?? []).flatMap((region) => region.loops.flatMap((loop) => loop.curves))
       const arcs = curves.filter((curve) => curve.curve === 1)
       expect(arcs.length, 'the cut face is bounded by the 270 degree arc').toBe(1)

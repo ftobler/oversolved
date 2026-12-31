@@ -128,6 +128,7 @@ describe('handleProjectViewsRequest', () => {
       projections,
       resolutions: [{ query: '?q', status: 'resolved', minted: '?q' }],
       notes: [],
+      errors: [],
       ms: 4,
     }
     const project = vi.fn(async () => result)
@@ -138,6 +139,22 @@ describe('handleProjectViewsRequest', () => {
     expect(res.projections).toHaveLength(2)
     expect(res.resolutions).toEqual(result.resolutions)
     expect(projectViewsTransferables(res)).toEqual(projections.map((bytes) => bytes.buffer))
+  })
+
+  it('carries per-frame errors and transfers only the successful buffers', async () => {
+    const good = new Uint8Array([1, 2])
+    const result: ProjectViewsResult = {
+      projections: [good, null],
+      resolutions: [],
+      notes: [],
+      errors: [{ frame: 1, code: 'projection-failed', message: 'view 1: bad frame' }],
+      ms: 3,
+    }
+    const res = await handleProjectViewsRequest(REQUEST, async () => result)
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.errors).toEqual(result.errors)
+    expect(projectViewsTransferables(res)).toEqual([good.buffer])
   })
 
   it('surfaces an absent OCC kernel as a refusal', async () => {

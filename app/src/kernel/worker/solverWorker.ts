@@ -407,6 +407,7 @@ export async function handleProjectViewsRequest(
       projections: result.projections,
       resolutions: result.resolutions,
       ...(result.notes.length > 0 && { notes: result.notes }),
+      ...(result.errors.length > 0 && { errors: result.errors }),
       ms: result.ms,
     }
   } catch (e) {
@@ -416,7 +417,9 @@ export async function handleProjectViewsRequest(
 
 /** The transferable DVP buffers in a projection response. */
 export function projectViewsTransferables(res: ProjectViewsResponse): Transferable[] {
-  return res.ok ? res.projections.map((bytes) => bytes.buffer) : []
+  return res.ok
+    ? res.projections.flatMap((bytes) => bytes === null ? [] : [bytes.buffer])
+    : []
 }
 
 /** The transferable ArrayBuffers in a bundle response (for postMessage's transfer arg). */

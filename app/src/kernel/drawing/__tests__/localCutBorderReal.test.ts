@@ -141,7 +141,7 @@ describe.skipIf(!ready)('the border of a local cut', () => {
       const frame = { ...FRAMES.top, cuts: [cutIn(FRAMES.top, 15, rect([10, -14], [30, 4]), uncut)] }
       const result = await projectViews({}, undefined, [frame], [], 1, { kind: 'assembly', parts })
       expect(result!.notes).toEqual([])
-      return decodeDvp(result!.projections[0])
+      return decodeDvp(result!.projections[0]!)
     }
     const all = await cutTo()
     expect(all.bodies.map(body => body.instancePath)).toEqual(['sub/plate', 'sub/bolts/bolt'])

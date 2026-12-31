@@ -62,6 +62,7 @@ import { MM_PER_LENGTH_UNIT, lengthUnitOf, partToAssemblyScale } from '@/utils/l
 import type { OccHandle } from './occ/handleTable'
 import type { OccModule, OccShape, OccTrsf } from './occ/occTypes'
 import type { PartSolid, BuildState } from './types3d'
+import type { KernelPrecision } from './precision'
 import type { PartResult, LengthUnit, SketchData, ThreadSiteData, Transform3D } from '../types/cad'
 import { markSitesAfter } from './markSites'
 import type { Vec3 } from '@/utils/vec3'
@@ -2084,6 +2085,8 @@ export interface AssemblyPlacedPart {
   // need the local queries behind the placed geometry (the drawing projection).
   source: OccShape
   response: BuildResponse
+  // The realised precision of the local body, for cuts made on the placed copy.
+  precision?: KernelPrecision
 }
 
 // A test-only count of how many part specs placeAssemblyParts actually built.
@@ -2117,7 +2120,7 @@ export function placeAssemblyParts(
   instances: readonly { handle: string; spec: Record<string, unknown>; transform: Transform3D }[],
   files?: ReadonlyMap<string, Uint8Array>,
 ): AssemblyPlacedPart[] {
-  const built = new Map<string, { partId: string; shape: OccShape; response: BuildResponse }[]>()
+  const built = new Map<string, { partId: string; shape: OccShape; response: BuildResponse; precision?: KernelPrecision }[]>()
   const placed: AssemblyPlacedPart[] = []
   for (const instance of instances) {
     const key = typeof instance.spec.id === 'string' ? instance.spec.id : null
@@ -2132,7 +2135,12 @@ export function placeAssemblyParts(
       parts = []
       for (const [bodyId, body] of Object.entries(lastCp?.body_store_snapshot ?? {})) {
         if (body.shape == null) continue
-        parts.push({ partId: bodyId, shape: table.get<OccShape>(body.shape), response })
+        parts.push({
+          partId: bodyId,
+          shape: table.get<OccShape>(body.shape),
+          response,
+          ...(body.precision !== undefined && { precision: body.precision }),
+        })
       }
       if (key !== null) built.set(key, parts)
     }
@@ -2149,6 +2157,7 @@ export function placeAssemblyParts(
         shape: scope.track(transformCopy(oc, scope, part.shape, placement)),
         source: part.shape,
         response: part.response,
+        ...(part.precision !== undefined && { precision: part.precision }),
       })
     }
   }

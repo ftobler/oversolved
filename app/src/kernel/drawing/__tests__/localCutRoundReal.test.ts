@@ -129,7 +129,7 @@ describe.skipIf(!ready)('a local cut of a round part', () => {
     const next: ViewFrame = { ...FRAMES.right, cuts: [cutIn(FRAMES.right, 0, rect([-6, -1], [1, 6]))] }
     const first: ViewFrame = { ...FRAMES.right, cuts: [cutIn(FRAMES.right, 0, border)] }
     const job = await projectViews(SPHERE, undefined, [first, FRAMES.right, next], [], 1)
-    const views = job!.projections.map(bytes => decodeDvp(bytes))
+    const views = job!.projections.map(bytes => decodeDvp(bytes!))
     expect(job!.notes).toEqual([])
     expect(views[1].segments).toEqual(whole.view.segments)
     expect(views[2].segments.some(isBreak)).toBe(true)

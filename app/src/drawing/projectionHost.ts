@@ -90,9 +90,10 @@ export interface ProjectionJob {
 }
 
 export interface ProjectionJobResult {
-  projections: Uint8Array[]
+  projections: (Uint8Array | null)[]
   resolutions: DrawingResolutionRow[]
   notes: ProjectionNote[]
+  errors?: import('@/kernel/drawing/types').ProjectionFrameError[]
 }
 
 export type ProjectionProjector = (job: ProjectionJob) => Promise<ProjectionJobResult | null>
@@ -676,15 +677,26 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
           const resolutionResult = engine.setResolutions(sourceDocId, build.generation, rows)
           if (!resolutionResult.ok) throw new Error(resolutionResult.message)
           const noteByFrame = new Map(reply.notes.map(note => [note.frame, note]))
+          const errorByFrame = new Map((reply.errors ?? []).map(error => [error.frame, error]))
           for (let index = 0; index < misses.length; index++) {
             const miss = misses[index]
-            const result = engine.setProjection(miss.request.key, build.generation, reply.projections[index])
+            const failure = errorByFrame.get(index)
+            if (failure !== undefined) {
+              errors.set(miss.request.view, failure.message)
+              continue
+            }
+            const bytes = reply.projections[index]
+            if (bytes === null) {
+              errors.set(miss.request.view, `view ${index}: the projection produced no geometry`)
+              continue
+            }
+            const result = engine.setProjection(miss.request.key, build.generation, bytes)
             if (!result.ok) {
               errors.set(miss.request.view, result.message)
               continue
             }
             if (!miss.request.measure_only) {
-              viewProjections.set(miss.request.view, reply.projections[index])
+              viewProjections.set(miss.request.view, bytes)
               applied.set(miss.request.view, { source: sourceDocId, generation: build.generation })
             }
             // The note is part of the cached view: reopening a polygonal
@@ -697,7 +709,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
                 cacheKey: miss.cacheKey,
                 source: sourceDocId,
                 generation: build.generation,
-                bytes: reply.projections[index],
+                bytes,
                 resolutions: rows,
                 ...(drawingNote ? { note: drawingNote } : {}),
               }, { pinned: workingSet })

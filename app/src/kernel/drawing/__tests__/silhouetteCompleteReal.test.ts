@@ -64,7 +64,7 @@ function frameOf(view: 'front' | 'top' | 'right' | 'iso', algo: 'exact' | 'poly'
 async function project(spec: Record<string, unknown>, view: 'front' | 'top' | 'right' | 'iso', algo: 'exact' | 'poly' = 'exact'): Promise<DvpProjection> {
   const result = await projectViews(spec, undefined, [frameOf(view, algo)], [], 1)
   expect(result, `${view}: OCC is unavailable`).not.toBeNull()
-  return decodeDvp(result!.projections[0])
+  return decodeDvp(result!.projections[0]!)
 }
 
 describe.skipIf(!oc || !solveBytes)('seam-coincident silhouette (real OCC)', () => {
@@ -95,7 +95,7 @@ describe.skipIf(!oc || !solveBytes)('seam-coincident silhouette (real OCC)', () 
     for (const view of ['front', 'top', 'right', 'iso'] as const) {
       const result = await projectViews(spec, undefined, [frameOf(view)], [], 1)
       expect(result!.notes, `${view}: the relabel must leave no lost-line note`).toEqual([])
-      expect(visibleLength(decodeDvp(result!.projections[0])), `${view}: both sphere outlines`).toBeCloseTo(expected[view], 6)
+      expect(visibleLength(decodeDvp(result!.projections[0]!)), `${view}: both sphere outlines`).toBeCloseTo(expected[view], 6)
     }
   })
 

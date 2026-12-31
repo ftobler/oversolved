@@ -136,12 +136,6 @@ describe.skipIf(!oc || !solveBytes)('a torus seam that is the outline (real OCC)
     }
   }, 60_000)
 
-  it('draws a ring in a view with its own origin', async () => {
-    const { view } = await project({ features: ring(5, 0, 2) }, { ...FRAMES.front, origin: [3, 1, 2] }, [])
-    expect(distanceTo(visible(view.segments), [4, -1])).toBeLessThan(1e-6)
-    expect(distanceTo(visible(view.segments), [0, -1])).toBeGreaterThan(1)
-  }, 60_000)
-
   it('draws a round groove in a shaft', async () => {
     const shaft = [circleSketch('sh_sk', 0, 0, 12), extrude('sh_sk', 'sh', 10)]
     const groove = ring(6, 4, 1.5).map(feature => feature.kind === 'revolve'

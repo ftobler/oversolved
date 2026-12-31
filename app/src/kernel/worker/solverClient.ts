@@ -478,9 +478,10 @@ export function buildBundleViaWorker(
 /** One projection job's answer: the DVP buffers and the anchor resolutions. */
 export interface ProjectViewsReply {
   generation: string
-  projections: Uint8Array[]
+  projections: (Uint8Array | null)[]
   resolutions: import('../drawing/types').AnchorResolution[]
   notes: import('../drawing/types').ProjectionNote[]
+  errors: import('../drawing/types').ProjectionFrameError[]
   ms: number
 }
 
@@ -517,6 +518,7 @@ export function projectViewsViaWorker(
         projections: reply.projections,
         resolutions: reply.resolutions,
         notes: reply.notes ?? [],
+        errors: reply.errors ?? [],
         ms: reply.ms,
       }
     },

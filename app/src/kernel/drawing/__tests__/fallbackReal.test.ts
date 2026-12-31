@@ -33,7 +33,8 @@ describe.skipIf(!oc || !solveBytes)('exact falls back to poly, with a note (real
       expect(note.message).toMatch(/polygonal/)
     }
     for (const bytes of result!.projections) {
-      expect(decodeDvp(bytes).segments.length).toBeGreaterThan(0)
+      expect(bytes).toBeInstanceOf(Uint8Array)
+      expect(decodeDvp(bytes!).segments.length).toBeGreaterThan(0)
     }
   }, 600_000)
 })

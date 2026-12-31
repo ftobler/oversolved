@@ -56,7 +56,7 @@ describe.skipIf(!oc || !solveBytes)('display-only seam drop (real OCC)', () => {
   async function decodeFirst(spec: Record<string, unknown>, views = [FRAMES.front]): Promise<DvpProjection> {
     const result = await projectViews(spec, undefined, views, [], 1)
     expect(result).not.toBeNull()
-    return decodeDvp(result!.projections[0])
+    return decodeDvp(result!.projections[0]!)
   }
 
   it('drops the cylinder seam the viewport hides, and keeps its outlines', async () => {

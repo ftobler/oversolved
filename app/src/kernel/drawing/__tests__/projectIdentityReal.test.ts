@@ -54,7 +54,7 @@ describe.skipIf(!oc || !solveBytes)('projection identity across an edit (real OC
   it('keeps every query, moves only along Z, then loses exactly the rim on suppression', async () => {
     const first = await projectViews(plateWithHole(10), undefined, [FRAMES.front], [], 1)
     expect(first).not.toBeNull()
-    const before = decodeDvp(first!.projections[0])
+    const before = decodeDvp(first!.projections[0]!)
     const beforeRows = byQuery(before)
     expect(beforeRows.size, 'the front view names its edges').toBeGreaterThan(0)
 
@@ -64,7 +64,7 @@ describe.skipIf(!oc || !solveBytes)('projection identity across an edit (real OC
 
     const second = await projectViews(secondDoc, undefined, [FRAMES.front], [], 1)
     expect(second).not.toBeNull()
-    const afterRows = byQuery(decodeDvp(second!.projections[0]))
+    const afterRows = byQuery(decodeDvp(second!.projections[0]!))
 
     for (const [query, old] of beforeRows) {
       const now = afterRows.get(query)
@@ -92,7 +92,7 @@ describe.skipIf(!oc || !solveBytes)('projection identity across an edit (real OC
     // Re-project the suppressed build: it must lose exactly the hole's pieces.
     const suppressedProjection = await projectViews(suppressed, undefined, [FRAMES.front], [], 1)
     expect(suppressedProjection).not.toBeNull()
-    const afterSuppression = decodeDvp(suppressedProjection!.projections[0])
+    const afterSuppression = decodeDvp(suppressedProjection!.projections[0]!)
     const queryOf = (projection: DvpProjection, segment: DvpProjection['segments'][number]): string =>
       segment.sourceKind === 0 ? projection.edges[segment.source].query : projection.faces[segment.source].query
     const signature = (projection: DvpProjection, segment: DvpProjection['segments'][number]): string =>
@@ -139,7 +139,7 @@ describe.skipIf(!oc || !solveBytes)('projection identity across an edit (real OC
       }
       const result = await projectViews(doc, undefined, [FRAMES.right], queries, 1)
       expect(result).not.toBeNull()
-      const onAxis = decodeDvp(result!.projections[0]).vertices.filter((vertex) =>
+      const onAxis = decodeDvp(result!.projections[0]!).vertices.filter((vertex) =>
         Math.abs(vertex.point[0] - 20) < 1e-6 && Math.abs(vertex.point[1] - 15) < 1e-6)
       expect(onAxis, 'the tip is the only vertex on the hole axis').toHaveLength(1)
       const height = 4 / Math.tan((angle * Math.PI) / 360)

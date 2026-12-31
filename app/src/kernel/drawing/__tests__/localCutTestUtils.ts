@@ -69,7 +69,7 @@ export async function project(
   const frame: ViewFrame = { ...base, ...(cuts.length > 0 ? { cuts } : {}) }
   const result = await projectViews(spec, undefined, [frame], [], unitScale)
   if (result === null) throw new Error('OCC unavailable')
-  return { view: decodeDvp(result.projections[0]), notes: result.notes }
+  return { view: decodeDvp(result.projections[0]!), notes: result.notes }
 }
 
 export function front(spec: Record<string, unknown>, ...cuts: LocalCutFrame[]): Promise<Picture> {

@@ -33,7 +33,7 @@ describe.skipIf(!oc || !solveBytes)('section cut failure (real OCC)', () => {
   it('keeps the body whole and names it on the view', async () => {
     const spec = { ...blocksAlongX(0, 20, 40), part_style: { body_ex1: { name: 'Bracket' } } }
     const result = await projectViews(spec, undefined, [CUT_AT_X_25], [], 1)
-    const decoded = decodeDvp(result!.projections[0])
+    const decoded = decodeDvp(result!.projections[0]!)
     expect(result!.notes).toEqual([{ frame: 0, code: 'body-not-cut', message: 'Bracket could not be cut' }])
     expect(decoded.regions ?? []).toEqual([])
     expect(decoded.edges.filter(edge => edge.body === 1)).toHaveLength(12)

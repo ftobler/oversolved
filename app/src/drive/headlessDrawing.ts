@@ -458,6 +458,7 @@ function projectorFor(): ProjectionProjector {
       projections: reply.projections,
       resolutions: reply.resolutions,
       notes: reply.notes,
+      errors: reply.errors,
     }
   }
 }

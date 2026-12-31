@@ -50,7 +50,7 @@ describeReal('an assembly view (real OCC)', () => {
     ]
     const result = await projectViews({}, undefined, [FRAMES.front], [], 1, { kind: 'assembly', parts })
     expect(result).not.toBeNull()
-    const projection = decodeDvp(result!.projections[0])
+    const projection = decodeDvp(result!.projections[0]!)
     expect(projection.bodies.map(body => body.instancePath)).toEqual(['near', 'far'])
     expect(segmentPaths(projection).every(path => path === 'near' || path === 'far')).toBe(true)
 
@@ -80,7 +80,7 @@ describeReal('an assembly view (real OCC)', () => {
       { path: 'back', spec: { ...same, id: 'part-d' }, transform: makeTransform([0, 0, 10], [0, 0, 0, 1]) },
     ]
     const result = await projectViews({}, undefined, [FRAMES.front], [], 1, { kind: 'assembly', parts })
-    const projection = decodeDvp(result!.projections[0])
+    const projection = decodeDvp(result!.projections[0]!)
     const visible = projection.segments.filter(segment => (segment.cls & 0x01) !== 0)
     const keys = new Map<string, number>()
     for (const segment of visible) {

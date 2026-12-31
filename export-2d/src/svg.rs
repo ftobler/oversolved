@@ -149,6 +149,9 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
             out.push_str("/>\n");
         }
         Primitive::Circle { centre, radius, .. } => {
+            if !radius.is_finite() || *radius <= 0.0 {
+                return;
+            }
             out.push_str("<circle");
             point_attrs(out, "cx", "cy", *centre);
             out.push_str(&format!(" r=\"{}\"", number(*radius)));

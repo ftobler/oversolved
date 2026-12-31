@@ -37,8 +37,16 @@ pub enum DecodeError {
     BadCurveKind(u8),
     /// A mark kind byte names a mark this layout does not define.
     BadMarkKind(u8),
-    /// A source kind byte is not 0 or 1.
+    /// A segment source kind byte is not 0 (edge), 1 (face) or 2 (body).
     BadSourceKind(u8),
+    /// A numeric field is NaN or infinite.
+    NonFinite { field: &'static str },
+    /// A radius, ellipse axis or thread extent is zero or negative.
+    NotPositive { field: &'static str },
+    /// A frame direction vector is not unit length.
+    NotUnit { field: &'static str },
+    /// The frame's x direction is not perpendicular to its view direction.
+    NotPerpendicular { field: &'static str },
     /// A curve's parameter block does not match its kind.
     BadCurveLength {
         segment: usize,
@@ -77,6 +85,14 @@ impl fmt::Display for DecodeError {
             DecodeError::BadCurveKind(k) => write!(f, "DVP1: unknown segment curve kind {k}"),
             DecodeError::BadMarkKind(k) => write!(f, "DVP1: unknown mark kind {k}"),
             DecodeError::BadSourceKind(k) => write!(f, "DVP1: unknown segment source kind {k}"),
+            DecodeError::NonFinite { field } => write!(f, "DVP1: {field} is not finite"),
+            DecodeError::NotPositive { field } => {
+                write!(f, "DVP1: {field} must be positive and finite")
+            }
+            DecodeError::NotUnit { field } => write!(f, "DVP1: {field} is not unit length"),
+            DecodeError::NotPerpendicular { field } => {
+                write!(f, "DVP1: {field} is not perpendicular to frame dir")
+            }
             DecodeError::BadCurveLength {
                 segment,
                 curve,
@@ -126,38 +142,67 @@ impl From<Eof> for DecodeError {
     }
 }
 
-fn read3(r: &mut Reader<'_>) -> Result<Vec3, DecodeError> {
-    Ok([r.f64()?, r.f64()?, r.f64()?])
+fn finite(value: f64, field: &'static str) -> Result<f64, DecodeError> {
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(DecodeError::NonFinite { field })
+    }
+}
+
+fn positive(value: f64, field: &'static str) -> Result<f64, DecodeError> {
+    let value = finite(value, field)?;
+    if value > 0.0 {
+        Ok(value)
+    } else {
+        Err(DecodeError::NotPositive { field })
+    }
+}
+
+fn read_num(r: &mut Reader<'_>, field: &'static str) -> Result<f64, DecodeError> {
+    finite(r.f64()?, field)
+}
+
+fn read_positive(r: &mut Reader<'_>, field: &'static str) -> Result<f64, DecodeError> {
+    positive(r.f64()?, field)
+}
+
+fn read_vec3(r: &mut Reader<'_>, field: &'static str) -> Result<Vec3, DecodeError> {
+    Ok([
+        read_num(r, field)?,
+        read_num(r, field)?,
+        read_num(r, field)?,
+    ])
 }
 
 fn read_edge_geom(r: &mut Reader<'_>) -> Result<EdgeGeom, DecodeError> {
     match r.u8()? {
         0 => Ok(EdgeGeom::Line {
-            start: read3(r)?,
-            end: read3(r)?,
+            start: read_vec3(r, "edge line start")?,
+            end: read_vec3(r, "edge line end")?,
         }),
         1 => Ok(EdgeGeom::Circle {
-            center: read3(r)?,
-            radius: r.f64()?,
-            axis: read3(r)?,
-            x_axis: read3(r)?,
-            angle_start: r.f64()?,
-            angle_end: r.f64()?,
+            center: read_vec3(r, "edge circle center")?,
+            radius: read_positive(r, "edge circle radius")?,
+            axis: read_vec3(r, "edge circle axis")?,
+            x_axis: read_vec3(r, "edge circle x_axis")?,
+            angle_start: read_num(r, "edge circle angle start")?,
+            angle_end: read_num(r, "edge circle angle end")?,
         }),
         2 => Ok(EdgeGeom::Ellipse {
-            center: read3(r)?,
-            a: r.f64()?,
-            b: r.f64()?,
-            axis: read3(r)?,
-            x_axis: read3(r)?,
-            angle_start: r.f64()?,
-            angle_end: r.f64()?,
+            center: read_vec3(r, "edge ellipse center")?,
+            a: read_positive(r, "edge ellipse a")?,
+            b: read_positive(r, "edge ellipse b")?,
+            axis: read_vec3(r, "edge ellipse axis")?,
+            x_axis: read_vec3(r, "edge ellipse x_axis")?,
+            angle_start: read_num(r, "edge ellipse angle start")?,
+            angle_end: read_num(r, "edge ellipse angle end")?,
         }),
         3 => {
             let count = r.u32()? as usize;
             let mut points = Vec::with_capacity(r.capacity_for(count, 24));
             for _ in 0..count {
-                points.push(read3(r)?);
+                points.push(read_vec3(r, "edge spline point")?);
             }
             Ok(EdgeGeom::Spline { points })
         }
@@ -168,34 +213,34 @@ fn read_edge_geom(r: &mut Reader<'_>) -> Result<EdgeGeom, DecodeError> {
 fn read_surface_facts(r: &mut Reader<'_>) -> Result<SurfaceFacts, DecodeError> {
     match r.u8()? {
         0 => Ok(SurfaceFacts::Flat {
-            centroid: read3(r)?,
-            normal: read3(r)?,
+            centroid: read_vec3(r, "face centroid")?,
+            normal: read_vec3(r, "face normal")?,
         }),
         1 => Ok(SurfaceFacts::Cylinder {
-            origin: read3(r)?,
-            axis: read3(r)?,
-            radius: r.f64()?,
+            origin: read_vec3(r, "face origin")?,
+            axis: read_vec3(r, "face axis")?,
+            radius: read_positive(r, "face radius")?,
         }),
         2 => Ok(SurfaceFacts::Cone {
-            origin: read3(r)?,
-            axis: read3(r)?,
-            radius: r.f64()?,
-            semi_angle: r.f64()?,
+            origin: read_vec3(r, "face origin")?,
+            axis: read_vec3(r, "face axis")?,
+            radius: read_positive(r, "face radius")?,
+            semi_angle: read_num(r, "face semi angle")?,
         }),
         3 => Ok(SurfaceFacts::Sphere {
-            origin: read3(r)?,
-            axis: read3(r)?,
-            radius: r.f64()?,
+            origin: read_vec3(r, "face origin")?,
+            axis: read_vec3(r, "face axis")?,
+            radius: read_positive(r, "face radius")?,
         }),
         4 => Ok(SurfaceFacts::Torus {
-            origin: read3(r)?,
-            axis: read3(r)?,
-            radius: r.f64()?,
-            minor_radius: r.f64()?,
+            origin: read_vec3(r, "face origin")?,
+            axis: read_vec3(r, "face axis")?,
+            radius: read_positive(r, "face radius")?,
+            minor_radius: read_positive(r, "face minor radius")?,
         }),
         5 => Ok(SurfaceFacts::Freeform {
-            centroid: read3(r)?,
-            normal: read3(r)?,
+            centroid: read_vec3(r, "face centroid")?,
+            normal: read_vec3(r, "face normal")?,
         }),
         code => Err(DecodeError::BadSurfaceCode(code)),
     }
@@ -207,7 +252,7 @@ fn read_curve(r: &mut Reader<'_>, segment: usize, kind: u8) -> Result<Curve2d, D
     for _ in 0..count {
         params.push(r.f64()?);
     }
-    let bad = DecodeError::BadCurveLength {
+    let bad = || DecodeError::BadCurveLength {
         segment,
         curve: kind,
         params: params.len(),
@@ -215,35 +260,56 @@ fn read_curve(r: &mut Reader<'_>, segment: usize, kind: u8) -> Result<Curve2d, D
     match kind {
         0 => {
             if params.len() != 4 {
-                return Err(bad);
+                return Err(bad());
             }
-            Ok(Curve2d::Line {
-                p0: [params[0], params[1]],
-                p1: [params[2], params[3]],
-            })
+            let p0 = [
+                finite(params[0], "curve line point")?,
+                finite(params[1], "curve line point")?,
+            ];
+            let p1 = [
+                finite(params[2], "curve line point")?,
+                finite(params[3], "curve line point")?,
+            ];
+            Ok(Curve2d::Line { p0, p1 })
         }
         1 => {
             if params.len() != 5 {
-                return Err(bad);
+                return Err(bad());
             }
+            let center = [
+                finite(params[0], "curve arc center")?,
+                finite(params[1], "curve arc center")?,
+            ];
+            let radius = positive(params[2], "curve arc radius")?;
+            let angle_start = finite(params[3], "curve arc angle")?;
+            let angle_end = finite(params[4], "curve arc angle")?;
             Ok(Curve2d::Arc {
-                center: [params[0], params[1]],
-                radius: params[2],
-                angle_start: params[3],
-                angle_end: params[4],
+                center,
+                radius,
+                angle_start,
+                angle_end,
             })
         }
         2 => {
             if params.len() != 7 {
-                return Err(bad);
+                return Err(bad());
             }
+            let center = [
+                finite(params[0], "curve ellipse center")?,
+                finite(params[1], "curve ellipse center")?,
+            ];
+            let a = positive(params[2], "curve ellipse a")?;
+            let b = positive(params[3], "curve ellipse b")?;
+            let rotation = finite(params[4], "curve ellipse rotation")?;
+            let t0 = finite(params[5], "curve ellipse parameter")?;
+            let t1 = finite(params[6], "curve ellipse parameter")?;
             Ok(Curve2d::Ellipse {
-                center: [params[0], params[1]],
-                a: params[2],
-                b: params[3],
-                rotation: params[4],
-                t0: params[5],
-                t1: params[6],
+                center,
+                a,
+                b,
+                rotation,
+                t0,
+                t1,
             })
         }
         3 => {
@@ -253,16 +319,19 @@ fn read_curve(r: &mut Reader<'_>, segment: usize, kind: u8) -> Result<Curve2d, D
             // checked arithmetic keeps a huge count an ordinary refusal.
             let count = params.first().copied().unwrap_or(f64::NAN);
             if !count.is_finite() || count < 0.0 || count.fract() != 0.0 {
-                return Err(bad);
+                return Err(bad());
             }
             let n = count as usize;
             let expected = n.checked_mul(2).and_then(|v| v.checked_add(1));
             if expected != Some(params.len()) {
-                return Err(bad);
+                return Err(bad());
             }
             let mut points = Vec::with_capacity(n);
             for i in 0..n {
-                points.push([params[1 + i * 2], params[2 + i * 2]]);
+                points.push([
+                    finite(params[1 + i * 2], "curve polyline point")?,
+                    finite(params[2 + i * 2], "curve polyline point")?,
+                ]);
             }
             Ok(Curve2d::Polyline { points })
         }
@@ -293,11 +362,26 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
     if !unit_to_mm.is_finite() || unit_to_mm <= 0.0 {
         return Err(DecodeError::BadUnit);
     }
-    let frame = Frame {
-        origin: read3(&mut r)?,
-        dir: read3(&mut r)?,
-        x_dir: read3(&mut r)?,
-    };
+    let origin = read_vec3(&mut r, "frame origin")?;
+    let dir = read_vec3(&mut r, "frame dir")?;
+    let x_dir = read_vec3(&mut r, "frame x_dir")?;
+    let dir_length = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+    if (dir_length - 1.0).abs() > 1e-9 {
+        return Err(DecodeError::NotUnit { field: "frame dir" });
+    }
+    let x_length = (x_dir[0] * x_dir[0] + x_dir[1] * x_dir[1] + x_dir[2] * x_dir[2]).sqrt();
+    if (x_length - 1.0).abs() > 1e-9 {
+        return Err(DecodeError::NotUnit {
+            field: "frame x_dir",
+        });
+    }
+    let tilt = dir[0] * x_dir[0] + dir[1] * x_dir[1] + dir[2] * x_dir[2];
+    if tilt.abs() > 1e-9 {
+        return Err(DecodeError::NotPerpendicular {
+            field: "frame x_dir",
+        });
+    }
+    let frame = Frame { origin, dir, x_dir };
 
     let string_count = r.u32()? as usize;
     let mut strings = Vec::with_capacity(r.capacity_for(string_count, 4));
@@ -342,7 +426,7 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
         vertices.push(VertexRow {
             body: r.u32()?,
             query: r.u32()?,
-            point: read3(&mut r)?,
+            point: read_vec3(&mut r, "vertex point")?,
         });
     }
 
@@ -413,19 +497,19 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
     let mut thread_refs: Vec<Option<u32>> = Vec::with_capacity(thread_count);
     for _ in 0..thread_count {
         let face = r.u32()?;
-        let center = read3(&mut r)?;
-        let axis = read3(&mut r)?;
-        let length = r.f64()?;
+        let center = read_vec3(&mut r, "thread center")?;
+        let axis = read_vec3(&mut r, "thread axis")?;
+        let length = read_positive(&mut r, "thread length")?;
         if version >= 8 {
-            let wall = r.f64()?;
-            let minor = r.f64()?;
-            let major = r.f64()?;
+            let wall = read_positive(&mut r, "thread wall")?;
+            let minor = read_positive(&mut r, "thread minor")?;
+            let major = read_positive(&mut r, "thread major")?;
             let external = r.u8()? != 0;
             let mark_kind = r.u8()?;
             let mark = match mark_kind {
                 0 => {
-                    let nominal = r.f64()?;
-                    let pitch = r.f64()?;
+                    let nominal = read_num(&mut r, "thread mark nominal")?;
+                    let pitch = read_num(&mut r, "thread mark pitch")?;
                     let index = r.u32()?;
                     thread_refs.push((index != u32::MAX).then_some(index));
                     ThreadMark::Thread {
@@ -448,8 +532,8 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
                 mark,
             });
         } else {
-            let minor = r.f64()?;
-            let major = r.f64()?;
+            let minor = read_positive(&mut r, "thread minor")?;
+            let major = read_positive(&mut r, "thread major")?;
             let index = if version >= 5 { Some(r.u32()?) } else { None };
             thread_refs.push(index);
             threads.push(ThreadRow {
@@ -486,7 +570,7 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
     } else {
         None
     };
-    let hlr_ms = r.f64()?;
+    let hlr_ms = read_num(&mut r, "hlr_ms")?;
     if r.remaining() != 0 {
         return Err(DecodeError::Trailing {
             bytes: r.remaining(),
