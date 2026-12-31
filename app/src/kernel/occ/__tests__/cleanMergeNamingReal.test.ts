@@ -108,7 +108,7 @@ describe.skipIf(!oc || !solveBytes)('a clean-merged face keeps the target name (
   })
 
   const mesh = (spec: Spec) => h.part(h.run(spec), 'body_ex1').mesh as {
-    face_data: Array<{ centroid: number[]; normal: number[]; area: number }>
+    face_data: Array<{ centroid: number[]; normal: number[]; area?: number }>
     face_uuids: (string | null)[]
     face_queries: string[]
   }
@@ -116,7 +116,7 @@ describe.skipIf(!oc || !solveBytes)('a clean-merged face keeps the target name (
   /** The uuids of the body's faces lying in the plane z = `z` and facing -z
    *  (test-side only: it pairs one face across two documents, it identifies
    *  nothing in the kernel). */
-  function downFacingAt(spec: Spec, z: number): Array<{ uuid: string | null; area: number }> {
+  function downFacingAt(spec: Spec, z: number): Array<{ uuid: string | null; area: number | undefined }> {
     const m = mesh(spec)
     return m.face_data.flatMap((fd, i) =>
       Math.abs(fd.centroid[2] - z) < 1e-6 && fd.normal[2] < -0.999 ? [{ uuid: m.face_uuids[i], area: fd.area }] : [])
@@ -148,10 +148,11 @@ describe.skipIf(!oc || !solveBytes)('a clean-merged face keeps the target name (
       expect(before, 'one lower level face').toHaveLength(1)
       expect(before[0].uuid).not.toBeNull()
       const after = downFacingAt(drilled, 5)
-      // The floor folded into the lower level face: one face, half a disc larger
-      // (the area is the tessellated one, so the arc's chords shave a little off).
+      // The floor folded into the lower level face: one face, half a disc
+      // larger, and the render area is the exact GProp area on both sides.
       expect(after, 'the floor merged into the lower level').toHaveLength(1)
-      expect(after[0].area).toBeCloseTo(before[0].area + Math.PI / 2, 2)
+      expect(before[0].area).toBeDefined()
+      expect(after[0].area!).toBeCloseTo(before[0].area! + Math.PI / 2, 6)
       expect(after[0].uuid, 'the lower level keeps its own uuid').toBe(before[0].uuid)
     })
   }

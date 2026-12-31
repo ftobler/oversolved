@@ -31,7 +31,7 @@ const solveBytes = loadSolver()
 type Feature = Record<string, unknown>
 type Spec = { features: Feature[] }
 type Mesh = {
-  face_data: Array<{ centroid: number[]; normal: number[]; surface_type: string; area: number }>
+  face_data: Array<{ centroid: number[]; normal: number[]; surface_type: string; area?: number }>
   face_queries: string[]
   face_uuids: (string | null)[]
   face_created_by?: string[]
@@ -245,7 +245,8 @@ describe.skipIf(!oc || !solveBytes)('a joined extrude cap keeps its profile line
     const merged = flatFaceIndexAt(mesh, PLATE_TOP)
     expect(mesh.face_uuids[merged], 'the target face keeps its own name').toBe(plateTopUuid)
     // The full square: the two coplanar faces really did fold into one.
-    expect(mesh.face_data[merged].area).toBeCloseTo(225, 0)
+    expect(mesh.face_data[merged].area).toBeDefined()
+    expect(mesh.face_data[merged].area!).toBeCloseTo(225, 0)
   })
 
   it('a downstream fillet leaves the cap its identity, creator and lineage', () => {

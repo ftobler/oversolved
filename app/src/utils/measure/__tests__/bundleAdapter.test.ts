@@ -169,6 +169,35 @@ describe('bundle face picks', () => {
     })
   })
 
+  it('accepts a disc area within 5e-6 relative and rejects one at 2e-5', () => {
+    const expected = Math.PI * 16
+    const disc = (area: number): BundleEntityFacts => ({
+      edges: [circleCurve([0, 0, 0], 4)],
+      faces: [{
+        surface_type: 'flatface', centroid: [0, 0, 0], normal: [0, 0, 1],
+        area, face_edges: [0],
+      }],
+    })
+    for (const direction of [-1, 1]) {
+      expect(bundleEntityPrimitive(disc(expected * (1 + direction * 5e-6)), 'face', 0, 'f0'))
+        .toMatchObject({ type: 'circle', radius: 4 })
+      expect(bundleEntityPrimitive(disc(expected * (1 + direction * 2e-5)), 'face', 0, 'f0')?.type)
+        .toBe('plane')
+    }
+    const ringExpected = Math.PI * (36 - 4)
+    const ring = (area: number): BundleEntityFacts => ({
+      edges: [circleCurve([0, 0, 0], 6), circleCurve([0, 0, 0], 2)],
+      faces: [{
+        surface_type: 'flatface', centroid: [0, 0, 0], normal: [0, 0, 1],
+        area, face_edges: [0, 1],
+      }],
+    })
+    expect(bundleEntityPrimitive(ring(ringExpected * (1 + 5e-6)), 'face', 0, 'f0'))
+      .toMatchObject({ type: 'circle', radius: 6 })
+    expect(bundleEntityPrimitive(ring(ringExpected * (1 + 2e-5)), 'face', 0, 'f0')?.type)
+      .toBe('plane')
+  })
+
   it('merges a split circle on one face into one rim', () => {
     const facts: BundleEntityFacts = {
       edges: [circleCurve([0, 0, 0], 4, 0, Math.PI), circleCurve([0, 0, 0], 4, Math.PI, TWO_PI)],

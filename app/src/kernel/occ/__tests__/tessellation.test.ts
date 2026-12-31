@@ -87,7 +87,25 @@ describe('assembleMesh', () => {
     expect(mesh.face_data[1].surface_type).toBe('cylinderface')
   })
 
-  it('accumulates per-face triangle-sum area', () => {
+  it('carries the supplied exact area verbatim and never sums triangles', () => {
+    const corners: [Vec3, Vec3, Vec3, Vec3] = [
+      [0, 0, 0],
+      [2, 0, 0],
+      [2, 2, 0],
+      [0, 2, 0],
+    ]
+    const exact: RawFaceGeom = {
+      ...quad([0, 0, 0], [0, 0, 1], corners),
+      area: 4,
+      // A deliberately wrong triangle set: one half-quad triangle, so a
+      // triangle sum would be 2, not 4.
+      triangles: [[0, 1, 2]],
+    }
+    const mesh = assembleMesh([exact])
+    expect(mesh.face_data[0].area).toBe(4)
+  })
+
+  it('leaves area undefined when no area was supplied', () => {
     const mesh = assembleMesh([
       quad([0, 0, 0], [0, 0, 1], [
         [0, 0, 0],
@@ -96,12 +114,13 @@ describe('assembleMesh', () => {
         [0, 2, 0],
       ]),
     ])
-    expect(mesh.face_data[0].area).toBeCloseTo(4, 12)  // 2x2 quad
+    expect(mesh.face_data[0].area).toBeUndefined()
   })
 
   // The mesh-free metadata path the builder registers from counts this face, so
-  // the render mesh must too or every later face index shifts by one.
-  it('keeps a face with no triangles in face_data, with zero area', () => {
+  // the render mesh must too or every later face index shifts by one. A sliver
+  // still has a real exact area; it is not a zero-area lie.
+  it('keeps a face with no triangles in face_data, with its supplied exact area', () => {
     const empty: RawFaceGeom = {
       vertices: [],
       triangles: [],
@@ -109,6 +128,7 @@ describe('assembleMesh', () => {
       normal: [1, 0, 0],
       surfaceType: 'flatface',
       surfaceFrame: null,
+      area: 0.125,
     }
     const real = quad([0, 0, 0], [0, 0, 1], [
       [0, 0, 0],
@@ -119,7 +139,7 @@ describe('assembleMesh', () => {
     const mesh = assembleMesh([empty, real])
     expect(mesh.face_data).toHaveLength(2)
     const slot = mesh.face_data.findIndex((fd) => fd.centroid[0] === 9)
-    expect(mesh.face_data[slot].area).toBe(0)
+    expect(mesh.face_data[slot].area).toBe(0.125)
     expect(mesh.triangle_to_face).not.toContain(slot)
   })
 })

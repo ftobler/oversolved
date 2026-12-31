@@ -136,7 +136,7 @@ export function buildFlatMesh(
   sheet: RecognizedSheetState,
   folded: FoldedMeshRef,
 ): FlatMeshPayload {
-  const raw = readShapeFaces(oc, scope, solid.shape, 0.1, 0.1)
+  const raw = readShapeFaces(oc, scope, solid.shape, 0.1, 0.1, { computeArea: false })
   const mesh = assembleMesh(raw)
   const rows = renderFaceRows(oc, scope, solid.shape)
   const foldedFaceIndex = new Map<string, number>()

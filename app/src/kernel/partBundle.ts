@@ -243,7 +243,10 @@ export const BUNDLE_SCHEMA = 13
 // end points, and a disc tangent to the areas around it is cut as the hole it
 // is even when an arc's middle lies on a sketch axis. A bundle built before can
 // miss such an area or have such a hole filled.
-export const BUNDLE_BUILD_ID = 7
+// 8: face_data.area is the exact B-rep area from BRepGProp, not the render
+// triangle sum. A bundle built before carries chorded areas that can classify a
+// disc or ring face differently in the assembly measurement.
+export const BUNDLE_BUILD_ID = 8
 
 // Deterministic fingerprint of the code that produced a bundle. Stamped on the
 // cached record and compared at the cache's single call site (bundleCacheGet):

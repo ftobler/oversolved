@@ -82,8 +82,13 @@ function sortedVertices(verts: Vec3[] | number[][]): number[][] {
     .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])
 }
 
+function areaOf(face: FaceDatum | FixtureFaceDatum): number {
+  if (face.area === undefined) throw new Error('render mesh face is missing its exact area')
+  return face.area
+}
+
 function totalArea(faceData: FaceDatum[] | FixtureFaceDatum[]): number {
-  return faceData.reduce((s, f) => s + f.area, 0)
+  return faceData.reduce((s, f) => s + areaOf(f), 0)
 }
 
 describe.skipIf(!oc)('tessellation dual-run parity (OCC.js vs Python)', () => {
@@ -174,11 +179,15 @@ describe.skipIf(!oc)('tessellation dual-run parity (OCC.js vs Python)', () => {
       // projection, we via SLProps at the UV midpoint, so the sampled angle (and
       // thus the normal) legitimately differs -- not asserted.
       if (exactArea) {
-        expect(a.area).toBeCloseTo(b.area, 4)
+        expect(areaOf(a)).toBeCloseTo(b.area, 4)
       } else {
-        // Areas are tessellation sums over a curved boundary; compare in band.
-        expect(a.area).toBeGreaterThan(0)
-        expect(Math.abs(a.area - b.area) / b.area).toBeLessThan(0.02)
+        // The fixture's Python oracle is a triangle sum over a curved
+        // boundary, while TS now stores the exact GProp area, so the two
+        // differ by the chord error. Measured worst curved face difference is
+        // 4.2e-4 relative (cylinder/circle-extrude, wedge 4.0e-4), so the old
+        // 0.02 band tightens to 1e-3 around the chord error.
+        expect(areaOf(a)).toBeGreaterThan(0)
+        expect(Math.abs(areaOf(a) - b.area) / b.area).toBeLessThan(1e-3)
       }
     }
     // triangle_to_face is a valid mapping into face_data.
@@ -216,7 +225,10 @@ describe.skipIf(!oc)('tessellation dual-run parity (OCC.js vs Python)', () => {
       assertFaceDataParity(ts.mesh, py, false)
       const tsArea = totalArea(ts.mesh.face_data)
       const pyArea = totalArea(py.face_data)
-      expect(Math.abs(tsArea - pyArea) / pyArea).toBeLessThan(0.01)
+      // Measured worst curved total difference against the Python triangle-sum
+      // oracle is 2.1e-4 relative (chord error), so the old 0.01 band tightens
+      // to 1e-3.
+      expect(Math.abs(tsArea - pyArea) / pyArea).toBeLessThan(1e-3)
       const tsTris = ts.mesh.faces.length
       const pyTris = py.faces.length
       expect(Math.abs(tsTris - pyTris) / pyTris).toBeLessThan(0.05)
