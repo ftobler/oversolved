@@ -75,6 +75,10 @@ fn an_unknown_wire_key_is_refused_by_name() {
             json!({ "type": "set_part_position", "handle": "a", "pos": { "tx": 0.0, "ty": 0.0, "tz": 0.0 }, "position": "typo" }),
             "position",
         ),
+        (
+            json!({ "type": "align_part", "handle": "a", "euler": { "rx": 0.0, "ry": 0.0, "rz": 0.0 }, "eulerr": "typo" }),
+            "eulerr",
+        ),
     ];
     for (payload, key) in cases {
         let error = parse_mutation(&payload.to_string()).unwrap_err();
@@ -126,6 +130,10 @@ fn every_variant_names_the_undo_row_the_ui_expects() {
         (
             json!({ "type": "set_part_rotation", "handle": "a", "euler": { "rx": 0.0, "ry": 0.0, "rz": 0.0 } }),
             "Set rotation",
+        ),
+        (
+            json!({ "type": "align_part", "handle": "a", "euler": { "rx": 0.0, "ry": 0.0, "rz": 0.0 } }),
+            "Align part",
         ),
         (
             json!({ "type": "set_part_doc", "handle": "a", "docId": "d" }),
@@ -338,6 +346,158 @@ fn set_part_rotation_uses_the_extrinsic_xy_z_convention() {
     let transform = json(&document)["features"][0]["instance"]["transform"].clone();
     assert!((transform["qz"].as_f64().unwrap() - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-15);
     assert!((transform["qw"].as_f64().unwrap() - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-15);
+}
+
+#[test]
+fn align_part_zeroes_translation_and_snaps_the_orientation() {
+    let mut document = two_parts();
+    apply(
+        &mut document,
+        json!({
+            "type": "align_part",
+            "handle": "p1",
+            "euler": { "rx": 0.0, "ry": 0.0, "rz": 90.0 }
+        }),
+    )
+    .unwrap();
+    let transform = json(&document)["features"][0]["instance"]["transform"].clone();
+    assert_eq!(transform["tx"], json!(0.0));
+    assert_eq!(transform["ty"], json!(0.0));
+    assert_eq!(transform["tz"], json!(0.0));
+    assert!((transform["qz"].as_f64().unwrap() - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-15);
+    assert!((transform["qw"].as_f64().unwrap() - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-15);
+    assert!(transform["qx"].as_f64().unwrap().abs() < 1e-15);
+    assert!(transform["qy"].as_f64().unwrap().abs() < 1e-15);
+}
+
+#[test]
+fn align_part_ignores_the_fixed_pin_and_keeps_its_flag() {
+    let mut document = doc(json!({
+        "version": 10,
+        "kind": "assembly",
+        "features": [
+            {
+                "id": "f1",
+                "kind": "part_instance",
+                "instance": {
+                    "handle": "p1",
+                    "doc_id": "d-p1",
+                    "doc_rev": 1,
+                    "transform": { "tx": 4.0, "ty": 5.0, "tz": 6.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 },
+                    "visible": true,
+                    "fixed": true
+                }
+            }
+        ]
+    }));
+    apply(
+        &mut document,
+        json!({
+            "type": "align_part",
+            "handle": "p1",
+            "euler": { "rx": 0.0, "ry": 0.0, "rz": 90.0 }
+        }),
+    )
+    .unwrap();
+    let instance = json(&document)["features"][0]["instance"].clone();
+    assert_eq!(instance["fixed"], json!(true));
+    assert_eq!(instance["transform"]["tx"], json!(0.0));
+    assert!(
+        (instance["transform"]["qz"].as_f64().unwrap() - std::f64::consts::FRAC_1_SQRT_2).abs()
+            < 1e-15
+    );
+}
+
+#[test]
+fn align_part_bakes_moved_non_fixed_neighbours_and_leaves_fixed_seeds() {
+    let mut document = doc(json!({
+        "version": 10,
+        "kind": "assembly",
+        "features": [
+            part_feature("f1", "p1", 4.0),
+            part_feature("f2", "p2", 2.0),
+            {
+                "id": "f3",
+                "kind": "part_instance",
+                "instance": {
+                    "handle": "p3",
+                    "doc_id": "d-p3",
+                    "doc_rev": 1,
+                    "transform": { "tx": 3.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 },
+                    "visible": true,
+                    "fixed": true
+                }
+            }
+        ]
+    }));
+    apply(
+        &mut document,
+        json!({
+            "type": "align_part",
+            "handle": "p1",
+            "euler": { "rx": 0.0, "ry": 0.0, "rz": 0.0 },
+            "transforms": {
+                "p2": { "tx": 9.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 },
+                "p3": { "tx": 11.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 }
+            },
+            "moved": ["p2", "p3"]
+        }),
+    )
+    .unwrap();
+    let features = json(&document)["features"].clone();
+    assert_eq!(features[0]["instance"]["transform"]["tx"], json!(0.0));
+    assert_eq!(features[1]["instance"]["transform"]["tx"], json!(9.0));
+    assert_eq!(features[2]["instance"]["transform"]["tx"], json!(3.0));
+}
+
+#[test]
+fn align_part_is_a_noop_when_already_aligned() {
+    let mut document = doc(json!({
+        "version": 10,
+        "kind": "assembly",
+        "features": [{
+            "id": "f1",
+            "kind": "part_instance",
+            "instance": {
+                "handle": "p1",
+                "doc_id": "d-p1",
+                "doc_rev": 1,
+                "transform": { "tx": 0.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 },
+                "visible": true
+            }
+        }]
+    }));
+    let before = json(&document);
+    apply(
+        &mut document,
+        json!({
+            "type": "align_part",
+            "handle": "p1",
+            "euler": { "rx": 0.0, "ry": 0.0, "rz": 0.0 }
+        }),
+    )
+    .unwrap();
+    assert_eq!(json(&document), before);
+}
+
+#[test]
+fn align_part_with_an_unknown_handle_changes_nothing() {
+    let mut document = two_parts();
+    let before = json(&document);
+    apply(
+        &mut document,
+        json!({
+            "type": "align_part",
+            "handle": "missing",
+            "euler": { "rx": 0.0, "ry": 0.0, "rz": 90.0 },
+            "transforms": {
+                "p2": { "tx": 9.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 }
+            },
+            "moved": ["p2"]
+        }),
+    )
+    .unwrap();
+    assert_eq!(json(&document), before);
 }
 
 #[test]

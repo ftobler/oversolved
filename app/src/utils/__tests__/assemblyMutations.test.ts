@@ -3,6 +3,7 @@ import { stringify } from 'yaml'
 import type { AssemblyDoc, AssemblyFeature, PartInstance } from '@/types/cad'
 import { loadAssemblyDocText } from '@/persistence/docSchema'
 import {
+  ALIGN_STEP_DEG,
   appendMate,
   appendPartInstance,
   assemblyDocEquals,
@@ -23,6 +24,7 @@ import {
   replaceInstance,
   replaceMate,
   setBuiltinVisible,
+  setInstanceAligned,
   setInstanceVisible,
   setInstanceFixed,
   setInstanceFixedFromSolved,
@@ -30,11 +32,14 @@ import {
   setInstanceRotation,
   setInstanceTransform,
   instanceRotation,
+  snapAlignDeg,
+  snappedAlignRotation,
   setMateRef,
   setMateLabel,
   updateMate,
   IDENTITY_TRANSFORM,
 } from '@/utils/assemblyMutations'
+import { quatFromEulerXyz } from '@/utils/transform3d'
 import { ASSEMBLY_HANDLE, ASSEMBLY_BUILTIN_DEFAULTS, ASSEMBLY_TOP_ID } from '@/utils/assemblyBuiltins'
 import { EMPTY_MATE_REF } from '@/utils/mateKinds'
 import { getIdSource, setIdSource } from '@/utils/yamlMutations/helpers'
@@ -862,6 +867,115 @@ describe('setInstancePosition / setInstanceRotation (numeric reseat)', () => {
     expect(r.rx).toBeCloseTo(0, 12)
     expect(r.ry).toBeCloseTo(0, 12)
     expect(r.rz).toBeCloseTo(0, 12)
+  })
+})
+
+describe('Align snapping', () => {
+  function transformOfEuler(rx: number, ry: number, rz: number) {
+    const [qx, qy, qz, qw] = quatFromEulerXyz([
+      (rx * Math.PI) / 180,
+      (ry * Math.PI) / 180,
+      (rz * Math.PI) / 180,
+    ])
+    return { ...IDENTITY_TRANSFORM, qx, qy, qz, qw }
+  }
+
+  it('pins the 45-degree step', () => {
+    expect(ALIGN_STEP_DEG).toBe(45)
+  })
+
+  it('rounds each angle to the nearest 45 degrees', () => {
+    expect(snapAlignDeg(10)).toBe(0)
+    expect(snapAlignDeg(40)).toBe(45)
+    expect(snapAlignDeg(-30)).toBe(-45)
+    expect(snapAlignDeg(135)).toBe(135)
+  })
+
+  it('settles the boundaries and ties toward positive infinity', () => {
+    expect(snapAlignDeg(22.4)).toBe(0)
+    expect(snapAlignDeg(22.6)).toBe(45)
+    expect(snapAlignDeg(-22.4)).toBe(0)
+    expect(snapAlignDeg(-22.6)).toBe(-45)
+    expect(snapAlignDeg(22.5)).toBe(45)
+    expect(snapAlignDeg(-22.5)).toBe(0)
+    expect(snapAlignDeg(67.5)).toBe(90)
+    expect(snapAlignDeg(-67.5)).toBe(-45)
+  })
+
+  it('normalises negative zero and the half turn, and maps non-finite input to zero', () => {
+    expect(Object.is(snapAlignDeg(-0), 0)).toBe(true)
+    expect(snapAlignDeg(-180)).toBe(180)
+    expect(snapAlignDeg(180)).toBe(180)
+    expect(snapAlignDeg(Number.NaN)).toBe(0)
+    expect(snapAlignDeg(Number.POSITIVE_INFINITY)).toBe(0)
+    expect(snapAlignDeg(Number.NEGATIVE_INFINITY)).toBe(0)
+    expect(snapAlignDeg(44.999999)).toBe(45)
+    expect(snapAlignDeg(-0.000001)).toBe(0)
+  })
+
+  it('reads the extrinsic XYZ triple from a posed transform and snaps every axis', () => {
+    const pose = transformOfEuler(40, -30, 135)
+    expect(snappedAlignRotation(pose)).toEqual({ rx: 45, ry: -45, rz: 135 })
+  })
+
+  it('returns the same triple on a second snap, including a 180-degree half turn', () => {
+    const first = snappedAlignRotation(transformOfEuler(44, -46, 179))
+    expect(first).toEqual({ rx: 45, ry: -45, rz: 180 })
+    const posed = transformOfEuler(first.rx, first.ry, first.rz)
+    expect(snappedAlignRotation(posed)).toEqual(first)
+    expect(snappedAlignRotation(transformOfEuler(0, 0, 180))).toEqual({ rx: 0, ry: 0, rz: 180 })
+  })
+
+  it('canonicalises a near-45 solved pose so the second Align is an exact no-op', () => {
+    const near = transformOfEuler(44.999999, 0, 0)
+    const first = snappedAlignRotation(near)
+    expect(first).toEqual({ rx: 45, ry: 0, rz: 0 })
+    const doc = appendPartInstance(emptyDoc, 'doc-A', 1, { handle: 'h1' })
+    const aligned = setInstanceAligned(doc, 'h1', first)
+    const stored = instances(aligned)[0]
+    const second = snappedAlignRotation(stored.transform)
+    expect(second).toEqual(first)
+    const [qx, qy, qz, qw] = quatFromEulerXyz([
+      (second.rx * Math.PI) / 180,
+      (second.ry * Math.PI) / 180,
+      (second.rz * Math.PI) / 180,
+    ])
+    expect([stored.transform.qx, stored.transform.qy, stored.transform.qz, stored.transform.qw])
+      .toEqual([qx, qy, qz, qw])
+    expect(setInstanceAligned(aligned, 'h1', second)).toEqual(aligned)
+  })
+
+  it('snaps a gimbal-lock pose to a valid triple that round-trips to 45-degree multiples', () => {
+    const pose = transformOfEuler(30, 90, 20)
+    const snapped = snappedAlignRotation(pose)
+    const doc = appendPartInstance(emptyDoc, 'doc-A', 1, { handle: 'h1' })
+    const aligned = setInstanceAligned(doc, 'h1', snapped)
+    const back = instanceRotation(instances(aligned)[0])
+    for (const value of [back.rx, back.ry, back.rz]) {
+      expect(value / ALIGN_STEP_DEG).toBeCloseTo(Math.round(value / ALIGN_STEP_DEG), 9)
+    }
+  })
+
+  it('setInstanceAligned zeroes translation, ignores fixed and preserves other fields', () => {
+    let doc = appendPartInstance(emptyDoc, 'doc-A', 3, { handle: 'h1', fixed: true })
+    doc = setInstancePosition(doc, 'h1', { tx: 4, ty: -2, tz: 7 })
+    doc = setInstanceVisible(doc, 'h1', false)
+    doc = appendPartInstance(doc, 'doc-B', 2, { handle: 'h2' })
+    const before = instances(doc)
+    const next = setInstanceAligned(doc, 'h1', { rx: 0, ry: 0, rz: 90 })
+    const aligned = instances(next)[0]
+    expect(aligned.fixed).toBe(true)
+    expect(aligned.doc_id).toBe('doc-A')
+    expect(aligned.doc_rev).toBe(3)
+    expect(aligned.visible).toBe(false)
+    expect([aligned.transform.tx, aligned.transform.ty, aligned.transform.tz]).toEqual([0, 0, 0])
+    expect(instanceRotation(aligned).rz).toBeCloseTo(90, 9)
+    expect(instances(next)[1]).toEqual(before[1])
+  })
+
+  it('setInstanceAligned no-ops on an unknown handle', () => {
+    const doc = appendPartInstance(emptyDoc, 'doc-A', 1, { handle: 'h1' })
+    expect(setInstanceAligned(doc, 'nope', { rx: 0, ry: 0, rz: 90 })).toEqual(doc)
   })
 })
 

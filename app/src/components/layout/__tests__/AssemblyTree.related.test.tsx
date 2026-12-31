@@ -32,6 +32,7 @@ function renderTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = 
       labelFor={props.labelFor ?? (handle => ({ p1: 'One', p2: 'Two', p3: 'Three' })[handle])}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
+      onAlignInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
       onSetVisible={noop}

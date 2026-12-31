@@ -301,6 +301,7 @@ both register). Regenerate with `npm run docs:commands`;
 | `add_text` | Add text | - | yes | drawing |
 | `add_transform` | Add transform | - | yes | sketch/part |
 | `add_wrap` | Add wrap | - | yes | sketch/part |
+| `align_part` | Align part | - | yes | assembly |
 | `apply_angle` | Apply Angle | - | yes | sketch/part |
 | `apply_coincident` | Apply Coincident | `c` | yes | sketch/part |
 | `apply_colinear` | Apply Colinear | - | yes | sketch/part |

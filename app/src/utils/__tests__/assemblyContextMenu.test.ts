@@ -39,6 +39,7 @@ function noopCallbacks(): AssemblyMenuCallbacks {
     onEditInstance: vi.fn(),
     onOpenPartNewTab: vi.fn(),
     onDuplicateInstance: vi.fn(),
+    onAlignInstance: vi.fn(),
     onToggleVisible: vi.fn(),
     onSetVisible: vi.fn(),
     onToggleFixed: vi.fn(),
@@ -72,7 +73,7 @@ describe('partMenuRows', () => {
     const rows = partMenuRows(instance('h1'), { visible: true }, noopCallbacks())
     expect(rowLabels(rows)).toEqual([
       ['Open in new tab', 'Hide', 'Show all parts'],
-      ['Replace part', 'Duplicate', 'Fix', 'Delete'],
+      ['Replace part', 'Duplicate', 'Align', 'Fix', 'Delete'],
     ])
   })
 
@@ -92,7 +93,7 @@ describe('partMenuRows', () => {
     )
     expect(rowLabels(rows)).toEqual([
       ['Open in new tab', 'Hide', 'Show all parts', 'Show flat'],
-      ['Replace part', 'Duplicate', 'Fix', 'Delete'],
+      ['Replace part', 'Duplicate', 'Align', 'Fix', 'Delete'],
     ])
   })
 
@@ -138,6 +139,8 @@ describe('partMenuRows', () => {
     expect(callbacks.onOpenPartNewTab).toHaveBeenCalledWith('h1')
     item(rows, 'Duplicate').onClick()
     expect(callbacks.onDuplicateInstance).toHaveBeenCalledWith('h1')
+    item(rows, 'Align').onClick()
+    expect(callbacks.onAlignInstance).toHaveBeenCalledWith('h1')
     item(rows, 'Show').onClick()
     expect(callbacks.onSetVisible).toHaveBeenCalledWith(['h1'], true)
     // The toggle asks for the opposite of what the instance holds, so one menu
@@ -177,8 +180,22 @@ describe('assemblyMenuItems', () => {
   it('resolves a part subject against the live instance list', () => {
     const items = assemblyMenuItems({ kind: 'part', handle: 'h1' }, data, noopCallbacks())
     expect(items && labels(items)).toEqual([
-      'Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Fix', 'Delete',
+      'Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Align', 'Fix', 'Delete',
     ])
+  })
+
+  it('keeps Align enabled between Duplicate and Fix on hidden and fixed interactions', () => {
+    const variants: Array<{ extra: Partial<PartInstance>; visible: boolean }> = [
+      { extra: { visible: false }, visible: false },
+      { extra: { fixed: true }, visible: true },
+    ]
+    for (const { extra, visible } of variants) {
+      const rows = partMenuRows(instance('h1', extra), { visible }, noopCallbacks())
+      expect(rows[1].map(entry => entry.label)).toEqual([
+        'Replace part', 'Duplicate', 'Align', extra.fixed ? 'Unfix' : 'Fix', 'Delete',
+      ])
+      expect(item(rows, 'Align').disabled).toBeFalsy()
+    }
   })
 
   it('opens a placed document with its kind\'s icon', () => {

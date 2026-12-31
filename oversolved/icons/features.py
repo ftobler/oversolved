@@ -148,6 +148,25 @@ def context_duplicate(ctx):
     stroke(ctx, 1.5)
 
 
+@icon("app/src/assets/icons/context-align.svg")
+def context_align(ctx):
+    """Icon for Align: a 45-degree diamond centred on a plus/crosshair, meaning
+    a 45-degree pose centred on the assembly origin."""
+    ctx.move_to(0.5, 0.16)
+    ctx.line_to(0.84, 0.5)
+    ctx.line_to(0.5, 0.84)
+    ctx.line_to(0.16, 0.5)
+    ctx.close_path()
+    stroke(ctx, 1.5)
+
+    ctx.move_to(0.32, 0.5)
+    ctx.line_to(0.68, 0.5)
+    stroke(ctx, 1.5)
+    ctx.move_to(0.5, 0.32)
+    ctx.line_to(0.5, 0.68)
+    stroke(ctx, 1.5)
+
+
 @icon("app/src/assets/icons/context-rebuild.svg")
 def context_rebuild(ctx):
     """Icon for Rebuild context menu entry: refresh/circular arrow."""

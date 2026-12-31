@@ -11,8 +11,8 @@ import {
   setInstancePosition,
 } from '@/utils/assemblyMutations'
 import { ASSEMBLY_ORIGIN_ID } from '@/utils/assemblyBuiltins'
-import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
-import type { AssemblyDoc } from '@/types/cad'
+import { IDENTITY_TRANSFORM, quatFromEulerXyz } from '@/utils/transform3d'
+import type { AssemblyDoc, Transform3D } from '@/types/cad'
 import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 
 // The literal policy table from the plan. Every cell is pinned, so adding an
@@ -26,6 +26,7 @@ const EXPECTED: Array<Pick<
   { id: 'add_parts', label: 'Add part', bake: true, undo: 'one-shot', solve: 'solve' },
   { id: 'paste_parts', label: 'Paste parts', bake: true, undo: 'one-shot', solve: 'solve' },
   { id: 'duplicate_part', label: 'Duplicate part', bake: true, undo: 'one-shot', solve: 'solve' },
+  { id: 'align_part', label: 'Align part', bake: true, undo: 'one-shot', solve: 'solve' },
   { id: 'delete_part', label: 'Delete part', bake: true, undo: 'one-shot', solve: 'solve' },
   { id: 'set_part_visible', label: 'Toggle visibility', bake: false, undo: 'one-shot', solve: 'skip' },
   { id: 'set_builtin_visible', label: 'Toggle plane visibility', bake: false, undo: 'one-shot', solve: 'skip' },
@@ -44,13 +45,13 @@ const EXPECTED: Array<Pick<
   { id: 'rename_mate', label: 'Rename mate', bake: false, undo: 'one-shot', solve: 'skip' },
 ]
 
-function instanceFeature(handle: string, tx: number, fixed = false) {
+function instanceFeature(handle: string, tx: number, fixed = false, transform: Partial<Transform3D> = {}) {
   return {
     id: `fp-${handle}`,
     kind: 'part_instance' as const,
     instance: {
       handle, doc_id: `d-${handle}`, doc_rev: 1,
-      transform: { ...IDENTITY_TRANSFORM, tx }, visible: true, fixed,
+      transform: { ...IDENTITY_TRANSFORM, tx, ...transform }, visible: true, fixed,
     },
   }
 }
@@ -66,7 +67,13 @@ function operationDoc(): AssemblyDoc {
     features: [
       { id: 'Origin', kind: 'origin' },
       { id: 'Plane XY', kind: 'plane' },
-      instanceFeature('p1', 0),
+      // A non-aligned pose so align_part changes the document while the
+      // position (3, 0, 0) and rotation (90, 0, 0) inputs still differ too.
+      instanceFeature('p1', 1, false, {
+        ty: 2,
+        qx: Math.sin(Math.PI / 18),
+        qw: Math.cos(Math.PI / 18),
+      }),
       instanceFeature('p2', 0),
       { id: 'm1', kind: 'mate', mate: {
         kind: 'fixed', ref_a: { part: 'p1', anchor: 'a1' }, ref_b: { part: 'p2', anchor: 'b1' },
@@ -88,6 +95,7 @@ const INPUTS: { [K in AssemblyOperationId]: AssemblyOperationInputs[K] } = {
     mates: [{ id: 'mq', mate: { kind: 'fixed', ref_a: { part: 'q1', anchor: 'a' }, ref_b: { part: 'p1', anchor: 'b' } } }],
   },
   duplicate_part: 'p1',
+  align_part: { handle: 'p1' },
   delete_part: 'p1',
   set_part_visible: { handle: 'p1', visible: false },
   // The origin is never toggleable; the table exercises a plane write.
@@ -408,6 +416,99 @@ describe('runAssemblyOperation effect dispatch', () => {
 
   // The split STEP import's batch: one undo entry for the whole set, and the
   // live-part guard refusing the set before anything lands.
+  describe('align_part', () => {
+    function eulerTransform(rx: number, ry: number, rz: number, tx = 0, ty = 0, tz = 0): Transform3D {
+      const [qx, qy, qz, qw] = quatFromEulerXyz([
+        (rx * Math.PI) / 180,
+        (ry * Math.PI) / 180,
+        (rz * Math.PI) / 180,
+      ])
+      return { ...IDENTITY_TRANSFORM, tx, ty, tz, qx, qy, qz, qw }
+    }
+
+    it('snaps the settled pose, not the seed, and bakes moved neighbours', () => {
+      const doc: AssemblyDoc = {
+        kind: 'assembly',
+        features: [
+          instanceFeature('p1', 4, true),
+          instanceFeature('p2', 0),
+        ],
+      }
+      const transforms = {
+        p1: eulerTransform(0, 0, 40, 9),
+        p2: { ...IDENTITY_TRANSFORM, tx: 7 },
+      }
+      const plan = planAssemblyOperation(
+        'align_part',
+        { handle: 'p1' },
+        { doc, transforms, moved: new Set(['p1', 'p2']) },
+      )!
+      expect(plan.changed).toBe(true)
+      expect(plan.label).toBe('Align part')
+      const p1 = findInstance(plan.doc, 'p1')!
+      expect(p1.fixed).toBe(true)
+      expect([p1.transform.tx, p1.transform.ty, p1.transform.tz]).toEqual([0, 0, 0])
+      const [qx, qy, qz, qw] = quatFromEulerXyz([0, 0, Math.PI / 4])
+      expect([p1.transform.qx, p1.transform.qy, p1.transform.qz, p1.transform.qw])
+        .toEqual([qx, qy, qz, qw])
+      // The other free mover was baked in the same step.
+      expect(findInstance(plan.doc, 'p2')!.transform.tx).toBe(7)
+    })
+
+    it('treats a missing handle and an already-aligned pose as value no-ops', () => {
+      const doc = docWithInstances(['p1'])
+      const missing = planAssemblyOperation('align_part', { handle: 'gone' }, { doc, transforms: {} })!
+      expect(missing.changed).toBe(false)
+      expect(missing.doc).toEqual(doc)
+      const aligned = planAssemblyOperation('align_part', { handle: 'p1' }, { doc, transforms: {} })!
+      expect(aligned.changed).toBe(false)
+      expect(aligned.doc).toEqual(doc)
+    })
+
+    it('canonicalises a near-aligned pose once, then is a no-op', () => {
+      const doc = docWithInstances(['p1'])
+      const near = eulerTransform(0, 0, 44.999999, 2)
+      const first = planAssemblyOperation(
+        'align_part', { handle: 'p1' }, { doc, transforms: { p1: near } },
+      )!
+      expect(first.changed).toBe(true)
+      const settled = findInstance(first.doc, 'p1')!.transform
+      const second = planAssemblyOperation(
+        'align_part', { handle: 'p1' }, { doc: first.doc, transforms: { p1: settled } },
+      )!
+      expect(second.changed).toBe(false)
+      expect(second.doc).toEqual(first.doc)
+    })
+
+    it('runs as one one-shot step with one solve and no session fold', () => {
+      const host = fakeHost()
+      host.transforms = {
+        p1: eulerTransform(0, 0, 40, 5),
+      }
+      runAssemblyOperation('align_part', { handle: 'p1' }, host)
+      expect(host.applyOneShot).toHaveBeenCalledTimes(1)
+      expect(host.applyOneShot.mock.calls[0]?.[0]).toBe('Align part')
+      expect(host.applySession).not.toHaveBeenCalled()
+      expect(host.requestSolve).toHaveBeenCalledTimes(1)
+      expect(host.requestSolveOrDefer).not.toHaveBeenCalled()
+      expect(host.applyOneShot.mock.calls[0]?.[1]).toMatchObject({
+        type: 'align_part', handle: 'p1', euler: { rx: 0, ry: 0, rz: 45 },
+      })
+    })
+
+    it('spends no solve for an already-aligned pose or a missing handle', () => {
+      for (const handle of ['p1', 'missing']) {
+        const host = fakeHost()
+        host.doc = docWithInstances(['p1'])
+        host.transforms = { p1: { ...IDENTITY_TRANSFORM } }
+        runAssemblyOperation('align_part', { handle }, host)
+        expect(host.applyOneShot, handle).toHaveBeenCalledTimes(1)
+        expect(host.applyOneShot.mock.results[0]?.value, handle).toBe(false)
+        expect(host.requestSolve, handle).not.toHaveBeenCalled()
+      }
+    })
+  })
+
   describe('add_parts', () => {
     const PARTS = [
       { docId: 'd-a', docRev: 0 },

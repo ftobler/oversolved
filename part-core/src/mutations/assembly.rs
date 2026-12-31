@@ -265,6 +265,15 @@ pub enum AssemblyMutation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         moved: Option<Vec<String>>,
     },
+    /// Snap an instance to the nearest 45-degree orientation and move its origin to the assembly origin.
+    AlignPart {
+        handle: String,
+        euler: EulerDeg,
+        #[serde(default)]
+        transforms: BTreeMap<String, Transform3D>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        moved: Option<Vec<String>>,
+    },
     /// Point an instance at another part document.
     SetPartDoc {
         handle: String,
@@ -385,6 +394,7 @@ fn allowed_keys(kind: &str) -> Option<&'static [&'static str]> {
         }
         "set_part_position" => &["type", "handle", "pos", "transforms", "moved"],
         "set_part_rotation" => &["type", "handle", "euler", "transforms", "moved"],
+        "align_part" => &["type", "handle", "euler", "transforms", "moved"],
         "set_part_doc" => &["type", "handle", "docId", "transforms", "moved"],
         "set_part_transform" => &["type", "handle", "transform", "transforms", "moved"],
         "add_mate" => &["type", "kind", "id", "label", "ref_a", "ref_b", "patch"],
@@ -458,6 +468,7 @@ impl AssemblyMutation {
             Self::SetPartFixed { .. } => "Fix/unfix part",
             Self::SetPartPosition { .. } => "Set position",
             Self::SetPartRotation { .. } => "Set rotation",
+            Self::AlignPart { .. } => "Align part",
             Self::SetPartDoc { .. } => "Replace part",
             Self::SetPartTransform { .. } => "Move part",
             Self::AddMate { .. } => "Add mate",
@@ -491,6 +502,7 @@ impl AssemblyMutation {
             | Self::SetPartFixed { .. }
             | Self::SetPartPosition { .. }
             | Self::SetPartRotation { .. }
+            | Self::AlignPart { .. }
             | Self::SetPartDoc { .. }
             | Self::SetPartTransform { .. }
             | Self::AddMate { .. }
@@ -614,6 +626,15 @@ impl AssemblyMutation {
                 moved,
             } => with_bake(doc, transforms, moved.as_deref(), |next| {
                 set_instance_rotation(next, handle, *euler);
+                Ok(())
+            }),
+            Self::AlignPart {
+                handle,
+                euler,
+                transforms,
+                moved,
+            } => with_bake(doc, transforms, moved.as_deref(), |next| {
+                set_instance_aligned(next, handle, *euler);
                 Ok(())
             }),
             Self::SetPartDoc {
@@ -1042,14 +1063,35 @@ fn set_instance_position(doc: &mut AssemblyDoc, handle: &str, pos: InstancePosit
     });
 }
 
-fn set_instance_rotation(doc: &mut AssemblyDoc, handle: &str, euler: EulerDeg) {
-    let [qx, qy, qz, qw] = quat_from_euler_xyz([
+fn euler_quat(euler: EulerDeg) -> [f64; 4] {
+    quat_from_euler_xyz([
         euler.rx * std::f64::consts::PI / 180.0,
         euler.ry * std::f64::consts::PI / 180.0,
         euler.rz * std::f64::consts::PI / 180.0,
-    ]);
+    ])
+}
+
+fn set_instance_rotation(doc: &mut AssemblyDoc, handle: &str, euler: EulerDeg) {
+    let [qx, qy, qz, qw] = euler_quat(euler);
     update_instance(doc, handle, |instance| {
         let mut next = instance.clone();
+        next.transform.qx = qx;
+        next.transform.qy = qy;
+        next.transform.qz = qz;
+        next.transform.qw = qw;
+        next
+    });
+}
+
+fn set_instance_aligned(doc: &mut AssemblyDoc, handle: &str, euler: EulerDeg) {
+    // Snap is an explicit manual reseat, like the numeric position and rotation
+    // fields, so the `fixed` pin must not veto it.
+    let [qx, qy, qz, qw] = euler_quat(euler);
+    update_instance(doc, handle, |instance| {
+        let mut next = instance.clone();
+        next.transform.tx = 0.0;
+        next.transform.ty = 0.0;
+        next.transform.tz = 0.0;
         next.transform.qx = qx;
         next.transform.qy = qy;
         next.transform.qz = qz;

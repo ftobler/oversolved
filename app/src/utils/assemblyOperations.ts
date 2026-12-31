@@ -23,7 +23,8 @@ import {
   type AssemblyMutationWire,
   type BakeWire,
 } from '@/utils/assemblyMutationWire'
-import type { EulerDeg, MateParamPatch } from '@/utils/assemblyMutations'
+import { findInstance, snappedAlignRotation, type EulerDeg, type MateParamPatch } from '@/utils/assemblyMutations'
+import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 
 export type AssemblyUndoPolicy = 'one-shot' | 'fold'
 /** `defer` solves now, or when an armed mate field closes: a solve drops the
@@ -52,6 +53,7 @@ export interface AssemblyOperationInputs {
   paste_parts: { parts: readonly AddPartInput[]; mates: readonly MateFeature[] }
   // The UI names one handle; the drive also authors the copy's ids (D10).
   duplicate_part: string | { handle: string; newHandle?: string; featureId?: string }
+  align_part: { handle: string }
   delete_part: string
   set_part_visible: { handle: string; visible: boolean }
   set_builtin_visible: { id: string; visible: boolean }
@@ -137,6 +139,9 @@ export const ASSEMBLY_OPERATIONS: {
   },
   duplicate_part: {
     id: 'duplicate_part', label: ASSEMBLY_UNDO_LABELS.duplicatePart, bake: true, undo: 'one-shot', solve: 'solve',
+  },
+  align_part: {
+    id: 'align_part', label: ASSEMBLY_UNDO_LABELS.alignPart, bake: true, undo: 'one-shot', solve: 'solve',
   },
   delete_part: {
     id: 'delete_part', label: ASSEMBLY_UNDO_LABELS.deletePart, bake: true, undo: 'one-shot', solve: 'solve',
@@ -292,7 +297,11 @@ export function buildAssemblyMutation<K extends AssemblyOperationId>(
   id: K,
   input: AssemblyOperationInputs[K],
   label: AssemblyUndoLabel,
-  ctx: { transforms: Record<string, Transform3D>; moved?: ReadonlySet<string> },
+  ctx: {
+    transforms: Record<string, Transform3D>
+    moved?: ReadonlySet<string>
+    doc?: AssemblyDoc | null
+  },
 ): AssemblyMutationWire {
   const bake = (): BakeWire => ({
     transforms: ctx.transforms,
@@ -329,6 +338,13 @@ export function buildAssemblyMutation<K extends AssemblyOperationId>(
         ...(part.featureId !== undefined && { featureId: part.featureId }),
         ...bake(),
       }
+    }
+    case 'align_part': {
+      const { handle } = input as AssemblyOperationInputs['align_part']
+      const pose = ctx.transforms[handle]
+        ?? (ctx.doc ? findInstance(ctx.doc, handle)?.transform : undefined)
+        ?? IDENTITY_TRANSFORM
+      return { type: 'align_part', handle, euler: snappedAlignRotation(pose), ...bake() }
     }
     case 'delete_part':
       return { type: 'delete_part', handle: input as string, ...bake() }
@@ -523,6 +539,7 @@ export function runAssemblyOperation<K extends AssemblyOperationId>(
   const mutation = buildAssemblyMutation(id, input, plan.label, {
     transforms: host.transforms,
     ...(host.moved !== undefined && { moved: host.moved }),
+    doc,
   })
   const applied = plan.undo === 'one-shot'
     ? host.applyOneShot(plan.label, mutation)

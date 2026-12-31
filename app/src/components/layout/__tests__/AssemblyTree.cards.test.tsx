@@ -25,6 +25,7 @@ function renderPanel(props: Partial<React.ComponentProps<typeof AssemblyDocument
       mates={mates}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
+      onAlignInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
       onSetVisible={noop}

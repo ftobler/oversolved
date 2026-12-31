@@ -198,6 +198,7 @@ const UI_ONLY_COMMANDS: Readonly<Record<string, string>> = {
   export_assembly: 'use the export tool',
   delete_selected: 'use delete_part or delete_mate',
   cancel_edit: 'there is no editor session headlessly',
+  align_part: 'align it from the assembly editor context menu',
 }
 
 function failure(code: string, message: string): ScriptFailure {

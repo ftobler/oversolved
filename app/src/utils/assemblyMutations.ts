@@ -387,20 +387,62 @@ export interface EulerDeg {
   rz: number
 }
 
-// The orientation half of the numeric reseat, and the ONLY way to orient a
-// fixed part: the triad gizmo is refused for a `fixed` instance
-// (isManipulable, partManipulation.ts), so without this a part fixed at the
-// wrong angle could never be re-aimed -- and everything mates onto that frame.
-// Ignores the `fixed` veto for the same reason setInstancePosition does.
-export function setInstanceRotation(doc: AssemblyDoc, handle: string, euler: EulerDeg): AssemblyDoc {
-  const [qx, qy, qz, qw] = quatFromEulerXyz([
+/** The angle increment Align snaps each rotation axis to. */
+export const ALIGN_STEP_DEG = 45
+
+/** Round an angle in degrees to the nearest multiple of 45, ties toward +Infinity. */
+export function snapAlignDeg(deg: number): number {
+  if (!Number.isFinite(deg)) return 0
+  let snapped = Math.round(deg / ALIGN_STEP_DEG) * ALIGN_STEP_DEG
+  // A half turn has one canonical spelling, and -0 must read as 0 so a second
+  // Align of the same pose is a value no-op.
+  if (snapped === -180) snapped = 180
+  if (snapped === 0) snapped = 0
+  return snapped
+}
+
+/** The extrinsic XYZ degree triple of a transform, each axis snapped to 45 degrees. */
+export function snappedAlignRotation(transform: Transform3D): EulerDeg {
+  const euler = rotationFromTransform(transform)
+  return {
+    rx: snapAlignDeg(euler.rx),
+    ry: snapAlignDeg(euler.ry),
+    rz: snapAlignDeg(euler.rz),
+  }
+}
+
+// The Euler-degrees-to-quaternion conversion shared by the numeric rotation
+// field and Align, so the two cannot drift on convention.
+function quatFromEulerDeg(euler: EulerDeg): [number, number, number, number] {
+  return quatFromEulerXyz([
     (euler.rx * Math.PI) / 180,
     (euler.ry * Math.PI) / 180,
     (euler.rz * Math.PI) / 180,
   ])
+}
+
+// The orientation half of the numeric reseat. Like setInstanceAligned this is
+// one of the explicit reseats that can re-aim a fixed part: the triad gizmo is
+// refused for a `fixed` instance (isManipulable, partManipulation.ts), so
+// without these a part fixed at the wrong angle could never be re-aimed -- and
+// everything mates onto that frame. Ignores the `fixed` veto for the same
+// reason setInstancePosition does.
+export function setInstanceRotation(doc: AssemblyDoc, handle: string, euler: EulerDeg): AssemblyDoc {
+  const [qx, qy, qz, qw] = quatFromEulerDeg(euler)
   return updateInstance(doc, handle, inst => ({
     ...inst,
     transform: { ...inst.transform, qx, qy, qz, qw },
+  }))
+}
+
+// Snap the instance orientation to the given exact 45-degree triple and move
+// its origin to the assembly origin. Like the numeric position and rotation
+// fields this is an explicit manual reseat, so `fixed` does not veto it.
+export function setInstanceAligned(doc: AssemblyDoc, handle: string, euler: EulerDeg): AssemblyDoc {
+  const [qx, qy, qz, qw] = quatFromEulerDeg(euler)
+  return updateInstance(doc, handle, inst => ({
+    ...inst,
+    transform: { ...inst.transform, tx: 0, ty: 0, tz: 0, qx, qy, qz, qw },
   }))
 }
 
