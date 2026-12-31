@@ -39,6 +39,16 @@
   transform: translateX(350px);
 }
 
+/* The mono mark's white cover: at rest it hides the coloured halves under it,
+   and on hover it fades so the halves show through. */
+.brand-mono-cover {
+  transition: opacity 0.45s ease-in-out;
+}
+
+.brand-mark:hover .brand-mono-cover {
+  opacity: 0;
+}
+
 /* Without motion the wave still shows the progress, but its teeth stand
    still. The shutters switch colours at once. */
 @media (prefers-reduced-motion: reduce) {
@@ -47,6 +57,10 @@
   }
 
   .brand-shutter {
+    transition: none;
+  }
+
+  .brand-mono-cover {
     transition: none;
   }
 }

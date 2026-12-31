@@ -121,6 +121,28 @@ describe('MonoBrandMark', () => {
     }
   })
 
+  it('lays the coloured halves under a white cover only when asked for hover', () => {
+    const plain = render(<MonoBrandMark />).container
+    expect(plain.querySelector('.brand-mono-cover')).toBeNull()
+
+    const { container } = render(<MonoBrandMark hover />)
+    const svg = container.querySelector('svg')!
+    const painted = fills(svg)
+    expect(painted).toContain(BRAND_GREEN)
+    expect(painted).toContain(BRAND_PINK)
+    // The cover is the white plate over both halves, cut by the same mask.
+    // It must come after the halves inside the masked group, or it would be
+    // painted under them and would not cover them.
+    const cover = svg.querySelector('.brand-mono-cover')!
+    expect(cover).toHaveAttribute('fill', '#fff')
+    const group = cover.parentElement!
+    expect(group).toHaveAttribute('mask', expect.stringMatching(/^url\(#/))
+    expect(group.lastElementChild).toBe(cover)
+    expect(MARK_CSS).toMatch(/\.brand-mark:hover \.brand-mono-cover\s*\{[^}]*opacity:\s*0;/)
+    const reduced = MARK_CSS.slice(MARK_CSS.indexOf('prefers-reduced-motion'))
+    expect(reduced).toMatch(/\.brand-mono-cover\s*\{[^}]*transition:\s*none;/)
+  })
+
   it('masks each instance by its own id', () => {
     const { container } = render(
       <>

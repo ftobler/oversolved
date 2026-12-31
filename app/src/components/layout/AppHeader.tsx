@@ -177,8 +177,7 @@ export default function AppHeader({
             button here could never be pressed; leaving is still guarded by the
             unsaved-changes dialog. Nor a sentence about durability: the one
             unsaved boundary is in memory, where no honest durability claim can
-            be made; the stored library's durability is the disclaimer's
-            subject, where it is true. */}
+            be made. */}
         {rightContent}
         {/* Docs is a navigation, not a dialog, so it is a Link -- but it leaves
             the editor the same way the burger does, hence the unsaved-changes

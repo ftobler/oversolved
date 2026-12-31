@@ -41,9 +41,8 @@ installGlobalErrorHandlers()
 // reloads the page instead of remounting the tree the swap tore.
 installHotUpdateTracking(import.meta.hot)
 // Read the storage grant, do not ask for it. Until it is granted the browser
-// may evict the whole library under disk pressure, which is what the
-// disclaimer's storage paragraph reports; asking can prompt, so that waits for
-// the acknowledgement click.
+// may evict the whole library under disk pressure; asking can prompt, so that
+// waits for the acknowledgement click.
 useStoragePersistenceStore.getState().ensureChecked()
 // Off the gesture on purpose: the first 3D label to mount would otherwise
 // suspend the whole Canvas on the font fetch. See preloadViewportLabelFont.

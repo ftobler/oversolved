@@ -6,7 +6,7 @@
   display: block;
   width: 96px;
   height: auto;
-  margin: 0 auto var(--space-3);
+  margin: var(--space-5) auto;
 }
 
 /* Same block as the shell's phone layout: there the copy needs the room more

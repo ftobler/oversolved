@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import {
-  checkStoragePersistence, requestStoragePersistence, durabilityNotice,
+  checkStoragePersistence, requestStoragePersistence,
 } from '../storagePersistence'
 import {
   useStoragePersistenceStore, resetStoragePersistenceRequest,
@@ -54,24 +54,6 @@ describe('requestStoragePersistence', () => {
   it('reports unsupported when the request throws', async () => {
     installStorage({ persisted: async () => false, persist: async () => { throw new Error('denied') } })
     expect(await requestStoragePersistence()).toBe('unsupported')
-  })
-})
-
-describe('durabilityNotice', () => {
-  it('says nothing until the browser has answered', () => {
-    expect(durabilityNotice('unknown')).toBeNull()
-  })
-
-  it('names the eviction risk when the grant was declined', () => {
-    expect(durabilityNotice('best-effort')).toMatch(/may discard them/)
-  })
-
-  it('says the library is safe from eviction when granted', () => {
-    expect(durabilityNotice('persisted')).toMatch(/will not discard/)
-  })
-
-  it('admits it does not know when the API is missing', () => {
-    expect(durabilityNotice('unsupported')).toMatch(/does not report/)
   })
 })
 

@@ -112,12 +112,20 @@ export function BrandMark({ className, hover = false }: StaticBrandMarkProps) {
   )
 }
 
+interface MonoBrandMarkProps extends BrandMarkProps {
+  // Lay the coloured halves under a white cover, which fades on hover so the
+  // mark colours up instead of staying white.
+  hover?: boolean
+}
+
 /**
  * The OS mark in one ink: the README's white twin, for a surface that is dark
  * whatever the OS colour scheme says (the welcome dialog). One plate cut by the
  * same letter mask, so the slash stays a hole and the surface shows through it.
+ * With `hover`, the coloured halves sit under the white plate and the plate
+ * fades away on hover.
  */
-export function MonoBrandMark({ className }: BrandMarkProps) {
+export function MonoBrandMark({ className, hover = false }: MonoBrandMarkProps) {
   const mask = useMaskId('os-mono')
   const [x, y, width, height] = OS_VIEWBOX.split(' ')
   return (
@@ -131,7 +139,14 @@ export function MonoBrandMark({ className }: BrandMarkProps) {
       <defs>
         <LetterMask id={mask} />
       </defs>
-      <rect x={x} y={y} width={width} height={height} fill="#fff" mask={`url(#${mask})`} />
+      {hover ? (
+        <g mask={`url(#${mask})`}>
+          <Halves />
+          <rect className="brand-mono-cover" x={x} y={y} width={width} height={height} fill="#fff" />
+        </g>
+      ) : (
+        <rect x={x} y={y} width={width} height={height} fill="#fff" mask={`url(#${mask})`} />
+      )}
     </svg>
   )
 }

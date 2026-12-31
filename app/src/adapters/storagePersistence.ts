@@ -8,8 +8,7 @@
 // to be asked for; it is never granted implicitly.
 //
 // A port rather than a call at the boot site because it is a platform
-// capability with three honest answers, and the About/disclaimer copy renders a
-// different sentence for each. Browsers decide the grant on their own
+// capability with three honest answers. Browsers decide the grant on their own
 // heuristics (engagement, installed-app status), so a denial is normal and must
 // read as a fact about durability, not as an error.
 
@@ -27,9 +26,8 @@ function manager(): StorageManager | null {
 }
 
 // Reports the grant WITHOUT asking for it. `persisted()` is a pure query and
-// never prompts, so this is what boot runs: the durability sentence can be
-// rendered honestly from it, and nothing pops up in front of a visitor who has
-// not done anything yet.
+// never prompts, so this is what boot runs, and nothing pops up in front of a
+// visitor who has not done anything yet.
 export async function checkStoragePersistence(): Promise<PersistenceState> {
   const storage = manager()
   if (!storage) return 'unsupported'
@@ -44,8 +42,8 @@ export async function checkStoragePersistence(): Promise<PersistenceState> {
 
 // Asks for the grant. Some engines decide this on their own heuristics and some
 // put a permission prompt in front of the user, so it is called from a user
-// gesture (the disclaimer's OK, which is where the storage copy is read) rather
-// than at boot -- the same discipline the folder handles follow.
+// gesture (the disclaimer's OK) rather than at boot -- the same discipline the
+// folder handles follow.
 //
 // `persisted()` is checked first: a grant already in force must not be
 // re-requested, because a repeat `persist()` can re-run those heuristics and
@@ -58,23 +56,5 @@ export async function requestStoragePersistence(): Promise<PersistenceState> {
     return (await storage.persist()) ? 'persisted' : 'best-effort'
   } catch {
     return 'unsupported'
-  }
-}
-
-// The one-sentence rendering of each answer, kept next to the enum so a fourth
-// state cannot be added without a sentence for it. 'unknown' is the pre-answer
-// state and renders nothing: an honest silence beats a durability claim the
-// browser has not made yet. Lives here rather than in the dialog so the copy
-// is testable without mounting React.
-export function durabilityNotice(state: PersistenceState | 'unknown'): string | null {
-  switch (state) {
-    case 'persisted':
-      return 'This browser has granted persistent storage, so it will not discard them on its own.'
-    case 'best-effort':
-      return 'This browser has not granted persistent storage, so it may discard them when disk space runs short.'
-    case 'unsupported':
-      return 'This browser does not report whether its storage is persistent, so treat it as best effort.'
-    default:
-      return null
   }
 }
