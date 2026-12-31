@@ -621,6 +621,121 @@ features:
     expect(pressedLabel('Direction')).toBe('Normal')
     expect(screen.getByRole('combobox', { name: 'Termination' })).toHaveTextContent('Blind')
   })
+
+  const EXTRUDE_NEW_DOC = EXTRUDE_DOC.replace(
+    '      direction: normal\n',
+    '      direction: normal\n      operation: new\n',
+  )
+
+  async function renderRealExtrude(doc: string) {
+    partDocStoreMock({ content: doc })
+    usePartEditorStore.setState({ undoStack: [], redoStack: [] })
+    render(
+      <MemoryRouter initialEntries={['/documents/doc-1']}>
+        <Routes>
+          <Route path="/documents/:uuid" element={<Part />} />
+        </Routes>
+      </MemoryRouter>,
+      { wrapper: Wrapper },
+    )
+    await screen.findByTitle('Feature mode')
+    fireEvent.click(screen.getByTitle('Feature mode'))
+    await waitFor(() => expect(userFeatures()).toHaveLength(2))
+    act(() => useEditorState.setState({ editingFeatureId: 'ex1' }))
+    await screen.findByRole('group', { name: 'Operation' })
+  }
+
+  function storedExtrudeDef() {
+    const extrude = userFeatures().find(feature => feature.id === 'ex1')
+    return extrude?.kind === 'extrude' ? extrude.extrude : undefined
+  }
+
+  it('New -> Through all -> Blind restores New and Normal, hides Merge Target, and undoes in one step', async () => {
+    await renderRealExtrude(EXTRUDE_NEW_DOC)
+    expect(pressedLabel('Operation')).toBe('New')
+    expect(pressedLabel('Direction')).toBe('Normal')
+    expect(screen.queryByText('Merge Target')).toBeNull()
+    const beforeEnter = usePartEditorStore.getState().undoStack.length
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Termination' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Through all' }))
+    await waitFor(() => {
+      expect(pressedLabel('Operation')).toBe('Cut')
+      expect(pressedLabel('Direction')).toBe('Reverse')
+    })
+    expect(screen.getByText('Merge Target')).toBeInTheDocument()
+    expect(usePartEditorStore.getState().undoStack.length).toBe(beforeEnter + 1)
+
+    const beforeLeave = usePartEditorStore.getState().undoStack.length
+    fireEvent.click(screen.getByRole('combobox', { name: 'Termination' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Blind' }))
+    await waitFor(() => {
+      expect(pressedLabel('Operation')).toBe('New')
+      expect(pressedLabel('Direction')).toBe('Normal')
+    })
+    expect(screen.queryByText('Merge Target')).toBeNull()
+    expect(storedExtrudeDef()).toMatchObject({ termination: 'blind', operation: 'new', direction: 'normal' })
+    expect(usePartEditorStore.getState().undoStack.length).toBe(beforeLeave + 1)
+
+    act(() => { executeCommand('undo') })
+    await waitFor(() => expect(usePartEditorStore.getState().undoStack.length).toBe(beforeLeave))
+    expect(storedExtrudeDef()).toMatchObject({
+      termination: 'through_all', operation: 'cut', direction: 'reverse',
+    })
+    act(() => useEditorState.setState({ editingFeatureId: 'ex1' }))
+    await screen.findByRole('group', { name: 'Operation' })
+    expect(pressedLabel('Operation')).toBe('Cut')
+    expect(pressedLabel('Direction')).toBe('Reverse')
+    expect(screen.getByText('Merge Target')).toBeInTheDocument()
+  })
+
+  it('Add -> Through all -> Blind returns Add with Merge Target visible', async () => {
+    await renderRealExtrude(EXTRUDE_DOC)
+    expect(pressedLabel('Operation')).toBe('Add')
+    expect(screen.getByText('Merge Target')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('combobox', { name: 'Termination' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Through all' }))
+    await waitFor(() => {
+      expect(pressedLabel('Operation')).toBe('Cut')
+      expect(pressedLabel('Direction')).toBe('Reverse')
+    })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Termination' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Blind' }))
+    await waitFor(() => {
+      expect(pressedLabel('Operation')).toBe('Add')
+      expect(pressedLabel('Direction')).toBe('Normal')
+    })
+    expect(screen.getByText('Merge Target')).toBeInTheDocument()
+    expect(screen.getByText('(all parts)')).toBeInTheDocument()
+    expect(storedExtrudeDef()).toMatchObject({ termination: 'blind', direction: 'normal' })
+  })
+
+  it('keeps an Operation edited while through-all is on when leaving it', async () => {
+    await renderRealExtrude(EXTRUDE_DOC)
+    fireEvent.click(screen.getByRole('combobox', { name: 'Termination' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Through all' }))
+    await waitFor(() => {
+      expect(pressedLabel('Operation')).toBe('Cut')
+      expect(pressedLabel('Direction')).toBe('Reverse')
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => {
+      expect(pressedLabel('Operation')).toBe('Add')
+      expect(pressedLabel('Direction')).toBe('Normal')
+    })
+    const beforeLeave = usePartEditorStore.getState().undoStack.length
+    fireEvent.click(screen.getByRole('combobox', { name: 'Termination' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Blind' }))
+    await waitFor(() => {
+      expect(pressedLabel('Operation')).toBe('Add')
+      expect(pressedLabel('Direction')).toBe('Normal')
+    })
+    expect(screen.getByText('Merge Target')).toBeInTheDocument()
+    expect(storedExtrudeDef()).toMatchObject({
+      termination: 'blind', operation: 'add', direction: 'normal',
+    })
+    expect(usePartEditorStore.getState().undoStack.length).toBe(beforeLeave + 1)
+  })
 })
 
 describe('twist field', () => {

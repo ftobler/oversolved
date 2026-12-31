@@ -429,8 +429,11 @@ fn set_extrude_field(doc: &mut Value, payload: &Bag) {
         switch_operation(sub, &previous_operation, next_operation);
     }
     // Choosing through_all preselects the cut it describes through the same
-    // side flip. It is a preselect, not a lock: leaving through_all keeps the
-    // stored operation and side, and the operation stays editable.
+    // side flip. It is a preselect, not a lock: the operation stays editable.
+    // This reducer keeps the stored operation and side when leaving
+    // through_all, the headless drive matches it, and the feature editor
+    // (FeatureItemEditors) remembers the pre-through pair and restores it in
+    // its leave batch while the stored values still equal the preselect.
     if field == "termination" && value_text == Some("through_all") && previous_operation != "cut" {
         sub.insert("operation".to_string(), Value::String("cut".to_string()));
         switch_operation(sub, &previous_operation, "cut");

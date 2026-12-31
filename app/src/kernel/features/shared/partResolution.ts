@@ -214,8 +214,9 @@ export function resolvePartRefList(
 
 /**
  * Part IDs a body operation should target (mirrors `_resolve_merge_targets`).
- * Empty/None merge target means ALL bodies; anything else goes through
- * `resolvePartIds`.
+ * Empty/None merge target returns every body as a candidate: a cut reaches all
+ * of them, while an add fuses the first body the new material reaches and
+ * leaves the rest separate. Anything else goes through `resolvePartIds`.
  *
  * `opName` names the calling operation in the failure so a bad merge target on
  * a revolve or sweep is not misreported as an extrude.

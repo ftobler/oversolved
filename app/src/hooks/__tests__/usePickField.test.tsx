@@ -1025,3 +1025,34 @@ describe('usePickField  -  toggle', () => {
     expect(useSketchEditorStore.getState().activePickField).toEqual({ featureId: 'sk1', field: 'plane', multi: false })
   })
 })
+
+describe('usePickField  -  unmount disarm', () => {
+  it('disarms its own field and clears the selected drag when the row unmounts', async () => {
+    const spy = mountPickField('sk1', 'plane', vi.fn())
+    spy.activate()
+    act(() => {
+      useSketchEditorStore.setState({
+        isPointerDown: true,
+        normalSelection: new Set(['?chip-owned']),
+        chipOwnedSelection: new Set(['?chip-owned']),
+      })
+    })
+    spy.unmount()
+    await Promise.resolve()
+    const state = useSketchEditorStore.getState()
+    expect(state.activePickField).toBeNull()
+    expect(state.modeStack).toEqual([])
+    expect(state.normalSelection.size).toBe(0)
+    expect(state.isPointerDown).toBe(false)
+  })
+
+  it('leaves another field armed when a different row unmounts', async () => {
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField({ featureId: 'sk2', field: 'edges', multi: true })
+    })
+    const spy = mountPickField('sk1', 'plane', vi.fn())
+    spy.unmount()
+    await Promise.resolve()
+    expect(useSketchEditorStore.getState().activePickField).toEqual({ featureId: 'sk2', field: 'edges', multi: true })
+  })
+})

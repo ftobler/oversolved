@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import type { LengthUnit, PartFeature, Mutation } from '@/types/cad'
+import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import type {
   SchemaData,
   EditorFieldDef,
@@ -20,6 +21,7 @@ import { RipsFieldWidget } from './widgets/RipsField'
 import { TextFieldWidget } from './widgets/TextField'
 import { UnitLabel } from './widgets/UnitLabel'
 import { schemaBagOf } from './schemaBag'
+import { isFieldVisible } from './fieldVisibility'
 
 // ─── types ───
 
@@ -73,6 +75,46 @@ export function FeatureEditor({
   const data: SchemaData = schema.normalize ? schema.normalize(raw) : raw
   const mutationType = `${schema.mutationPrefix}_field`
   const writeContext = { lengthUnit, variables }
+  const visiblePickKey = schema.fields.flatMap((field, index) =>
+    field.type === 'pick' && isFieldVisible(field, data) ? [`${index}\u0001${field.key}`] : [],
+  ).join('\u0000')
+  const visiblePickRows = useMemo(() => {
+    if (visiblePickKey === '') return []
+    return visiblePickKey.split('\u0000').map(slot => ({
+      slot,
+      key: slot.slice(slot.indexOf('\u0001') + 1),
+    }))
+  }, [visiblePickKey])
+  const renderedPickOwnerRef = useRef<{ fid: string; rows: { key: string; slot: string }[] } | null>(null)
+  // A hidden `showWhen` row unmounts its widget, so its hook cleanup is too
+  // late to stop the viewport from feeding a chip that is no longer drawn. The
+  // editor owns the visible pick rows it rendered last commit and disarms the
+  // armed one the moment it stops rendering that row (including a feature
+  // change or a sibling row that takes over a repeated field key).
+  useEffect(() => {
+    const previous = renderedPickOwnerRef.current
+    renderedPickOwnerRef.current = { fid, rows: visiblePickRows }
+    const store = useSketchEditorStore.getState()
+    const active = store.activePickField
+    if (active === null) return
+    const rowsBefore = previous !== null && previous.fid === active.featureId
+      ? previous.rows.filter(row => row.key === active.field)
+      : []
+    const rowsNow = active.featureId === fid
+      ? visiblePickRows.filter(row => row.key === active.field)
+      : []
+    if (rowsNow.length > 0) {
+      const sameRows = rowsBefore.length === rowsNow.length
+        && rowsBefore.every((row, index) => row.slot === rowsNow[index].slot)
+      if (rowsBefore.length > 0 && !sameRows) {
+        store.disarmPickField(active.featureId, active.field)
+      }
+      return
+    }
+    if (rowsBefore.length > 0 || active.featureId === fid) {
+      store.disarmPickField(active.featureId, active.field)
+    }
+  }, [fid, visiblePickRows])
 
   const proposalRule = schema.proposeOnFirstPick
   const proposalKey = proposalRule?.pickKey
@@ -130,7 +172,7 @@ export function FeatureEditor({
           `translation`), and React then treated the three inputs as one. The
           field list is a static schema array, so the index is stable. */}
       {schema.fields.map((field, i) => {
-        if (field.showWhen && !field.showWhen(data)) return null
+        if (!isFieldVisible(field, data)) return null
 
         switch (field.type) {
           case 'number': {

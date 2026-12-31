@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import type { LengthUnit, PartFeature, Mutation } from '@/types/cad'
+import { useEffect, useMemo, useRef } from 'react'
+import type { ExtrudeFeatureDef, LengthUnit, PartFeature, Mutation } from '@/types/cad'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import { EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
 import { PlaneEditor } from '@/components/editors/PlaneEditor'
@@ -78,7 +78,92 @@ function ScopedEditor(props: FeatureItemEditorsProps) {
     () => (index < 0 ? {} : laterVariablesAt(features, index, variables)),
     [features, index, variables],
   )
-  return editorFor(props, variables, laterVariables)
+  const seam = useExtrudeThroughAllRestore(props.feature, props.onMutation, props.onMutationBatch)
+  return editorFor({ ...props, onMutation: seam.onMutation, onMutationBatch: seam.onMutationBatch }, variables, laterVariables)
+}
+
+interface ThroughAllMemory {
+  operation: string | undefined
+  direction: string | undefined
+  preselect: { operation: string; direction: string }
+}
+
+type ExtrudeThroughFields = Pick<ExtrudeFeatureDef, 'operation' | 'direction' | 'termination'>
+
+function extrudeSub(feature: PartFeature): ExtrudeThroughFields {
+  if (feature.kind !== 'extrude' || feature.extrude === null || typeof feature.extrude !== 'object') return {}
+  return feature.extrude
+}
+
+function preselectThroughAll(sub: ExtrudeThroughFields): ThroughAllMemory | null {
+  const operation = typeof sub.operation === 'string' ? sub.operation : undefined
+  const direction = typeof sub.direction === 'string' ? sub.direction : undefined
+  const previousOperation = operation ?? 'add'
+  // A cut entry already has its side, so the reducer preselects nothing there.
+  if (previousOperation === 'cut') return null
+  const currentDirection = direction ?? 'normal'
+  const nextDirection = (previousOperation === 'add' || previousOperation === 'new') && currentDirection === 'normal'
+    ? 'reverse'
+    : currentDirection
+  return { operation, direction, preselect: { operation: 'cut', direction: nextDirection } }
+}
+
+function stillHoldsPreselect(sub: ExtrudeThroughFields, preselect: { operation: string; direction: string }): boolean {
+  const operation = typeof sub.operation === 'string' ? sub.operation : 'add'
+  const direction = typeof sub.direction === 'string' ? sub.direction : 'normal'
+  return operation === preselect.operation && direction === preselect.direction
+}
+
+/**
+ * The editor's interaction memory for Extrude's through-all preselect. The
+ * reducer still preselects cut + the side flip on entry and keeps those values
+ * on departure for the pure reducer and headless drive; the editor remembers
+ * the authored pair from entry and, when the stored pair still equals the
+ * preselect, emits operation then direction ahead of the leaving termination
+ * write as one batch (one undo step). The ref is component state only, dropped
+ * on unmount (closing/cancelling the editor) and on a feature change.
+ */
+function useExtrudeThroughAllRestore(
+  feature: PartFeature,
+  onMutation: (m: Mutation) => void,
+  onMutationBatch?: (mutations: Mutation[]) => void,
+): { onMutation: (m: Mutation) => void; onMutationBatch?: (mutations: Mutation[]) => void } {
+  const memoryRef = useRef<ThroughAllMemory | null>(null)
+  const featureId = feature.id
+  useEffect(() => {
+    memoryRef.current = null
+  }, [featureId])
+  if (feature.kind !== 'extrude') return { onMutation, onMutationBatch }
+  const sub = extrudeSub(feature)
+  const wrappedMutation = (m: Mutation): void => {
+    if (m.type !== 'set_extrude_field' || m.featureId !== featureId || m.field !== 'termination') {
+      onMutation(m)
+      return
+    }
+    const storedTermination = typeof sub.termination === 'string' ? sub.termination : 'blind'
+    const nextTermination = typeof m.value === 'string' ? m.value : null
+    if (nextTermination === 'through_all' && storedTermination !== 'through_all') {
+      memoryRef.current = preselectThroughAll(sub)
+      onMutation(m)
+      return
+    }
+    if (nextTermination !== 'through_all' && storedTermination === 'through_all') {
+      const memory = memoryRef.current
+      memoryRef.current = null
+      if (memory !== null && stillHoldsPreselect(sub, memory.preselect)) {
+        const batch: Mutation[] = [
+          { type: 'set_extrude_field', featureId, field: 'operation', value: memory.operation ?? null },
+          { type: 'set_extrude_field', featureId, field: 'direction', value: memory.direction ?? null },
+          m,
+        ]
+        if (onMutationBatch) onMutationBatch(batch)
+        else for (const entry of batch) onMutation(entry)
+        return
+      }
+    }
+    onMutation(m)
+  }
+  return { onMutation: wrappedMutation, onMutationBatch }
 }
 
 /**

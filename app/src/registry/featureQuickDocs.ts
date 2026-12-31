@@ -177,13 +177,13 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     steps: [
       'Pick one or more profiles from sketch areas or flat part faces.',
       'Choose Termination: Blind takes Distance, Up to stops at a picked plane, point or face, Up to next stops at the next face, Through all cuts through everything.',
-      'Choose Operation: Add fuses into the merge target, Cut removes from it, New makes a new part.',
+      'Choose Operation: Add fuses into the merge target (or the first part it reaches), Cut removes from it (or every part it reaches), New makes a new part.',
       'Optionally add Taper or Twist on a one-sided blind extrude, or Offset and Emboss on an up-to termination.',
     ],
     notes: [
       'Emboss builds only the slab between the stop surface and its offset.',
       'Symmetric splits Distance both ways and hides Taper and Twist.',
-      'Merge Target is shown for Add and Cut; it defaults to all parts.',
+      'Merge Target is shown for Add and Cut and may stay empty: an empty Add target fuses the first part reached, an empty Cut reaches every part.',
       'Up to takes a plane, point or face; Up to next and Through all need no target pick.',
     ],
   },

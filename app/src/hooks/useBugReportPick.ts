@@ -29,16 +29,11 @@ export function useBugReportPick(setId: string) {
   }, [removePick, setId])
 
   // A set row can vanish while its chip is armed: the panel closes, the set is
-  // removed, or a part/page switch unmounts the editor. The store-owned field
-  // would otherwise stay armed, and later clicks would pile into
-  // normalSelection for a pick nobody is showing any more. Disarm only our own
-  // field, so an unrelated chip armed at the same moment is left alone.
+  // removed, or a part/page switch unmounts the editor. Clear the store-owned
+  // field through the shared disarm, so an unrelated chip armed at the same
+  // moment is left alone and the panel-close assertions read clean at once.
   useEffect(() => () => {
-    const store = useSketchEditorStore.getState()
-    const active = store.activePickField
-    if (active?.featureId === featureId && active.field === 'picks') {
-      store.setActivePickField(null)
-    }
+    useSketchEditorStore.getState().disarmPickField(featureId, 'picks')
   }, [featureId])
 
   return usePickField(featureId, 'picks', onPick, {

@@ -35,6 +35,10 @@ import { DEFAULT_K_FACTOR } from '@/kernel/sheet/defaultKFactor'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- schema data is a heterogeneous bag of editor values
 type SchemaData = Record<string, any>
 
+// An absent operation reads as add. Add and Cut both show Merge Target with an
+// empty value allowed: on Add an empty target fuses the first body the new
+// material reaches, and on Cut an empty target reaches every body. "(all
+// parts)" means "no specific target", never that Add fuses every body.
 const showMergeTarget = (d: SchemaData) => d.operation !== 'new'
 
 /** Whether a stored angle asks for a draft. An expression counts as set, the
