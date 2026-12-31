@@ -218,13 +218,16 @@ fuzz:
 # its own ~0.75 GB kernel; the fork pool in vitest.config.ts uses the machine
 # budget, or half the host's CPUs when none is set. `shards` defaults to half
 # the host's CPUs, or OVERSOLVED_CPUS when it is set, capped at the shard files;
-# `shards=1` replays every seed in one fork, as the PR gate does.
+# `shards=1` replays every seed in one fork, as the PR gate does. The drawing
+# mutation fuzz runs in the same invocation, widened by DRAWING_FUZZ_SEEDS and
+# DRAWING_FUZZ_STEPS from the same seeds and steps; it needs only doc-wasm and
+# stays separate from the geometry fuzz's kernel budget.
 
 # Seeded mutation and undo/redo fuzz (real kernel required).
 [working-directory: "app"]
 fuzz-session seeds="200" steps="40" shards="":
     mkdir -p ../tmp
-    . {{machine_budget}} && FUZZ_SHARDS=$(shard_count "${FUZZ_SHARDS:-{{shards}}}" 18) FUZZ_REQUIRE_REAL=1 FUZZ_SEEDS={{seeds}} FUZZ_STEPS={{steps}} FUZZ_FAKE_SEEDS={{seeds}} FUZZ_FAKE_STEPS={{steps}} npx vitest run src/hooks/__tests__/fuzz.test.ts src/hooks/__tests__/fuzzReal.test.ts src/hooks/__tests__/fuzzShard1Real.test.ts src/hooks/__tests__/fuzzShard2Real.test.ts src/hooks/__tests__/fuzzShard3Real.test.ts src/hooks/__tests__/fuzzShard4Real.test.ts src/hooks/__tests__/fuzzShard5Real.test.ts src/hooks/__tests__/fuzzShard6Real.test.ts src/hooks/__tests__/fuzzShard7Real.test.ts src/hooks/__tests__/fuzzShard8Real.test.ts src/hooks/__tests__/fuzzShard9Real.test.ts src/hooks/__tests__/fuzzShard10Real.test.ts src/hooks/__tests__/fuzzShard11Real.test.ts src/hooks/__tests__/fuzzShard12Real.test.ts src/hooks/__tests__/fuzzShard13Real.test.ts src/hooks/__tests__/fuzzShard14Real.test.ts src/hooks/__tests__/fuzzShard15Real.test.ts src/hooks/__tests__/fuzzShard16Real.test.ts src/hooks/__tests__/fuzzShard17Real.test.ts 2>&1 | tee ../tmp/fuzz_session.log
+    . {{machine_budget}} && FUZZ_SHARDS=$(shard_count "${FUZZ_SHARDS:-{{shards}}}" 18) FUZZ_REQUIRE_REAL=1 FUZZ_SEEDS={{seeds}} FUZZ_STEPS={{steps}} FUZZ_FAKE_SEEDS={{seeds}} FUZZ_FAKE_STEPS={{steps}} DRAWING_FUZZ_SEEDS={{seeds}} DRAWING_FUZZ_STEPS={{steps}} npx vitest run src/hooks/__tests__/fuzz.test.ts src/hooks/__tests__/fuzzReal.test.ts src/hooks/__tests__/fuzzShard1Real.test.ts src/hooks/__tests__/fuzzShard2Real.test.ts src/hooks/__tests__/fuzzShard3Real.test.ts src/hooks/__tests__/fuzzShard4Real.test.ts src/hooks/__tests__/fuzzShard5Real.test.ts src/hooks/__tests__/fuzzShard6Real.test.ts src/hooks/__tests__/fuzzShard7Real.test.ts src/hooks/__tests__/fuzzShard8Real.test.ts src/hooks/__tests__/fuzzShard9Real.test.ts src/hooks/__tests__/fuzzShard10Real.test.ts src/hooks/__tests__/fuzzShard11Real.test.ts src/hooks/__tests__/fuzzShard12Real.test.ts src/hooks/__tests__/fuzzShard13Real.test.ts src/hooks/__tests__/fuzzShard14Real.test.ts src/hooks/__tests__/fuzzShard15Real.test.ts src/hooks/__tests__/fuzzShard16Real.test.ts src/hooks/__tests__/fuzzShard17Real.test.ts src/drawing/__tests__/drawingMutationFuzz.test.ts 2>&1 | tee ../tmp/fuzz_session.log
 
 # The full action-matrix sweep: every part command on every target of every
 # corpus document (the regression baseline plus the doc-shaped fixtures),

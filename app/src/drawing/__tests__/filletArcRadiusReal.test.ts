@@ -4,7 +4,8 @@
 // front, the fillet arc picked through the dimension tool's path. The arc arms
 // a radius (not a diameter) and the derive writes R3 for the r3 fillet.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { stringify as stringifyYaml } from 'yaml'
@@ -22,7 +23,6 @@ import type { DrawingAnchorResult } from '@/drawing/engine'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 class MemoryWorkspace {
   text: string
@@ -66,7 +66,7 @@ function arcPick(session: DrawingSession): DrawingAnchorResult {
   throw new Error('no fillet arc pick was rendered')
 }
 
-describeReal('fillet arc radius through the dimension tool (real OCC + doc-wasm)', () => {
+describeReal('fillet arc radius through the dimension tool (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   let spec: Record<string, unknown>
 
   beforeAll(async () => {

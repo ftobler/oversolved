@@ -4,7 +4,8 @@
 // picks them. HLR draws only the drilled bore; the thread's major lines and its
 // three-quarter arc are derived, and a click on one names the thread itself.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { sha256Hex } from '@/kernel/sha256'
@@ -25,7 +26,6 @@ import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import { makeTransform } from '@/utils/transform3d'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 type Dict = Record<string, unknown>
 
@@ -270,7 +270,7 @@ function reads(row: DrawingDimensionRow, value: number, text: string): void {
 
 const FAR: [number, number] = [400, 280]
 
-describeReal('dimensions on cosmetic threads (real OCC + doc-wasm)', () => {
+describeReal('dimensions on cosmetic threads (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

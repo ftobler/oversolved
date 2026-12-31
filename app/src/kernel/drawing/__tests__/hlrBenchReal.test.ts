@@ -6,7 +6,8 @@
 // exception, empty output). The table lives in the knowledge base and sets the
 // algorithm rule in `projectViews.ts`.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { DisposeScope, withTransientScope } from '../../occ/disposeScope'
@@ -29,7 +30,7 @@ function percentile(values: number[], p: number): number {
   return sorted[at]
 }
 
-describe.skipIf(!oc || !solveBytes || !RUN)('HLR bench (HLR_BENCH=1)', () => {
+describeReal('HLR bench (HLR_BENCH=1)', { deps: { oc, solver: solveBytes }, enabled: RUN }, () => {
   const h = new SharedHarness(oc!)
 
   beforeAll(() => {

@@ -3,7 +3,8 @@
 // The depth extent along a view normal, against real OCC: exact on round faces
 // and across an assembly, so a local cut's typed depth starts at the true front.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { decodeDvp } from '../dvpCodec'
 import { projectViews } from '../projectViews'
 import { FRAMES, blocksAlongX, boxDoc, circleSketch, extrude, halfCircleProfile, axisSketch, installProjectionKernel, oc, revolve, solveBytes } from './projectTestUtils'
@@ -25,9 +26,8 @@ async function extentOf(
   return { near: view.depthNear, far: view.depthFar }
 }
 
-const ready = Boolean(oc && solveBytes)
 
-describe.skipIf(!ready)('the projection depth extent', () => {
+describeReal('the projection depth extent', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => installProjectionKernel())
 
   it('reads the near and far depth of a box on each axis', async () => {

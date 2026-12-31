@@ -5,7 +5,8 @@
 // still in the raw HLR output (as a sewn piece); this checks it was there to
 // drop, that no DVP edge row or segment names it, and that silhouettes survive.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { DisposeScope } from '../../occ/disposeScope'
 import { setSketchSolver, resetSketchSolver } from '../../features/sketch'
 import { SharedHarness } from '../../occ/sharedHarness'
@@ -25,7 +26,7 @@ interface Built {
   solid: OccShape
 }
 
-describe.skipIf(!oc || !solveBytes)('display-only seam drop (real OCC)', () => {
+describeReal('display-only seam drop (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   const h = new SharedHarness(oc!)
 
   beforeAll(() => {

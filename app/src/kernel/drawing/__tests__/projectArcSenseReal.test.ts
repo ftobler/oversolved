@@ -7,7 +7,8 @@
 // every reader turned into the complement (the user's reversed iso arcs). The
 // same sign rule applies to a section's cut-face arcs.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { projectViews } from '../projectViews'
 import { decodeDvp, type DvpProjection, type DvpSegment } from '../dvpCodec'
 import type { ViewFrame } from '../types'
@@ -121,7 +122,7 @@ function arcSegments(projection: DvpProjection): DvpSegment[] {
   return projection.segments.filter((segment) => segment.sourceKind === 0 && (segment.curve === 1 || segment.curve === 2))
 }
 
-describe.skipIf(!oc || !solveBytes)('arc sense of projected conics (real OCC)', () => {
+describeReal('arc sense of projected conics (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

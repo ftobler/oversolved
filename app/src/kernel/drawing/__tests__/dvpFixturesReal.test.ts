@@ -13,7 +13,8 @@
 // hlr_ms is normalised to 0 in the fixture: it is a measurement, not geometry,
 // and would drift every run. The real-time values are the bench's business.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { projectViews } from '../projectViews'
@@ -64,7 +65,7 @@ function twinJson(projection: DvpProjection): string {
   return `${JSON.stringify(view, null, 2)}\n`
 }
 
-describe.skipIf(!oc || !solveBytes)('DVP1 golden fixtures (real OCC)', () => {
+describeReal('DVP1 golden fixtures (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

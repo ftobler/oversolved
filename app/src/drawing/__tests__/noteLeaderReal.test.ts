@@ -5,7 +5,8 @@
 // round face, not an edge, and the tip belongs where it was clicked. The same on
 // sides that lean and on a sphere, where a dimension reads another point.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { stringify as stringifyYaml } from 'yaml'
@@ -30,7 +31,6 @@ import {
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 type Point = [number, number]
 
@@ -154,7 +154,7 @@ function expectTipAt(session: DrawingSession, pick: string, click: Point): void 
   expect(tip.at[1]).toBeCloseTo(click[1], 3)
 }
 
-describeReal('note leader on a round face (real OCC + doc-wasm)', () => {
+describeReal('note leader on a round face (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

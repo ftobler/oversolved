@@ -3,7 +3,8 @@
 // A 0.5 mm groove enlarged ten times, in a plain view and in a section, against
 // the real kernel: the dimension in the detail reads the groove's true width.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { sha256Hex } from '@/kernel/sha256'
@@ -26,7 +27,6 @@ import type { Anchor } from '@/types/generated/drawing'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 const FRONT = '@builtin_plane_front'
 const WIDTH = 0.5
@@ -80,7 +80,7 @@ function lineAt(session: DrawingSession, view: string, sheet: [number, number]):
   return null
 }
 
-describeReal('a detail of a small groove (real OCC + doc-wasm)', () => {
+describeReal('a detail of a small groove (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

@@ -5,7 +5,8 @@
 // target is pinned in Rust, where the projection tables are plain data, and the
 // whole loop through the host in `drawing/__tests__/localCutToolReal.test.ts`.
 
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { yieldToEventLoop } from '@/testing/yieldToEventLoop'
 import type { DvpProjection } from '../dvpCodec'
 import { HLR_BREAK, HLR_VISIBLE } from '../types'
@@ -44,9 +45,8 @@ function outlines(view: DvpProjection): string[] {
   }).sort()
 }
 
-const ready = Boolean(oc && solveBytes)
 
-describe.skipIf(!ready)('a local cut', () => {
+describeReal('a local cut', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => installProjectionKernel())
   afterEach(() => yieldToEventLoop())
 

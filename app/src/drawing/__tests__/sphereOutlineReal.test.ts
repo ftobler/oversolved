@@ -7,7 +7,8 @@
 // rendered visible outline is measured against the analytic silhouette, and the
 // view must raise no lost-line status or note.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { stringify as stringifyYaml } from 'yaml'
@@ -31,7 +32,6 @@ import {
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 const VIEWS = ['front', 'top', 'right', 'iso'] as const
 type ViewName = (typeof VIEWS)[number]
@@ -412,7 +412,7 @@ function expectWithin1Percent(measured: number, expected: number, label: string)
   expect(relative, `${label}: drawn ${measured} vs expected ${expected}`).toBeLessThanOrEqual(0.01)
 }
 
-describeReal('sphere and cylinder drawing outline (real OCC + doc-wasm)', () => {
+describeReal('sphere and cylinder drawing outline (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

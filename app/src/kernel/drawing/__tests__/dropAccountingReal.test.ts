@@ -6,7 +6,8 @@
 // that is neither matched nor classified fails by naming its view, class and
 // source. The fixture list and the regression corpus both run it.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { setSketchSolver, resetSketchSolver } from '../../features/sketch'
@@ -118,7 +119,7 @@ function accountView(
   return failures
 }
 
-describe.skipIf(!oc || !solveBytes)('projection drop accounting (real OCC)', () => {
+describeReal('projection drop accounting (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     resetSketchSolver()
     setSketchSolver(solveBytes!)

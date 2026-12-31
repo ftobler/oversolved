@@ -4,7 +4,8 @@
 // picture stays put when an end moves, a dimension on it goes on measuring, a
 // thread ends with it, and ends that leave nothing keep the last picture.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { sha256Hex } from '@/kernel/sha256'
@@ -29,7 +30,6 @@ import type { Anchor, SectionEnds } from '@/types/generated/drawing'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 /** A lug 20 deep and 15 high with a web 4 thick up to 60. */
 const BED = {
@@ -107,7 +107,7 @@ function picksOf(session: DrawingSession, view: string): Set<string> {
   return picks
 }
 
-describeReal('a section with ends (real OCC + doc-wasm)', () => {
+describeReal('a section with ends (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

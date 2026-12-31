@@ -5,7 +5,8 @@
 // dimensioned on the cut, and the cut follows the bore when it moves. Then a
 // bolted joint whose bolt is left whole while its nut is still cut.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { sha256Hex } from '@/kernel/sha256'
@@ -34,7 +35,6 @@ import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import { makeTransform } from '@/utils/transform3d'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 const FRONT = '@builtin_plane_front'
 const VIEW_AT: [number, number] = [140, 180]
@@ -154,7 +154,7 @@ function cutEdgeAt(session: DrawingSession, view: string, sheet: [number, number
   throw new Error(`no cut edge at ${sheet.join(', ')}`)
 }
 
-describeReal('the section tool (real OCC + doc-wasm)', () => {
+describeReal('the section tool (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

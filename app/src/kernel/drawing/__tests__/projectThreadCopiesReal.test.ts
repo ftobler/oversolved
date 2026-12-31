@@ -6,7 +6,8 @@
 // row sits on the axis of the bore face it names, so a row left at the source's
 // place fails even when the count is right.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { projectViews } from '../projectViews'
 import { decodeDvp, type DvpProjection } from '../dvpCodec'
 import { FRAMES, extrude, installProjectionKernel, oc, rectSketch, solveBytes, threadedPlate } from './projectTestUtils'
@@ -88,7 +89,7 @@ const centres = (dvp: DvpProjection): number[][] =>
 
 const HOME = [20, 15, 0]
 
-describe.skipIf(!oc || !solveBytes)('cosmetic threads on copied and moved bores (real OCC)', () => {
+describeReal('cosmetic threads on copied and moved bores (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

@@ -5,12 +5,13 @@
 // and every 3D parameter stays in document units, so Rust applies one scale to
 // one frame and no encoder has to know a part's unit.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { projectViews } from '../projectViews'
 import { decodeDvp } from '../dvpCodec'
 import { FRAMES, fixtureSpecs, installProjectionKernel, oc, solveBytes } from './projectTestUtils'
 
-describe.skipIf(!oc || !solveBytes)('unit scale at the projection boundary (real OCC)', () => {
+describeReal('unit scale at the projection boundary (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

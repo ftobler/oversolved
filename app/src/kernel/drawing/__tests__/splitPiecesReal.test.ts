@@ -6,12 +6,13 @@
 // every piece must resolve to that one row. This is the common case for a
 // revolved body, not an edge case (oversolved-occt-hlr.md).
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { projectViews } from '../projectViews'
 import { decodeDvp } from '../dvpCodec'
 import { FRAMES, fixtureSpecs, installProjectionKernel, oc, solveBytes } from './projectTestUtils'
 
-describe.skipIf(!oc || !solveBytes)('split HLR pieces keep the original edge (real OCC)', () => {
+describeReal('split HLR pieces keep the original edge (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

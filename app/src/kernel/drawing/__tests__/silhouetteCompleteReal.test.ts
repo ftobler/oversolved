@@ -7,7 +7,8 @@
 // result to the analytic sphere silhouette and to the no-false-radial-line
 // proof for the four periodic surfaces.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { setSketchSolver, resetSketchSolver } from '../../features/sketch'
 import { projectViews } from '../projectViews'
 import { decodeDvp, type DvpProjection, type DvpSegment } from '../dvpCodec'
@@ -67,7 +68,7 @@ async function project(spec: Record<string, unknown>, view: 'front' | 'top' | 'r
   return decodeDvp(result!.projections[0])
 }
 
-describe.skipIf(!oc || !solveBytes)('seam-coincident silhouette (real OCC)', () => {
+describeReal('seam-coincident silhouette (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     resetSketchSolver()
     setSketchSolver(solveBytes!)

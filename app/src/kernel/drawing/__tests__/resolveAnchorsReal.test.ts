@@ -5,7 +5,8 @@
 // and answers the element's CURRENT minted query; ambiguity is the resolver's
 // own `AmbiguousQueryError`, and a garbage string is unresolved.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { setSketchSolver, resetSketchSolver } from '../../features/sketch'
 import { SharedHarness } from '../../occ/sharedHarness'
 import { repoFromSnapshot } from '../../builderSnapshot'
@@ -15,7 +16,7 @@ import type { BodySourcePayload } from '../sourceTables'
 import { resolveAnchors } from '../resolveAnchors'
 import { fixtureSpecs, installProjectionKernel, oc, solveBytes } from './projectTestUtils'
 
-describe.skipIf(!oc || !solveBytes)('resolveAnchors (real OCC)', () => {
+describeReal('resolveAnchors (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   const h = new SharedHarness(oc!)
 
   beforeAll(() => {
