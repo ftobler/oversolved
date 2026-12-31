@@ -23,6 +23,8 @@ const storeMock = vi.hoisted(() => ({
 }))
 vi.mock('@/workspace/store', () => ({ getWorkspaceStore: () => storeMock }))
 
+vi.mock('@/drawing/newDocument', () => ({ newDrawingText: async () => 'kind: drawing\n' }))
+
 vi.mock('@/hooks/usePreview', () => ({ usePreview: () => undefined }))
 
 vi.mock('@/kernel/worker/workerFiles', async importOriginal => ({
@@ -116,7 +118,7 @@ describe('WorkspaceView identity-card verbs', () => {
 
     fireEvent.click(screen.getByLabelText('New assembly'))
     fireEvent.change(within(dialog()).getByPlaceholderText('Assembly name'), { target: { value: '  Plate  ' } })
-    fireEvent.click(within(dialog()).getByText('Add'))
+    fireEvent.click(within(dialog()).getByText('Create'))
 
     await waitFor(() => expect(storeMock.addEntry).toHaveBeenCalledTimes(1))
     const [workspace, entry] = storeMock.addEntry.mock.calls[0] as unknown as [string, WorkspaceEntry]
@@ -127,16 +129,114 @@ describe('WorkspaceView identity-card verbs', () => {
     await screen.findByText(new RegExp(`^EDITOR ${entry.id}$`))
   })
 
-  it('refuses a blank add and leaves the dialog open', async () => {
+  it('creates a part with the default name when the name is left blank', async () => {
     installSession()
     renderView()
     await screen.findByText('Bracket')
 
     fireEvent.click(screen.getByLabelText('New part'))
-    await act(async () => { fireEvent.click(within(dialog()).getByText('Add')) })
+    await act(async () => { fireEvent.click(within(dialog()).getByText('Create')) })
 
-    expect(storeMock.addEntry).not.toHaveBeenCalled()
+    await waitFor(() => expect(storeMock.addEntry).toHaveBeenCalledTimes(1))
+    const [, entry] = storeMock.addEntry.mock.calls[0] as unknown as [string, WorkspaceEntry]
+    expect(entry).toMatchObject({ kind: 'document', name: 'part 1', docKind: 'part' })
+    await screen.findByText(new RegExp(`^EDITOR ${entry.id}$`))
+  })
+
+  it('fills a gap in the default part numbers', async () => {
+    installSession([
+      meta('p1', 'part 1', { docKind: 'part' }),
+      meta('p3', 'part 3', { docKind: 'part' }),
+    ])
+    renderView()
+    await screen.findByText('part 1')
+
+    fireEvent.click(screen.getByLabelText('New part'))
+    fireEvent.click(within(dialog()).getByText('Create'))
+
+    await waitFor(() => expect(storeMock.addEntry).toHaveBeenCalledTimes(1))
+    const [, entry] = storeMock.addEntry.mock.calls[0] as unknown as [string, WorkspaceEntry]
+    expect(entry).toMatchObject({ kind: 'document', name: 'part 2', docKind: 'part' })
+  })
+
+  it('increments the default part number past an existing part 1', async () => {
+    installSession([meta('p1', 'part 1', { docKind: 'part' })])
+    renderView()
+    await screen.findByText('part 1')
+
+    fireEvent.click(screen.getByLabelText('New part'))
+    fireEvent.click(within(dialog()).getByText('Create'))
+
+    await waitFor(() => expect(storeMock.addEntry).toHaveBeenCalledTimes(1))
+    const [, entry] = storeMock.addEntry.mock.calls[0] as unknown as [string, WorkspaceEntry]
+    expect(entry).toMatchObject({ kind: 'document', name: 'part 2', docKind: 'part' })
+  })
+
+  it('treats a whitespace-only name as blank', async () => {
+    installSession()
+    renderView()
+    await screen.findByText('Bracket')
+
+    fireEvent.click(screen.getByLabelText('New part'))
+    fireEvent.change(within(dialog()).getByPlaceholderText('Part name'), { target: { value: '   ' } })
+    fireEvent.click(within(dialog()).getByText('Create'))
+
+    await waitFor(() => expect(storeMock.addEntry).toHaveBeenCalledTimes(1))
+    const [, entry] = storeMock.addEntry.mock.calls[0] as unknown as [string, WorkspaceEntry]
+    expect(entry).toMatchObject({ kind: 'document', name: 'part 1', docKind: 'part' })
+  })
+
+  it('increments the default assembly number past an existing assembly 1', async () => {
+    installSession([meta('a1', 'assembly 1', { docKind: 'assembly' })])
+    renderView()
+    await screen.findByText('assembly 1')
+
+    fireEvent.click(screen.getByLabelText('New assembly'))
+    fireEvent.click(within(dialog()).getByText('Create'))
+
+    await waitFor(() => expect(storeMock.addEntry).toHaveBeenCalledTimes(1))
+    const [, entry] = storeMock.addEntry.mock.calls[0] as unknown as [string, WorkspaceEntry]
+    expect(entry).toMatchObject({ kind: 'document', name: 'assembly 2', docKind: 'assembly' })
+  })
+
+  it('creates a drawing with the default name when the name is left blank', async () => {
+    installSession()
+    renderView()
+    await screen.findByText('Bracket')
+
+    fireEvent.click(screen.getByLabelText('New drawing'))
+    fireEvent.click(within(dialog()).getByText('Create'))
+
+    await waitFor(() => expect(storeMock.addEntry).toHaveBeenCalledTimes(1))
+    const [, entry] = storeMock.addEntry.mock.calls[0] as unknown as [string, WorkspaceEntry]
+    expect(entry).toMatchObject({ kind: 'document', name: 'drawing 1', docKind: 'drawing' })
+  })
+
+  it('reports a failed blank create inside its own dialog and leaves it open', async () => {
+    installSession()
+    storeMock.addEntry.mockRejectedValueOnce(new Error('quota exceeded'))
+    renderView()
+    await screen.findByText('Bracket')
+
+    fireEvent.click(screen.getByLabelText('New part'))
+    fireEvent.click(within(dialog()).getByText('Create'))
+
+    await screen.findByText('quota exceeded')
     expect(screen.getByText('New Part')).toBeTruthy()
+  })
+
+  it('uses a typed name verbatim even when it duplicates an existing name', async () => {
+    installSession([meta('p1', 'part 1', { docKind: 'part' })])
+    renderView()
+    await screen.findByText('part 1')
+
+    fireEvent.click(screen.getByLabelText('New part'))
+    fireEvent.change(within(dialog()).getByPlaceholderText('Part name'), { target: { value: 'part 1' } })
+    fireEvent.click(within(dialog()).getByText('Create'))
+
+    await waitFor(() => expect(storeMock.addEntry).toHaveBeenCalledTimes(1))
+    const [, entry] = storeMock.addEntry.mock.calls[0] as unknown as [string, WorkspaceEntry]
+    expect(entry).toMatchObject({ kind: 'document', name: 'part 1', docKind: 'part' })
   })
 
   it('renames the workspace from the identity card', async () => {
@@ -213,7 +313,7 @@ describe('WorkspaceView identity-card verbs', () => {
 
     fireEvent.click(screen.getByLabelText('New part'))
     fireEvent.change(within(dialog()).getByPlaceholderText('Part name'), { target: { value: 'Plate' } })
-    fireEvent.click(within(dialog()).getByText('Add'))
+    fireEvent.click(within(dialog()).getByText('Create'))
 
     await screen.findByText('quota exceeded')
     // The dialog stays up so the typed name survives the failure.

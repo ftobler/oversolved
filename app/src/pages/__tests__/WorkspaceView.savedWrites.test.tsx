@@ -53,7 +53,7 @@ async function openWorkspace(): Promise<{ store: ReturnType<typeof seedStore>; w
 async function addPart(): Promise<void> {
   fireEvent.click(screen.getByLabelText('New part'))
   fireEvent.change(screen.getByPlaceholderText('Part name'), { target: { value: 'Plate' } })
-  fireEvent.click(screen.getByText('Add'))
+  fireEvent.click(screen.getByText('Create'))
   await screen.findByText('EDITOR')
 }
 

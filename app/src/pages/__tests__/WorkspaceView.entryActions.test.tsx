@@ -153,7 +153,7 @@ describe('WorkspaceView add buttons', () => {
     fireEvent.click(screen.getByLabelText('New assembly'))
     expect(within(dialog()).getByText('New Assembly')).toBeTruthy()
     fireEvent.change(within(dialog()).getByPlaceholderText('Assembly name'), { target: { value: 'Drive' } })
-    fireEvent.click(within(dialog()).getByText('Add'))
+    fireEvent.click(within(dialog()).getByText('Create'))
 
     await waitFor(() => expect(storeMock.addEntry).toHaveBeenCalledTimes(1))
     const [, entry] = storeMock.addEntry.mock.calls[0]
@@ -169,7 +169,7 @@ describe('WorkspaceView add buttons', () => {
     fireEvent.click(screen.getByLabelText('New part'))
     expect(within(dialog()).getByText('New Part')).toBeTruthy()
     fireEvent.change(within(dialog()).getByPlaceholderText('Part name'), { target: { value: 'Plate' } })
-    fireEvent.click(within(dialog()).getByText('Add'))
+    fireEvent.click(within(dialog()).getByText('Create'))
 
     await waitFor(() => expect(storeMock.addEntry).toHaveBeenCalledTimes(1))
     expect(storeMock.addEntry.mock.calls[0][1]).toMatchObject({ name: 'Plate', docKind: 'part' })
@@ -184,7 +184,7 @@ describe('WorkspaceView add buttons', () => {
     fireEvent.click(within(dialog()).getByText('Cancel'))
     fireEvent.click(screen.getByLabelText('New part'))
     fireEvent.change(within(dialog()).getByPlaceholderText('Part name'), { target: { value: 'Plate' } })
-    fireEvent.click(within(dialog()).getByText('Add'))
+    fireEvent.click(within(dialog()).getByText('Create'))
 
     await waitFor(() => expect(storeMock.addEntry).toHaveBeenCalledTimes(1))
     expect(storeMock.addEntry.mock.calls[0][1]).toMatchObject({ docKind: 'part' })
