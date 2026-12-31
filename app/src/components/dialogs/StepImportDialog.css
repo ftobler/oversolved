@@ -1,20 +1,22 @@
 /* The mode cards of the STEP import chooser. The overlay, header, footer
    buttons and text-field styling come from the shared dialog shell. */
 
-/* Three cards need more room than a message box; the shell keeps its own width
-   for every other dialog. */
+/* Three capped portrait columns plus the shell padding fit this width; the
+   shell keeps its own width for every other dialog. */
 .dialog-component.step-import-dialog {
-  max-width: 720px;
+  max-width: 560px;
 }
 
-/* One row of equal columns, whatever the count: the workspace variant offers
-   three modes and the assembly editor two. `minmax(0, 1fr)` lets a long hint
-   wrap inside its card instead of widening the row. */
+/* One centred row of portrait cards, whatever the count: the workspace variant
+   offers three modes and the assembly editor two. The column cap and the card
+   max-width keep the cards the same width, and a long hint wraps inside its
+   card instead of widening the row. */
 .step-import-dialog-modes {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 8px;
+  grid-auto-columns: minmax(0, 160px);
+  justify-content: center;
+  gap: 12px;
 }
 
 .step-import-dialog-card {
@@ -22,8 +24,10 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
-  padding: 14px 12px;
+  gap: 8px;
+  padding: 16px 14px;
+  max-width: 160px;
+  aspect-ratio: 4 / 5;
   border: none;
   border-radius: 12px;
   background: #191919;
@@ -58,8 +62,8 @@
 /* No colour of its own: the glyph wears the card's text colour, the same as
    the card title under it. */
 .step-import-dialog-icon {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
 }
 
 .step-import-dialog-label {
@@ -74,10 +78,12 @@
 }
 
 /* Phone widths: three columns would leave a word or two per line, so the cards
-   stack and keep their text readable. */
+   stack one per row, still portrait and capped by the card max-width, and
+   centred in the column rather than stretched to it. */
 @media (max-width: 600px) {
   .step-import-dialog-modes {
     grid-auto-flow: row;
     grid-template-columns: 1fr;
+    justify-items: center;
   }
 }

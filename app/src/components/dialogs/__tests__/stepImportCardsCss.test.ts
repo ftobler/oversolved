@@ -53,13 +53,30 @@ describe('STEP import cards CSS', () => {
     expect(rule(DXF, '.dxf-layer-dialog-row input')).not.toMatch(/padding:\s*0\b/)
   })
 
-  it('draws the cards as an equal row of borderless choices', () => {
-    expect(rule(STEP, '.step-import-dialog-modes'))
-      .toMatch(/grid-auto-columns:\s*minmax\(0,\s*1fr\)/)
+  it('narrows the dialog to fit the capped portrait row', () => {
+    const width = /max-width:\s*(\d+)px/.exec(rule(STEP, '.dialog-component.step-import-dialog'))?.[1]
+    expect(width).toBe('560')
+    expect(Number(width)).toBeLessThan(720)
+  })
+
+  it('draws the cards as a centred row of capped portrait choices', () => {
+    const modes = rule(STEP, '.step-import-dialog-modes')
+    expect(modes).toMatch(/grid-auto-flow:\s*column/)
+    expect(modes).toMatch(/grid-auto-columns:\s*minmax\(0,\s*160px\)/)
+    expect(modes).not.toMatch(/grid-auto-columns:\s*[^;]*1fr/)
+    expect(modes).toMatch(/justify-content:\s*center/)
+
     const card = rule(STEP, '.step-import-dialog-card')
+    const ratio = /aspect-ratio:\s*(\d+)\s*\/\s*(\d+)/.exec(card)
+    expect(ratio).not.toBeNull()
+    // CSS aspect-ratio is width / height, so a portrait card has the larger
+    // number second.
+    expect(Number(ratio![2])).toBeGreaterThan(Number(ratio![1]))
+    expect(card).toMatch(/flex-direction:\s*column/)
     expect(card).toMatch(/border:\s*none\b/)
     expect(card).toMatch(/text-align:\s*left/)
     expect(card).toMatch(/background:/)
+    expect(card).not.toMatch(/(?:^|;)\s*width:\s*100%/)
   })
 
   it('marks the chosen card with the shared fill and no border', () => {
@@ -77,8 +94,10 @@ describe('STEP import cards CSS', () => {
     expect(input).toMatch(/opacity:\s*0/)
   })
 
-  it('stacks the cards to one column on a phone', () => {
-    expect(STEP).toMatch(/@media \(max-width: 600px\)/)
-    expect(STEP).toMatch(/@media \(max-width: 600px\)[\s\S]*grid-template-columns:\s*1fr/)
+  it('stacks the portrait cards centred to one column on a phone', () => {
+    const phone = /@media \(max-width: 600px\)\s*\{([\s\S]*)\}\s*$/.exec(STEP)?.[1] ?? ''
+    expect(phone).toMatch(/grid-auto-flow:\s*row/)
+    expect(phone).toMatch(/grid-template-columns:\s*1fr/)
+    expect(phone).toMatch(/justify-items:\s*center/)
   })
 })
