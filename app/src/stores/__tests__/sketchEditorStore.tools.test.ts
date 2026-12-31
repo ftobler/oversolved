@@ -657,6 +657,76 @@ describe('sketchEditorStore', () => {
         setSketchCallback('getSketch', null)
         setSketchCallback('cancelPlacement', null)
       })
+
+      it('arms with a deduped seed selection in first-seen order', () => {
+        const edge = '?9;@body_ex1:straightedge'
+        const entity = 'entity:sk1:c1'
+        useSketchEditorStore.getState().setActivePickField(
+          { featureId: 'fi1', field: 'edges', multi: true },
+          [edge, entity, edge],
+        )
+        const s = useSketchEditorStore.getState()
+        expect([...s.normalSelection]).toEqual([edge, entity])
+        expect(s.chipOwnedSelection.size).toBe(0)
+        expect(s.selectedPicks.size).toBe(0)
+        expect(s.activePickField).toEqual({ featureId: 'fi1', field: 'edges', multi: true })
+        expect(s.modeStack).toEqual(['pick'])
+      })
+
+      it('derives selectionDomain from the seed and falls back to sketch_2d for an empty seed', () => {
+        const store = useSketchEditorStore.getState()
+        store.setActivePickField({ featureId: 'fi1', field: 'edges', multi: true }, ['?9;@body_ex1:straightedge'])
+        expect(useSketchEditorStore.getState().selectionDomain).toBe('body_3d')
+        store.setActivePickField({ featureId: 'sk1', field: 'plane' }, ['@builtin_plane_top'])
+        expect(useSketchEditorStore.getState().selectionDomain).toBe('plane_3d')
+        store.setActivePickField({ featureId: 'sk2', field: 'plane' }, [])
+        const after = useSketchEditorStore.getState()
+        expect(after.normalSelection.size).toBe(0)
+        expect(after.selectionDomain).toBe('sketch_2d')
+      })
+
+      it('excludes ids owned by the pre-arm chip from the seed', () => {
+        const chipOwned = '?4;@body_ex1:flatface'
+        const user = '?9;@body_ex1:straightedge'
+        useEditorState.setState({
+          normalSelection: new Set([chipOwned, user]),
+          chipOwnedSelection: new Set([chipOwned]),
+          activePickField: { featureId: 'prev', field: 'faces', multi: true },
+          modeStack: ['pick'],
+        })
+        useSketchEditorStore.getState().setActivePickField(
+          { featureId: 'fi1', field: 'edges', multi: true },
+          [chipOwned, user],
+        )
+        const s = useSketchEditorStore.getState()
+        expect([...s.normalSelection]).toEqual([user])
+        expect(s.chipOwnedSelection.size).toBe(0)
+      })
+
+      it('arming without a seed still clears normalSelection', () => {
+        useEditorState.setState({ normalSelection: new Set(['entity:sk1:c1']), selectionDomain: 'sketch_2d' })
+        useSketchEditorStore.getState().setActivePickField({ featureId: 'sk1', field: 'plane' })
+        const s = useSketchEditorStore.getState()
+        expect(s.normalSelection.size).toBe(0)
+        expect(s.activePickField).toEqual({ featureId: 'sk1', field: 'plane' })
+      })
+
+      it('a null field ignores the seed and clears', () => {
+        useSketchEditorStore.getState().setActivePickField(null, ['entity:sk1:c1'])
+        const s = useSketchEditorStore.getState()
+        expect(s.normalSelection.size).toBe(0)
+        expect(s.activePickField).toBeNull()
+        expect(s.modeStack).toEqual([])
+      })
+
+      it('re-arming the same field with a seed replaces the previous selection', () => {
+        const store = useSketchEditorStore.getState()
+        store.setActivePickField({ featureId: 'fi1', field: 'edges', multi: true }, ['entity:sk1:c1'])
+        store.setActivePickField({ featureId: 'fi1', field: 'edges', multi: true }, ['@builtin_plane_top'])
+        const s = useSketchEditorStore.getState()
+        expect([...s.normalSelection]).toEqual(['@builtin_plane_top'])
+        expect(s.selectionDomain).toBe('plane_3d')
+      })
     })
   })
 

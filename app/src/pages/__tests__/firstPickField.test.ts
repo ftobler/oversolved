@@ -2,7 +2,7 @@
 // part pick, or the Parts card keeps listing the preview and a row click cannot
 // feed the chip of the feature the user just added.
 import { describe, it, expect } from 'vitest'
-import { FIRST_PICK_FIELD, firstEmptyPickField, firstPickField } from '@/pages/firstPickField'
+import { FIRST_PICK_FIELD, firstEmptyPickField, firstPickField, shouldSeedFirstPick } from '@/pages/firstPickField'
 import { EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
 import type { PartFeature } from '@/types/cad'
 
@@ -158,5 +158,27 @@ describe('firstEmptyPickField', () => {
   it('returns nothing for a kind not in the table', () => {
     expect(firstEmptyPickField({ id: 'v1', kind: 'variable', variable: { expression: 1 } } as PartFeature))
       .toBeUndefined()
+  })
+})
+
+describe('shouldSeedFirstPick', () => {
+  const fillet = firstPickField('fillet')!
+  const bend = firstPickField('sheet_bend')!
+  const deletePart = firstPickField('delete_body')!
+
+  it('skips the seed when the add already carries a value for the field', () => {
+    expect(shouldSeedFirstPick(fillet, { edges: ['?9;@body_ex1:straightedge'] })).toBe(false)
+    expect(shouldSeedFirstPick(bend, { line: '?9;@body_ex1:straightedge' })).toBe(false)
+    expect(shouldSeedFirstPick(deletePart, { bodies: ['@body_ex1'] })).toBe(false)
+  })
+
+  it('seeds when the carried value is empty, blank, or absent', () => {
+    expect(shouldSeedFirstPick(fillet, { edges: [] })).toBe(true)
+    expect(shouldSeedFirstPick(fillet, { edges: ['', ''] })).toBe(true)
+    expect(shouldSeedFirstPick(bend, { line: '' })).toBe(true)
+    expect(shouldSeedFirstPick(deletePart, { bodies: [] })).toBe(true)
+    expect(shouldSeedFirstPick(fillet, {})).toBe(true)
+    expect(shouldSeedFirstPick(fillet)).toBe(true)
+    expect(shouldSeedFirstPick(fillet, undefined)).toBe(true)
   })
 })
