@@ -926,8 +926,10 @@ describe('drawing editor page', () => {
     }
     expect(workspace.listEntries.mock.calls.length).toBe(before)
     fireEvent(svg, mouse('pointerup', { clientX: 150, clientY: 100 }))
-    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(1))
-    expect(workspace.listEntries.mock.calls.length - before).toBe(1)
+    // One refresh lists twice: once to read the workspace, once to re-check
+    // the generation after the cache reads, so two calls is one pass.
+    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(2))
+    expect(workspace.listEntries.mock.calls.length - before).toBe(2)
   })
 
   it('refreshes the projection host once after a cancelled drag', async () => {
@@ -949,8 +951,10 @@ describe('drawing editor page', () => {
     }
     expect(workspace.listEntries.mock.calls.length).toBe(before)
     fireEvent(svg, mouse('pointercancel', { clientX: 150, clientY: 100 }))
-    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(1))
-    expect(workspace.listEntries.mock.calls.length - before).toBe(1)
+    // One refresh lists twice: once to read the workspace, once to re-check
+    // the generation after the cache reads, so two calls is one pass.
+    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(2))
+    expect(workspace.listEntries.mock.calls.length - before).toBe(2)
   })
 
   it('refreshes once when a drag commits with the view moved away and back', async () => {
@@ -971,8 +975,10 @@ describe('drawing editor page', () => {
     fireEvent(svg, mouse('pointermove', { clientX: 100, clientY: 100, buttons: 1 }))
     expect(workspace.listEntries.mock.calls.length).toBe(before)
     fireEvent(svg, mouse('pointerup', { clientX: 100, clientY: 100 }))
-    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(1))
-    expect(workspace.listEntries.mock.calls.length - before).toBe(1)
+    // One refresh lists twice: once to read the workspace, once to re-check
+    // the generation after the cache reads, so two calls is one pass.
+    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(2))
+    expect(workspace.listEntries.mock.calls.length - before).toBe(2)
   })
 
   it('refreshes once when a drag cancelled back at its start moved nothing finally', async () => {
@@ -993,8 +999,10 @@ describe('drawing editor page', () => {
     fireEvent(svg, mouse('pointermove', { clientX: 100, clientY: 100, buttons: 1 }))
     expect(workspace.listEntries.mock.calls.length).toBe(before)
     fireEvent(svg, mouse('pointercancel', { clientX: 100, clientY: 100 }))
-    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(1))
-    expect(workspace.listEntries.mock.calls.length - before).toBe(1)
+    // One refresh lists twice: once to read the workspace, once to re-check
+    // the generation after the cache reads, so two calls is one pass.
+    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(2))
+    expect(workspace.listEntries.mock.calls.length - before).toBe(2)
   })
 
   it('refreshes once after Escape abandons a drag', async () => {
@@ -1016,8 +1024,10 @@ describe('drawing editor page', () => {
     }
     expect(workspace.listEntries.mock.calls.length).toBe(before)
     fireEvent.keyDown(window, { key: 'Escape' })
-    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(1))
-    expect(workspace.listEntries.mock.calls.length - before).toBe(1)
+    // One refresh lists twice: once to read the workspace, once to re-check
+    // the generation after the cache reads, so two calls is one pass.
+    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(2))
+    expect(workspace.listEntries.mock.calls.length - before).toBe(2)
     expect(screen.getByLabelText('Undo')).toBeDisabled()
   })
 
@@ -1047,8 +1057,10 @@ describe('drawing editor page', () => {
     })
     expect(workspace.listEntries.mock.calls.length).toBe(before)
     fireEvent(svg, mouse('pointerup', { clientX: 140, clientY: 100 }))
-    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(1))
-    expect(workspace.listEntries.mock.calls.length - before).toBe(1)
+    // One refresh lists twice: once to read the workspace, once to re-check
+    // the generation after the cache reads, so two calls is one pass.
+    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(2))
+    expect(workspace.listEntries.mock.calls.length - before).toBe(2)
   })
 
   it('never disables Undo during the preview moves of a view drag', async () => {

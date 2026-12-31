@@ -313,6 +313,51 @@ describe('projection host', () => {
     expect(rows.some(row => row.query === 'a2' && row.minted === 'a2')).toBe(true)
   })
 
+  it('seeds a fresh pick while a cache-hit refresh re-checks its generation', async () => {
+    const inner = new FakeWorkspace()
+    const shared = memoryCache()
+    await createProjectionHost({
+      engine: new FakeEngine([request('v1')]),
+      workspace: inner,
+      projector: projector(),
+      fingerprint: FINGERPRINT,
+      occPinTag: PIN,
+      cache: shared.cache,
+    }).refresh()
+
+    // Hold the generation re-check (the second listEntries) until the pick is
+    // seeded, so the pick lands in the window the hit batch used to leave
+    // `applied` empty.
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let listings = 0
+    const gated: ProjectionWorkspace = {
+      async listEntries() {
+        listings++
+        if (listings === 2) await gate
+        return inner.listEntries()
+      },
+      readEntry: () => inner.readEntry(),
+      resolveFile: () => inner.resolveFile(),
+    }
+    const engine = new FakeEngine([request('v1')])
+    const host = createProjectionHost({
+      engine,
+      workspace: gated,
+      projector: projector(),
+      fingerprint: FINGERPRINT,
+      occPinTag: PIN,
+      cache: shared.cache,
+    })
+    const refresh = host.refresh()
+    while (listings < 2) await Promise.resolve()
+    host.seedAnchors('v1', [{ query: 'seeded' }])
+    release()
+    await refresh
+    const rows = engine.resolutions.flatMap(call => call.rows)
+    expect(rows.some(row => row.query === 'seeded' && row.minted === 'seeded')).toBe(true)
+  })
+
   it('turns a failed job into the view error with the kernel message', async () => {
     const engine = new FakeEngine([request('v1')])
     const project = vi.fn(async () => { throw new Error('HLR exploded') })

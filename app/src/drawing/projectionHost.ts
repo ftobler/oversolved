@@ -583,6 +583,11 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
           continue
         }
         hits.push({ request, cacheKey, cached })
+        // Name the view's build now, not after the generation re-check below: a
+        // pick made while that check is in flight seeds against this generation,
+        // and a re-check that finds the source moved queues a fresh pass that
+        // overwrites it before any stale seed can be applied.
+        applied.set(request.view, { source: sourceDocId, generation: build.generation })
       }
 
       // A source edited while the cache reads were in flight must not have its
