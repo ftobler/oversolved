@@ -1,8 +1,9 @@
-// Mounts the shader warm-up inside a Canvas. It renders nothing and never
-// calls invalidate(): compiling draws no frame, so a demand frameloop stays
-// idle. It lives after <Environment> so the HDR has resolved, and its props are
-// the viewport's own refs rather than useThree, so a test that stubs
-// @react-three/fiber for an unrelated reason needs no new stub.
+// Mounts the shader warm-up inside either viewport's Canvas. It renders nothing
+// and never calls invalidate(): compiling draws no frame, so a demand frameloop
+// stays idle. It lives after <Environment> so the HDR has resolved, and its
+// props are the viewport's own refs rather than useThree, so a test that stubs
+// @react-three/fiber for an unrelated reason needs no new stub. Both viewports
+// warm against the presenter target because both draw through MsaaPresenter.
 import { useEffect } from 'react'
 import type { RefObject } from 'react'
 import * as THREE from 'three'
@@ -45,7 +46,11 @@ export default function ShaderWarmup({ kind, glRef, sceneRef, cameraRef, ready }
     const scene = sceneRef.current
     const camera = cameraRef.current
     if (!gl || !scene || !camera) return
-    const target: WarmupTarget = kind === 'part' ? 'presenter' : 'canvas'
+    // Both viewports draw their scene through MsaaPresenter, which binds a
+    // render target first: three then uses NoToneMapping and a linear output
+    // colour space for the scene materials, so both must warm against that
+    // target or the first real frame compiles a second program set.
+    const target: WarmupTarget = 'presenter'
     const handles: WarmupHandle[] = []
     const warm = (stage: WarmupStage) => {
       // The builder is passed, not its result: a repeat request for a warmed

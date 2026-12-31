@@ -14,6 +14,8 @@ const { pipeline, fakeGl } = vi.hoisted(() => {
   const canvas = {
     width: 64,
     height: 64,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
     getBoundingClientRect: () => ({ x: 0, y: 0, top: 0, left: 0, right: 64, bottom: 64, width: 64, height: 64, toJSON() { return {} } }),
   }
   return {
@@ -36,6 +38,11 @@ vi.mock('@react-three/fiber', () => ({
         {children as React.ReactNode}
       </>
     )
+  },
+  useFrame: () => {},
+  useThree: (selector?: (state: Record<string, unknown>) => unknown) => {
+    const state = { camera: null, gl: fakeGl, scene: {}, invalidate: () => {}, size: { width: 0, height: 0 } }
+    return selector ? selector(state) : state
   },
 }))
 vi.mock('@react-three/drei', () => ({ Environment: () => null }))

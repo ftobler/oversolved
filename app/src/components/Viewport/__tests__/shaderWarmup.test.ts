@@ -213,7 +213,8 @@ describe('shader warm-up manifest', () => {
     expect(ball.depthTest).toBe(false)
     expect(ball.uniforms.uFlat.value).toBe(0)
     expect(set.scene.children.some(object => (object as THREE.Mesh).material === ball)).toBe(true)
-    // The assembly draws directly to the canvas, so the load set is not target-bound.
+    // targetBound is the manifest's own extra flag for the ID layers; the
+    // scene stage follows the viewport's presenter target passed to runWarmup.
     expect(set.targetBound).toBe(false)
   })
 
@@ -361,11 +362,14 @@ describe('shader warm-up runner', () => {
     handle.dispose()
   })
 
-  it('compiles the assembly against the canvas', async () => {
+  it('compiles the assembly against the presenter target', async () => {
     const fake = fakeRenderer()
-    const handle = await run('load', 'assembly', fake, warmScene(), 'canvas')
-    expect(fake.compileCalls).toHaveLength(1)
-    expect(fake.compileCalls[0].target).toBeNull()
+    const handle = await run('load', 'assembly', fake, warmScene())
+    expect(fake.compileCalls).toHaveLength(2)
+    // The scene's body/edge programs are target-bound like the part editor's;
+    // the shared presenter's output pass still draws to the canvas.
+    expect(fake.compileCalls[0].target).not.toBeNull()
+    expect(fake.compileCalls[1].target).toBeNull()
     handle.dispose()
   })
 
@@ -381,11 +385,12 @@ describe('shader warm-up runner', () => {
     vi.useFakeTimers()
     const fake = fakeRenderer()
     const scene = warmScene(false)
-    const handle = runWarmup(fake.gl, CAMERA, scene, () => buildWarmupSet('assembly', 'load'), { stage: 'load', target: 'canvas' })
+    const handle = runWarmup(fake.gl, CAMERA, scene, () => buildWarmupSet('assembly', 'load'), { stage: 'load', target: 'presenter' })
     expect(fake.compileCalls).toHaveLength(0)
     scene.environment = new THREE.Texture()
     vi.advanceTimersByTime(WARMUP_ENV_POLL_MS)
     expect(fake.compileCalls).toHaveLength(1)
+    expect(fake.compileCalls[0].target).not.toBeNull()
     await handle.done
     handle.dispose()
   })
@@ -393,7 +398,7 @@ describe('shader warm-up runner', () => {
   it('warns once and compiles without a missing environment after the timeout', async () => {
     vi.useFakeTimers()
     const fake = fakeRenderer()
-    const handle = runWarmup(fake.gl, CAMERA, warmScene(false), () => buildWarmupSet('assembly', 'load'), { stage: 'load', target: 'canvas' })
+    const handle = runWarmup(fake.gl, CAMERA, warmScene(false), () => buildWarmupSet('assembly', 'load'), { stage: 'load', target: 'presenter' })
     vi.advanceTimersByTime(WARMUP_ENV_TIMEOUT_MS)
     expect(fake.compileCalls).toHaveLength(1)
     expect(console.warn).toHaveBeenCalledTimes(1)
@@ -405,7 +410,7 @@ describe('shader warm-up runner', () => {
     const fake = fakeRenderer()
     const set = buildWarmupSet('assembly', 'load')
     const disposers = set.materials.map(material => vi.spyOn(material, 'dispose'))
-    const handle = runWarmup(fake.gl, CAMERA, warmScene(), () => set, { stage: 'load', target: 'canvas' })
+    const handle = runWarmup(fake.gl, CAMERA, warmScene(), () => set, { stage: 'load', target: 'presenter' })
     await handle.done
     for (const dispose of disposers) expect(dispose).not.toHaveBeenCalled()
     handle.dispose()
@@ -415,9 +420,9 @@ describe('shader warm-up runner', () => {
   it('warms a stage at most once per renderer', async () => {
     const fake = fakeRenderer()
     const scene = warmScene()
-    const first = await run('load', 'assembly', fake, scene, 'canvas')
-    const second = await run('load', 'assembly', fake, scene, 'canvas')
-    expect(fake.compileCalls).toHaveLength(1)
+    const first = await run('load', 'assembly', fake, scene)
+    const second = await run('load', 'assembly', fake, scene)
+    expect(fake.compileCalls).toHaveLength(2)
     second.dispose()
     // The inert second handle must not release the first set.
     expect(first.done).toBeDefined()
@@ -428,13 +433,13 @@ describe('shader warm-up runner', () => {
     const fake = fakeRenderer()
     const scene = warmScene()
     const build = vi.fn(() => buildWarmupSet('assembly', 'load'))
-    const first = runWarmup(fake.gl, CAMERA, scene, build, { stage: 'load', target: 'canvas' })
+    const first = runWarmup(fake.gl, CAMERA, scene, build, { stage: 'load', target: 'presenter' })
     expect(build).toHaveBeenCalledTimes(1)
     await first.done
-    const second = runWarmup(fake.gl, CAMERA, scene, build, { stage: 'load', target: 'canvas' })
+    const second = runWarmup(fake.gl, CAMERA, scene, build, { stage: 'load', target: 'presenter' })
     await second.done
     expect(build).toHaveBeenCalledTimes(1)
-    expect(fake.compileCalls).toHaveLength(1)
+    expect(fake.compileCalls).toHaveLength(2)
     second.dispose()
     first.dispose()
   })
@@ -488,14 +493,14 @@ describe('shader warm-up runner', () => {
 
   it('resolves without throwing when the renderer has no compileAsync', async () => {
     const fake = fakeRenderer({ compile: 'missing' })
-    const handle = await run('load', 'assembly', fake, warmScene(), 'canvas')
+    const handle = await run('load', 'assembly', fake, warmScene())
     expect(fake.compileCalls).toHaveLength(0)
     expect(() => handle.dispose()).not.toThrow()
   })
 
   it('resolves without throwing when the manifest builder throws', async () => {
     const fake = fakeRenderer()
-    const handle = runWarmup(fake.gl, CAMERA, warmScene(), () => { throw new Error('factory failed') }, { stage: 'load', target: 'canvas' })
+    const handle = runWarmup(fake.gl, CAMERA, warmScene(), () => { throw new Error('factory failed') }, { stage: 'load', target: 'presenter' })
     await handle.done
     expect(fake.compileCalls).toHaveLength(0)
     expect(() => handle.dispose()).not.toThrow()
@@ -503,7 +508,7 @@ describe('shader warm-up runner', () => {
 
   it('resolves without throwing when the compile rejects', async () => {
     const fake = fakeRenderer({ compile: 'reject' })
-    const handle = await run('load', 'assembly', fake, warmScene(), 'canvas')
+    const handle = await run('load', 'assembly', fake, warmScene())
     expect(fake.compileCalls).toHaveLength(1)
     handle.dispose()
   })
@@ -511,7 +516,7 @@ describe('shader warm-up runner', () => {
   it('cancels a pending environment wait', async () => {
     vi.useFakeTimers()
     const fake = fakeRenderer()
-    const handle = runWarmup(fake.gl, CAMERA, warmScene(false), () => buildWarmupSet('assembly', 'load'), { stage: 'load', target: 'canvas' })
+    const handle = runWarmup(fake.gl, CAMERA, warmScene(false), () => buildWarmupSet('assembly', 'load'), { stage: 'load', target: 'presenter' })
     handle.dispose()
     vi.advanceTimersByTime(WARMUP_ENV_TIMEOUT_MS * 2)
     expect(fake.compileCalls).toHaveLength(0)

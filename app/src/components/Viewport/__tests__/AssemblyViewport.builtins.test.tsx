@@ -9,6 +9,17 @@ const MockPlaneSurface = vi.fn((_props: Record<string, unknown>) => null)
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children }: { children: unknown }) => children as React.ReactNode,
+  useFrame: () => {},
+  useThree: (selector?: (state: Record<string, unknown>) => unknown) => {
+    const state = {
+      camera: {},
+      gl: { domElement: document.createElement('canvas') },
+      scene: {},
+      invalidate: () => {},
+      size: { width: 0, height: 0 },
+    }
+    return selector ? selector(state) : state
+  },
 }))
 vi.mock('@react-three/drei', () => ({ Environment: () => null }))
 vi.mock('@/picking/IdPickingDriver', () => ({ default: () => null }))

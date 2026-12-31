@@ -16,6 +16,11 @@ vi.mock('@react-three/fiber', () => ({
     useEffect(() => { onCreated?.({ gl: { domElement: document.createElement('canvas') }, scene: {} }) }, [onCreated])
     return children as React.ReactNode
   },
+  useFrame: () => {},
+  useThree: (selector?: (state: Record<string, unknown>) => unknown) => {
+    const state = { camera: null, gl: { domElement: document.createElement('canvas') }, scene: {}, invalidate: () => {}, size: { width: 0, height: 0 } }
+    return selector ? selector(state) : state
+  },
 }))
 vi.mock('@react-three/drei', () => ({ Environment: () => null }))
 vi.mock('@/picking/IdPickingDriver', () => ({ default: () => null }))
@@ -44,6 +49,7 @@ vi.mock('@/components/Viewport/assembly/TriadGizmo', () => ({ default: () => nul
 
 import AssemblyViewport from '../AssemblyViewport'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
+import { seedSolvedAssemblyParts } from '@/testing/assemblySolve'
 import type { AssemblyPickPart } from '@/utils/assemblyPick'
 import type { PartInstance, PartResult } from '@/types/cad'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
@@ -82,9 +88,10 @@ beforeEach(() => {
   useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
   useAssemblyStore.setState({
     pickGeometry: [], pickGeometryPose: {}, transforms: {}, settlingOffsets: {},
-    instances: [instance('p1')], parts: { 'p1:body_0': solvedPart('p1') },
+    instances: [instance('p1')],
     entitySelection: new Set(),
   } as never)
+  seedSolvedAssemblyParts({ 'p1:body_0': solvedPart('p1') })
 })
 
 describe('AssemblyViewport drawn pick geometry', () => {
@@ -140,8 +147,8 @@ describe('AssemblyViewport hidden parts', () => {
     useAssemblyStore.setState({
       pickGeometry: [a, b],
       instances: [instance('p1'), instance('p2')],
-      parts: { 'p1:body_0': solvedPart('p1'), 'p2:body_0': solvedPart('p2') },
     })
+    seedSolvedAssemblyParts({ 'p1:body_0': solvedPart('p1'), 'p2:body_0': solvedPart('p2') })
     render(<AssemblyViewport />)
     expect(picked()).toEqual([a, b])
 
@@ -161,8 +168,8 @@ describe('AssemblyViewport hidden parts', () => {
     useAssemblyStore.setState({
       pickGeometry: [left, right, other],
       instances: [instance('sub'), instance('p1')],
-      parts: { 'p1:body_0': solvedPart('p1'), 'sub:body_0': solvedPart('sub', 0, 'left'), 'sub:body_1': solvedPart('sub', 1, 'right') },
     })
+    seedSolvedAssemblyParts({ 'p1:body_0': solvedPart('p1'), 'sub:body_0': solvedPart('sub', 0, 'left'), 'sub:body_1': solvedPart('sub', 1, 'right') })
     render(<AssemblyViewport />)
 
     setInstances([instance('sub', false), instance('p1')])

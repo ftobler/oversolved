@@ -39,8 +39,9 @@ import { useLayerPipelineEffects } from '@/components/Viewport/viewOptionsEffect
 import { usePartSectionFrame, useSectionPipelineEffects } from '@/viewport/useSection'
 import { autoRangeFromMeshes } from '@/components/Geometry3D/curvature'
 import { MsaaRender } from '@/components/Viewport/MsaaRender'
+import { VIEWPORT_CANVAS_GL } from '@/components/Viewport/viewportRenderProfile'
 import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
-import { fitToContent, alignToFrame, alignToFace, scaleViewAbout, traceCamera } from '@/components/Viewport/cameraController'
+import { fitToContent, hasPartFitBounds, alignToFrame, alignToFace, scaleViewAbout, traceCamera } from '@/components/Viewport/cameraController'
 import type { TurntableControls } from '@/components/Viewport/turntable'
 import EnvLight, { ENV_INTENSITY } from '@/components/Viewport/EnvLight'
 import { ENV_HDR_URL } from '@/components/Viewport/envMap'
@@ -100,17 +101,10 @@ import type { SketchData } from '@/types/cad'
 // Stabilized props for the R3F Canvas. Inline objects would produce new
 // references every Viewport render, forcing CanvasImpl to re-render needlessly.
 const CANVAS_STYLE = { width: '100%', height: '100%', background: VIEWPORT_BACKGROUND_CSS }
-// No browser antialiasing: MsaaRender multisamples into its own target and
-// hands the canvas a resolved image (msaaPresenter.ts says why).
-// `alpha` is stated rather than inherited: the presenter clears its target
-// opaque on screen but transparent for the thumbnail capture, and the
-// empty-frame check reads that cleared alpha, so a renderer that turned alpha
-// off would make every empty view look like content. The scene is drawn into the
-// presenter's target, which owns its own stencil, but three gives the target of
-// its transmission pass a stencil only when the renderer was created with one.
-// Without it every stencil test passes there, and a glass body on a section
-// would refract the cap quads as solid planes, the red overlap one on top.
-const CANVAS_GL = { antialias: false, logarithmicDepthBuffer: true, alpha: true, stencil: true }
+// The shared canvas GL profile: no browser antialiasing (MsaaRender resolves
+// into its own target), alpha and the renderer stencil three's transmission
+// pass needs. Both viewports use the same profile.
+const CANVAS_GL = VIEWPORT_CANVAS_GL
 // `isolation: isolate` makes this div a stacking context, which pens every
 // overlay drei portals next to the canvas inside the viewport. drei hands each
 // `<Html>` a z-index interpolated over its default range -- up to ~16.8 million
@@ -380,8 +374,16 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     // user request always reframes, even mid-edit.
     const editingSketch = !!useEditorState.getState().activeSketchFeatureId
     const published = publishedRef.current
-    if (fitGate({ force, editingSketch, solveApplied: published.solveApplied }) === 'hold') {
-      traceCamera('fit:hold', editingSketch ? 'editing sketch' : 'no applied solve yet')
+    const hasParts = Object.keys(published.parts).length > 0
+    const decision = fitGate({
+      force,
+      editingSketch,
+      solveApplied: published.solveApplied,
+      hasParts,
+      hasPartBounds: hasPartFitBounds(published.parts),
+    })
+    if (decision === 'hold') {
+      traceCamera('fit:hold', editingSketch ? 'editing sketch' : published.solveApplied < 1 ? 'no applied solve yet' : 'bodies have no vertex bounds yet')
       return
     }
     const camera = cameraRef.current as THREE.OrthographicCamera | null

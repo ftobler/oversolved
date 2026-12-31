@@ -11,11 +11,14 @@ import { useEffect } from 'react'
 import { render, fireEvent, act } from '@testing-library/react'
 import { GIZMO_HANDLE_LAYER_NAME, FACE_LAYER_NAME } from '@/picking'
 import { applyAssemblyWire } from '@/testing/assemblyWireApply'
+import { seedSolvedAssemblyParts } from '@/testing/assemblySolve'
 
 const { pipeline, fakeGl } = vi.hoisted(() => {
   const canvas = {
     width: 64,
     height: 64,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
     getBoundingClientRect: () => ({ x: 0, y: 0, top: 0, left: 0, right: 64, bottom: 64, width: 64, height: 64, toJSON() { return {} } }),
   }
   return {
@@ -28,6 +31,11 @@ vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children, onCreated }: { children: unknown; onCreated?: (s: unknown) => void }) => {
     useEffect(() => { onCreated?.({ gl: fakeGl, scene: { traverse: () => {} } }) }, [onCreated])
     return children as React.ReactNode
+  },
+  useFrame: () => {},
+  useThree: (selector?: (state: Record<string, unknown>) => unknown) => {
+    const state = { camera: null, gl: fakeGl, scene: {}, invalidate: () => {}, size: { width: 0, height: 0 } }
+    return selector ? selector(state) : state
   },
 }))
 vi.mock('@react-three/drei', () => ({ Environment: () => null }))
@@ -101,8 +109,8 @@ function seedStore() {
     doc,
     instances: [{ handle: 'p1', doc_id: 'doc-p1', doc_rev: 1, transform: { ...IDENTITY_TRANSFORM } }],
     transforms: { p1: { ...IDENTITY_TRANSFORM } },
-    parts: { 'p1:body_0': { id: 'p1:body_0', created_by: 'p1', modified_by: [], mesh: {} } } as never,
   })
+  seedSolvedAssemblyParts({ 'p1:body_0': { id: 'p1:body_0', created_by: 'p1', modified_by: [], mesh: {} } } as never)
   // `subject`, `entitySelection`, `manipulation` and `gizmoDrag` are store-owned:
   // setSnapshot deliberately preserves them, so the seed is written directly.
   useAssemblyStore.getState().selectPart('p1')

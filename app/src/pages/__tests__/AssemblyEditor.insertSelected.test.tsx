@@ -57,6 +57,17 @@ vi.mock('@/hooks/usePreview', () => ({ usePreview: () => undefined }))
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children }: { children: ReactNode }) => <>{children}</>,
+  useFrame: () => {},
+  useThree: (selector?: (state: Record<string, unknown>) => unknown) => {
+    const state = {
+      camera: {},
+      gl: { domElement: document.createElement('canvas') },
+      scene: {},
+      invalidate: () => {},
+      size: { width: 0, height: 0 },
+    }
+    return selector ? selector(state) : state
+  },
 }))
 vi.mock('@react-three/drei', () => ({ Environment: () => null }))
 vi.mock('@/picking/IdPickingDriver', () => ({ default: () => null }))

@@ -8,6 +8,17 @@ import type { PartResult } from '@/types/cad'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children }: { children: unknown }) => <>{children as React.ReactNode}</>,
+  useFrame: () => {},
+  useThree: (selector?: (state: Record<string, unknown>) => unknown) => {
+    const state = {
+      camera: {},
+      gl: { domElement: document.createElement('canvas') },
+      scene: {},
+      invalidate: () => {},
+      size: { width: 0, height: 0 },
+    }
+    return selector ? selector(state) : state
+  },
 }))
 vi.mock('@react-three/drei', () => ({ Environment: () => null }))
 vi.mock('@/picking/IdPickingDriver', () => ({ default: () => null }))
@@ -32,6 +43,7 @@ vi.mock('@/components/Viewport/assembly/AssemblyPartMesh', () => ({
 
 import AssemblyViewport from '../AssemblyViewport'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
+import { seedSolvedAssemblyParts } from '@/testing/assemblySolve'
 
 function partMesh(): PartResult {
   return {
@@ -60,10 +72,10 @@ beforeEach(() => {
     ...DEFAULT_ASSEMBLY_EDITOR_DATA,
     doc,
     instances: [doc.features[0].instance],
-    parts: { 'p1:body_0': partMesh() },
     transforms: { p1: { ...IDENTITY_TRANSFORM } },
     pickGeometryPose: { p1: { ...IDENTITY_TRANSFORM } },
   })
+  seedSolvedAssemblyParts({ 'p1:body_0': partMesh() })
   useAssemblyStore.setState({
     subject: null,
     rowSelection: null,

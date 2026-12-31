@@ -1,8 +1,8 @@
 // Second-document auto-fit in the assembly viewport: opening another assembly
 // remounts the Canvas, whose scene tree (SceneController) renders on a later
 // frame. The document's first geometry can land while the camera is still
-// absent, so the bodies-driven fit effect fires as a no-op and never fires
-// again -- the fit must be re-attempted when the camera becomes live.
+// absent, so the fit attempt in that first frame is a no-op; the fit must stay
+// pending and be re-attempted inside the frame when the camera becomes live.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createRef, useEffect } from 'react'
 import { render, act } from '@testing-library/react'
@@ -13,16 +13,41 @@ import * as THREE from 'three'
 const probe = vi.hoisted(() => ({
   camera: null as THREE.Camera | null,
   gen: 0,
+  frameCallbacks: [] as Array<{ callback: (state?: unknown) => void; priority: number; seq: number }>,
+  frameSeq: 0,
 }))
+
+const frameState = {
+  camera: null as THREE.Camera | null,
+  gl: { domElement: document.createElement('canvas'), localClippingEnabled: false },
+  scene: {},
+  invalidate: () => {},
+  size: { width: 800, height: 600 },
+}
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children, onCreated }: { children: unknown; onCreated?: (s: unknown) => void }) => {
-    useEffect(() => { onCreated?.({ gl: { domElement: document.createElement('canvas') }, scene: {} }) }, [onCreated])
+    useEffect(() => { onCreated?.({ gl: frameState.gl, scene: frameState.scene }) }, [onCreated])
     return children as React.ReactNode
+  },
+  useFrame: (callback: (state?: unknown) => void, priority = 0) => {
+    useEffect(() => {
+      const entry = { callback, priority, seq: probe.frameSeq++ }
+      probe.frameCallbacks.push(entry)
+      return () => {
+        const index = probe.frameCallbacks.indexOf(entry)
+        if (index >= 0) probe.frameCallbacks.splice(index, 1)
+      }
+    }, [callback, priority])
+  },
+  useThree: (selector?: (state: Record<string, unknown>) => unknown) => {
+    return selector ? selector(frameState) : frameState
   },
 }))
 vi.mock('@react-three/drei', () => ({ Environment: () => null }))
 vi.mock('@/picking/IdPickingDriver', () => ({ default: () => null }))
+vi.mock('@/components/Viewport/MsaaRender', () => ({ MsaaRender: () => null }))
+vi.mock('@/components/Viewport/ShaderWarmup', () => ({ default: () => null }))
 // The probe stands in for the real SceneController: it exposes the camera
 // through the same cameraRef contract, then fires onReady (the readiness
 // signal under test) on every generation bump.
@@ -50,19 +75,21 @@ vi.mock('@/components/Viewport/assembly/TriadGizmo', () => ({ default: () => nul
 
 import AssemblyViewport, { type AssemblyViewportHandle } from '../AssemblyViewport'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
+import { seedSolvedAssemblyParts } from '@/testing/assemblySolve'
+import type { PartResult } from '@/types/cad'
 
 // Non-degenerate vertices so fitToContent has real bounds to frame.
-function partWithVertices(): Record<string, unknown> {
+function partWithVertices(): Record<string, PartResult> {
   return {
     body1: {
       id: 'body1',
+      created_by: 'p1',
+      modified_by: [],
       mesh: {
         vertices: new Float32Array([0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0]),
-        faces: [],
-        face_data: [],
-        face_queries: [],
+        faces: new Uint32Array([0, 1, 2]),
       },
-    },
+    } as unknown as PartResult,
   }
 }
 
@@ -73,36 +100,50 @@ function probeCamera(): THREE.OrthographicCamera {
   return cam
 }
 
+function drawFrame(): void {
+  frameState.camera = probe.camera
+  const ordered = [...probe.frameCallbacks].sort((a, b) => a.priority - b.priority || a.seq - b.seq)
+  act(() => {
+    for (const { callback } of ordered) callback(frameState)
+  })
+}
+
 beforeEach(() => {
   probe.camera = null
   probe.gen = 0
+  probe.frameCallbacks.length = 0
+  probe.frameSeq = 0
   useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
+  useAssemblyStore.getState().resetTransientAssemblyState()
   useAssemblyStore.setState({ pickGeometryPose: {}, entitySelection: new Set() } as never)
 })
 
 describe('AssemblyViewport fit on a late scene camera', () => {
   it('fits when the camera arrives after the geometry did (second document in a SPA)', () => {
     const cam = probeCamera()
-    // Geometry is already in the store: the bodies-driven fit effect ran at
-    // mount as a no-op, because the scene tree has not rendered yet.
-    useAssemblyStore.setState({ parts: partWithVertices() } as never)
+    // Geometry is already in the store with its applied-solve marker: the
+    // mount frame has no camera yet, so the fit stays pending.
+    seedSolvedAssemblyParts(partWithVertices())
 
     const { rerender } = render(<AssemblyViewport />)
+    drawFrame()
+    expect(cam.zoom).toBe(1)
 
     // The scene tree then renders and exposes the camera; no bodies change
-    // follows, so only the readiness-driven retry can land the fit.
+    // follows, so only the readiness-driven retry can land the fit in-frame.
     act(() => {
       probe.camera = cam
       probe.gen++
       rerender(<AssemblyViewport />)
     })
-
+    expect(cam.zoom).toBe(1)
+    drawFrame()
     expect(cam.zoom).not.toBe(1)
   })
 
-  it('reports framed only after the fit lands, then immediately once it has', () => {
+  it('reports framed only after the fit lands in a frame, then immediately once it has', () => {
     const cam = probeCamera()
-    useAssemblyStore.setState({ parts: partWithVertices() } as never)
+    seedSolvedAssemblyParts(partWithVertices())
     const ref = createRef<AssemblyViewportHandle>()
 
     const { rerender } = render(<AssemblyViewport ref={ref} />)
@@ -116,6 +157,8 @@ describe('AssemblyViewport fit on a late scene camera', () => {
       probe.gen++
       rerender(<AssemblyViewport ref={ref} />)
     })
+    expect(framed).not.toHaveBeenCalled()
+    drawFrame()
     expect(framed).toHaveBeenCalledTimes(1)
 
     // A waiter arriving after the fit runs at once.

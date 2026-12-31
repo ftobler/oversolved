@@ -9,6 +9,7 @@ import * as THREE from 'three'
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { DEFAULT_ASSEMBLY_EDITOR_DATA, useAssemblyStore } from '@/stores/assemblyStore'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
+import { seedSolvedAssemblyParts } from '@/testing/assemblySolve'
 
 const h = vi.hoisted(() => {
   const domElement = document.createElement('canvas')
@@ -27,6 +28,7 @@ const h = vi.hoisted(() => {
     // What the pick layer holds right now: the arrow by its field, a ring by its key.
     registered: new Set<string>(),
     missed: null as (() => void) | null,
+    invalidate: vi.fn(),
     highlight: null as Record<string, unknown> | null,
     pipeline: {
       resolveAllSync: vi.fn((..._args: unknown[]) => [] as unknown[]),
@@ -45,13 +47,16 @@ vi.mock('@react-three/fiber', () => ({
     useEffect(() => { h.missed = onPointerMissed ?? null })
     return children as React.ReactNode
   },
-  useThree: () => ({
-    camera: h.camera,
-    gl: h.gl,
-    scene: h.scene,
-    invalidate: vi.fn(),
-    size: { width: 800, height: 600 },
-  }),
+  useThree: (selector?: (state: Record<string, unknown>) => unknown) => {
+    const state = {
+      camera: h.camera,
+      gl: h.gl,
+      scene: h.scene,
+      invalidate: h.invalidate,
+      size: { width: 800, height: 600 },
+    }
+    return selector ? selector(state) : state
+  },
   useFrame: () => {},
 }))
 
@@ -139,8 +144,8 @@ beforeEach(() => {
     doc: { kind: 'assembly', features: [{ id: 'f0', kind: 'part_instance', instance }] },
     instances: [instance],
     transforms: { inst_a: { ...IDENTITY_TRANSFORM } },
-    parts: { 'inst_a:body_0': { id: 'inst_a:body_0', created_by: 'inst_a', modified_by: [], mesh: {} } } as never,
   })
+  seedSolvedAssemblyParts({ 'inst_a:body_0': { id: 'inst_a:body_0', created_by: 'inst_a', modified_by: [], mesh: {} } } as never)
   useAssemblyStore.setState({ manipulation: null, gizmoDrag: null, subject: null })
   useAssemblyStore.setState({
     pickGeometryPose: {}, bodies: {}, entitySelection: new Set(['kept']), activeMateField: null,

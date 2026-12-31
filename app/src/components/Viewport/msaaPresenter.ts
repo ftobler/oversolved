@@ -7,14 +7,15 @@ import {
 import { backgroundLinearForExposure } from '@/components/Viewport/viewportColor'
 import { useSectionStore } from '@/stores/sectionStore'
 
-// Multisampling the part viewport ourselves instead of asking the browser for an
+// Multisampling the viewports ourselves instead of asking the browser for an
 // antialiased canvas. With `antialias: true` the default framebuffer is
 // multisampled and the browser resolves it on every present; on some
 // GPU/compositor paths (seen on NVIDIA under Wayland, Chrome) that present-time
 // resolve shimmers the edge samples of fine 1px lines although a readback of the
 // same frame is pixel-identical every time. Resolving into our own target and
 // handing the canvas a plain, single-sampled image leaves the browser nothing to
-// resolve, so what it presents is exactly what we drew.
+// resolve, so what it presents is exactly what we drew. Both the part and the
+// assembly viewport draw through this presenter.
 export const PRESENT_SAMPLES = 4
 
 // OutputPass's own shader tone-maps and encodes the texel as it finds it. The

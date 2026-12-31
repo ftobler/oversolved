@@ -233,6 +233,30 @@ describe('load-time zoom-to-fit waits for the applied solve', () => {
     expect(settled).toHaveBeenCalledTimes(1)
   })
 
+  it('holds a part publication whose bodies have no vertex data yet instead of framing the planes', () => {
+    const { ref } = mountViewport()
+    const parts = partWithVertices()
+    const partZoom = expectedZoom(parts, null)
+    const planeZoom = expectedZoom({}, testScene)
+    const settled = vi.fn()
+
+    act(() => { ref.current!.autoZoomToFit(false, settled) })
+    expect(drawFrame()).toBe(80)
+
+    // The solve published bodies, but their vertex data has not arrived: the
+    // unforced fit must hold rather than spend itself on the scene fallback.
+    act(() => { publishSolve({ body1: { id: 'body1', mesh: {} } as unknown as PartResult }) })
+    expect(drawFrame()).toBe(80)
+    expect(settled).not.toHaveBeenCalled()
+
+    // The vertices arrive on the next solve publication: the pending fit frames
+    // the body, never the planes.
+    act(() => { publishSolve(parts) })
+    expect(drawFrame()).toBeCloseTo(partZoom, 6)
+    expect(settled).toHaveBeenCalledTimes(1)
+    expect(partZoom).not.toBeCloseTo(planeZoom, 6)
+  })
+
   it('frames the planes once when the applied solve really has no part', () => {
     const { ref } = mountViewport()
     const planeZoom = expectedZoom({}, testScene)

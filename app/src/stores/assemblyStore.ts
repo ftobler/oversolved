@@ -126,6 +126,11 @@ export interface AssemblyEditorData {
   // The whole solve verdict, including the per-mate and per-part marks. One
   // field so no consumer re-derives failure from a partial signal.
   solveStatus: AssemblySolveStatus | null
+  // Count of applied full solves, not publications and not live drag ticks.
+  // The viewport holds its unforced load-time zoom-to-fit until this is no
+  // longer zero, so the one fit cannot spend itself on the plane fallback
+  // before this document's first solved bodies arrive.
+  solveApplied: number
   transforms: Record<string, Transform3D>
   /** Handles whose solved pose moved from the seed the last solve started
    *  from. The bake writes only these; a solve that echoes a part's seed
@@ -279,6 +284,7 @@ export function createDefaultAssemblyEditorData(): AssemblyEditorData {
     instances: [],
     mates: [],
     solveStatus: null,
+    solveApplied: 0,
     transforms: {},
     movedParts: undefined,
     parts: {},
@@ -391,7 +397,7 @@ const STORE_OWNED_FIELDS = [
   'pickCandidates', 'pickIndex', 'hoverHits', 'hoverLatched', 'hoveredOrbKey', 'flipRowMateId',
   'flatInstances',
   'entitySelection', 'hoveredEntity',
-  'solveStatus', 'movedParts',
+  'solveStatus', 'solveApplied', 'movedParts',
   'undoStack', 'redoStack',
 ] as const
 
@@ -853,6 +859,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   setSolveResult: (result) => set((prev) => ({
     ...result,
+    solveApplied: prev.solveApplied + 1,
     // Both pick tables come from one solve and retire together: a re-solve
     // that carries no reveal table (a legacy/test payload) clears the old one
     // instead of leaving hover refs pointing into the previous rev.

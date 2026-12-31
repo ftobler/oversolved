@@ -70,11 +70,11 @@ describe('ShaderWarmup', () => {
     view.unmount()
   })
 
-  it('warms the assembly against the canvas and never asks for a sketch stage', () => {
+  it('warms the assembly against the presenter and never asks for a sketch stage', () => {
     const view = render(<ShaderWarmup kind="assembly" {...refs(true)} ready={1} />)
     expect(h.run).toHaveBeenCalledTimes(2)
     expect(h.run.mock.calls.map(call => call[4].stage)).toEqual(['load', 'hover'])
-    for (const call of h.run.mock.calls) expect(call[4].target).toBe('canvas')
+    for (const call of h.run.mock.calls) expect(call[4].target).toBe('presenter')
     view.unmount()
   })
 

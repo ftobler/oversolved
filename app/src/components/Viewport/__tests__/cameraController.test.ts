@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import * as THREE from 'three'
-import { snapToDirection, alignToFrame, alignToFace, fitToContent, shouldAutoFit, nearestSquareRoll, carriedUp, scaleViewAbout } from '@/components/Viewport/cameraController'
+import { snapToDirection, alignToFrame, alignToFace, fitToContent, hasPartFitBounds, nearestSquareRoll, carriedUp, scaleViewAbout } from '@/components/Viewport/cameraController'
 import { TurntableControls } from '@/components/Viewport/turntable'
 import type { PartResult } from '@/types/cad'
 
@@ -159,6 +159,35 @@ describe('cameraController', () => {
     expect(directionAfter.z).toBeCloseTo(directionBefore.z, 9)
   })
 
+  it('reports whether body bounds are available, separate from the scene fallback', () => {
+    expect(hasPartFitBounds(null)).toBe(false)
+    expect(hasPartFitBounds({})).toBe(false)
+    expect(hasPartFitBounds({
+      a: { mesh: {} } as unknown as PartResult,
+    })).toBe(false)
+    expect(hasPartFitBounds({
+      a: { mesh: { vertices: new Float32Array([Number.NaN, 0, 0]) } } as unknown as PartResult,
+    })).toBe(false)
+    expect(hasPartFitBounds({
+      a: { mesh: { vertices: new Float32Array([-10, -10, -10, 10, 10, 10]) } } as unknown as PartResult,
+    })).toBe(true)
+    expect(hasPartFitBounds({
+      a: { mesh: { vertices: [[-10, -10, -10], [10, 10, 10]] } } as unknown as PartResult,
+    })).toBe(true)
+
+    // A parts record with entries but no finite vertices still falls back to
+    // the scene meshes inside fitToContent; the gate uses the helper to hold.
+    const cam = makeOrtho()
+    const scene = new THREE.Scene()
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(50, 50))
+    plane.userData.fitBounds = true
+    scene.add(plane)
+    scene.updateMatrixWorld(true)
+    const parts = { a: { mesh: {} } as unknown as PartResult }
+    expect(hasPartFitBounds(parts)).toBe(false)
+    expect(fitToContent(cam, makeControls(cam), parts, scene)).toBe(true)
+  })
+
   it('scene fallback measures only fitBounds-tagged meshes and is stable on repeat (no oscillation)', () => {
     const cam = makeOrtho()
     const scene = new THREE.Scene()
@@ -255,21 +284,8 @@ describe('fitToContent clip planes', () => {
   })
 })
 
-describe('shouldAutoFit', () => {
-  it('fits once geometry has arrived and stops once it has succeeded', () => {
-    expect(shouldAutoFit(false, 0, false)).toBe(false)  // nothing to frame yet
-    expect(shouldAutoFit(false, 2, false)).toBe(true)
-    expect(shouldAutoFit(true, 2, false)).toBe(false)
-  })
-
-  // The regression: a live drag tick replaces the whole `bodies` record, so an
-  // auto-fit that never succeeded (zero-sized frustum, geometry not yet meshed)
-  // re-armed on every tick and reframed the camera mid-gesture.
-  it('never fits while a part is being manipulated', () => {
-    expect(shouldAutoFit(false, 2, true)).toBe(false)
-  })
-
-  it('nearestSquareRoll: looking down lands on the nearest cardinal mark', () => {
+describe('nearestSquareRoll', () => {
+  it('looking down lands on the nearest cardinal mark', () => {
     const dir = new THREE.Vector3(0, 1, 0)
     const deg = (d: number) => (d * Math.PI) / 180
     for (const [angleDeg, expectedAz] of [[37, 0], [50, Math.PI / 2], [190, Math.PI]] as [number, number][]) {
