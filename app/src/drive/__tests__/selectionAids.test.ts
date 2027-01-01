@@ -516,6 +516,26 @@ describe('resolveSelectionAids', () => {
     expect(wrong.message).toContain('non-edge')
   })
 
+  it('resolves body point-site selectors on the transform target point fields', () => {
+    const added = resolveSelectionAids(
+      { type: 'add_transform', featureId: 'tr1', translation_from: oneEdgeSelector },
+      partsWithEdges(),
+    )
+    expect(added.ok).toBe(true)
+    if (!added.ok) return
+    expect((added.mutation as { translation_from: string }).translation_from)
+      .toBe(q('body_a', ['@u|e_1'], 'straightedge'))
+
+    const set = resolveSelectionAids(
+      { type: 'set_transform_field', featureId: 'tr1', field: 'translation_to', value: circleEdgeSelector },
+      partsWithSourceShapes(),
+    )
+    expect(set.ok).toBe(true)
+    if (!set.ok) return
+    expect((set.mutation as { value: string }).value)
+      .toBe(q('body_a', ['@u|e_c'], 'circleedge'))
+  })
+
   it('allows a cylinder face selector on the revolve axis add and setter fields', () => {
     const parts = partsWithCylinderFace()
     const expected = q('body_a', ['@u|f_0'], 'cylinderface')

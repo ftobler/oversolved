@@ -22,6 +22,14 @@ fn last(doc: &Value) -> &Value {
         .expect("a feature")
 }
 
+fn refusal(doc: &mut Value, mutation: Value) -> String {
+    let parsed = parse_mutation(&mutation.to_string()).expect("the payload parses");
+    parsed
+        .apply(doc, &PartContext::default())
+        .expect_err("the reducer refuses")
+        .message
+}
+
 #[test]
 fn an_extrude_add_rounds_its_distance_and_keeps_absent_keys_absent() {
     let mut doc = base();
@@ -692,6 +700,141 @@ fn a_transform_seeds_manual_kind_and_accepts_a_translation_kind_inline() {
     assert_eq!(transform["kind"], json!("target"));
     assert_eq!(transform["translation_from"], json!("@builtin_origin"));
     assert_eq!(transform["translation_to"], json!("@sk1/p1/xy"));
+}
+
+#[test]
+fn a_transform_added_with_both_point_refs_and_no_kind_keeps_the_legacy_shape() {
+    let mut doc = base();
+    run(
+        &mut doc,
+        json!({
+            "type": "add_transform", "featureId": "t1",
+            "translation_from": "@builtin_origin", "translation_to": "@sk1/p1/xy",
+        }),
+    );
+    let transform = &last(&doc)["transform"];
+    assert_eq!(transform.get("kind"), None);
+    assert_eq!(transform["translation_from"], json!("@builtin_origin"));
+    assert_eq!(transform["translation_to"], json!("@sk1/p1/xy"));
+}
+
+#[test]
+fn transform_mutations_refuse_unread_translation_fields_for_the_active_kind() {
+    let mut doc = base();
+    let manual = refusal(
+        &mut doc,
+        json!({
+            "type": "add_transform", "featureId": "t1", "kind": "manual",
+            "translation_from": "@builtin_origin",
+        }),
+    );
+    assert!(
+        manual.contains("translation_from is not read in manual mode"),
+        "{manual}"
+    );
+    let target = refusal(
+        &mut doc,
+        json!({
+            "type": "add_transform", "featureId": "t1", "kind": "target",
+            "translation": [1, 0, 0],
+        }),
+    );
+    assert!(
+        target.contains("translation is not read in target mode"),
+        "{target}"
+    );
+    let directive = refusal(
+        &mut doc,
+        json!({
+            "type": "add_transform", "featureId": "t1", "kind": "directive_length",
+            "distance": 5,
+        }),
+    );
+    assert!(
+        directive.contains("distance is not read in directive_length mode"),
+        "{directive}"
+    );
+    run(
+        &mut doc,
+        json!({
+            "type": "add_transform", "featureId": "t1", "kind": "target",
+            "translation_from": "@builtin_origin", "translation_to": "@sk1/p1/xy",
+        }),
+    );
+    let setter = refusal(
+        &mut doc,
+        json!({
+            "type": "set_transform_field", "featureId": "t1",
+            "field": "translation", "value": [1, 0, 0],
+        }),
+    );
+    assert!(
+        setter.contains("translation is not read in target mode"),
+        "{setter}"
+    );
+    run(
+        &mut doc,
+        json!({
+            "type": "set_transform_field", "featureId": "t1",
+            "field": "translation_to", "value": "@sk1/p2/xy",
+        }),
+    );
+    // A null clear is always allowed, including for another kind's field.
+    run(
+        &mut doc,
+        json!({
+            "type": "set_transform_field", "featureId": "t1",
+            "field": "translation", "value": null,
+        }),
+    );
+    // The legacy no-kind pair infers target for the setter too.
+    let mut legacy = base();
+    run(
+        &mut legacy,
+        json!({
+            "type": "add_transform", "featureId": "t2",
+            "translation_from": "@a", "translation_to": "@b",
+        }),
+    );
+    let legacy_refusal = refusal(
+        &mut legacy,
+        json!({
+            "type": "set_transform_field", "featureId": "t2",
+            "field": "translation", "value": [1, 0, 0],
+        }),
+    );
+    assert!(
+        legacy_refusal.contains("translation is not read in target mode"),
+        "{legacy_refusal}"
+    );
+}
+
+#[test]
+fn transform_mutations_refuse_a_negative_distance() {
+    let mut doc = base();
+    let add = refusal(
+        &mut doc,
+        json!({
+            "type": "add_transform", "featureId": "t1", "kind": "direction_distance",
+            "direction_query": "?1", "distance": -2,
+        }),
+    );
+    assert!(add.contains("must be 0 or more"), "{add}");
+    run(
+        &mut doc,
+        json!({
+            "type": "add_transform", "featureId": "t1", "kind": "direction_distance",
+            "direction_query": "?1", "distance": 2,
+        }),
+    );
+    let set = refusal(
+        &mut doc,
+        json!({
+            "type": "set_transform_field", "featureId": "t1",
+            "field": "distance", "value": -1,
+        }),
+    );
+    assert!(set.contains("must be 0 or more"), "{set}");
 }
 
 #[test]

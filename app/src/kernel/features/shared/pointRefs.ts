@@ -76,14 +76,20 @@ export function instanceFaceNotPointRefusal(
     'pick a vertex, a sketch point or a circular edge'
 }
 
+function pointPickRemedy(allowWholeSketch: boolean): string {
+  return allowWholeSketch
+    ? 'pick a vertex, a sketch point, a whole sketch or the origin'
+    : 'pick a vertex, a sketch point or the origin'
+}
+
 export function instancePlaneNotPointRefusal(
   role: Role,
   ref: string,
   featuresById?: Readonly<Record<string, Dict>>,
+  allowWholeSketch = true,
 ): string {
   const { context } = namingOf(featuresById)
-  return `${pickPhrase(role, ref, context)} is a plane, not a point; ` +
-    'pick a vertex, a sketch point, a whole sketch or the origin'
+  return `${pickPhrase(role, ref, context)} is a plane, not a point; ${pointPickRemedy(allowWholeSketch)}`
 }
 
 export function instanceEdgeNotPointRefusal(
@@ -100,10 +106,10 @@ export function instanceSolidNotPointRefusal(
   role: Role,
   ref: string,
   featuresById?: Readonly<Record<string, Dict>>,
+  allowWholeSketch = true,
 ): string {
   const { context } = namingOf(featuresById)
-  return `${pickPhrase(role, ref, context)} is a part, not a point; ` +
-    'pick a vertex, a sketch point, a whole sketch or the origin'
+  return `${pickPhrase(role, ref, context)} is a part, not a point; ${pointPickRemedy(allowWholeSketch)}`
 }
 
 export function instanceWholeSketchRefusal(
@@ -278,7 +284,7 @@ export function instancePointPickRefusal(
   const bare = ref.replace(/^[@$]/, '')
   if (bare.startsWith('builtin_plane_') || resolveBarePlaneId(ref) !== null
     || resolveBarePlaneId(bare) !== null) {
-    return instancePlaneNotPointRefusal(role, ref, featuresById)
+    return instancePlaneNotPointRefusal(role, ref, featuresById, allowWholeSketch)
   }
   const feature = featuresById[bare]
   if (feature !== undefined) {
@@ -286,7 +292,7 @@ export function instancePointPickRefusal(
       if (ref.includes('/')) return instanceNotPointRefusal(role, ref, featuresById)
       return allowWholeSketch ? null : instanceWholeSketchRefusal(role, ref, featuresById)
     }
-    if (feature.kind === 'plane') return instancePlaneNotPointRefusal(role, ref, featuresById)
+    if (feature.kind === 'plane') return instancePlaneNotPointRefusal(role, ref, featuresById, allowWholeSketch)
     return instanceNotPointRefusal(role, ref, featuresById)
   }
   return instanceNotPointRefusal(role, ref, featuresById)

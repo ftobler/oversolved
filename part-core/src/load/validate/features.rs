@@ -415,7 +415,17 @@ fn check_transform(sub: &Map<String, Value>, field: &str) -> R<()> {
         check_optional(sub, key, field, check_ref)?;
     }
     check_optional(sub, "rotation_angle", field, check_expr)?;
-    check_optional(sub, "distance", field, check_expr)?;
+    if let Some(distance) = sub.get("distance") {
+        check_expr(distance, &format!("{field}.distance"))?;
+        if let Some(number) = distance.as_f64() {
+            if number < 0.0 {
+                return fail(
+                    &format!("{field}.distance"),
+                    format!("must be a non-negative number, got {}", js_number(number)),
+                );
+            }
+        }
+    }
     check_optional(sub, "invert", field, check_boolean)?;
     for key in [
         "rotation_euler",
@@ -769,5 +779,28 @@ mod tests {
             "{}",
             refused.message
         );
+    }
+
+    #[test]
+    fn a_negative_transform_distance_is_refused_by_field() {
+        let sub = json!({
+            "bodies": ["@b1"], "kind": "direction_distance",
+            "direction_query": "?1", "distance": -2,
+        });
+        let map = sub.as_object().expect("the payload is an object");
+        let refused = check_transform(map, "features[0].transform")
+            .expect_err("a negative literal distance is refused");
+        assert_eq!(refused.field, "features[0].transform.distance");
+        assert!(refused.message.contains("-2"), "{}", refused.message);
+        // An expression string is left for the solve to evaluate.
+        let expression = json!({
+            "bodies": ["@b1"], "kind": "direction_distance",
+            "direction_query": "?1", "distance": "span - 2",
+        });
+        check_transform(
+            expression.as_object().expect("the payload is an object"),
+            "features[0].transform",
+        )
+        .expect("an expression distance is valid");
     }
 }

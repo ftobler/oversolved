@@ -99,7 +99,13 @@ describe('resolveLinearStep: directive_length', () => {
   it('refuses a stored vector, which has no length to give', () => {
     expect(() => resolveLinearStep(
       { direction_mode: 'directive_length', direction: [1, 0, 0] }, 1, repoWith({}), store,
-    )).toThrow(/needs a pick with a length in directive_length mode/)
+    )).toThrow(/needs a pick with a length in directive_length mode; a stored vector has none/)
+  })
+
+  it('refuses an empty directive_length with a pick hint, not a stored-vector hint', () => {
+    expect(() => resolveLinearStep(
+      { direction_mode: 'directive_length' }, 1, repoWith({}), store,
+    )).toThrow(/pattern: direction needs a pick with a length in directive_length mode; a stored vector has none/)
   })
 
   it('cannot read a face extent without an OCC context, and says so', () => {

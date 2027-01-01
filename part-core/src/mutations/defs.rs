@@ -332,8 +332,8 @@ pub(crate) fn apply(doc: &mut Value, payload: &Bag) -> Result<(), Refusal> {
         "set_surface_mark_field" => set_surface_mark_field(doc, payload),
         "add_surface_mark_face" => toggle_list(doc, payload, "surface_mark", "faces", "faceQuery"),
         "remove_surface_mark_face" => remove_list_at(doc, payload, "surface_mark", "faces"),
-        "add_transform" => add_transform(doc, payload),
-        "set_transform_field" => plain_setter(doc, payload, "transform", None),
+        "add_transform" => add_transform(doc, payload)?,
+        "set_transform_field" => set_transform_field(doc, payload)?,
         "add_transform_body" => toggle_parts(doc, payload, "transform"),
         "remove_transform_body" => remove_parts_at(doc, payload, "transform"),
         "add_split" => add_split(doc, payload),
@@ -990,22 +990,125 @@ fn set_surface_mark_field(doc: &mut Value, payload: &Bag) {
     set_feature_field(sub, field, value);
 }
 
-fn add_transform(doc: &mut Value, payload: &Bag) {
+const TRANSFORM_TRANSLATION_FIELDS: [&str; 6] = [
+    "translation",
+    "translation_from",
+    "translation_to",
+    "direction_query",
+    "distance",
+    "invert",
+];
+
+/// The active translation kind a transform payload or stored definition means:
+/// the authored kind, or the legacy inference (both point refs present is
+/// target, otherwise manual).
+fn transform_translation_kind(sub: &Map<String, Value>) -> &'static str {
+    match sub.get("kind").and_then(Value::as_str) {
+        Some("manual") => "manual",
+        Some("target") => "target",
+        Some("direction_distance") => "direction_distance",
+        Some("directive_length") => "directive_length",
+        _ => {
+            let point_ref = |key: &str| {
+                sub.get(key)
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| !text.is_empty())
+            };
+            if point_ref("translation_from") && point_ref("translation_to") {
+                "target"
+            } else {
+                "manual"
+            }
+        }
+    }
+}
+
+fn transform_reads_field(kind: &str, field: &str) -> bool {
+    match kind {
+        "manual" => field == "translation",
+        "target" => field == "translation_from" || field == "translation_to",
+        "direction_distance" => matches!(field, "direction_query" | "distance" | "invert"),
+        "directive_length" => field == "direction_query" || field == "invert",
+        _ => true,
+    }
+}
+
+fn refuse_unread_transform_field(mutation: &str, kind: &str, field: &str) -> Result<(), Refusal> {
+    if TRANSFORM_TRANSLATION_FIELDS.contains(&field) && !transform_reads_field(kind, field) {
+        return Err(Refusal::refused(format!(
+            "{mutation} field \"{field}\": {field} is not read in {kind} mode"
+        )));
+    }
+    Ok(())
+}
+
+fn refuse_negative_transform_distance(
+    mutation: &str,
+    field: &str,
+    value: &Value,
+) -> Result<(), Refusal> {
+    if field == "distance" && value.as_f64().is_some_and(|number| number < 0.0) {
+        return Err(Refusal::refused(format!(
+            "{mutation} field \"distance\" must be 0 or more, got {value}"
+        )));
+    }
+    Ok(())
+}
+
+fn add_transform(doc: &mut Value, payload: &Bag) -> Result<(), Refusal> {
+    let kind = transform_translation_kind(payload);
+    for field in TRANSFORM_TRANSLATION_FIELDS {
+        let Some(value) = payload.get(field) else {
+            continue;
+        };
+        if value.is_null() {
+            continue;
+        }
+        refuse_unread_transform_field("add_transform", kind, field)?;
+        refuse_negative_transform_distance("add_transform", field, value)?;
+    }
     let mut transform = Bag::new();
     transform.insert("bodies".to_string(), Value::Array(Vec::new()));
     transform.insert("operation".to_string(), Value::String("new".to_string()));
-    transform.insert("kind".to_string(), Value::String("manual".to_string()));
+    let supplied = |key: &str| payload.get(key).is_some_and(|value| !value.is_null());
+    let point_ref = |key: &str| {
+        payload
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.is_empty())
+    };
+    // Old payloads with both point refs and no kind keep their no-kind shape so
+    // the kernel keeps taking the legacy point-pair path.
+    if !supplied("kind") && !(point_ref("translation_from") && point_ref("translation_to")) {
+        transform.insert("kind".to_string(), Value::String("manual".to_string()));
+    }
     transform.insert("translation".to_string(), Value::Array(vec![num(0.0); 3]));
     transform.insert("rotation_angle".to_string(), num(0.0));
     transform.insert("scale".to_string(), num(1.0));
     merge_inline(&mut transform, &inline_of(payload, &[]));
     // The axis spelling's seeded zero angle is not authored intent beside an
     // Euler triple, and the kernel refuses the pair.
-    let supplied = |key: &str| payload.get(key).is_some_and(|value| !value.is_null());
     if supplied("rotation_euler") && !supplied("rotation_angle") {
         transform.shift_remove("rotation_angle");
     }
     push_def(doc, payload, "transform", "Transform", transform);
+    Ok(())
+}
+
+fn set_transform_field(doc: &mut Value, payload: &Bag) -> Result<(), Refusal> {
+    let (id, field, value) = setter_parts(payload);
+    let Some(sub) = kind_sub_mut(doc, id, "transform") else {
+        return Ok(());
+    };
+    if let Some(value) = value {
+        if !value.is_null() {
+            let kind = transform_translation_kind(sub);
+            refuse_unread_transform_field("set_transform_field", kind, field)?;
+            refuse_negative_transform_distance("set_transform_field", field, value)?;
+        }
+    }
+    set_feature_field(sub, field, value);
+    Ok(())
 }
 
 const SPLIT_KEEPS: [&str; 3] = ["above", "below", "both"];

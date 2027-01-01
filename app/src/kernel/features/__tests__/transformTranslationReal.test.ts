@@ -15,6 +15,7 @@ import {
 import { sortedFacesOf } from '../../occ/faceLoops'
 import { Repository } from '../../query'
 import { solveTransform } from '../transformMirror'
+import { resolveFeatureExpressions } from '../../solverRegistry'
 import type { OccModule, OccShape } from '../../occ/occTypes'
 import type { PartSolid } from '../../types3d'
 
@@ -178,6 +179,39 @@ describe.skipIf(!oc)('transform translation kinds (real OCC)', () => {
       }, repo, sketchStore)
       expect(sketchResult.status).toBe('ok')
       expectClose(bboxOf(oc!, scope, table, sketchStore[sketchResult.body_id as string]), [8, 0, 0, 12, 4, 4])
+    } finally {
+      table.disposeAll()
+      scope.dispose()
+    }
+  })
+
+  it('resolves a transform distance expression before solving', () => {
+    const scope = new DisposeScope()
+    const table = new HandleTable()
+    try {
+      const repo = new Repository()
+      repo.register('edge', { start: [0, 0, 0], end: [1, 0, 0] })
+      const raw = {
+        id: 'tr1', kind: 'transform',
+        transform: {
+          bodies: ['body_s'], operation: 'new', kind: 'direction_distance',
+          direction_query: '@edge', distance: 'span / 2',
+        },
+      }
+      const resolved = resolveFeatureExpressions(raw, { span: 10 })
+      if ('exception' in resolved) throw new Error(resolved.exception)
+      const store: PartStore = {
+        body_s: boxPart(oc!, scope, table, [0, 0, 0], [4, 4, 4]),
+      }
+      const result = solveTransform(oc!, scope, table, resolved.feature, repo, store)
+      expect(result.status, String(result.exception)).toBe('ok')
+      expectClose(bboxOf(oc!, scope, table, store[result.body_id as string]), [5, 0, 0, 9, 4, 4])
+
+      const invalid = resolveFeatureExpressions(
+        { ...raw, transform: { ...raw.transform, distance: 'span +' } },
+        { span: 10 },
+      )
+      expect(invalid).toHaveProperty('exception')
     } finally {
       table.disposeAll()
       scope.dispose()

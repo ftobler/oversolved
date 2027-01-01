@@ -2472,7 +2472,8 @@ function setTransformField(raw: RawStep, ctx: ValueContext): ValueViolation | nu
   // allowed even when the active kind does not read that field.
   if (raw.value === null || raw.value === undefined) return null
   const stored = storedTransformDef(raw, ctx)
-  const kind = transformTranslationKindOf(stored ?? {})
+  if (stored === null) return null
+  const kind = transformTranslationKindOf(stored)
   return unreadTransformProblem(kind, field, `set_transform_field field ${json(field)}`)
 }
 

@@ -3,7 +3,7 @@
 // instead of replacing them, and it writes each ref verbatim, the same contract
 // DeleteBodyEditor.test.tsx pins for the other plural body field.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, fireEvent, act, screen } from '@testing-library/react'
+import { render, fireEvent, act, screen, cleanup } from '@testing-library/react'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import { TRANSFORM_SCHEMA } from '@/components/editors/featureEditorSchemas'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
@@ -301,7 +301,53 @@ describe('TransformEditor translation kinds', () => {
     expect(reference.validatePick!('@builtin_origin', features)).toBeNull()
     expect(reference.validatePick!('@sk1', features)).toContain('is a whole sketch')
     expect(reference.validatePick!('@sk1', features)).toContain('pick one of its points')
-    expect(target.validatePick!('@builtin_plane_top', features)).toContain('is a plane, not a point')
+    const planeRefusal = target.validatePick!('@builtin_plane_top', features)
+    expect(planeRefusal).toContain('is a plane, not a point')
+    expect(planeRefusal).not.toContain('whole sketch')
+  })
+
+  it('authors kind target beside a ref edit on an unkinded legacy pair and clears one end safely', () => {
+    const legacyFeature = {
+      id: 'tr1', kind: 'transform', label: 'Transform',
+      transform: { bodies: ['body_ex1'], translation_from: '@a', translation_to: '@b' },
+    } as unknown as PartFeature
+    const onMutation = vi.fn()
+    const onMutationBatch = vi.fn()
+    render(
+      <FeatureEditor
+        feature={legacyFeature}
+        onMutation={onMutation}
+        onMutationBatch={onMutationBatch}
+        schema={TRANSFORM_SCHEMA}
+      />,
+    )
+    const targetRow = [...document.querySelectorAll<HTMLElement>('.feature-field-row')]
+      .find(element => element.querySelector('.feature-field-label')?.textContent === 'Target point')!
+    fireEvent.click(targetRow.querySelector<HTMLElement>('.feature-pick-chip')!)
+    const pointSite = '?9,5;@body_ex1@u|v1:vertex'
+    pick(pointSite)
+    expect(onMutationBatch).toHaveBeenCalledWith([
+      { type: 'set_transform_field', featureId: 'tr1', field: 'kind', value: 'target' },
+      { type: 'set_transform_field', featureId: 'tr1', field: 'translation_to', value: pointSite },
+    ])
+
+    cleanup()
+    onMutationBatch.mockClear()
+    render(
+      <FeatureEditor
+        feature={legacyFeature}
+        onMutation={onMutation}
+        onMutationBatch={onMutationBatch}
+        schema={TRANSFORM_SCHEMA}
+      />,
+    )
+    const referenceRow = [...document.querySelectorAll<HTMLElement>('.feature-field-row')]
+      .find(element => element.querySelector('.feature-field-label')?.textContent === 'Reference point')!
+    fireEvent.click(referenceRow.querySelector<HTMLElement>('.feature-pick-chip-item-remove')!)
+    expect(onMutationBatch).toHaveBeenCalledWith([
+      { type: 'set_transform_field', featureId: 'tr1', field: 'kind', value: 'target' },
+      { type: 'set_transform_field', featureId: 'tr1', field: 'translation_from', value: '' },
+    ])
   })
 
   it('validates the direction pick by the kind', () => {

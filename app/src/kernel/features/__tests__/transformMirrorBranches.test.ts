@@ -651,6 +651,20 @@ describe('solveTransform translation kinds', () => {
       .toEqual({ tag: 'translate', dx: 10, dy: 0, dz: 0 })
   })
 
+  it('refuses an empty directive_length with the directive-specific pick hint', () => {
+    expect(() => translate({ kind: 'directive_length' }, new Repository()))
+      .toThrow(/transform: direction needs a pick with a length in directive_length mode; pick a straight edge, sketch line, cylinder or cone/)
+  })
+
+  it('falls back to the point picker for a legacy pair ref getPoint3d cannot read', () => {
+    const repo = new Repository()
+    repo.register('from', { origin: [0, 0, 0] })
+    repo.register('to', { type: 'straightedge', kind: 'line', start: [4, 4, 0], end: [4, 8, 0] })
+    expect(translate({
+      translation_from: '@from', translation_to: '@to',
+    }, repo)).toEqual({ tag: 'translate', dx: 4, dy: 6, dz: 0 })
+  })
+
   it('refuses directive_length picks that carry no length, each by name', () => {
     const repo = new Repository()
     repo.register('circleEdge', { center: [0, 0, 0], axis: [0, 0, 1], radius: 5 })

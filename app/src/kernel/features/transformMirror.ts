@@ -114,39 +114,40 @@ export function solveTransform(
       `transform: kind must be manual, target, direction_distance or directive_length, got ${JSON.stringify(kindRaw)}`,
     )
   }
+  const ctx: PickTargetContext = {
+    oc, scope, table, globalRepo, partStore, featuresById,
+    leaf: 'transform', wording: TRANSFORM_SITE_WORDING, allowWholeSketch: false,
+  }
+  const sense = axisSenseContext(ctx)
+  const indexFor = faceIndexCache(ctx)
+  const pointOf = (ref: string, role: 'reference' | 'target', field: string): number[] => {
+    if (!ref) return [0, 0, 0]
+    const target = resolvePickTarget(ctx, ref, sense, indexFor, role)
+    if (target === null) {
+      throw new Error(`transform: ${pickPhrase(field, ref, { featuresById })} no longer resolves`)
+    }
+    return [...target.point]
+  }
   if (legacyPair) {
-    // Old documents without kind keep the old getPoint3d pair, so a stored
-    // payload that predates the point-site picker does not start refusing.
-    const p0Ref = globalRepo.query(trFrom, null, partStore) as Dict | null
-    const p1Ref = globalRepo.query(trTo, null, partStore) as Dict | null
-    if (p0Ref === null) {
-      throw new Error(
-        `transform: ${pickPhrase('translation from', trFrom, { featuresById })} no longer resolves`,
-      )
+    // Old documents without kind keep the old getPoint3d pair first, so a
+    // stored payload that predates the point-site picker does not start
+    // refusing; a point-site pick getPoint3d cannot read falls back to the
+    // shared point picker.
+    const legacyPoint = (ref: string, role: 'reference' | 'target', field: string): number[] => {
+      const payload = globalRepo.query(ref, null, partStore) as Dict | null
+      if (payload !== null) {
+        try {
+          return getPoint3d(payload, globalRepo)
+        } catch {
+          // Not a legacy point payload; read it as a point-site pick below.
+        }
+      }
+      return pointOf(ref, role, field)
     }
-    if (p1Ref === null) {
-      throw new Error(
-        `transform: ${pickPhrase('translation to', trTo, { featuresById })} no longer resolves`,
-      )
-    }
-    const p0 = getPoint3d(p0Ref, globalRepo)
-    const p1 = getPoint3d(p1Ref, globalRepo)
+    const p0 = legacyPoint(trFrom, 'reference', 'translation from')
+    const p1 = legacyPoint(trTo, 'target', 'translation to')
     translation = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]
   } else if (kind === 'target') {
-    const ctx: PickTargetContext = {
-      oc, scope, table, globalRepo, partStore, featuresById,
-      leaf: 'transform', wording: TRANSFORM_SITE_WORDING,
-    }
-    const sense = axisSenseContext(ctx)
-    const indexFor = faceIndexCache(ctx)
-    const pointOf = (ref: string, role: 'reference' | 'target', field: string): number[] => {
-      if (!ref) return [0, 0, 0]
-      const target = resolvePickTarget(ctx, ref, sense, indexFor, role)
-      if (target === null) {
-        throw new Error(`transform: ${pickPhrase(field, ref, { featuresById })} no longer resolves`)
-      }
-      return [...target.point]
-    }
     const from = pointOf(trFrom ?? '', 'reference', 'translation from')
     const to = pointOf(trTo ?? '', 'target', 'translation to')
     translation = [to[0] - from[0], to[1] - from[1], to[2] - from[2]]
@@ -179,6 +180,7 @@ export function solveTransform(
         occ: { oc, scope, table },
         featuresById,
         missingHint: 'pick a straight edge, sketch line, face or plane',
+        directiveLengthHint: 'pick a straight edge, sketch line, cylinder or cone',
       },
     )
   } else if (kind !== 'manual') {

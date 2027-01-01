@@ -37,6 +37,9 @@ export interface DirectionStepContext {
   featuresById?: Record<string, Dict>
   // The tail of the missing-pick sentence, after "field is required; ".
   missingHint?: string
+  // The tail of the directive_length missing-pick sentence; defaults to the
+  // linear pattern's old stored-vector wording.
+  directiveLengthHint?: string
 }
 
 /** `c === 0 ? 0 : -c` keeps the negated zero components as +0, not -0. */
@@ -140,11 +143,9 @@ export function resolveDirectionStep(spec: DirectionStepSpec, ctx: DirectionStep
 
   // directive_length: the pick's own direction and length are the step.
   if (!query) {
-    if (storedDirection === undefined || storedDirection === null) {
-      throw new NeedsPickError(`${leaf}: ${label} is required; ${missingHint}`)
-    }
-    throw new Error(
-      `${leaf}: ${label} needs a pick with a length in directive_length mode; a stored vector has none`,
+    const hint = ctx.directiveLengthHint ?? 'a stored vector has none'
+    throw new NeedsPickError(
+      `${leaf}: ${label} needs a pick with a length in directive_length mode; ${hint}`,
     )
   }
   const carrier = resolveAxisCarrierRef(query, globalRepo, partStore)

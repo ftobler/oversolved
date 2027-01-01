@@ -19,7 +19,7 @@ import { circleDrillSiteReason, HOLE_SITE_WORDING, TRANSFORM_SITE_WORDING } from
 import { pickedVertexSiteReason } from '@/kernel/features/shared/sketchPointSites'
 import { instancePointPickRefusal } from '@/kernel/features/shared/pointRefs'
 import { sketchDisplayName } from '@/utils/core/displayNames'
-import type { MarkSpec, PartFeature, SheetView, ThreadSpec } from '@/types/cad'
+import type { MarkSpec, Mutation, PartFeature, SheetView, ThreadSpec } from '@/types/cad'
 import { resolvePartPickRef, resolveAxisQuery } from '@/utils/query/resolvePartPickRef'
 import { planePickRefusal } from '@/utils/query/planePickRefusal'
 import { stripSelectionWrapper } from '@/utils/query/selectionId'
@@ -29,7 +29,8 @@ import { patternSubject } from '@/utils/core/patternSubject'
 import { formatSkipList, parseSkipList, SKIP_LIST_TITLE, type SkipEntry } from '@/utils/core/patternSkip'
 import { LINEAR_DIRECTION_MODES, LINEAR_DIRECTION_MODE_LABELS } from '@/utils/core/linearPatternModes'
 import {
-  TRANSFORM_TRANSLATION_KINDS, TRANSFORM_TRANSLATION_KIND_LABELS, transformTranslationKindOf,
+  TRANSFORM_TRANSLATION_KINDS, TRANSFORM_TRANSLATION_KIND_LABELS, isTransformTranslationKind,
+  transformTranslationKindOf,
 } from '@/utils/core/transformTranslationKinds'
 import { solvedNumber } from '@/utils/core/solvedValue'
 import { PATTERN_SOURCE_KIND_LIST, isPatternSourceKind } from '@/kernel/features/patternSourceKinds'
@@ -878,7 +879,11 @@ export const SURFACE_MARK_SCHEMA: FeatureEditorSchema = {
  *  inference for a document without one. The inference is display-only and
  *  never written back by normalize. */
 function normalizeTransform(raw: SchemaData): SchemaData {
-  return { ...raw, kind: transformTranslationKindOf(raw) }
+  return {
+    ...raw,
+    kind: transformTranslationKindOf(raw),
+    _kindInferred: !isTransformTranslationKind(raw.kind),
+  }
 }
 
 const transformKind = (data: SchemaData) => transformTranslationKindOf(data)
@@ -890,7 +895,17 @@ function transformDirectionPick(
   _features?: readonly PartFeature[],
   data?: SchemaData,
 ): string | null {
-  return data?.kind === 'directive_length' ? directiveLengthPickProblem(selectionId) : null
+  return data !== undefined && transformTranslationKindOf(data) === 'directive_length'
+    ? directiveLengthPickProblem(selectionId)
+    : null
+}
+
+/** Editing a ref on an old no-kind pair authors kind target in the same gesture,
+ *  so a new point-site pick uses the point picker and clearing one end keeps
+ *  the target kind instead of falling back to manual. */
+function legacyTargetKindMutations(data: SchemaData, featureId: string): Mutation[] {
+  if (data._kindInferred !== true) return []
+  return [{ type: 'set_transform_field', featureId, field: 'kind', value: 'target' }]
 }
 
 export const TRANSFORM_SCHEMA: FeatureEditorSchema = {
@@ -927,10 +942,12 @@ export const TRANSFORM_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'translation_from', label: 'Reference point', transform: stripSelectionWrapper,
       showWhen: transformIs('target'),
       validatePick: (id, features) => instancePointPickRefusal('reference', id, features, false, TRANSFORM_SITE_WORDING),
+      companionMutations: legacyTargetKindMutations,
       emptyText: '(pick reference)' },
     { type: 'pick', key: 'translation_to', label: 'Target point', transform: stripSelectionWrapper,
       showWhen: transformIs('target'),
       validatePick: (id, features) => instancePointPickRefusal('target', id, features, false, TRANSFORM_SITE_WORDING),
+      companionMutations: legacyTargetKindMutations,
       emptyText: '(pick target)' },
     { type: 'pick', key: 'direction_query', label: 'Direction', transform: resolveAxisQuery,
       showWhen: transformIs('direction_distance', 'directive_length'),

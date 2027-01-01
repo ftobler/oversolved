@@ -133,6 +133,33 @@ describe('transform translation mode fields', () => {
     )).toMatchObject({ ok: true })
   })
 
+  it('executes a legacy no-kind add with both point refs and keeps the document shape', () => {
+    const doc = emptyDriveDoc()
+    const mutation = {
+      type: 'add_transform' as const, featureId: 'tr1',
+      translation_from: '@builtin_origin', translation_to: '@sk1/p1/xy',
+    }
+    expect(validateMutation(mutation, { doc })).toMatchObject({ ok: true })
+    mutationHandlers.add_transform(doc, mutation)
+    const feature = doc.features?.find(entry => entry.id === 'tr1')
+    expect(feature?.kind).toBe('transform')
+    if (feature?.kind !== 'transform') return
+    expect('kind' in feature.transform).toBe(false)
+    expect(feature.transform.translation_from).toBe('@builtin_origin')
+    expect(feature.transform.translation_to).toBe('@sk1/p1/xy')
+  })
+
+  it('skips the setter mode check when no stored transform can be read', () => {
+    expect(validateMutation({
+      type: 'set_transform_field', featureId: 'tr1', field: 'translation_from', value: '@builtin_origin',
+    })).toMatchObject({ ok: true })
+    const doc = emptyDriveDoc()
+    doc.features = [{ id: 'ex1', kind: 'extrude', extrude: { sketch: [], distance: 1 } } as never]
+    expect(validateMutation({
+      type: 'set_transform_field', featureId: 'ex1', field: 'translation_from', value: '@builtin_origin',
+    }, { doc })).toMatchObject({ ok: true })
+  })
+
   it('keeps another kind\'s stored values when the kind changes', () => {
     const doc = emptyDriveDoc()
     mutationHandlers.add_transform(doc, {

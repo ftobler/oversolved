@@ -78,6 +78,9 @@ export interface PickTargetContext {
   // wording. Defaults keep the instance pattern's sentences unchanged.
   leaf?: string
   wording?: SiteWording
+  // A transform refuses whole sketches at both ends, so its plane and part
+  // refusals drop that remedy from the accepted-pick list.
+  allowWholeSketch?: boolean
 }
 
 function leafOf(ctx: PickTargetContext): string {
@@ -335,13 +338,13 @@ export function resolvePickTarget(
   const feature = ctx.featuresById[bare]
   const builtin = bare.startsWith('builtin_plane_')
   if (feature?.kind === 'plane' || builtin || resolveBarePlaneId(ref) !== null || resolveBarePlaneId(bare) !== null) {
-    throw new Error(`${leaf}: ${instancePlaneNotPointRefusal(role, ref, ctx.featuresById)}`)
+    throw new Error(`${leaf}: ${instancePlaneNotPointRefusal(role, ref, ctx.featuresById, ctx.allowWholeSketch !== false)}`)
   }
   if (feature !== undefined && feature.kind !== 'sketch') {
     throw new Error(`${leaf}: ${instanceNotPointRefusal(role, ref, ctx.featuresById)}`)
   }
   if (!ref.includes('/') && bare.startsWith('body_')) {
-    throw new Error(`${leaf}: ${instanceSolidNotPointRefusal(role, ref, ctx.featuresById)}`)
+    throw new Error(`${leaf}: ${instanceSolidNotPointRefusal(role, ref, ctx.featuresById, ctx.allowWholeSketch !== false)}`)
   }
 
   const data = ctx.globalRepo.query(ref, null, ctx.partStore) as Dict | null
@@ -352,10 +355,10 @@ export function resolvePickTarget(
     }
     if (type === 'vertex') return vertexTarget(ref, data)
     if (type === 'solid' || type === 'part') {
-      throw new Error(`${leaf}: ${instanceSolidNotPointRefusal(role, ref, ctx.featuresById)}`)
+      throw new Error(`${leaf}: ${instanceSolidNotPointRefusal(role, ref, ctx.featuresById, ctx.allowWholeSketch !== false)}`)
     }
     if (type === 'plane') {
-      throw new Error(`${leaf}: ${instancePlaneNotPointRefusal(role, ref, ctx.featuresById)}`)
+      throw new Error(`${leaf}: ${instancePlaneNotPointRefusal(role, ref, ctx.featuresById, ctx.allowWholeSketch !== false)}`)
     }
     const kind = typeof data.kind === 'string' ? data.kind : ''
     const edgeLike = type === 'edge' || type === 'straightedge'

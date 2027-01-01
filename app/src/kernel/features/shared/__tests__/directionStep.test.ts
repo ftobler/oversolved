@@ -52,6 +52,22 @@ describe('shared direction step parity with the linear pattern', () => {
     }
   })
 
+  it('keeps the linear pattern directive_length hint and gives the transform its own', () => {
+    expect(() => resolveLinearStep({ direction_mode: 'directive_length' }, 1, new Repository(), store))
+      .toThrow(/pattern: direction needs a pick with a length in directive_length mode; a stored vector has none/)
+    expect(() => resolveLinearStep({ direction_mode: 'directive_length' }, 1, new Repository(), store))
+      .toThrow(/needs a pick with a length in directive_length mode/)
+    expect(() => resolveLinearStep({ direction_mode: 'directive_length' }, 1, new Repository(), store))
+      .not.toThrow(/store a direction vector/)
+    expect(() => resolveDirectionStep(
+      { mode: 'directive_length', query: '', storedDirection: undefined, invert: false, pitch: 0 },
+      {
+        leaf: 'transform', label: 'direction', globalRepo: new Repository(), partStore: store,
+        directiveLengthHint: 'pick a straight edge, sketch line, cylinder or cone',
+      },
+    )).toThrow(/transform: direction needs a pick with a length in directive_length mode; pick a straight edge, sketch line, cylinder or cone/)
+  })
+
   it('names the leaf in a refused pick', () => {
     const repo = repoWith({ f: { type: 'flatface', normal: [0, 0, 1], centroid: [0, 0, 0] } })
     expect(() => resolveDirectionStep(

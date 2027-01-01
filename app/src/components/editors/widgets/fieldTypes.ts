@@ -132,6 +132,9 @@ export interface PickFieldDef extends BaseFieldDef {
     featureId?: string,
     options?: { origin?: 'face' | 'edge'; sketchOnly?: boolean },
   ) => string | null
+  // Extra mutations that must land with any add or remove on this field, e.g.
+  // authoring a legacy transform pair's kind beside its first ref edit.
+  companionMutations?: (data: SchemaData, featureId: string) => Mutation[]
   addMutationType?: string
   addValueKey?: string
   removeMutationType?: string

@@ -48,12 +48,13 @@ export function PickFieldWidget({
   // a single mutation group, so the whole box is one undo step. A host without
   // the group seam (a bare editor render) still applies every mutation.
   const dispatch = (mutations: Mutation[]) => {
-    if (mutations.length === 0) return
+    const all = [...(field.companionMutations?.(data, fid) ?? []), ...mutations]
+    if (all.length === 0) return
     if (onMutationBatch) {
-      onMutationBatch(mutations)
+      onMutationBatch(all)
       return
     }
-    for (const mutation of mutations) onMutation(mutation)
+    for (const mutation of all) onMutation(mutation)
   }
 
   // The hook still documents a single-pick shape for consumers with no identity
@@ -113,7 +114,7 @@ export function PickFieldWidget({
   // value they just took out (a stale chamfer edge, say) instead of having to
   // click the chip again. The unpick (viewport re-click) path keeps plain
   // removeAt: there the user is already in picking mode.
-  const removeAt = (index: number) => onMutation(removeMutationAt(index))
+  const removeAt = (index: number) => dispatch([removeMutationAt(index)])
   const removeAndActivate = (index: number) => {
     removeAt(index)
     activate()
@@ -124,7 +125,7 @@ export function PickFieldWidget({
   // multi field, where emptying the list is the same operation as that x.
   const canClear = isMulti && normalizedValues.length >= 2
   const clearAll = () => {
-    onMutation({ type: 'clear_pick_field', featureId: fid, field: field.key } as Mutation)
+    dispatch([{ type: 'clear_pick_field', featureId: fid, field: field.key } as Mutation])
     activate()
   }
 
