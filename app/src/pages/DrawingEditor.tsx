@@ -102,6 +102,7 @@ import type { ExportRequest } from '@/components/dialogs/ExportDialog'
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import TileMenu from '@/components/dialogs/TileMenu'
+import CommandPalette from '@/components/dialogs/CommandPalette'
 import { drawingContextMenuItems } from '@/drawing/contextMenuItems'
 import { useOpenEntryInNewTab } from '@/hooks/useOpenEntryInNewTab'
 import '@/pages/Part.css'
@@ -1719,6 +1720,7 @@ export default function DrawingEditor({
         )}
         </EditorErrorBoundary>
       </div>
+      <CommandPalette />
     </CommandRegistryProvider>
   )
 }

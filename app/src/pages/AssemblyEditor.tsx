@@ -62,6 +62,7 @@ import { PartInstanceEditor } from '@/components/layout/PartInstanceEditor'
 import AssemblyPartPicker, { type AssemblyPartPickerMode } from '@/components/dialogs/AssemblyPartPicker'
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import TileMenu from '@/components/dialogs/TileMenu'
+import CommandPalette from '@/components/dialogs/CommandPalette'
 import { assemblyMenuItems } from '@/utils/assemblyContextMenu'
 import { FailureDialog } from '@/components/shared/FailurePanel'
 import AssemblyExport, { type AssemblyExportHandle } from '@/pages/AssemblyExport'
@@ -1390,6 +1391,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       <AssemblyExport ref={exportRef} doc={doc} docName={docName} docNames={docNames} />
       </EditorErrorBoundary>
     </div>
+    <CommandPalette />
     </CommandRegistryProvider>
   )
 }

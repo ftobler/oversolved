@@ -707,6 +707,20 @@ beforeEach(() => {
 })
 
 describe('drawing editor page', () => {
+  it('mounts the command palette inside the drawing provider and opens its own commands on Space', async () => {
+    renderEditor()
+    await screen.findByText('Sheet 1')
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.keyDown(document.body, { key: ' ' })
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Section view')).toBeInTheDocument()
+    expect(within(dialog).getByText('Fit sheet')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Add extrude')).toBeNull()
+    expect(within(dialog).queryByText('Export assembly')).toBeNull()
+  })
+
   it('renders the themed paper rect without a literal fill attribute', async () => {
     const { container } = renderEditor()
     await screen.findByText('Sheet 1')

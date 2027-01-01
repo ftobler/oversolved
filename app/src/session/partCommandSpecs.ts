@@ -484,9 +484,10 @@ const freezeModeField: FieldSpec<FreezeProjectionMode> = {
 }
 
 // The freeze command is selection-driven: the context menu selects its picked
-// entity or tile first, and the command palette uses the current selection.
-// `enabled` reads the document because only a projection row (or a face
-// projection's member) can be frozen; a plain entity selection is not enough.
+// entity or tile first, so the mode choice stays there and the palette excludes
+// this spec. `enabled` reads the document because only a projection row (or a
+// face projection's member) can be frozen; a plain entity selection is not
+// enough.
 const freezeProjectionSpec: CommandSpec<PartCommandContext, { mode: FreezeProjectionMode }> = {
   id: 'freeze_projection',
   label: 'Convert projection to fixed',

@@ -11,8 +11,8 @@ import type { CommandDialogKey } from '@/utils/core/commandSpec'
 const noop = () => {}
 
 // The three default payloads live only in pages/commandDialogs.ts: the
-// toolbar, the keyed adapters, and (later) the palette all read these rows
-// instead of building an input string or field name of their own.
+// toolbar, the keyed adapters, and the palette all read these rows instead of
+// building an input string or field name of their own.
 describe('command dialog adapters', () => {
   afterEach(() => { vi.restoreAllMocks() })
 

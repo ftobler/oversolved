@@ -92,8 +92,8 @@ export interface CommandDialogAdapter<P> {
   open(onConfirm: (params: P) => void): void
 }
 
-// The keyed page adapters named by a spec's `dialog` field. A palette or
-// toolbar passes the spec's dialog key and receives the parsed payload, so no
+// The keyed page adapters named by a spec's `dialog` field. The palette and
+// toolbar pass the spec's dialog key and receive the parsed payload, so no
 // caller builds a default input or a field name of its own.
 export const COMMAND_DIALOGS: { [K in CommandDialogKey]: CommandDialogAdapter<CommandDialogParams[K]> } = {
   fillet: {

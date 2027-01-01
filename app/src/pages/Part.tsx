@@ -59,7 +59,7 @@ import {
   dxfImportLimitError, dxfLayerOptions, dxfSelectedLayers, dxfWholeFileImports, parseDxfProfile,
   type DxfLayerOption, type DxfProfile,
 } from '@/utils/dxfImport'
-import { getSketchState, PART_COMMAND_SPECS, type PartCommandContext, type ShowMessagePayload } from '@/pages/commandEntries'
+import { getSketchState, openCommandDialog, PART_COMMAND_SPECS, type PartCommandContext, type ShowMessagePayload } from '@/pages/commandEntries'
 import { projectSelection } from '@/tools/projectSelectionCommand'
 import { CommandRegistryProvider, useCommandRegistryWithContext } from '@/contexts/CommandRegistryContext'
 import DocumentPicker from '@/components/dialogs/DocumentPicker'
@@ -74,13 +74,14 @@ import { DRIVE_ENABLED } from '@/drive/gate'
 import { getCommandJournal, journalSink } from '@/drive/journal'
 import { attachAutosave, registerRecoveryEditor, useAutosaveStore } from '@/recovery/autosave'
 import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
-import type { CommandResult } from '@/utils/core/commandSpec'
+import type { CommandDialogKey, CommandResult } from '@/utils/core/commandSpec'
 import { errorResult, okResult, type SessionFailure } from '@/session/result'
 import { sheetToggleTarget } from '@/utils/sheetView'
 import { hasSheetMetal, sheetEditToClose, sheetMetalGate } from '@/utils/sheetMetalPart'
 import { partFeatureToolGate } from '@/utils/sketchTool'
 import type { SessionJournalSink } from '@/session/DocSession'
 import MessageDialog from '@/components/dialogs/MessageDialog'
+import CommandPalette from '@/components/dialogs/CommandPalette'
 import DxfLayerDialog from '@/components/dialogs/DxfLayerDialog'
 import { useEditFeature } from '@/pages/useEditFeature'
 import { usePartToolbarMode } from '@/pages/usePartToolbarMode'
@@ -1578,6 +1579,14 @@ export default function Part() {
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   usePartCommands(commandRegistry)
 
+  // The palette routes the three value-taking part commands through the same
+  // shared dialog front ends the toolbar uses, so defaults stay in one place.
+  const paletteDialogs = useMemo<Record<CommandDialogKey, () => void>>(() => ({
+    fillet: () => openCommandDialog('fillet', params => { commandRegistry.execute('fillet_corners', params) }),
+    pattern: () => openCommandDialog('pattern', params => { commandRegistry.execute('pattern_entities', params) }),
+    offset: () => openCommandDialog('offset', params => { commandRegistry.execute('apply_offset', params) }),
+  }), [commandRegistry])
+
   // The Show rows describe the document, so their check state comes from the
   // same derivation the viewport draws from, not from the edit overrides.
   const docVisible = useMemo(() => docVisibleFeatureIds(features), [features])
@@ -2380,6 +2389,7 @@ export default function Part() {
       />
       </EditorErrorBoundary>
     </div>
+    <CommandPalette dialogAdapters={paletteDialogs} />
     </CommandRegistryProvider>
   )
 }

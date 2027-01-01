@@ -1,0 +1,128 @@
+/* The Spacebar command palette: a modal scrim with a search field over a
+   height-capped list of rows. Rows use the menu row shape (raised highlight,
+   no focus ring). */
+.command-palette-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 14vh var(--space-4) var(--space-4);
+  background: var(--scrim);
+}
+
+.command-palette {
+  box-sizing: border-box;
+  width: min(560px, 100%);
+  max-height: 72vh;
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  background: var(--surface);
+  border-radius: var(--radius-menu);
+  box-shadow: var(--shadow-float);
+  color: var(--text);
+  font: var(--text-body);
+}
+
+.command-palette-input {
+  box-sizing: border-box;
+  flex: none;
+  width: 100%;
+  height: var(--h-lg);
+  padding: 0 var(--space-3);
+  border: none;
+  border-radius: var(--radius-control);
+  background: var(--well);
+  color: var(--text);
+  font: var(--text-body);
+  outline: none;
+}
+
+.command-palette-input::placeholder {
+  color: var(--text-3);
+}
+
+.command-palette-list {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.command-palette-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control-sm);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.command-palette-row.is-active {
+  background: var(--raised);
+}
+
+.command-palette-row.is-disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+.command-palette-row.is-disabled.is-active {
+  background: transparent;
+}
+
+.command-palette-row-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.command-palette-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-palette-shortcut {
+  flex: none;
+  font: var(--text-small);
+  color: var(--text-3);
+  text-transform: uppercase;
+}
+
+.command-palette-row.is-disabled .command-palette-shortcut {
+  color: var(--text-disabled);
+}
+
+.command-palette-row-meta {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  font: var(--text-small);
+  color: var(--text-3);
+}
+
+.command-palette-category {
+  flex: none;
+}
+
+.command-palette-description {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-palette-reason {
+  margin-left: auto;
+  flex: none;
+  color: var(--warn);
+}
