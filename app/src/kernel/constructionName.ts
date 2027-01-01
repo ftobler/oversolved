@@ -96,15 +96,13 @@ export function shellFacePath(createdBy: string, role: ShellFaceRole, sourceKey:
 
 /**
  * A face a sheet feature created: `<createdBy>|sheet|<role>|<key>`. The role is
- * the face's job (a bend skin, a flange skin, a rip wall, a relief), and the key
+ * the face's job (a bend skin, a flange side, a rip wall, a relief), and the key
  * is symbolic (a bend id, a flange edge UUID), never a position. A bend centre
  * line has no 3D edge, so its flat curve is named by `bendLinePath` instead.
  */
 export type SheetFaceRole =
   | 'bend_inner'
   | 'bend_outer'
-  | 'flange_a'
-  | 'flange_b'
   | 'flange_side'
   | 'rip_wall'
   | 'relief'

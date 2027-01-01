@@ -20,6 +20,7 @@ import type { PartResult, SketchData } from '@/types/cad'
 import type { SheetResult } from '@/kernel/sheet/sheetState'
 import type { SheetModelByUuid } from '@/kernel/sheet/sheetTypes'
 import { sampleFlatLoop } from '@/kernel/sheet/sheetBend'
+import { nameSheetPiece, rectangle, type Vec3 } from '@/kernel/sheet/bendRevolve'
 import { lastStore, rectSketch, type Dict } from '@/kernel/sheet/__fixtures__/trackedParts'
 
 const installed = occInstalled()
@@ -595,6 +596,34 @@ describe.skipIf(!ready)('the sheet bend (real OCC)', () => {
       h.table.disposeAll()
     }
   }, 240_000)
+
+  it('names a frameless planar face by normal only, never by its centroid radius', () => {
+    const scope = new DisposeScope()
+    try {
+      const s = Math.SQRT1_2
+      const c: Vec3 = [0, 2 * s, 2 * s]
+      const u: Vec3 = [1, 0, 0]
+      const v: Vec3 = [0, s, -s]
+      const corner = (a: number, b: number): Vec3 => [
+        c[0] + a * u[0] + b * v[0],
+        c[1] + a * u[1] + b * v[1],
+        c[2] + a * u[2] + b * v[2],
+      ]
+      const face = rectangle(oc!, scope, [corner(5, 3), corner(-5, 3), corner(-5, -3), corner(5, -3)])
+      // The plane's normal is (0, s, s), within 0.99 of none of the three
+      // test axes, and its centroid is exactly radius 2 from the axis
+      // through the origin along x (the edgeDir argument).
+      const names = nameSheetPiece(
+        oc!, scope, face, 'bend', 'k1', [0, 0, 0],
+        { radius: 2, thickness: 1, direction: 'up' }, 'f1',
+        [0, 1, 0], [0, 0, 1], [1, 0, 0],
+      )
+      const minted = [...names.faceNames!.entries()].map(([, uuid]) => uuid)
+      expect(minted).toEqual([mintFaceUuid(sheetFacePath('f1', 'flange_side', 'k1|bend_cap'))])
+    } finally {
+      scope.dispose()
+    }
+  })
 
   it('swings a tapped bore on the moving side and leaves the fixed side\'s alone', () => {
     const tapped = (id: string, x: number): Dict[] => [
