@@ -160,7 +160,7 @@ const instancePatternDoc = (): PartDoc => makeDoc({
 const instanceTargetsDoc = (): PartDoc => makeDoc({
   id: 'ip1', kind: 'instance_pattern', label: 'Instance Pattern',
   instance_pattern: {
-    subject: 'body', source_body: '@body_ex1', targets: ['?@ex1:flatface'], orientation: 'normal',
+    subject: 'body', source_body: '@body_ex1', targets: ['?4,4;@ex1@u|f:flatface'], orientation: 'normal',
   },
 })
 
@@ -711,7 +711,7 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
   },
   add_instance_pattern_target: {
     makeDoc: instanceTargetsDoc,
-    mutation: { type: 'add_instance_pattern_target', featureId: 'ip1', targetQuery: '?@ex1:cylinderface' },
+    mutation: { type: 'add_instance_pattern_target', featureId: 'ip1', targetQuery: '?4,4;@ex1@u|c:cylinderface' },
   },
   remove_instance_pattern_target: {
     makeDoc: instanceTargetsDoc,

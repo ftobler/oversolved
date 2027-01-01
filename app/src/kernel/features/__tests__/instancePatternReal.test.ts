@@ -163,7 +163,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_ex1', operation: 'new',
-            targets: ['@skPts'], reference: 'entity:skPts:p0', ...extra,
+            targets: ['@skPts'], reference: '@skPts/p0/xy', ...extra,
           },
         },
       ],
@@ -184,7 +184,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_ex1', operation: 'new',
-            sketch: '@skPts', reference: 'entity:skPts:p0', ...extra,
+            sketch: '@skPts', reference: '@skPts/p0/xy', ...extra,
           },
         },
       ],
@@ -239,7 +239,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_ex1', operation: 'new',
-            targets: ['@skPts'], reference: 'entity:skPts:p1',
+            targets: ['@skPts'], reference: '@skPts/p1/xy',
           },
         },
       ],
@@ -270,11 +270,12 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
   it('treats a lingering sketch key as the leading target, not a second form', () => {
     // The kernel still reads the retired key so a hand-built document (the
     // fuzz used to author one) cannot fail on it. It merges, sketch first.
-    const r = h.run(legacySketchDoc({ targets: ['entity:skPts:p1'] }))
+    const r = h.run(legacySketchDoc({ targets: ['@skPts'] }))
     const result = h.res(r, 'ip1')
     expect(result.status).toBe('ok')
     expect(result.target_count).toBe(4)
-    // p1 is reached twice; the copy list is the sketch's own, deduped.
+    // Every expanded point is reached twice; the copy list is the sketch's
+    // own, deduped by full identity.
     expect(String(result.solver_warning)).toContain('is the same point as an earlier target')
     expect(String(result.solver_warning)).not.toContain('entity:')
     expect(String(result.solver_warning)).not.toContain('@')
@@ -299,7 +300,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_exBoss', operation: 'new',
-            targets: ['@skPts', vertexQuery], reference: 'entity:skPts:p0',
+            targets: ['@skPts', vertexQuery], reference: '@skPts/p0/xy',
           },
         },
       ],
@@ -336,7 +337,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_ex1', operation: 'new',
-            targets: ['@skL', 'entity:skPts:p0'], reference: 'entity:skRef:p0',
+            targets: ['@skL', '@skPts/p0/xy'], reference: '@skRef/p0/xy',
           },
         },
       ],
@@ -394,15 +395,43 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
   })
 
   it('keeps a point reached twice once, with one warning naming it', () => {
-    const r = h.run(pointPatternDoc({ targets: ['@skPts', 'entity:skPts:p1'] }))
+    const r = h.run(pointPatternDoc({
+      targets: ['@skPts/p0/xy', '@skPts/p1/xy', '@skPts/p1/xy'],
+    }))
     const result = h.res(r, 'ip1')
     expect(result.status).toBe('ok')
-    expect(result.target_count).toBe(4)
-    expect(Object.keys(store(r, 'ip1')).sort()).toEqual(['body_ex1', 'body_ip1', 'body_ip1_1', 'body_ip1_2'])
+    expect(result.target_count).toBe(2)
+    expect(Object.keys(store(r, 'ip1')).sort()).toEqual(['body_ex1', 'body_ip1'])
     const warning = String(result.solver_warning)
     expect(warning).toContain('is the same point as an earlier target')
-    expect(warning).not.toContain('entity:')
+    expect(warning).not.toContain('@')
     expect(warning.match(/same point as an earlier target/g)).toHaveLength(1)
+  })
+
+  it('dedupes a whole-sketch point with its own point-entity vertex and legacy ref', () => {
+    for (const pointRef of ['@skPts/p1/xy', '@skPts/p1']) {
+      const r = h.run(pointPatternDoc({ targets: ['@skPts', pointRef] }))
+      const result = h.res(r, 'ip1')
+      expect(result.status, pointRef).toBe('ok')
+      expect(result.target_count, pointRef).toBe(4)
+      expect(Object.keys(store(r, 'ip1')).sort()).toEqual([
+        'body_ex1', 'body_ip1', 'body_ip1_1', 'body_ip1_2',
+      ])
+      expect(String(result.solver_warning), pointRef).toContain('is the same point as an earlier target')
+    }
+  })
+
+  it('accepts a legacy two-part point entity as a target and a $sketch row', () => {
+    const legacy = h.run(pointPatternDoc({ targets: ['@skPts/p1'] }))
+    expect(h.res(legacy, 'ip1').status, String(h.res(legacy, 'ip1').exception)).toBe('ok')
+    expect(boxOf(legacy, 'ip1', 'body_ip1')).toEqual([20, 0, 0, 24, 4, 5])
+
+    const sigil = h.run(pointPatternDoc({ targets: ['$skPts'] }))
+    expect(h.res(sigil, 'ip1').status, String(h.res(sigil, 'ip1').exception)).toBe('ok')
+    expect(h.res(sigil, 'ip1').target_count).toBe(4)
+    expect(Object.keys(store(sigil, 'ip1')).sort()).toEqual([
+      'body_ex1', 'body_ip1', 'body_ip1_1', 'body_ip1_2',
+    ])
   })
 
   it('makes a flat sketch-points pattern identical under normal and fixed', () => {
@@ -435,7 +464,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'feature', source_features: ['@ex2'],
-            targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed',
+            targets: ['@skPts'], reference: '@skRef/p0/xy', orientation: 'fixed',
           },
         },
       ],
@@ -462,7 +491,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
         {
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
-            subject: 'feature', targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed',
+            subject: 'feature', targets: ['@skPts'], reference: '@skRef/p0/xy', orientation: 'fixed',
           },
         },
       ],
@@ -495,7 +524,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_exBoss', operation: 'new',
-            targets: [sideQuery], reference: 'entity:skBoss:c1', orientation,
+            targets: [sideQuery], reference: '@skBoss/c1/center', orientation,
           },
         },
       ],
@@ -615,7 +644,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_exShank', operation: 'new',
-            targets: boreQueries, reference: 'entity:skRef:p0', orientation: 'normal', ...extra,
+            targets: boreQueries, reference: '@skRef/p0/xy', orientation: 'normal', ...extra,
           },
         },
       ],
@@ -697,7 +726,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_exBlk', operation: 'new',
-            targets: [target], reference: 'entity:skRef:p0', orientation: 'fixed', ...extra,
+            targets: [target], reference: '@skRef/p0/xy', orientation: 'fixed', ...extra,
           },
         },
       ],
@@ -818,6 +847,130 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
       extrude: { sketch: '@skCut', distance: 5, direction: 'normal', operation: 'cut', termination: 'through_all' },
     },
   ]
+
+  it('places copies on a straight edge midpoint, a circular edge centre and a sketch vertex sub', () => {
+    const pre = h.run({ version: 9, kind: 'part', features: [...plate(), ...boss()] })
+    const platePart = h.part(pre, 'body_exPlate') as {
+      edges?: Array<{ kind?: string; start?: number[]; end?: number[] }>; edge_queries?: string[]
+    }
+    const straight = (platePart.edge_queries ?? [])[(platePart.edges ?? []).findIndex((edge) =>
+      edge.kind === 'line' && edge.start?.[2] === 10 && edge.end?.[2] === 10
+      && edge.start?.[1] === 0 && edge.end?.[1] === 0)]!
+    const bossPart = h.part(pre, 'body_exBoss') as {
+      edges?: Array<{ kind?: string; center?: number[] }>; edge_queries?: string[]
+    }
+    const circle = (bossPart.edge_queries ?? [])[(bossPart.edges ?? []).findIndex((edge) =>
+      edge.kind === 'circle' && (edge.center?.[2] ?? 0) > 17)]!
+    const r = h.run({
+      version: 9, kind: 'part',
+      features: [
+        ...plate(), ...boss(),
+        rectSketch('skBlk', 4, 4, 100, 100),
+        extrude('exBlk', 'skBlk', 5),
+        {
+          id: 'skV', kind: 'sketch', plane: FRONT,
+          entities: [{ id: 'l1', kind: 'line' }, { id: 'p0', kind: 'point' }],
+          initial: { l1: [20, 0, 30, 20], p0: [100, 100] }, constraints: [],
+        },
+        {
+          id: 'ip1', kind: 'instance_pattern',
+          instance_pattern: {
+            subject: 'body', source_body: '@body_exBlk', operation: 'new',
+            targets: [straight, circle, '@skV/l1/end'],
+            reference: '@skV/p0/xy', orientation: 'fixed',
+          },
+        },
+      ],
+    })
+    const result = h.res(r, 'ip1')
+    expect(result.status, String(result.exception)).toBe('ok')
+    expect(result.target_count).toBe(3)
+    expect(result.resolved_targets).toEqual(['1 = edge', '2 = edge', '3 = l1:end'])
+    // Reference (100, 100) is the parked block's corner: each copy is the
+    // block moved so that corner lands on its target point.
+    expect(boxOf(r, 'ip1', 'body_ip1')).toEqual([30, 0, 10, 34, 4, 15])
+    expect(boxOf(r, 'ip1', 'body_ip1_1')).toEqual([0, 0, 18, 4, 4, 23])
+    expect(boxOf(r, 'ip1', 'body_ip1_2')).toEqual([30, 20, 0, 34, 24, 5])
+  })
+
+  it('places a copy on the explicit origin and keeps line start/end vertices distinct', () => {
+    const r = h.run({
+      version: 9, kind: 'part',
+      features: [
+        rectSketch('skBlk', 4, 4, 100, 100),
+        extrude('exBlk', 'skBlk', 5),
+        blockCorner(),
+        {
+          id: 'skL', kind: 'sketch', plane: FRONT,
+          entities: [{ id: 'l1', kind: 'line' }],
+          initial: { l1: [20, 0, 20, 20] }, constraints: [],
+        },
+        {
+          id: 'ip1', kind: 'instance_pattern',
+          instance_pattern: {
+            subject: 'body', source_body: '@body_exBlk', operation: 'new',
+            targets: ['@skL/l1/start', '@skL/l1/end', '@builtin_origin'],
+            reference: '@skRef/p0/xy', orientation: 'fixed',
+          },
+        },
+      ],
+    })
+    const result = h.res(r, 'ip1')
+    expect(result.status, String(result.exception)).toBe('ok')
+    expect(result.target_count).toBe(3)
+    expect(result.resolved_targets).toEqual(['1 = l1:start', '2 = l1:end', '3 = origin'])
+    expect(boxOf(r, 'ip1', 'body_ip1')).toEqual([20, 0, 0, 24, 4, 5])
+    expect(boxOf(r, 'ip1', 'body_ip1_1')).toEqual([20, 20, 0, 24, 24, 5])
+    expect(boxOf(r, 'ip1', 'body_ip1_2')).toEqual([0, 0, 0, 4, 4, 5])
+  })
+
+  it('refuses a whole sketch reference, a plane target and a construction point vertex', () => {
+    const base = {
+      version: 9, kind: 'part',
+      features: [
+        rectSketch('skBlk', 4, 4, 100, 100),
+        extrude('exBlk', 'skBlk', 5),
+        pointSketch('skPts', [[0, 0], [20, 0]]),
+        {
+          id: 'skC', kind: 'sketch', plane: FRONT,
+          entities: [{ id: 'cp', kind: 'point', construction: true }, { id: 'p0', kind: 'point' }],
+          initial: { cp: [5, 5], p0: [10, 10] }, constraints: [],
+        },
+      ],
+    }
+    const pattern = (extra: Dict): Dict => ({
+      id: 'ip1', kind: 'instance_pattern',
+      instance_pattern: {
+        subject: 'body', source_body: '@body_exBlk', operation: 'new',
+        targets: ['@skPts/p0/xy'], reference: '@skPts/p1/xy', ...extra,
+      },
+    })
+    const wholeRef = h.run({ ...base, features: [...base.features, pattern({ reference: '@skPts' })] })
+    expect(String(h.res(wholeRef, 'ip1').exception)).toContain('is a whole sketch')
+    expect(String(h.res(wholeRef, 'ip1').exception)).toContain('pick one of its points')
+    const planeTarget = h.run({ ...base, features: [...base.features, pattern({ targets: ['@builtin_plane_top'] })] })
+    expect(String(h.res(planeTarget, 'ip1').exception)).toContain('is a plane, not a point')
+    const construction = h.run({
+      ...base, features: [...base.features, pattern({ targets: ['@skC/cp/xy'], reference: '@skC/p0/xy' })],
+    })
+    expect(String(h.res(construction, 'ip1').exception)).toContain('construction geometry')
+    const ok = h.run({
+      ...base, features: [...base.features, pattern({ targets: ['@skC/p0/xy'], reference: '@skC/p0/xy' })],
+    })
+    expect(h.res(ok, 'ip1').status).toBe('ok')
+  })
+
+  it('keeps the empty target list a NeedsPickError, not the origin', () => {
+    const r = h.run({
+      version: 9, kind: 'part',
+      features: [...plate(), {
+        id: 'ip1', kind: 'instance_pattern',
+        instance_pattern: { subject: 'body', source_body: '@body_exPlate', operation: 'new', targets: [] },
+      }],
+    })
+    expect(h.res(r, 'ip1').status).toBe('needs_pick')
+    expect(String(h.res(r, 'ip1').solver_warning)).toContain('no target resolved; the list is empty')
+  })
 
   it('refuses with no reference point unless the source sketch holds exactly one', () => {
     const doc = (points: number): Record<string, unknown> => ({

@@ -464,18 +464,28 @@ describe('resolveSelectionAids', () => {
     expect(usesSelectionAid({ type: 'add_mirror', plane: '@builtin_plane_top' })).toBe(false)
   })
 
-  it('expands an instance pattern target selector to every match, any kind', () => {
+  it('expands an instance pattern target selector over point-nameable body sites', () => {
     const resolved = resolveSelectionAids(
-      { type: 'add_instance_pattern', featureId: 'ip1', targets: [planeSelector] },
-      twoParts(),
+      { type: 'add_instance_pattern', featureId: 'ip1', targets: [zEdgeSelector] },
+      partsWithEdges(),
     )
     expect(resolved.ok).toBe(true)
     if (!resolved.ok) return
     expect((resolved.mutation as { targets: string[] }).targets).toEqual([
-      q('body_a', ['@u|f_0'], 'flatface'),
-      q('body_a', ['@u|f_1'], 'flatface'),
-      q('body_b', ['@u|f_0'], 'flatface'),
+      q('body_a', ['@u|e_0'], 'straightedge'),
+      q('body_a', ['@u|e_1'], 'straightedge'),
     ])
+  })
+
+  it('refuses an instance pattern target selector whose match has no point site, by name', () => {
+    const resolved = resolveSelectionAids(
+      { type: 'add_instance_pattern', featureId: 'ip1', targets: [planeSelector] },
+      twoParts(),
+    )
+    expect(resolved.ok).toBe(false)
+    if (resolved.ok) return
+    expect(resolved.message).toContain('add_instance_pattern targets[0]')
+    expect(resolved.message).toContain('flatface face is not a point')
   })
 
   it('resolves a vertex and an edge-or-face pick, and refuses a wrong element kind', () => {

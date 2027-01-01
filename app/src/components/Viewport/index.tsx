@@ -26,6 +26,10 @@ import PartSectionHandle from '@/components/Viewport/PartSectionHandle'
 import SectionOverlapCap from '@/components/Geometry3D/SectionOverlapCap'
 import ReferencePlane from '@/components/Viewport/ReferencePlane'
 import { useEditReferences } from '@/components/editors/useEditReferences'
+import CheckerballOrbs from '@/components/Viewport/CheckerballOrbs'
+import { instancePatternSites } from '@/components/Viewport/instancePatternSites'
+import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
+import { ANCHOR_GIZMO_PX, nextOrbHit, orbsAtCursor, type OrbCycleState } from '@/utils/anchorGizmos'
 import { hiddenSelectedBuiltinPlanes } from '@/utils/featureVisibility'
 import SceneController from '@/components/Viewport/SceneController'
 import FrameFit from '@/components/Viewport/FrameFit'
@@ -64,6 +68,7 @@ import IdPickReadout from '@/components/Viewport/IdPickReadout'
 import type { IdPipeline } from '@/picking'
 import {
   PART_EDITOR_CONSUMED_LAYERS,
+  markClickConsumedByIdDispatch,
   useIdBufferPointerDispatch,
   wasLastClickConsumedByIdDispatch,
   wasLastClickStaleResolve,
@@ -197,6 +202,16 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   const partStyle = useEditorState(s => s.partStyle)
   const activeFeatureId = useEditorState(s => s.activeSketchFeatureId) ?? undefined
   const editingFeatureId = useEditorState(s => s.editingFeatureId)
+  const activePickField = useSketchEditorStore(s => s.activePickField)
+  const instancePatternPicking = activePickField !== null
+    && (activePickField.field === 'targets' || activePickField.field === 'reference')
+    && (features ?? []).some(f => f.id === activePickField.featureId && f.kind === 'instance_pattern')
+  const partSelectedColor = usePartSelectionColor()
+  const [hoveredOrbKey, setHoveredOrbKey] = useState<string | null>(null)
+  const orbClickRef = useRef(false)
+  // Repeated clicks at one coincident orb cluster cycle through its sites, so
+  // the origin stays reachable beside a body vertex at the same point.
+  const orbCycleRef = useRef<OrbCycleState | null>(null)
   // A hidden built-in plane shows while selected, in the selected look, and
   // goes when deselected. This stays out of `visibleFeatures` (which drives the
   // tree eye, Hide/Show and the document write); the selection subscription
@@ -227,6 +242,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   const controlsRef = useRef<TurntableControls | null>(null)
   const glRef = useRef<THREE.WebGLRenderer | null>(null)
   const sceneRef = useRef<THREE.Scene | null>(null)
+  const projectScratch = useRef(new THREE.Vector3())
   // The Canvas's own invalidate, published by RenderOnChange. The viewport
   // draws on demand, so the camera paths below (fit, plane/face alignment) have
   // to ask for their frame themselves.
@@ -639,6 +655,12 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   const handlePointerUp = useCallback((e: React.PointerEvent) => {
     if (!e.isPrimary) return  // Ignore non-primary pointers (multi-touch)
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+    if (orbClickRef.current) {
+      // The click event lands right after this release; clear the swallow flag
+      // on the next macrotask so a press that never produces a click cannot
+      // eat a later one.
+      setTimeout(() => { orbClickRef.current = false }, 0)
+    }
     const hadDown = clickGesture.current.state.origin !== null
     const click = clickGesture.current.up(e.pointerId, e.clientX, e.clientY)
     // A release with no matching press (the gesture started outside the pane)
@@ -677,6 +699,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     clickGesture.current.reset()
     rubberBand.onPointerCancel()
+    orbClickRef.current = false
     // No click follows a cancel: the backplane must not treat a lost gesture as
     // empty-space deselect.
     setLastClickStationaryPrimary(false)
@@ -734,6 +757,30 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // final model, never the truncated preview drawn as a solid.
   const partLayer = partLayerOf(ghostMode, worldStatus)
 
+  // While an instance pattern's Points or Reference field is the active pick,
+  // the pickable bodies (the ghost layer during an edit, the solid layer
+  // otherwise) offer their point sites as checkerballs, plus the origin.
+  const orbSites = useMemo(() => {
+    if (!instancePatternPicking) return []
+    const items = partLayer === 'ghost' ? pickPartItems : partItems
+    return instancePatternSites(items, { showFaces: shading, showEdges: edges })
+  }, [instancePatternPicking, partLayer, pickPartItems, partItems, shading, edges])
+
+  const orbViews = useMemo(
+    () => orbSites.map(site => ({ ...site, aimed: editReferences.has(site.ref) })),
+    [orbSites, editReferences],
+  )
+
+  // A cycle belongs to the pick field it was started on, so disarming the
+  // picker, moving to another field or another feature starts clean.
+  const pickFieldKey = activePickField === null
+    ? null
+    : `${activePickField.featureId}\n${activePickField.field}`
+  useEffect(() => {
+    orbCycleRef.current = null
+    setHoveredOrbKey(null)
+  }, [instancePatternPicking, pickFieldKey])
+
   const previewPartItems = useMemo(() => {
     if (partLayer === 'ghost') {
       return getPartsToRender(parts, features, undefined, visibleParts)
@@ -787,6 +834,60 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // index identity and no threaded body rebuilds its geometry for it.
   const threadSites = useMemo(() => threadSitesFromKey(threadKey), [threadKey])
 
+  // CSS pixels relative to the canvas, matching the pointer's client coords so
+  // the checkerball hit test uses the same space the orbs are drawn in.
+  const cssCursorFromPointer = useCallback((e: { clientX: number; clientY: number }) => {
+    const gl = glRef.current
+    if (!gl) return null
+    const rect = gl.domElement.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return null
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top }
+  }, [])
+
+  // World point to CSS pixels through the live camera, matching the assembly
+  // viewport's orb projection.
+  const toScreen = useCallback((point: [number, number, number]): [number, number] | null => {
+    const camera = cameraRef.current
+    const gl = glRef.current
+    if (!camera || !gl) return null
+    const rect = gl.domElement.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return null
+    const v = projectScratch.current.set(point[0], point[1], point[2]).project(camera)
+    if (!Number.isFinite(v.x) || !Number.isFinite(v.y)) return null
+    return [(v.x * 0.5 + 0.5) * rect.width, (0.5 - v.y * 0.5) * rect.height]
+  }, [])
+
+  // A checkerball click is a pick of the site's stored ref: it goes through the
+  // normal selection arrival path, never a parallel mutation path. The
+  // pointerdown is caught in the capture phase so it neither starts an orbit
+  // nor reaches the ID buffer's click resolver, and the trailing click is
+  // swallowed for the same reason.
+  const handleOrbPointerDownCapture = useCallback((e: React.PointerEvent) => {
+    if (orbSites.length === 0 || e.button !== 0 || e.isPrimary === false) return
+    if (e.target instanceof Element && e.target.closest('.viewport-hud')) return
+    const css = cssCursorFromPointer(e)
+    const hits = css ? orbsAtCursor(orbSites, toScreen, css, ANCHOR_GIZMO_PX) : []
+    const step = nextOrbHit(hits, orbCycleRef.current)
+    if (step === null) return
+    orbCycleRef.current = step.cycle
+    const orb = step.hit
+    e.preventDefault()
+    e.stopPropagation()
+    orbClickRef.current = true
+    // The cue names the candidate the following click picks, so it moves on
+    // as soon as a click advances the cluster.
+    setHoveredOrbKey(nextOrbHit(hits, step.cycle)?.hit.key ?? null)
+    useSketchEditorStore.getState().toggleNormalSelection(orb.ref)
+  }, [cssCursorFromPointer, orbSites, toScreen])
+
+  const handleOrbClickCapture = useCallback((e: React.MouseEvent) => {
+    if (!orbClickRef.current) return
+    orbClickRef.current = false
+    e.preventDefault()
+    e.stopPropagation()
+    markClickConsumedByIdDispatch()
+  }, [])
+
   // Latch the travel as it happens, then hand the move on to the rubber band. An
   // orbit that swings out and returns near its start would otherwise read as a
   // stationary click when only the two end points are compared.
@@ -794,10 +895,20 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     // The pointer id rides along: a second finger's move must not latch the
     // primary gesture's click tracker (utils/clickGesture guards on it).
     clickGesture.current.move(e.pointerId, e.clientX, e.clientY)
+    if (orbSites.length > 0) {
+      if (e.buttons !== 0) {
+        setHoveredOrbKey(prev => prev === null ? prev : null)
+      } else {
+        const css = cssCursorFromPointer(e)
+        const hits = css ? orbsAtCursor(orbSites, toScreen, css, ANCHOR_GIZMO_PX) : []
+        const key = nextOrbHit(hits, orbCycleRef.current)?.hit.key ?? null
+        setHoveredOrbKey(prev => prev === key ? prev : key)
+      }
+    }
     // The box just opened: from here on the gesture belongs to the band, and
     // capture is what delivers its release even if it lands off-pane.
     if (rubberBand.onPointerMove(e)) e.currentTarget.setPointerCapture(e.pointerId)
-  }, [rubberBand])
+  }, [cssCursorFromPointer, orbSites, rubberBand, toScreen])
 
   // Pointer-leave must tear the hover down: the id-buffer dispatch hook only
   // listens for move/down/click, so a stale hover would otherwise block the
@@ -810,6 +921,8 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   const handlePointerLeave = useCallback(() => {
     clearAllHover()
     clearIdBufferHover()
+    setHoveredOrbKey(null)
+    orbCycleRef.current = null
   }, [clearIdBufferHover])
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => { e.preventDefault() }, [])
@@ -846,6 +959,8 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   return (
     <div
       style={PARENT_STYLE}
+      onPointerDownCapture={handleOrbPointerDownCapture}
+      onClickCapture={handleOrbClickCapture}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
       onPointerMove={handlePointerMove}
@@ -1064,6 +1179,13 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
             {partItems.map(renderPartItem)}
             <SheetFlatAnnotations items={partItems} />
           </>
+        )}
+
+        {/* The checkerball point picker while an instance pattern's Points or
+            Reference field is armed, over the same bodies the ID buffer makes
+            pickable. */}
+        {orbSites.length > 0 && (
+          <CheckerballOrbs orbs={orbViews} hoveredKey={hoveredOrbKey} selectedColor={partSelectedColor} />
         )}
 
         {/* Red where two bodies claim the same cut face. Follows Shading, like

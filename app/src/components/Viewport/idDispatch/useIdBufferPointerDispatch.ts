@@ -71,6 +71,7 @@ let lastClickStationaryPrimary = false
 let lastClickBandDragging = false
 
 function setLastClickIdHit(v: boolean): void { lastClickIdHit = v }
+export function markClickConsumedByIdDispatch(): void { setLastClickIdHit(true) }
 export function wasLastClickConsumedByIdDispatch(): boolean { return lastClickIdHit }
 
 export function wasLastClickStaleResolve(): boolean { return lastClickWasStale }

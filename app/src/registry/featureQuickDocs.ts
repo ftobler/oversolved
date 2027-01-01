@@ -106,13 +106,13 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     steps: [
       'Choose Subject: Part copies a whole part, Feature repeats earlier features.',
       'Pick the source part or source features and, for Feature, the target part.',
-      'Pick Points: one or more targets, where a sketch means every non-construction point in it.',
+      'Pick Points: one or more body point sites through the checkerballs, sketch vertices, whole sketches (every non-construction point) or the origin.',
       'Pick a Reference point unless the source sketch holds exactly one point.',
       'Choose Orientation Normal or Fixed, optionally Flip normal, Delete original for a New operation, and fill Skip.',
     ],
     notes: [
       'Each copy is the source moved so the reference point lands on a target; there is no centroid default.',
-      'Targets may be a sketch, sketch points, vertices, faces, edges or planes.',
+      'Points are body vertices, straight edges (midpoint), circular edges (centre), cylinder/cone faces (free-end axis point), flat faces with one outline point (circle centre or clean rectangle crossing), sketch vertices, whole sketch rows of point entities, or `@builtin_origin`; a plane, body or face without a point is refused.',
       'A reference is needed unless the source sketch holds exactly one point; without it the first target with a normal is the source normal.',
       'Normal turns each copy onto its target\'s normal; Fixed translates only. Flip normal reverses the target normal.',
       'Delete original removes the source part after the copies are built, only for a Part subject with New operation; Add and Feature ignore it.',

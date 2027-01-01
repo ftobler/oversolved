@@ -228,7 +228,7 @@ describe.skipIf(!oc || !solveBytes)('Part pattern merge target (real OCC + Rust 
     },
     {
       kind: 'instance_pattern',
-      fields: { targets: ['@sk_pts'], reference: 'entity:sk_pts:p0', orientation: 'fixed' },
+      fields: { targets: ['@sk_pts'], reference: '@sk_pts/p0/xy', orientation: 'fixed' },
       boss: [0, 0],
       extra: [pointSketch('sk_pts', [[0, 0], [4, 0], [8, 0]])],
       total: 2012,

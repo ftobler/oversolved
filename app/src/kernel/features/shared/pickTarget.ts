@@ -1,10 +1,11 @@
 // One viewport pick reduced to what an instance pattern needs: a point to put
 // the reference on, and a normal to turn a copy onto (or null when the pick
-// carries none). The dispatch table is the plan's: a sketch entity takes its
-// point from its kind and the sketch plane's normal; a body face, edge or vertex
-// is read from its own geometry. A cylindrical or conical face and a circular
-// edge take their sense from the free-end rule (shared/axisSense.ts), which is
-// the same rule the linear direction pick uses.
+// carries none). Four stored ref kinds are accepted: a body point site query
+// (vertex, straight/circular edge, cylinder/cone face, flat face with one
+// outline point), a single sketch vertex (`@<sketch>/<eid>/<sub>`), a whole
+// sketch row (`@<sketch>` expands in the target list; refused as a reference),
+// and `@builtin_origin`. A datum plane, a body and an arbitrary face are not
+// points and refuse by name.
 //
 // A face is not a point (user, 2026-12-13: "an arbitrary face is not a point
 // and you give it the centroid; that's wrong"). A flat face gives a point only
@@ -13,11 +14,9 @@
 //
 // A pick that resolves to no target is returned as null and the caller drops it
 // with a warning naming the pick. A pick that names something the table refuses
-// (a whole body, a whole sketch where one point is wanted, an arbitrary face)
-// throws, so the sentence reaches the feature instead of being silently
-// dropped. The instance pattern's target list expands a sketch row before the
-// table sees it, so a sketch is only refused there as a single-point pick (its
-// `reference`).
+// (a whole body, a whole sketch where one point is wanted, an arbitrary face, a
+// plane) throws, so the sentence reaches the feature instead of being silently
+// dropped.
 
 import type { DisposeScope } from '../../occ/disposeScope'
 import type { OccModule, OccShape } from '../../occ/occTypes'
@@ -26,15 +25,29 @@ import type { PartSolid } from '../../types3d'
 import type { Repository } from '../../query'
 import { exploreEdges } from '../../occ/edgeModifier'
 import { edgeToGeom, faceNormal, faceSurfaceFrame, type Vec3 } from '../../occ/primitives'
-import type { EdgeData, EdgeDataLine } from '@/types/cad'
+import type { EdgeData } from '@/types/cad'
 import { sha256Hex } from '../../sha256'
-import { resolveBarePlaneId, TOL_TOPOLOGY_MERGE } from '../../solverConstants'
-import { parseSketchEntityRef, sketchIdFromQuery, soleEntityInQuery } from './partRef'
+import { resolveBarePlaneId } from '../../solverConstants'
+import { parseSketchEntityRef, sketchIdFromQuery } from './partRef'
 import { buildFaceIndex, resolveFacesByQuery, type FaceIndex } from './faceResolution'
 import { resolveSketchPlane } from '../postRegister'
 import { sketchToWorld2d, type PlaneLike } from './planes'
 import { resolveAxisCarrier, type AxisSenseContext } from './axisSense'
-import { pickPhrase } from '@/utils/query/pickName'
+import { axialEndPointOf, outlinePointOfEdges } from './partPointSites'
+import {
+  instanceEdgeNotPointRefusal,
+  instanceFaceNotPointRefusal,
+  instanceNotPointRefusal,
+  instancePlaneNotPointRefusal,
+  instanceSketchVertexProblem,
+  instanceSolidNotPointRefusal,
+  instanceWholeSketchRefusal,
+  parseInstanceSketchVertex,
+  parseLegacySketchPointRef,
+  type InstanceSketchVertexPick,
+} from './pointRefs'
+import { vertexPoint } from '@/utils/geometry/offsetProfile'
+import { featureRows } from '@/utils/core/displayNames'
 
 type Dict = Record<string, unknown>
 
@@ -72,68 +85,43 @@ function shortRefKey(ref: string): string {
   return sha256Hex(ref).slice(0, 8)
 }
 
-function isSketchEntityPick(ctx: PickTargetContext, ref: string): { sketchId: string; entityId: string } | null {
-  const direct = parseSketchEntityRef(ref)
-  if (direct !== null) return { sketchId: direct.sketchId, entityId: direct.eid }
-  // A bare `@<sketchId>` is the whole-sketch pick the targets list refuses.
+function isWholeSketchRef(ctx: PickTargetContext, ref: string): boolean {
+  if (ref.startsWith('?') || ref.includes('/')) return false
   const bare = ref.replace(/^[@$]/, '')
-  if (ctx.featuresById[bare]?.kind === 'sketch') return { sketchId: bare, entityId: '' }
-  // A headless script reaches the same entity as `@<sketchId>/<entityId>`; the
-  // sketch is only a sketch when the document says so.
-  const slash = /^@([^/]+)\/(.+)$/.exec(ref)
-  if (slash !== null) {
-    const sketch = ctx.featuresById[slash[1]]
-    if (sketch !== undefined && sketch.kind === 'sketch') {
-      return { sketchId: slash[1], entityId: slash[2].split('/')[0] }
-    }
-  }
-  if (!ref.startsWith('?')) return null
-  // An area pick is a body face unless its ancestry names a sketch. A sketch
-  // area bounded by several curves names no one entity, which the caller reads
-  // as a whole-sketch refusal.
-  const sketchId = sketchIdFromQuery(ref, ctx.globalRepo)
-  if (sketchId === null) return null
-  return { sketchId, entityId: soleEntityInQuery(ref, sketchId) ?? '' }
+  if (bare === '') return false
+  return ctx.featuresById[bare]?.kind === 'sketch'
 }
 
-/** One solved sketch entity's point, in sketch coordinates. */
-function sketchEntityPoint(kind: string, params: number[], entity: Dict): number[] | null {
-  if (kind === 'point') return [params[0] ?? 0, params[1] ?? 0]
-  if (kind === 'line') {
-    return [(params[0] + params[2]) / 2, (params[1] + params[3]) / 2]
-  }
-  if (kind === 'circle' || kind === 'arc' || kind === 'ellipse') {
-    return [params[0] ?? 0, params[1] ?? 0]
-  }
-  if (kind === 'spline') {
-    // The cubic Bezier's middle station: (P1 + 3 P2 + 3 P3 + P4) / 8.
-    const at = (offset: number): number =>
-      (params[offset] + 3 * params[offset + 2] + 3 * params[offset + 4] + params[offset + 6]) / 8
-    return [at(0), at(1)]
-  }
-  if (kind === 'fit_spline') {
-    // Fit points then the optional handles; the middle fit point is the station.
-    const handles = entity.handles === 'both' ? 2 : entity.handles === 'start' || entity.handles === 'end' ? 1 : 0
-    const count = Math.max(0, (params.length - 2 * handles) / 2)
-    if (count === 0) return null
-    const middle = Math.floor((count - 1) / 2)
-    return [params[2 * middle] ?? 0, params[2 * middle + 1] ?? 0]
-  }
-  return null
+function isSingleSketchEntityRef(ctx: PickTargetContext, ref: string): boolean {
+  const direct = parseSketchEntityRef(ref)
+  if (direct !== null) return true
+  if (!ref.startsWith('@')) return false
+  const parts = ref.slice(1).split('/')
+  return parts.length === 2 && ctx.featuresById[parts[0]]?.kind === 'sketch'
 }
 
-function sketchTarget(ctx: PickTargetContext, ref: string): PickTarget | 'whole-sketch' | null {
-  const named = isSketchEntityPick(ctx, ref)
-  if (named === null) return null
-  if (named.entityId === '') return 'whole-sketch'
+function sketchVertexTarget(ctx: PickTargetContext, named: InstanceSketchVertexPick): PickTarget | null {
   const sketch = ctx.featuresById[named.sketchId]
   if (sketch === undefined || sketch.kind !== 'sketch') return null
+  const problem = instanceSketchVertexProblem(
+    sketch,
+    named.sketchId,
+    named.entityId,
+    named.sub,
+    featureRows(ctx.featuresById),
+  )
+  if (problem !== null) throw new Error(`instance_pattern: ${problem}`)
   const entities = (sketch.entities as Dict[] | undefined) ?? []
   const entity = entities.find((row) => row.id === named.entityId)
   if (entity === undefined) return null
   const initial = (sketch.initial as Record<string, number[]> | undefined) ?? {}
   const params = initial[named.entityId]
   if (params === undefined) return null
+  const handles = entity.handles === 'both' || entity.handles === 'start' || entity.handles === 'end'
+    ? entity.handles
+    : undefined
+  const xy = vertexPoint(String(entity.kind ?? ''), params, named.sub, handles)
+  if (xy === null) return null
   // The solved plane the sketch registered is authoritative (a face parent
   // resolves to the face's centroid and axes); the stored parent ref is only
   // the fallback for a hand-built document.
@@ -141,14 +129,19 @@ function sketchTarget(ctx: PickTargetContext, ref: string): PickTarget | 'whole-
   const plane = solved ?? resolveSketchPlane(sketch.plane as string | undefined, ctx.globalRepo, {
     frameRule: sketch.frame_rule === 'legacy' ? 'legacy' : 'world-up',
   }) as PlaneLike
-  const xy = sketchEntityPoint(String(entity.kind ?? ''), params, entity)
-  if (xy === null) return null
+  // A point entity's `xy` vertex is the same site the whole-sketch expansion
+  // produces, so it shares that identity and dedupes against the sketch row.
+  const identity = entity.kind === 'point' && named.sub === 'xy'
+    ? `${named.sketchId}:${named.entityId}`
+    : `${named.sketchId}:${named.entityId}:${named.sub}`
   return {
-    key: named.entityId,
-    label: named.entityId,
+    key: `${named.entityId}:${named.sub}`,
+    label: `${named.entityId}:${named.sub}`,
     point: sketchToWorld2d(xy, plane) as Vec3,
     normal: unit(plane.normal),
-    identity: `${named.sketchId}:${named.entityId}`,
+    // A non-point vertex keeps its full identity so two vertices of one entity
+    // never collide; a point entity shares the whole-sketch point identity.
+    identity,
   }
 }
 
@@ -157,7 +150,8 @@ function sketchTarget(ctx: PickTargetContext, ref: string): PickTarget | 'whole-
  *  of four straight edges, opposite sides parallel and equal, right angles)
  *  gives the crossing of its diagonals. Both are read from the boundary edges,
  *  never from the area centroid, so a disc with a notch or a rounded corner
- *  has no answer instead of a near miss. */
+ *  has no answer instead of a near miss. The outline rule is shared with the
+ *  payload site enumeration (partPointSites.ts). */
 function faceOutlinePoint(oc: OccModule, scope: DisposeScope, face: OccShape): Vec3 | null {
   let geoms: EdgeData[]
   try {
@@ -165,69 +159,13 @@ function faceOutlinePoint(oc: OccModule, scope: DisposeScope, face: OccShape): V
   } catch {
     return null
   }
-  if (geoms.length === 1) {
-    const only = geoms[0]
-    return only.kind === 'circle' ? [...only.center] : null
-  }
-  if (geoms.length !== 4) return null
-  const lines = geoms.filter((edge): edge is EdgeDataLine => edge.kind === 'line')
-  if (lines.length !== 4) return null
-
-  // Chain the four lines into the loop they must form: a corner is a shared
-  // endpoint, and an outline that does not close is not one wire of four.
-  const unused = lines.map((edge) => ({ start: edge.start, end: edge.end }))
-  const first = unused.shift()!
-  const corners: Vec3[] = [first.start]
-  let at = first.end
-  while (unused.length > 0) {
-    const next = unused.findIndex((line) => near(line.start, at) || near(line.end, at))
-    if (next < 0) return null
-    const line = unused.splice(next, 1)[0]
-    corners.push(at)
-    at = near(line.start, at) ? line.end : line.start
-  }
-  if (!near(at, corners[0])) return null
-
-  const sides = corners.map((corner, i) => sub3(corners[(i + 1) % 4], corner))
-  const lengths = sides.map(len3)
-  const units = sides.map((side, i) => (lengths[i] > 0 ? side.map((c) => c / lengths[i]) : side))
-  const nearlyEqual = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-6 * Math.max(1, a, b)
-  // Opposite sides parallel and equal, adjacent sides perpendicular: a right
-  // angled parallelogram, so its diagonals bisect at its centre.
-  if (!nearlyEqual(lengths[0], lengths[2]) || !nearlyEqual(lengths[1], lengths[3])) return null
-  if (Math.abs(dot3(units[0], units[2])) < 1 - 1e-6) return null
-  if (Math.abs(dot3(units[1], units[3])) < 1 - 1e-6) return null
-  if (Math.abs(dot3(units[0], units[1])) > 1e-6) return null
-  return [
-    (corners[0][0] + corners[2][0]) / 2,
-    (corners[0][1] + corners[2][1]) / 2,
-    (corners[0][2] + corners[2][2]) / 2,
-  ]
-}
-
-function near(a: readonly number[], b: readonly number[]): boolean {
-  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= TOL_TOPOLOGY_MERGE
-}
-
-function sub3(a: readonly number[], b: readonly number[]): number[] {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-function len3(v: readonly number[]): number {
-  return Math.hypot(v[0], v[1], v[2])
-}
-
-function dot3(a: readonly number[], b: readonly number[]): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  return outlinePointOfEdges(geoms)
 }
 
 /** The refusal an arbitrary face pick earns: it is not a point, and the table
  *  names the picks that do give one. */
 function refuseFacePick(ctx: PickTargetContext, ref: string, role: 'target' | 'reference'): never {
-  throw new Error(
-    `instance_pattern: ${pickPhrase(role, ref, { featuresById: ctx.featuresById })} is a face, not a point; ` +
-    'pick a vertex, a sketch point or a circular edge',
-  )
+  throw new Error(`instance_pattern: ${instanceFaceNotPointRefusal(role, ref, ctx.featuresById)}`)
 }
 
 function faceTarget(
@@ -286,31 +224,17 @@ function faceEndPoint(
   if (frame === null) return null
   const axis = unit(frame.axis)
   if (axis === null) return null
-  let low = Infinity
-  let high = -Infinity
+  const geoms: EdgeData[] = []
   for (const edge of exploreEdges(oc, scope, face)) {
-    let geom: ReturnType<typeof edgeToGeom>['ed']
     try {
-      geom = edgeToGeom(oc, scope, edge).ed
+      geoms.push(edgeToGeom(oc, scope, edge).ed)
     } catch {
       continue
     }
-    const point = geom.kind === 'circle' || geom.kind === 'arc' || geom.kind === 'ellipse'
-      ? geom.center
-      : geom.kind === 'line'
-        ? [(geom.start[0] + geom.end[0]) / 2, (geom.start[1] + geom.end[1]) / 2, (geom.start[2] + geom.end[2]) / 2]
-        : null
-    if (point === null) continue
-    const t = (point[0] - frame.origin[0]) * axis[0]
-      + (point[1] - frame.origin[1]) * axis[1]
-      + (point[2] - frame.origin[2]) * axis[2]
-    low = Math.min(low, t)
-    high = Math.max(high, t)
   }
-  if (!Number.isFinite(low) || !Number.isFinite(high)) return null
-  const withAxis = direction[0] * axis[0] + direction[1] * axis[1] + direction[2] * axis[2] >= 0
-  const t = withAxis ? high : low
-  return [frame.origin[0] + axis[0] * t, frame.origin[1] + axis[1] * t, frame.origin[2] + axis[2] * t]
+  const origin: Vec3 = [frame.origin[0], frame.origin[1], frame.origin[2]]
+  const point = axialEndPointOf(origin, axis, geoms, direction)
+  return point
 }
 
 function edgeTarget(ctx: PickTargetContext, ref: string, data: Dict, sense: AxisSenseContext): PickTarget | null {
@@ -362,42 +286,74 @@ export function resolvePickTarget(
   role: 'target' | 'reference' = 'target',
 ): PickTarget | null {
   if (!ref) return null
-  const sketch = sketchTarget(ctx, ref)
-  if (sketch === 'whole-sketch') {
-    throw new Error(
-      `instance_pattern: '${ref}' is a whole sketch, which names no single point; ` +
-      'pick one of its points',
-    )
+  if (ref === '@builtin_origin') {
+    return { key: shortRefKey(ref), label: 'origin', point: [0, 0, 0], normal: null }
   }
-  if (sketch !== null) return sketch
+  if (isWholeSketchRef(ctx, ref)) {
+    throw new Error(`instance_pattern: ${instanceWholeSketchRefusal(role, ref, ctx.featuresById)}`)
+  }
+  if (ref.startsWith('?')) {
+    const querySketch = sketchIdFromQuery(ref, ctx.globalRepo)
+    if (querySketch !== null) {
+      throw new Error(`instance_pattern: ${instanceNotPointRefusal(role, ref, ctx.featuresById)}`)
+    }
+  }
+  const vertexPick = parseInstanceSketchVertex(ref)
+  if (vertexPick !== null && (ref.startsWith('vertex:') || ctx.featuresById[vertexPick.sketchId]?.kind === 'sketch')) {
+    return sketchVertexTarget(ctx, vertexPick)
+  }
+  const legacyPoint = parseLegacySketchPointRef(ref)
+  if (legacyPoint !== null) {
+    const sketch = ctx.featuresById[legacyPoint.sketchId]
+    if (sketch?.kind === 'sketch') {
+      const entities = (sketch.entities as Dict[] | undefined) ?? []
+      const entity = entities.find((row) => row.id === legacyPoint.entityId)
+      if (entity?.kind === 'point') {
+        return sketchVertexTarget(ctx, { ...legacyPoint, sub: 'xy' })
+      }
+    }
+  }
+  if (isSingleSketchEntityRef(ctx, ref)) {
+    throw new Error(`instance_pattern: ${instanceNotPointRefusal(role, ref, ctx.featuresById)}`)
+  }
+  const bare = ref.replace(/^[@$]/, '')
+  const feature = ctx.featuresById[bare]
+  const builtin = bare.startsWith('builtin_plane_')
+  if (feature?.kind === 'plane' || builtin || resolveBarePlaneId(ref) !== null || resolveBarePlaneId(bare) !== null) {
+    throw new Error(`instance_pattern: ${instancePlaneNotPointRefusal(role, ref, ctx.featuresById)}`)
+  }
+  if (feature !== undefined && feature.kind !== 'sketch') {
+    throw new Error(`instance_pattern: ${instanceNotPointRefusal(role, ref, ctx.featuresById)}`)
+  }
+  if (!ref.includes('/') && bare.startsWith('body_')) {
+    throw new Error(`instance_pattern: ${instanceSolidNotPointRefusal(role, ref, ctx.featuresById)}`)
+  }
 
   const data = ctx.globalRepo.query(ref, null, ctx.partStore) as Dict | null
   if (data !== null) {
     const type = String(data.type ?? '')
     if (type === 'sketch-feature') {
-      throw new Error(
-        `instance_pattern: '${ref}' is a whole sketch, which names no single point; ` +
-        'pick one of its points',
-      )
+      throw new Error(`instance_pattern: ${instanceWholeSketchRefusal(role, ref, ctx.featuresById)}`)
     }
     if (type === 'vertex') return vertexTarget(ref, data)
-    if (type === 'solid') {
-      throw new Error(
-        `instance_pattern: '${ref}' is a part, which names no single target; pick one of its faces, edges or vertices`,
-      )
+    if (type === 'solid' || type === 'part') {
+      throw new Error(`instance_pattern: ${instanceSolidNotPointRefusal(role, ref, ctx.featuresById)}`)
     }
-    if (data.kind === 'line' || (data.center && data.axis)) return edgeTarget(ctx, ref, data, sense)
-    if (type.endsWith('face') || (data.centroid && data.normal)) return faceTarget(ctx, ref, data, sense, indexFor, role)
-  }
-
-  // A plane (builtin, datum, or a flat-face query) carries an origin and a
-  // normal; a sketch's own plane element is not a target.
-  const bare = ref.replace(/^[@$]/, '')
-  const feature = ctx.featuresById[bare]
-  const builtin = bare.startsWith('builtin_plane_')
-  if (feature?.kind === 'plane' || builtin || resolveBarePlaneId(ref) !== null || resolveBarePlaneId(bare) !== null) {
-    const plane = resolveSketchPlane(ref, ctx.globalRepo)
-    return { key: shortRefKey(ref), label: 'plane', point: plane.origin as Vec3, normal: unit(plane.normal) }
+    if (type === 'plane') {
+      throw new Error(`instance_pattern: ${instancePlaneNotPointRefusal(role, ref, ctx.featuresById)}`)
+    }
+    const kind = typeof data.kind === 'string' ? data.kind : ''
+    const edgeLike = type === 'edge' || type === 'straightedge'
+      || kind === 'line' || kind === 'circle' || kind === 'arc' || kind === 'ellipse' || kind === 'spline'
+      || (data.center !== undefined && data.axis !== undefined)
+    if (edgeLike) {
+      const target = edgeTarget(ctx, ref, data, sense)
+      if (target !== null) return target
+      throw new Error(`instance_pattern: ${instanceEdgeNotPointRefusal(role, ref, ctx.featuresById)}`)
+    }
+    if (type.endsWith('face') || (data.centroid !== undefined && data.normal !== undefined)) {
+      return faceTarget(ctx, ref, data, sense, indexFor, role)
+    }
   }
   return null
 }

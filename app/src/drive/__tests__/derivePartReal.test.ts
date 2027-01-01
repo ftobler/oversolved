@@ -379,7 +379,7 @@ describe.skipIf(!ready)('derive part placement and naming real', () => {
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_dv1_origin_body_ex1', operation: 'new',
-            targets: ['@skPts'], reference: 'entity:skPts:p0',
+            targets: ['@skPts'], reference: '@skPts/p0/xy',
           },
         },
       ],

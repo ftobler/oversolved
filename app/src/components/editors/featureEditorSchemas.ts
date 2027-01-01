@@ -20,6 +20,7 @@ import { isNonPlanarProfileFace, profileRefFamily } from '@/kernel/features/prof
 import { ENTITY_BY_KIND } from '@/registry/entityRegistry'
 import { circleDrillSiteReason, HOLE_SITE_WORDING } from '@/kernel/features/shared/drillSite'
 import { pickedVertexSiteReason } from '@/kernel/features/shared/sketchPointSites'
+import { instancePointPickRefusal } from '@/kernel/features/shared/pointRefs'
 import { sketchDisplayName } from '@/utils/core/displayNames'
 import type {
   KnurlPattern, KnurlSpec, MarkSpec, PartFeature, SheetView, ThreadSpec,
@@ -1370,14 +1371,16 @@ export const INSTANCE_PATTERN_SCHEMA: FeatureEditorSchema = {
   normalize: normalizePatternSource,
   fields: [
     ...PATTERN_SOURCE_FIELDS,
-    // Points, not a target form: what the user clicks is inferred. A sketch row
-    // stands for every non-construction point of it; any other pick is one
-    // point, and the two mix freely in this one list.
+    // Points, not a target form: what the user clicks is inferred. A body
+    // point site, a sketch vertex, a whole sketch row (every non-construction
+    // point of it) and the origin mix freely in this one list.
     { type: 'pick', key: 'targets', label: 'Points', multi: true,
       addMutationType: 'add_instance_pattern_target', addValueKey: 'targetQuery',
       removeMutationType: 'remove_instance_pattern_target', transform: stripSelectionWrapper,
+      validatePick: (id, features) => instancePointPickRefusal('target', id, features),
       emptyText: '(pick points)' },
     { type: 'pick', key: 'reference', label: 'Reference', transform: stripSelectionWrapper,
+      validatePick: (id, features) => instancePointPickRefusal('reference', id, features),
       emptyText: '(pick the reference point)' },
     { type: 'select', key: 'orientation', label: 'Orientation', default: 'normal',
       options: [{ value: 'normal', label: 'Normal' }, { value: 'fixed', label: 'Fixed' }] },

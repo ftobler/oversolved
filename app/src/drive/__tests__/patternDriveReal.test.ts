@@ -163,7 +163,7 @@ describe.skipIf(!ready)('add_pattern through the drive (real OCC + Rust solver)'
         subject: 'body', source_body: '@body_ex_src', sketch: '@sk_pts',
         // The reference is explicit: there is no source-point or centroid
         // default to lean on.
-        reference: 'entity:sk_pts:p1',
+        reference: '@sk_pts/p1/xy',
       })],
     })
     expect(run.ok).toBe(true)
