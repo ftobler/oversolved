@@ -152,9 +152,10 @@ const RATCHETS: Ratchet[] = [
     // which keeps one `Dict` alias for the feature rows its refusal helpers read,
     // the same repository-boundary allowance as the sibling pick-target modules.
     // 360: the non-strict direction and axis query resolvers were deleted; each
-    // spelled its own loose `partStore` record.
+    // spelled its own loose `partStore` record. The transform translation
+    // kinds work dropped one more loose record read.
     token: 'Record<string, unknown>',
-    baseline: 360,
+    baseline: 359,
   },
 ]
 
