@@ -48,6 +48,16 @@ describe('applyAddInstancePattern', () => {
     expect(doc.features![0].label).toBe('Run')
   })
 
+  it('stores delete_original from an inline add and through the setter', () => {
+    const doc = makeDoc()
+    applyAddInstancePattern(doc, 'ip1', undefined, { operation: 'new', delete_original: true })
+    expect(patternOf(doc).delete_original).toBe(true)
+    applySetInstancePatternField(doc, 'ip1', 'delete_original', false)
+    expect(patternOf(doc).delete_original).toBe(false)
+    applySetInstancePatternField(doc, 'ip1', 'delete_original', null)
+    expect(patternOf(doc)).not.toHaveProperty('delete_original')
+  })
+
   it('rewrites the retired sketch key into the leading target', () => {
     const doc = makeDoc()
     applyAddInstancePattern(doc, 'ip1', undefined, { sketch: '@sk1', orientation: 'fixed' })
@@ -141,9 +151,12 @@ describe('the instance pattern mutation catalog', () => {
       expect(mutationInfoOf(type).summary.length, type).toBeGreaterThan(0)
     }
     const add = mutationInfoOf('add_instance_pattern')
-    for (const field of ['sketch', 'targets', 'reference', 'orientation', 'reverse_normal', 'skip']) {
+    for (const field of ['sketch', 'targets', 'reference', 'orientation', 'reverse_normal', 'delete_original', 'skip']) {
       expect(add.fields[field], field).toBeDefined()
     }
+    expect(add.fields.delete_original.note).toContain('Body subject with operation new only')
+    expect(add.note ?? '').toContain('delete_original')
+    expect(add.note ?? '').toContain('default false')
     // A target list is the instance list: no count and no centered option.
     expect(add.fields.count).toBeUndefined()
     expect(add.fields.centered).toBeUndefined()
@@ -165,8 +178,8 @@ describe('the instance pattern mutation catalog', () => {
   it('accepts a full add payload', () => {
     const raw = {
       type: 'add_instance_pattern', featureId: 'ip1', subject: 'body',
-      source_body: '@body_ex1', targets: ['@sk1'], reference: '@builtin_plane_top',
-      orientation: 'normal', reverse_normal: true, skip: [2, 3],
+      source_body: '@body_ex1', operation: 'new', targets: ['@sk1'], reference: '@builtin_plane_top',
+      orientation: 'normal', reverse_normal: true, delete_original: true, skip: [2, 3],
     }
     expect(validateMutation(raw, { doc: emptyDriveDoc() })).toMatchObject({ ok: true })
   })
@@ -202,6 +215,14 @@ describe('instance pattern boundary refusals', () => {
   it('refuses an unknown orientation', () => {
     expect(refusal({ type: 'add_instance_pattern', featureId: 'ip1', sketch: '@sk1', orientation: 'spin' }))
       .toContain('orientation')
+  })
+
+  it('refuses a non-boolean delete_original on the add and the setter', () => {
+    expect(refusal({ type: 'add_instance_pattern', featureId: 'ip1', delete_original: 'yes' }))
+      .toContain('delete_original')
+    expect(refusal({
+      type: 'set_instance_pattern_field', featureId: 'ip1', field: 'delete_original', value: 1,
+    })).toContain('delete_original')
   })
 
   it('takes a sketch setter beside a stored target list', () => {

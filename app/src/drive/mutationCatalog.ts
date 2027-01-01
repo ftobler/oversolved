@@ -757,7 +757,10 @@ const INSTANCE_PATTERN_NOTE =
   'as `fixed`. `fixed` only translates. The source normal is the reference\'s own normal, else the first ' +
   'source\'s profile sketch normal, else the normal of the first target that carries one (so that copy is ' +
   'a pure translation and the rest turn relative to it). `reverse_normal` flips every target normal, not ' +
-  'the source normal. A target on the reference point is the source\'s own slot and makes no copy, with no ' +
+  'the source normal. `delete_original` (default false) removes the source part after the copies are built on ' +
+  'a `body` subject with `operation: "new"`, leaving only the copies; it is ignored on the add path, the ' +
+  'feature subject and the other pattern kinds, and a zero-copy no-op keeps the source. A target on the ' +
+  'reference point is the source\'s own slot and makes no copy, with no ' +
   'warning.'
 
 const INSTANCE_TARGET_NOTE =
@@ -2413,6 +2416,7 @@ export const MUTATION_CATALOG = {
       reference: optStr('The point the copies are measured from: any pick the target table accepts. Absent, the source sketch\'s only point; with neither the feature refuses (there is no centroid default).'),
       orientation: optStr('normal | fixed; defaults to normal (turn each copy onto its target\'s normal).'),
       reverse_normal: optBool('Flip every target normal, not the source normal.'),
+      delete_original: optBool('Body subject with operation new only; default false. True removes the source part after the copies are built, leaving only the copies.'),
       skip: optAny(
         'Instances to leave out: a list of positive integer positions in the target list. The editor text ' +
         'form ("1, 2, 6") is accepted too. Instance 0 is the original and cannot be skipped, and an ' +

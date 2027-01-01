@@ -33,17 +33,21 @@ function refusal(instance: unknown): string {
 describe('the instance pattern document row', () => {
   it('loads the full target list, a sketch row among the picks', () => {
     const feature = loaded({
-      subject: 'body', source_body: '@body_ex1', operation: 'add',
+      subject: 'body', source_body: '@body_ex1', operation: 'new',
       targets: ['@sk1', 'entity:sk1:p'], reference: '@builtin_plane_top',
-      orientation: 'fixed', reverse_normal: true, skip: [2, 3],
+      orientation: 'fixed', reverse_normal: true, delete_original: true, skip: [2, 3],
     })
     expect(feature.id).toBe('ip1')
     expect(feature.kind).toBe('instance_pattern')
     expect(feature.instance_pattern).toEqual({
-      subject: 'body', source_body: '@body_ex1', operation: 'add',
+      subject: 'body', source_body: '@body_ex1', operation: 'new',
       targets: ['@sk1', 'entity:sk1:p'], reference: '@builtin_plane_top',
-      orientation: 'fixed', reverse_normal: true, skip: [2, 3],
+      orientation: 'fixed', reverse_normal: true, delete_original: true, skip: [2, 3],
     })
+  })
+
+  it('refuses a non-boolean delete_original', () => {
+    expect(refusal({ delete_original: 'yes' })).toContain('delete_original')
   })
 
   it('loads the picked form', () => {
@@ -73,6 +77,7 @@ describe('the instance pattern document row', () => {
     expect(text).toContain('"instance_pattern"')
     expect(text).toContain('"targets"')
     expect(text).not.toContain('"sketch"')
+    expect(text).toContain('"delete_original"')
     expect(text).toContain('normal')
   })
 })
