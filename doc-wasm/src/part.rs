@@ -10,7 +10,7 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use doc_core::document::Diagnostic;
+use doc_core::document::{Diagnostic, SkippedFeature};
 use doc_core::refusal::{Refusal, RefusalCode};
 use doc_core::session::{BeginOptions, Session, TransactionKind};
 use part_core::mutations::{parse_mutation, PartContext, PartMutation};
@@ -60,6 +60,7 @@ pub struct PartEngine {
     kind: DocKind,
     migrations: Vec<String>,
     logs: Vec<String>,
+    skipped: Vec<SkippedFeature>,
     session: Option<PartSession>,
 }
 
@@ -182,6 +183,16 @@ impl PartEngine {
     /// carrying the `LoadReport` JSON the host shows. No session is created:
     /// this handle is the load gate the loader and the tree read.
     pub fn open(doc_json: &str, kind: &str) -> Result<Self, String> {
+        Self::open_with(doc_json, kind, false)
+    }
+
+    /// Open a document that refuses strictly by dropping the feature entries
+    /// the per-kind feature check refuses.
+    pub fn open_skipping(doc_json: &str, kind: &str) -> Result<Self, String> {
+        Self::open_with(doc_json, kind, true)
+    }
+
+    fn open_with(doc_json: &str, kind: &str, skip_unreadable: bool) -> Result<Self, String> {
         let doc_kind = parse_kind(kind)?;
         let value: Value = serde_json::from_str(doc_json).map_err(|error| {
             report(
@@ -192,7 +203,12 @@ impl PartEngine {
                 Vec::new(),
             )
         })?;
-        let loaded = load(value, doc_kind).map_err(|refusal| {
+        let loaded = if skip_unreadable {
+            load::load_skipping(value, doc_kind)
+        } else {
+            load::load(value, doc_kind)
+        }
+        .map_err(|refusal| {
             let message = refusal.message.clone();
             report(
                 "validate",
@@ -207,8 +223,14 @@ impl PartEngine {
             kind: doc_kind,
             migrations: loaded.migrations,
             logs: loaded.logs,
+            skipped: loaded.skipped,
             session: None,
         })
+    }
+
+    /// The feature entries a lenient open dropped, as JSON.
+    pub fn skipped_json(&self) -> String {
+        serde_json::to_string(&self.skipped).expect("a skipped-feature list always serialises")
     }
 
     /// Open a live part session. The document is the editor's own object, not a
@@ -253,6 +275,7 @@ impl PartEngine {
             kind: doc_kind,
             migrations: Vec::new(),
             logs: Vec::new(),
+            skipped: Vec::new(),
             session: Some(Session::with_cap(
                 PartDocument::new(value),
                 PartContext::default(),
@@ -318,6 +341,7 @@ impl PartEngine {
             kind: DocKind::Part,
             migrations,
             logs,
+            skipped: Vec::new(),
             session: None,
         })
     }

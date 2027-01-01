@@ -155,6 +155,20 @@ function drawingYaml(withViews: boolean, source = 'part-1', sourceKind: 'part' |
   return text
 }
 
+function drawingYamlWithOldCut(): string {
+  const doc = parseYaml(drawingYaml(true)) as { features: unknown[] }
+  doc.features.push({
+    kind: 'local_cut', id: 'c1',
+    local_cut: {
+      view: '@v1',
+      boundary: { points: [[0, 0], [10, 0], [10, 10]] },
+      depth: { type: 'at', depth: 2 },
+      last: 2,
+    },
+  })
+  return stringifyYaml(doc)
+}
+
 function drawingYamlWithTwoSheets(withViews = true): string {
   const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
@@ -800,6 +814,32 @@ describe('drawing editor page', () => {
     expect(screen.queryByLabelText('Base View')).toBeNull()
     expect(document.querySelector('.editor-toolbar')).toBeNull()
     expect(screen.getByTitle('Workspaces')).toBeInTheDocument()
+  })
+
+  it('proceeds past an unreadable feature and opens the drawing without it', async () => {
+    backend.content = drawingYamlWithOldCut()
+    backend.name = 'Old Sheet'
+    renderEditor()
+
+    expect(await screen.findByText('Could not open "Old Sheet"')).toBeInTheDocument()
+    expect(screen.getByText('Proceeding skips 1 unreadable feature: local cut 1.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Proceed' }))
+    await screen.findByText('Base view 1')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(anchorStub.opened?.doc().features.map(feature => feature.id)).toEqual(['s1', 'v1', 'v2'])
+  })
+
+  it('disposes the pending lenient session when the page goes away before Proceed', async () => {
+    backend.content = drawingYamlWithOldCut()
+    backend.name = 'Old Sheet'
+    const { unmount } = renderEditor()
+
+    expect(await screen.findByText('Could not open "Old Sheet"')).toBeInTheDocument()
+    const pending = anchorStub.opened
+    expect(pending).not.toBeNull()
+    const dispose = vi.spyOn(pending!, 'dispose')
+    unmount()
+    expect(dispose).toHaveBeenCalledTimes(1)
   })
 
   it('shows the sheet, places a base view through the toolbar, and hovers one edge by style', async () => {

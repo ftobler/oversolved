@@ -64,6 +64,7 @@ import RenameDialog from '@/components/dialogs/RenameDialog'
 import TileMenu from '@/components/dialogs/TileMenu'
 import { assemblyMenuItems } from '@/utils/assemblyContextMenu'
 import { FailureDialog } from '@/components/shared/FailurePanel'
+import { skippedFeaturesHint } from '@/persistence/docSchema'
 import AssemblyExport, { type AssemblyExportHandle } from '@/pages/AssemblyExport'
 import { getAssemblyBuiltins } from '@/utils/assemblyRender'
 import { assemblyVerdict } from '@/utils/core/assemblyStatus'
@@ -98,6 +99,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     loading,
     error,
     loadFailure,
+    proceed,
     docName,
     instances,
     mates,
@@ -1226,6 +1228,8 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
             failure={loadFailure}
             detail={loadFailure ? null : error}
             onBack={() => navigate(workspaceId ? `/workspaces/${workspaceId}` : '/workspaces')}
+            onProceed={proceed?.run}
+            proceedHint={proceed ? skippedFeaturesHint(proceed.skipped) : null}
           />
         </div>
       </CommandRegistryProvider>

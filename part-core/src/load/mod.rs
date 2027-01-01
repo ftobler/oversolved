@@ -17,6 +17,7 @@ pub(crate) mod tables;
 mod type_readable;
 mod validate;
 
+use doc_core::document::SkippedFeature;
 use serde_json::Value;
 
 pub use checks::{
@@ -51,10 +52,22 @@ pub struct Loaded {
     pub migrations: Vec<String>,
     /// The migration warnings the TypeScript loader printed, in the same order.
     pub logs: Vec<String>,
+    /// Feature entries a lenient load dropped, in log order.
+    pub skipped: Vec<SkippedFeature>,
 }
 
 /// Run the whole gate for one document kind.
 pub fn load(value: Value, kind: DocKind) -> Result<Loaded, LoadRefusal> {
+    load_with(value, kind, false)
+}
+
+/// Run the gate, dropping feature entries the per-kind feature check refuses
+/// before validating the remaining document.
+pub fn load_skipping(value: Value, kind: DocKind) -> Result<Loaded, LoadRefusal> {
+    load_with(value, kind, true)
+}
+
+fn load_with(value: Value, kind: DocKind, skip_unreadable: bool) -> Result<Loaded, LoadRefusal> {
     let mut value = match value {
         Value::Null => Value::Object(Default::default()),
         other => other,
@@ -84,6 +97,11 @@ pub fn load(value: Value, kind: DocKind) -> Result<Loaded, LoadRefusal> {
     // The viewer options are normalised for both kinds: a hand-edited illegal
     // view is repaired here, once, instead of every reader re-deriving it.
     crate::doc::view::normalize_document(&mut value);
+    let skipped = if skip_unreadable {
+        validate::skip_unreadable_features(&mut value, kind)
+    } else {
+        Vec::new()
+    };
     let validated = match kind {
         DocKind::Part => validate::validate_part(&value),
         DocKind::Assembly => validate::validate_assembly(&value),
@@ -97,6 +115,7 @@ pub fn load(value: Value, kind: DocKind) -> Result<Loaded, LoadRefusal> {
         doc: value,
         migrations,
         logs,
+        skipped,
     })
 }
 
@@ -921,6 +940,53 @@ mod tests {
         });
         let (_, migrations, _) = migrate_only(bad, 0.0);
         assert_eq!(migrations, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_lenient_part_load_skips_unreadable_features() {
+        let doc = json!({
+            "version": 12, "kind": "part",
+            "features": [
+                { "id": "p1", "kind": "plane" },
+                { "id": "ex1", "kind": "extrude", "extrude": { "sketch": "@sk1", "distance": true } },
+                { "id": "x1", "kind": "future_thing" }
+            ]
+        });
+        let strict = load(doc.clone(), DocKind::Part).expect_err("the strict load refuses");
+        assert_eq!(strict.field, "features[1].extrude.distance");
+        let loaded = load_skipping(doc, DocKind::Part).expect("the lenient load opens");
+        let features = loaded.doc["features"].as_array().expect("a feature list");
+        // The unknown kind stays, as forward tolerance accepts it on a strict
+        // load too; only the feature the per-kind check refuses is skipped.
+        assert_eq!(features.len(), 2);
+        assert_eq!(features[0]["id"], json!("p1"));
+        assert_eq!(features[1]["id"], json!("x1"));
+        assert_eq!(loaded.skipped.len(), 1);
+        assert_eq!(loaded.skipped[0].name, "extrude 1");
+        assert_eq!(loaded.skipped[0].kind.as_deref(), Some("extrude"));
+        assert!(loaded.skipped[0].reason.contains("distance"));
+    }
+
+    #[test]
+    fn a_lenient_assembly_load_skips_an_unknown_feature_kind() {
+        let doc = json!({
+            "version": 12, "kind": "assembly",
+            "features": [
+                { "id": "AssemblyOrigin", "kind": "origin" },
+                { "id": "x1", "kind": "future_thing" }
+            ]
+        });
+        let strict = load(doc.clone(), DocKind::Assembly).expect_err("the unknown kind refuses");
+        assert_eq!(strict.field, "features[1].kind");
+        let loaded = load_skipping(doc, DocKind::Assembly).expect("the lenient load opens");
+        let features = loaded.doc["features"].as_array().expect("a feature list");
+        assert_eq!(features.len(), 1);
+        assert_eq!(loaded.skipped.len(), 1);
+        assert_eq!(loaded.skipped[0].name, "future thing 1");
+        assert_eq!(loaded.skipped[0].kind.as_deref(), Some("future_thing"));
+        assert!(loaded.skipped[0].reason.contains("must be one of"));
+        let typed = read_assembly(loaded.doc).expect("the lenient document is type-readable");
+        assert_eq!(typed.features.expect("features").len(), 1);
     }
 
     #[test]

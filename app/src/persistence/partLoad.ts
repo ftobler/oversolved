@@ -50,12 +50,21 @@ export function installedPartEngineClass(): PartLoadEngineClass | null {
   return installed?.PartEngine ?? null
 }
 
-/** Open a part or assembly document text through the Rust gate. */
-export function openPartDocument(docJson: string, kind: 'part' | 'assembly'): PartLoadOpen {
+/** Open a part or assembly document text through the Rust gate. `skip` opens
+ *  by dropping the feature entries the per-kind feature check refuses. */
+export function openPartDocument(
+  docJson: string,
+  kind: 'part' | 'assembly',
+  skip = false,
+): PartLoadOpen {
   const engineClass = installed?.PartEngine
   if (!engineClass) return { ok: false, report: notLoaded() }
+  if (skip && !engineClass.open_skipping) return { ok: false, report: notLoaded() }
   try {
-    return { ok: true, engine: engineClass.open(docJson, kind) }
+    const engine = skip
+      ? engineClass.open_skipping!(docJson, kind)
+      : engineClass.open(docJson, kind)
+    return { ok: true, engine }
   } catch (error) {
     return { ok: false, report: readReport(error) }
   }

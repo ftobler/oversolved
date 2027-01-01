@@ -32,6 +32,18 @@ impl Diagnostic {
     }
 }
 
+/// One feature-log entry a lenient load skipped because the typed reader or
+/// the per-kind validator refused it. `name` follows the validator's naming
+/// rule: a label, else the kind and its ordinal, else `feature N`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkippedFeature {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    pub reason: String,
+}
+
 /// One step of a document format ladder. The runner applies every rung from the
 /// file's format number up to `Document::FORMAT`, in order and once each.
 pub struct Rung {
@@ -107,6 +119,12 @@ pub trait Document: Clone + PartialEq + Serialize + DeserializeOwned + Sized {
     /// reader's own sentence; a kind overrides it to name the feature.
     fn describe_read_error(_value: &Value, error: serde_json::Error) -> String {
         error.to_string()
+    }
+
+    /// Drop feature-log entries the typed reader cannot accept for a lenient
+    /// open, naming each one dropped. The default skips nothing.
+    fn skip_unreadable_features(_value: &mut Value) -> Vec<SkippedFeature> {
+        Vec::new()
     }
 
     /// Whether two documents differ for a transaction's push decision. The

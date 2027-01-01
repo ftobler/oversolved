@@ -72,6 +72,10 @@ export interface FailurePanelProps {
   // Document scope only: dismiss the dialog, and the way back to the library.
   onClose?: () => void
   onBack?: () => void
+  // Document scope only: open the document anyway, dropping the features the
+  // loader cannot read. The hint names what Proceed drops.
+  onProceed?: () => void
+  proceedHint?: string | null
   // The dialog wrapper carries the title in its header, so the body omits it.
   showTitle?: boolean
 }
@@ -102,6 +106,8 @@ export default function FailurePanel({
   onReload,
   onClose,
   onBack,
+  onProceed,
+  proceedHint,
   showTitle = true,
 }: FailurePanelProps) {
   const title = failureTitle(scope, subject, failure)
@@ -148,8 +154,20 @@ export default function FailurePanel({
   }
   if (onBack) {
     actions.push(
-      <button key="back" type="button" className={scope === 'document' ? 'btn btn-primary' : 'btn btn-secondary'} onClick={onBack}>
+      <button
+        key="back"
+        type="button"
+        className={scope === 'document' && !onProceed ? 'btn btn-primary' : 'btn btn-secondary'}
+        onClick={onBack}
+      >
         Back to documents
+      </button>,
+    )
+  }
+  if (onProceed) {
+    actions.push(
+      <button key="proceed" type="button" className="btn btn-primary" onClick={onProceed}>
+        Proceed
       </button>,
     )
   }
@@ -171,6 +189,7 @@ export default function FailurePanel({
           </p>
         )}
         <FailureHint scope={scope} download={download} />
+        {proceedHint && <p className="failure-panel-hint">{proceedHint}</p>}
         {actions.length > 0 && <div className="failure-panel-actions">{actions}</div>}
       </div>
     </div>

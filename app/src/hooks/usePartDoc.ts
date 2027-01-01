@@ -58,6 +58,7 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
     doc, setDoc, docRef, docName,
     loading, error, setError,
     loadFailure, setLoadFailure,
+    proceed, clearProceed,
     saveDoc, renameDoc, cloneDoc,
   } = useDocumentState(uuid, solveRef, { solveOnLoad, workspace })
 
@@ -411,6 +412,8 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
     setError,
     loadFailure,
     setLoadFailure,
+    proceed,
+    clearProceed,
     solveResults,
     sketchFrames,
     featureTimings,

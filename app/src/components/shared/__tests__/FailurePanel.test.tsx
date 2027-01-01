@@ -63,6 +63,34 @@ describe('FailurePanel', () => {
     })
   })
 
+  it('offers Proceed as the primary action and says what it skips', () => {
+    const onProceed = vi.fn()
+    render(
+      <FailurePanel
+        scope="document"
+        failure={failure}
+        onClose={() => {}}
+        onBack={() => {}}
+        onProceed={onProceed}
+        proceedHint="Proceeding skips 1 unreadable feature: local cut 1."
+      />,
+    )
+
+    expect(screen.getByText('Proceeding skips 1 unreadable feature: local cut 1.')).toBeInTheDocument()
+    const proceed = screen.getByRole('button', { name: 'Proceed' })
+    const back = screen.getByRole('button', { name: 'Back to documents' })
+    expect(proceed.className).toContain('btn-primary')
+    expect(back.className).toContain('btn-secondary')
+    fireEvent.click(proceed)
+    expect(onProceed).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows no Proceed button when no lenient open is offered', () => {
+    render(<FailurePanel scope="document" failure={failure} onBack={() => {}} />)
+
+    expect(screen.queryByRole('button', { name: 'Proceed' })).toBeNull()
+  })
+
   it('shows no raw body when the store failed before any bytes were read', () => {
     render(<FailurePanel scope="document" detail="disk read failed" onBack={() => {}} />)
 

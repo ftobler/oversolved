@@ -7,7 +7,7 @@
 
 use serde_json::Value;
 
-use crate::document::{Diagnostic, Document};
+use crate::document::{Diagnostic, Document, SkippedFeature};
 use crate::refusal::{Refusal, RefusalCode};
 
 const FORMAT_KEY: &str = "oversolved";
@@ -25,10 +25,27 @@ pub struct Loaded<D: Document> {
     pub doc: D,
     pub report: LoadReport,
     pub diagnostics: Vec<Diagnostic>,
+    /// Feature entries a lenient load dropped, in log order. Empty for a
+    /// strict load.
+    pub skipped: Vec<SkippedFeature>,
 }
 
 /// Run the ladder and return the typed document with its validator findings.
-pub fn load<D: Document>(mut value: Value, ctx: &D::Context) -> Result<Loaded<D>, Refusal> {
+pub fn load<D: Document>(value: Value, ctx: &D::Context) -> Result<Loaded<D>, Refusal> {
+    load_with(value, ctx, false)
+}
+
+/// Run the ladder, then drop feature entries the typed reader cannot accept
+/// before deserialising; the returned document names what was skipped.
+pub fn load_skipping<D: Document>(value: Value, ctx: &D::Context) -> Result<Loaded<D>, Refusal> {
+    load_with(value, ctx, true)
+}
+
+fn load_with<D: Document>(
+    mut value: Value,
+    ctx: &D::Context,
+    skip_unreadable: bool,
+) -> Result<Loaded<D>, Refusal> {
     let from = format_number(&value)?;
     if from > D::FORMAT {
         return Err(Refusal::refused(format!(
@@ -66,6 +83,11 @@ pub fn load<D: Document>(mut value: Value, ctx: &D::Context) -> Result<Loaded<D>
         map.insert(FORMAT_KEY.to_string(), Value::from(D::FORMAT));
     }
 
+    let skipped = if skip_unreadable {
+        D::skip_unreadable_features(&mut value)
+    } else {
+        Vec::new()
+    };
     let doc = D::deserialize(&value).map_err(|error| {
         let reason = D::describe_read_error(&value, error);
         Refusal::new(
@@ -82,6 +104,7 @@ pub fn load<D: Document>(mut value: Value, ctx: &D::Context) -> Result<Loaded<D>
             applied,
         },
         diagnostics,
+        skipped,
     })
 }
 

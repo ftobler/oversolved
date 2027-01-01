@@ -4,6 +4,7 @@
 // document: `doc()` is the engine's version-keyed snapshot.
 
 import type { DrawingDoc } from '@/types/generated/drawing'
+import type { SkippedFeature } from '@/persistence/docSchema'
 import { okResult, errorResult, type Result } from '@/session/result'
 import type {
   DrawingHandle,
@@ -151,16 +152,16 @@ export function wrapDrawingSession(handle: DrawingHandle): DrawingSession {
 export function openDrawingSession(
   yamlText: string,
   options?: DrawingOpenOptions,
-): { ok: true; session: DrawingSession } | { ok: false; code: string; message: string } {
+): { ok: true; session: DrawingSession; skipped: SkippedFeature[] } | { ok: false; code: string; message: string } {
   const opened = openDrawing(yamlText, options)
   if (!opened.ok) return { ok: false, code: opened.code, message: opened.message }
-  return { ok: true, session: wrapDrawingSession(opened.handle) }
+  return { ok: true, session: wrapDrawingSession(opened.handle), skipped: opened.skipped }
 }
 
 export function newDrawingSession(
   options?: DrawingOpenOptions,
-): { ok: true; session: DrawingSession } | { ok: false; code: string; message: string } {
+): { ok: true; session: DrawingSession; skipped: SkippedFeature[] } | { ok: false; code: string; message: string } {
   const opened = newDrawing(options)
   if (!opened.ok) return { ok: false, code: opened.code, message: opened.message }
-  return { ok: true, session: wrapDrawingSession(opened.handle) }
+  return { ok: true, session: wrapDrawingSession(opened.handle), skipped: opened.skipped }
 }

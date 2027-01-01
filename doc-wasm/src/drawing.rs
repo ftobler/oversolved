@@ -9,7 +9,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use doc_core::document::{Applied, Diagnostic};
+use doc_core::document::{Applied, Diagnostic, SkippedFeature};
 use doc_core::load;
 use doc_core::refusal::{Refusal, RefusalCode};
 use doc_core::session::{BeginOptions, Session, TransactionKind};
@@ -43,6 +43,8 @@ pub struct DrawingEngine {
     /// a current measurement and a PDF's outside-WinAnsi substitutions. The
     /// bytes and the notes cross the boundary separately because wasm returns a byte array, not a record.
     export_notes: Vec<String>,
+    /// Feature entries a lenient open dropped so the document could open.
+    skipped: Vec<SkippedFeature>,
 }
 
 /// The thrown open report. A caller can show `message` and inspect `diagnostics`
@@ -152,6 +154,16 @@ impl DrawingEngine {
     /// Open a drawing from its JSON text. A parse, ladder or validation problem
     /// is an error carrying the `LoadReport` JSON the host shows.
     pub fn open(doc_json: &str, seed: u32) -> Result<Self, String> {
+        Self::open_with(doc_json, seed, false)
+    }
+
+    /// Open a drawing that refuses strictly by dropping the feature entries the
+    /// typed reader cannot accept; `skipped_json` names what was dropped.
+    pub fn open_skipping(doc_json: &str, seed: u32) -> Result<Self, String> {
+        Self::open_with(doc_json, seed, true)
+    }
+
+    fn open_with(doc_json: &str, seed: u32, skip_unreadable: bool) -> Result<Self, String> {
         let value: Value = serde_json::from_str(doc_json).map_err(|error| {
             load_report(
                 "parse",
@@ -161,9 +173,13 @@ impl DrawingEngine {
             )
         })?;
         let context = DrawingContext::standard();
-        let mut loaded = load::<DrawingDoc>(value, &context).map_err(|refusal| {
-            load_report("ladder", refusal.code.as_str(), refusal.message, &[])
-        })?;
+        let loaded = if skip_unreadable {
+            load::load_skipping::<DrawingDoc>(value, &context)
+        } else {
+            load::load::<DrawingDoc>(value, &context)
+        }
+        .map_err(|refusal| load_report("ladder", refusal.code.as_str(), refusal.message, &[]))?;
+        let mut loaded = loaded;
         if !loaded.diagnostics.is_empty() {
             let message = loaded
                 .diagnostics
@@ -187,7 +203,13 @@ impl DrawingEngine {
             deriver: Deriver::with_last_good(last_good),
             snap_cache: SnapCache::default(),
             export_notes: Vec::new(),
+            skipped: loaded.skipped,
         })
+    }
+
+    /// The feature entries a lenient open dropped, as JSON.
+    pub fn skipped_json(&self) -> String {
+        serde_json::to_string(&self.skipped).expect("a skipped-feature list always serialises")
     }
 
     pub fn new_default(seed: u32) -> Self {
@@ -198,6 +220,7 @@ impl DrawingEngine {
             deriver: Deriver::new(),
             snap_cache: SnapCache::default(),
             export_notes: Vec::new(),
+            skipped: Vec::new(),
         }
     }
 

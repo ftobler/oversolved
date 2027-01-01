@@ -34,6 +34,21 @@ impl DrawingEngine {
             .map_err(|report| JsValue::from_str(&report))
     }
 
+    /// Open a drawing that refuses strictly by dropping unreadable features.
+    #[wasm_bindgen(js_name = open_skipping)]
+    pub fn open_skipping(doc_json: &str, id_seed: &[u8]) -> Result<DrawingEngine, JsValue> {
+        let seed = crate::drawing::seed_from_bytes(id_seed);
+        crate::drawing::DrawingEngine::open_skipping(doc_json, seed)
+            .map(|inner| Self { inner })
+            .map_err(|report| JsValue::from_str(&report))
+    }
+
+    /// The feature entries a lenient open dropped, as JSON.
+    #[wasm_bindgen(js_name = skipped_json)]
+    pub fn skipped_json(&self) -> String {
+        self.inner.skipped_json()
+    }
+
     #[wasm_bindgen(js_name = new_default)]
     pub fn new_default(id_seed: &[u8]) -> DrawingEngine {
         let seed = crate::drawing::seed_from_bytes(id_seed);
@@ -502,6 +517,20 @@ impl PartEngine {
         crate::part::PartEngine::open(doc_json, kind)
             .map(|inner| Self { inner })
             .map_err(|report| JsValue::from_str(&report))
+    }
+
+    /// Open a document that refuses strictly by dropping unreadable features.
+    #[wasm_bindgen(js_name = open_skipping)]
+    pub fn open_skipping(doc_json: &str, kind: &str) -> Result<PartEngine, JsValue> {
+        crate::part::PartEngine::open_skipping(doc_json, kind)
+            .map(|inner| Self { inner })
+            .map_err(|report| JsValue::from_str(&report))
+    }
+
+    /// The feature entries a lenient open dropped, as JSON.
+    #[wasm_bindgen(js_name = skipped_json)]
+    pub fn skipped_json(&self) -> String {
+        self.inner.skipped_json()
     }
 
     /// Open a live part session. `id_seed` is the four little-endian seed bytes

@@ -63,6 +63,13 @@ export const MAX_EXPRESSION_LENGTH = 10_000
  *  tests so the served vocabulary and the validator cannot drift. */
 export const ASSEMBLY_FEATURE_KINDS = ['part_instance', 'mate', 'origin', 'plane'] as const
 
+/** One feature-log entry a lenient load dropped so the document could open. */
+export interface SkippedFeature {
+  name: string
+  kind?: string
+  reason: string
+}
+
 /** A lost document: what was being loaded, where it went wrong, and the raw
  *  bytes so the caller can offer a read-only view or a raw export. */
 export interface DocLoadError {
@@ -82,7 +89,7 @@ export type LoadedPartDoc = PartDoc & Record<string, unknown>
 export type LoadedAssemblyDoc = AssemblyDoc & Record<string, unknown>
 
 export type LoadResult<T> =
-  | { ok: true; doc: T; migrations: string[] }
+  | { ok: true; doc: T; migrations: string[]; skipped?: SkippedFeature[] }
   | { ok: false; error: DocLoadError }
 
 export interface LoadOptions {
@@ -91,6 +98,9 @@ export interface LoadOptions {
   // The original text, carried into the error report for the raw view. Callers
   // holding only a parsed value (a clone's record, a fixture) omit it.
   rawText?: string
+  // Drop the feature entries the load cannot read instead of refusing the
+  // document; the result names them in `skipped`.
+  skipUnreadable?: boolean
 }
 
 type DocRecord = Record<string, unknown>
@@ -377,7 +387,7 @@ function openDocument<T>(
   if (!wire.ok) {
     return { ok: false, error: { docName, field: wire.field, message: wire.message, rawText: opts.rawText } }
   }
-  const opened = openPartDocument(wire.json, kind)
+  const opened = openPartDocument(wire.json, kind, opts.skipUnreadable === true)
   if (!opened.ok) {
     // The rungs ran before the validator refused; the old loader printed their
     // warnings on the way out (DEV only, through the same helper).
@@ -397,7 +407,14 @@ function openDocument<T>(
     const doc = kind === 'part' ? asPartDoc(parsed) : asAssemblyDoc(parsed)
     const migrations = JSON.parse(opened.engine.migrations_json()) as string[]
     emitLogs(JSON.parse(opened.engine.logs_json()) as string[])
-    return { ok: true, doc: doc as T, migrations }
+    const rawSkipped = opened.engine.skipped_json?.()
+    const skipped = rawSkipped ? JSON.parse(rawSkipped) as SkippedFeature[] : []
+    return {
+      ok: true,
+      doc: doc as T,
+      migrations,
+      ...(skipped.length > 0 && { skipped }),
+    }
   } finally {
     opened.engine.free()
   }
@@ -469,4 +486,27 @@ function loadText<T>(
 export function docLoadErrorMessage(error: DocLoadError): string {
   const who = error.docName ? `"${error.docName}"` : 'document'
   return `Could not open ${who} at ${error.field}: ${error.message}`
+}
+
+/** The names of skipped features, in log order, for a hint or a toast. */
+export function skippedFeatureNames(skipped: readonly SkippedFeature[]): string {
+  return skipped.map(feature => feature.name).join(', ')
+}
+
+/** The dialog line that warns what Proceed drops. */
+export function skippedFeaturesHint(skipped: readonly SkippedFeature[]): string {
+  const count = skipped.length
+  const features = skippedFeatureNames(skipped)
+  return count === 1
+    ? `Proceeding skips 1 unreadable feature: ${features}.`
+    : `Proceeding skips ${count} unreadable features: ${features}.`
+}
+
+/** The toast that says what a lenient open dropped. */
+export function skippedFeaturesNotice(skipped: readonly SkippedFeature[]): string {
+  const count = skipped.length
+  const features = skippedFeatureNames(skipped)
+  return count === 1
+    ? `Skipped 1 unreadable feature: ${features}.`
+    : `Skipped ${count} unreadable features: ${features}.`
 }

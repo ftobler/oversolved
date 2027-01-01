@@ -26,6 +26,7 @@ import type {
 } from '@/types/generated/drawing'
 import type { SessionErrorCode } from '@/session/result'
 import type { DocWasm, DrawingWasmEngine } from '@/wasm-kernel/docWasm'
+import type { SkippedFeature } from '@/persistence/docSchema'
 import { drawingYamlToJson } from './persist'
 
 export interface DrawingDiagnostic {
@@ -58,6 +59,8 @@ export type DrawingBeginResult = DrawingTransactionStarted | DrawingFailure
 export interface DrawingOpenResult {
   ok: true
   handle: DrawingHandle
+  // Features a lenient open dropped; empty on an ordinary open.
+  skipped: SkippedFeature[]
 }
 
 export type DrawingOpenFailure = DrawingFailure
@@ -79,9 +82,11 @@ export interface DrawingJournalChange {
 export type DrawingJournalSink = (change: DrawingJournalChange) => void
 
 export interface DrawingOpenOptions {
-  /** The id-source seed. A drive step passes the step seed; the app passes a
-   *  generation seed drawn from crypto. */
+  // The id-source seed. A drive step passes the step seed; the app passes a
+  // generation seed drawn from crypto.
   seed?: number
+  // Open by dropping the feature entries the typed drawing reader refuses.
+  skipUnreadable?: boolean
   journal?: DrawingJournalSink
   /** A rewind (undo, redo or cancel) leaves a held journal suffix unreplayable,
    *  exactly as the part journal restarts its generation. Called only when the
@@ -670,7 +675,7 @@ export function newDrawing(options: DrawingOpenOptions = {}): DrawingOpenResult 
   if (!installed) return noDocument()
   try {
     const engine = installed.DrawingEngine.new_default(seedBytes(options.seed ?? 0))
-    return { ok: true, handle: wrap(engine, options.journal, options.onReset) }
+    return { ok: true, handle: wrap(engine, options.journal, options.onReset), skipped: [] }
   } catch (error) {
     return failureFromThrown(error)
   }
@@ -678,9 +683,21 @@ export function newDrawing(options: DrawingOpenOptions = {}): DrawingOpenResult 
 
 function openJson(json: string, options: DrawingOpenOptions): DrawingOpenResult | DrawingOpenFailure {
   if (!installed) return noDocument()
+  const skip = options.skipUnreadable === true
+  if (skip && !installed.DrawingEngine.open_skipping) return noDocument()
   try {
-    const engine = installed.DrawingEngine.open(json, seedBytes(options.seed ?? 0))
-    return { ok: true, handle: wrap(engine, options.journal, options.onReset) }
+    const engine = skip
+      ? installed.DrawingEngine.open_skipping!(json, seedBytes(options.seed ?? 0))
+      : installed.DrawingEngine.open(json, seedBytes(options.seed ?? 0))
+    let skipped: SkippedFeature[] = []
+    try {
+      const rawSkipped = engine.skipped_json?.()
+      skipped = rawSkipped ? JSON.parse(rawSkipped) as SkippedFeature[] : []
+    } catch (error) {
+      engine.free()
+      return failureFromThrown(error)
+    }
+    return { ok: true, handle: wrap(engine, options.journal, options.onReset), skipped }
   } catch (error) {
     return failureFromThrown(error)
   }

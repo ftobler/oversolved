@@ -1286,6 +1286,17 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(screen.getByRole('button', { name: 'Back to documents' })).toBeTruthy()
   })
 
+  it('proceeds past an unreadable feature and opens the assembly without it', async () => {
+    h.loadContent = 'features:\n  - id: AssemblyOrigin\n    kind: origin\n  - id: x1\n    kind: not_a_kind\n'
+    await renderLoaded()
+    expect(screen.getByText('Could not open "My Assembly"')).toBeTruthy()
+    expect(screen.getByText('Proceeding skips 1 unreadable feature: not a kind 1.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Proceed' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(useAssemblyStore.getState().doc?.features?.map(feature => feature.id)).toEqual(['AssemblyOrigin'])
+    expect(screen.getByLabelText('Insert part')).toBeTruthy()
+  })
+
   it('the failed-load shell navigates back to the workspace, not the documents grid', async () => {
     vi.mocked(backendBundle.documents.load).mockRejectedValueOnce(new Error('boom'))
     renderEditor()

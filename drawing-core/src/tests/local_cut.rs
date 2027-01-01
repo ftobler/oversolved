@@ -323,6 +323,50 @@ fn a_file_with_a_broken_cut_is_refused_by_name() {
 }
 
 #[test]
+fn a_lenient_load_skips_an_old_cut_and_keeps_the_view() {
+    let old = json!({
+        "kind": "local_cut", "id": "c1",
+        "local_cut": {
+            "view": "@v1",
+            "boundary": {"points": loop_points()},
+            "depth": {"type": "at", "depth": 2.0},
+            "last": 2.0
+        }
+    });
+    let value = document(vec![
+        sheet_feature("s1"),
+        base_view_feature("v1", "@s1"),
+        old,
+    ]);
+    let loaded = doc_core::load::load_skipping::<DrawingDoc>(value, &DrawingContext::standard())
+        .expect("the lenient load opens");
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    assert_eq!(loaded.doc.features.len(), 2);
+    assert_eq!(loaded.skipped.len(), 1);
+    assert_eq!(loaded.skipped[0].name, "local cut 1");
+    assert_eq!(loaded.skipped[0].kind.as_deref(), Some("local_cut"));
+    assert!(loaded.skipped[0].reason.contains("invalid type"));
+
+    let labelled = json!({
+        "kind": "local_cut", "id": "c1", "label": "Corner window",
+        "local_cut": {
+            "view": "@v1",
+            "boundary": {"rect": [[0.0, 0.0], [5.0, 5.0]]},
+            "depth": {"type": "through", "anchor": {"ref": "q1", "role": "center"}}
+        }
+    });
+    let value = document(vec![
+        sheet_feature("s1"),
+        base_view_feature("v1", "@s1"),
+        labelled,
+    ]);
+    let loaded = doc_core::load::load_skipping::<DrawingDoc>(value, &DrawingContext::standard())
+        .expect("the labelled old cut is skipped");
+    assert_eq!(loaded.skipped.len(), 1);
+    assert_eq!(loaded.skipped[0].name, "Corner window");
+}
+
+#[test]
 fn an_old_cut_is_refused_by_name_not_as_a_parse_error() {
     let old = json!({
         "kind": "local_cut", "id": "c1",

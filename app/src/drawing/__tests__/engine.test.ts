@@ -5,6 +5,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import type { DrawingHandle, DrawingJournalChange, DrawingTransactionKind } from '../engine'
@@ -481,5 +482,43 @@ describeWasm('drawing engine boundary', () => {
     const result = openDrawing(`${text}standard: iso\n`)
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.message).toContain('standard')
+  })
+
+  it('skips an unreadable feature only when the open asks to proceed', () => {
+    const handle = openDefault()
+    expect(handle.execute({
+      type: 'add_base_view', id: 'v1', sheet: '@s1',
+      source: { doc_id: 'part-demo', kind: 'part' },
+      orientation: { named: 'front' }, at: [100, 100],
+    }).ok).toBe(true)
+    const saved = saveDrawingYaml(handle)
+    handle.dispose()
+    const doc = parseYaml(saved) as { features: unknown[] }
+    doc.features.push({
+      kind: 'local_cut', id: 'c1',
+      local_cut: {
+        view: '@v1',
+        boundary: { points: [[0, 0], [10, 0], [10, 10]] },
+        depth: { type: 'at', depth: 2 },
+        last: 2,
+      },
+    })
+    const text = stringifyYaml(doc)
+
+    const strict = openDrawing(text)
+    expect(strict.ok).toBe(false)
+    if (!strict.ok) expect(strict.message).toContain('local cut 1')
+
+    const lenient = openDrawing(text, { skipUnreadable: true })
+    expect(lenient.ok).toBe(true)
+    if (!lenient.ok) return
+    try {
+      expect(lenient.skipped).toHaveLength(1)
+      expect(lenient.skipped[0]).toMatchObject({ name: 'local cut 1', kind: 'local_cut' })
+      expect(lenient.skipped[0].reason).toContain('invalid type')
+      expect(lenient.handle.doc().features.map(feature => feature.id)).toEqual(['s1', 'v1'])
+    } finally {
+      lenient.handle.dispose()
+    }
   })
 })

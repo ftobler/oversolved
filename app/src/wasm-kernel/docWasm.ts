@@ -71,12 +71,16 @@ export interface DrawingWasmEngine {
   view_origin(view: string): string
   grab_shapes(id: string): string
   angle_rays(id: string): string
+  // Absent in a package that predates lenient opens; treated as no skips.
+  skipped_json?: () => string
   free(): void
 }
 
-/** The wasm class; the two constructors are static methods on it. */
+/** The wasm class; the constructors are static methods on it. */
 export interface DrawingEngineClass {
   open(docJson: string, idSeed: Uint8Array): DrawingWasmEngine
+  // Open by dropping feature entries the typed reader cannot accept.
+  open_skipping?: (docJson: string, idSeed: Uint8Array) => DrawingWasmEngine
   new_default(idSeed: Uint8Array): DrawingWasmEngine
 }
 
@@ -115,6 +119,8 @@ export interface PartLoadEngine {
   doc_hash(): string
   migrations_json(): string
   logs_json(): string
+  // Absent in a package that predates lenient opens; treated as no skips.
+  skipped_json?: () => string
   kind(): string
   free(): void
 }
@@ -157,6 +163,8 @@ export interface PartIdMint {
  *  `mutation_idempotent` are static methods on it. */
 export interface PartLoadEngineClass {
   open(docJson: string, kind: string): PartLoadEngine
+  // Open by dropping feature entries the per-kind check refuses.
+  open_skipping?: (docJson: string, kind: string) => PartLoadEngine
   // Open the live editor session. Absent in a package built before phase 4.
   open_live?: (docJson: string, kind: string, idSeed: Uint8Array, historyCap: number) => PartSessionEngine
   migrate(docJson: string, fromVersion: number): PartLoadEngine

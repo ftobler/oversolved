@@ -3,7 +3,12 @@ import { useNavigate } from 'react-router-dom'
 import type { Anchor, DrawingDoc, ProjectedSide, SourceRef } from '@/types/generated/drawing'
 import type { EntryMeta } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
-import type { DocLoadError } from '@/persistence/docSchema'
+import {
+  skippedFeaturesHint,
+  skippedFeaturesNotice,
+  type DocLoadError,
+  type SkippedFeature,
+} from '@/persistence/docSchema'
 import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
 import { FailureDialog } from '@/components/shared/FailurePanel'
 import { backendBundle } from '@/adapters/backend'
@@ -186,6 +191,11 @@ export default function DrawingEditor({
   // The refusal in the form the one failure surface reads: the field, the
   // sentence and the bytes when the store gave any.
   const [loadFailure, setLoadFailure] = useState<DocLoadError | null>(null)
+  // Features a lenient open would drop, when the strict open refused the
+  // document: the failure dialog then offers Proceed, which installs
+  // `proceedRef`'s already-open session.
+  const [proceedSkipped, setProceedSkipped] = useState<SkippedFeature[] | null>(null)
+  const proceedRef = useRef<{ session: DrawingSession; skipped: SkippedFeature[] } | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportSheetId, setExportSheetId] = useState<string | null>(null)
   const [entries, setEntries] = useState<EntryMeta[]>([])
@@ -244,6 +254,7 @@ export default function DrawingEditor({
     setLoading(true)
     setError(null)
     setLoadFailure(null)
+    setProceedSkipped(null)
     void (async () => {
       // The store's bytes, when the load reached that far: a refusal keeps them
       // for the read-only body and the raw export.
@@ -254,7 +265,8 @@ export default function DrawingEditor({
         if (cancelled) return
         stored = data
         setDocName(data.name)
-        const opened = openDrawingSession(data.content, { seed: cryptoGenerationSeed(), onReset: reason => onResetRef.current(reason) })
+        const seed = cryptoGenerationSeed()
+        const opened = openDrawingSession(data.content, { seed, onReset: reason => onResetRef.current(reason) })
         if (!opened.ok) throw new Error(opened.message)
         if (cancelled) {
           opened.session.dispose()
@@ -274,16 +286,45 @@ export default function DrawingEditor({
           rawText: stored?.content,
         })
         setLoading(false)
+        if (stored !== null) {
+          const recovered = openDrawingSession(stored.content, {
+            seed: cryptoGenerationSeed(),
+            onReset: reason => onResetRef.current(reason),
+            skipUnreadable: true,
+          })
+          if (recovered.ok) {
+            proceedRef.current = { session: recovered.session, skipped: recovered.skipped }
+            setProceedSkipped(recovered.skipped)
+          }
+        }
       }
     })()
     return () => {
       cancelled = true
+      const pending = proceedRef.current
+      if (pending) {
+        proceedRef.current = null
+        pending.session.dispose()
+      }
       setSession(previous => {
         previous?.dispose()
         return null
       })
     }
   }, [uuid, resetEditState])
+
+  const handleProceed = useCallback(() => {
+    const pending = proceedRef.current
+    if (!pending) return
+    proceedRef.current = null
+    setProceedSkipped(null)
+    setError(null)
+    setLoadFailure(null)
+    savedHashRef.current = pending.session.handle.hash()
+    setSession(pending.session)
+    setLoading(false)
+    if (pending.skipped.length > 0) toast.warn(skippedFeaturesNotice(pending.skipped))
+  }, [toast])
 
   const version = useSyncExternalStore(
     useCallback((listener: () => void) => session?.subscribe(listener) ?? (() => {}), [session]),
@@ -1459,6 +1500,8 @@ export default function DrawingEditor({
           failure={loadFailure}
           detail={loadFailure ? null : (error ?? 'The drawing could not be loaded.')}
           onBack={() => navigate(workspaceId ? `/workspaces/${workspaceId}` : '/workspaces')}
+          onProceed={proceedSkipped ? handleProceed : undefined}
+          proceedHint={proceedSkipped ? skippedFeaturesHint(proceedSkipped) : null}
         />
       </div>
       </CommandRegistryProvider>

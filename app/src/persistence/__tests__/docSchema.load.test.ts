@@ -218,6 +218,43 @@ features:
     const result = loadPartDocText('')
     expect(result).toEqual({ ok: true, doc: {}, migrations: [] })
   })
+
+  it('skips unreadable features only when asked to proceed', () => {
+    const doc = {
+      version: CURRENT_DOC_VERSION,
+      kind: 'part',
+      features: [
+        { id: 'p1', kind: 'plane' },
+        { id: 'ex1', kind: 'extrude', extrude: { sketch: '@sk1', distance: true } },
+        { id: 'x1', kind: 'future_thing' },
+      ],
+    }
+    expect(loadPartDoc(doc).ok).toBe(false)
+    const loaded = loadPartDoc(doc, { skipUnreadable: true })
+    expect(loaded.ok).toBe(true)
+    if (!loaded.ok) return
+    // The forward-tolerant gate keeps the unknown kind; only the unreadable
+    // feature is dropped.
+    expect((loaded.doc.features as Array<{ id: string }>).map(feature => feature.id)).toEqual(['p1', 'x1'])
+    expect(loaded.skipped?.map(feature => feature.name)).toEqual(['extrude 1'])
+  })
+
+  it('skips an unreadable assembly feature only when asked to proceed', () => {
+    const doc = {
+      version: CURRENT_DOC_VERSION,
+      kind: 'assembly',
+      features: [
+        { id: 'AssemblyOrigin', kind: 'origin' },
+        { id: 'x1', kind: 'future_thing' },
+      ],
+    }
+    expect(loadAssemblyDocText(JSON.stringify(doc)).ok).toBe(false)
+    const loaded = loadAssemblyDocText(JSON.stringify(doc), { skipUnreadable: true })
+    expect(loaded.ok).toBe(true)
+    if (!loaded.ok) return
+    expect((loaded.doc.features as Array<{ id: string }>).map(feature => feature.id)).toEqual(['AssemblyOrigin'])
+    expect(loaded.skipped?.map(feature => feature.name)).toEqual(['future thing 1'])
+  })
 })
 
 describe('the version gate', () => {

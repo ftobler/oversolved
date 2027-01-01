@@ -1,6 +1,7 @@
 //! The document-level half of the load gate: the two document kinds, their
 //! shared version and style rules, and the assembly feature shapes.
 
+use doc_core::document::SkippedFeature;
 use serde_json::Value;
 
 use super::checks::{
@@ -9,6 +10,7 @@ use super::checks::{
     check_ref_opt, check_string, check_string_opt, check_vec3_opt, each_entry, fail, js_json,
     MAX_FEATURES, R,
 };
+use super::DocKind;
 
 mod features;
 mod sketch;
@@ -126,6 +128,66 @@ where
     };
     let list = check_list(features, field, MAX_FEATURES)?;
     each_entry(list, field, check)
+}
+
+/// Drop feature entries the per-kind feature check refuses, for a lenient
+/// open. The feature is checked alone; every other document field and the list
+/// cap still go through the ordinary validation afterwards.
+pub(crate) fn skip_unreadable_features(doc: &mut Value, kind: DocKind) -> Vec<SkippedFeature> {
+    let Some(features) = doc.get_mut("features").and_then(Value::as_array_mut) else {
+        return Vec::new();
+    };
+    let mut skipped = Vec::new();
+    let mut kept = Vec::with_capacity(features.len());
+    for (index, feature) in features.iter().enumerate() {
+        let field = format!("features[{index}]");
+        let problem = match kind {
+            // The strict part gate accepts unknown feature kinds on purpose
+            // (forward tolerance), so the lenient gate skips only what the
+            // per-kind check itself refuses.
+            DocKind::Part => features::check_feature(feature, &field)
+                .err()
+                .map(|refusal| (refusal.field, refusal.message)),
+            DocKind::Assembly => check_assembly_feature(feature, &field)
+                .err()
+                .map(|refusal| (refusal.field, refusal.message)),
+        };
+        match problem {
+            None => kept.push(feature.clone()),
+            Some((at, message)) => skipped.push(SkippedFeature {
+                name: feature_name(features, index),
+                kind: feature
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                reason: format!("{at} {message}"),
+            }),
+        }
+    }
+    *features = kept;
+    skipped
+}
+
+fn feature_name(features: &[Value], index: usize) -> String {
+    let feature = &features[index];
+    let label = feature
+        .get("label")
+        .and_then(Value::as_str)
+        .filter(|label| !label.is_empty());
+    if let Some(label) = label {
+        return label.to_string();
+    }
+    match feature.get("kind").and_then(Value::as_str) {
+        Some(kind) => {
+            let ordinal = features[..index]
+                .iter()
+                .filter(|other| other.get("kind").and_then(Value::as_str) == Some(kind))
+                .count()
+                + 1;
+            format!("{} {ordinal}", kind.replace('_', " "))
+        }
+        None => format!("feature {}", index + 1),
+    }
 }
 
 fn check_assembly_feature(value: &Value, field: &str) -> R<()> {

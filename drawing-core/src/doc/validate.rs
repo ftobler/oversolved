@@ -7,7 +7,7 @@
 //!
 //! Every message names a feature by label or by kind and ordinal, never by id.
 
-use doc_core::document::{Diagnostic, Document};
+use doc_core::document::{Diagnostic, Document, SkippedFeature};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -654,29 +654,60 @@ fn validate_local_cut(
 /// is wrong (`missing field `leader``), not where in the log it is.
 pub(super) fn unreadable_feature(value: &Value) -> Option<String> {
     let features = value.get("features")?.as_array()?;
-    let kind_of = |feature: &Value| {
-        feature
-            .get("kind")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    };
     features.iter().enumerate().find_map(|(index, feature)| {
         let error = DrawingFeature::deserialize(feature).err()?;
-        let kind = kind_of(feature);
-        let label = match (feature.get("label").and_then(Value::as_str), &kind) {
-            (Some(label), _) => label.to_string(),
-            (None, Some(name)) => {
-                let ordinal = features[..index]
-                    .iter()
-                    .filter(|other| kind_of(other) == kind)
-                    .count()
-                    + 1;
-                format!("{} {ordinal}", name.replace('_', " "))
-            }
-            (None, None) => format!("feature {}", index + 1),
-        };
-        Some(format!("{label}: {error}"))
+        Some(format!("{}: {error}", feature_name(features, index)))
     })
+}
+
+/// Drop every log entry the typed feature reader refuses, in log order, for a
+/// lenient open. The returned names follow `unreadable_feature`'s rule.
+pub(super) fn skip_unreadable_features(value: &mut Value) -> Vec<SkippedFeature> {
+    let Some(features) = value.get_mut("features").and_then(Value::as_array_mut) else {
+        return Vec::new();
+    };
+    let mut skipped = Vec::new();
+    let mut kept = Vec::with_capacity(features.len());
+    for (index, feature) in features.iter().enumerate() {
+        match DrawingFeature::deserialize(feature) {
+            Ok(_) => kept.push(feature.clone()),
+            Err(error) => skipped.push(SkippedFeature {
+                name: feature_name(features, index),
+                kind: stored_kind(feature),
+                reason: error.to_string(),
+            }),
+        }
+    }
+    *features = kept;
+    skipped
+}
+
+fn stored_kind(feature: &Value) -> Option<String> {
+    feature
+        .get("kind")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+/// The validator's name for one log entry: its label, else its kind and
+/// ordinal among the entries sharing the kind, else its position.
+fn feature_name(features: &[Value], index: usize) -> String {
+    let feature = &features[index];
+    match (
+        feature.get("label").and_then(Value::as_str),
+        stored_kind(feature),
+    ) {
+        (Some(label), _) => label.to_string(),
+        (None, Some(name)) => {
+            let ordinal = features[..index]
+                .iter()
+                .filter(|other| stored_kind(other).as_deref() == Some(name.as_str()))
+                .count()
+                + 1;
+            format!("{} {ordinal}", name.replace('_', " "))
+        }
+        (None, None) => format!("feature {}", index + 1),
+    }
 }
 
 fn duplicate_letters(doc: &DrawingDoc, diagnostics: &mut Vec<Diagnostic>) {

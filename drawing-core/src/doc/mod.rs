@@ -84,6 +84,10 @@ impl Document for DrawingDoc {
     fn describe_read_error(value: &Value, error: serde_json::Error) -> String {
         validate::unreadable_feature(value).unwrap_or_else(|| error.to_string())
     }
+
+    fn skip_unreadable_features(value: &mut Value) -> Vec<doc_core::document::SkippedFeature> {
+        validate::skip_unreadable_features(value)
+    }
 }
 
 impl DrawingDoc {

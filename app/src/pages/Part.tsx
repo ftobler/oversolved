@@ -99,6 +99,7 @@ import { faceFrameFromSolve } from '@/viewport/faceFrameFromSolve'
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
 import { FailureDialog } from '@/components/shared/FailurePanel'
+import { skippedFeaturesHint } from '@/persistence/docSchema'
 import { suggestedCloneName } from '@/workspace/cloneName'
 import { stepImportLimitError } from '@/persistence/stepImport'
 import { getFileRegistry } from '@/persistence/fileRegistry'
@@ -379,6 +380,8 @@ export default function Part() {
     setError,
     loadFailure,
     setLoadFailure,
+    proceed,
+    clearProceed,
     solveResults,
     sketchFrames,
     solving,
@@ -2260,8 +2263,10 @@ export default function Part() {
           <FailureDialog
             scope="document"
             failure={documentFailure}
-            onClose={() => { setLoadFailure(null); setError(null) }}
+            onClose={() => { clearProceed(); setLoadFailure(null); setError(null) }}
             onBack={() => navigate(workspaceId ? `/workspaces/${workspaceId}` : '/workspaces')}
+            onProceed={proceed?.run}
+            proceedHint={proceed ? skippedFeaturesHint(proceed.skipped) : null}
           />
         </div>
       </CommandRegistryProvider>

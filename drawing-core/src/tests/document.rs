@@ -708,6 +708,27 @@ fn a_leaderless_note_fails_to_load_and_is_named() {
 }
 
 #[test]
+fn a_lenient_load_skips_an_unreadable_feature_and_names_it() {
+    let mut readable = leaderless("n1");
+    readable["note"]["leader"] = json!({"at": [1.0, 2.0]});
+    let mut value = serde_json::to_value(DrawingDoc::new_default()).expect("the doc serialises");
+    value["features"]
+        .as_array_mut()
+        .expect("the features are a list")
+        .extend([readable.clone(), leaderless("n2")]);
+    let loaded = doc_core::load::load_skipping::<DrawingDoc>(value, &DrawingContext::standard())
+        .expect("the lenient load opens");
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    assert_eq!(loaded.doc.features.len(), 2);
+    assert_eq!(loaded.skipped.len(), 1);
+    assert_eq!(loaded.skipped[0].name, "note 2");
+    assert_eq!(loaded.skipped[0].kind.as_deref(), Some("note"));
+    assert!(loaded.skipped[0].reason.contains("missing field `leader`"));
+    let saved = serde_json::to_value(&loaded.doc).expect("the loaded doc serialises");
+    assert_eq!(saved["features"][1], readable);
+}
+
+#[test]
 fn a_text_and_a_free_tip_load_and_resave_unchanged() {
     let features = vec![
         json!({
