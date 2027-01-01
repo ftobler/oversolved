@@ -56,6 +56,11 @@ export type PatternSubject = "body" | "feature";
 
 export type PatternOperation = "add" | "new";
 
+/**
+ * The body-subject instance pattern adds Cut beside the other patterns' Add and New.
+ */
+export type InstancePatternOperation = "add" | "new" | "cut";
+
 export type CurveSpacing = "equal" | "distance";
 
 export type CurveOrientation = "tangent" | "normal_to" | "fixed";
@@ -730,7 +735,7 @@ path?: RefOrList, count?: NumberOrExpr, spacing?: CurveSpacing, distance?: Numbe
  */
 normal_ref?: Ref, skip?: Array<number>, };
 
-export type InstancePatternDef = { subject?: PatternSubject, source_body?: Ref, operation?: PatternOperation, source_features?: Array<Ref>, source_feature?: Ref, target_body?: Ref,
+export type InstancePatternDef = { subject?: PatternSubject, source_body?: Ref, operation?: InstancePatternOperation, source_features?: Array<Ref>, source_feature?: Ref, target_body?: Ref,
 /**
  * The retired sketch-only form a pre-2026-11 document may store.
  */
@@ -741,7 +746,7 @@ sketch?: Ref, targets?: Array<Ref>,
 reference?: Ref, orientation?: InstanceOrientation, reverse_normal?: boolean,
 /**
  * Remove the source part after building the copies; read only for a body
- * subject with operation `new`.
+ * subject with operation `new` and ignored under add and cut.
  */
 delete_original?: boolean, skip?: Array<number>, };
 

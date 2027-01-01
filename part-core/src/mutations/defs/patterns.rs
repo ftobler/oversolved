@@ -164,6 +164,9 @@ pub(super) fn apply(doc: &mut Value, kind: &str, payload: &Bag) -> Result<(), Re
         "add_curve_pattern" => add_curve_pattern(doc, payload),
         "set_curve_pattern_field" => {
             let (id, field) = (text(payload, "featureId"), text(payload, "field"));
+            if field == "operation" && payload.get("value").and_then(Value::as_str) == Some("cut") {
+                return Ok(());
+            }
             set_sub_field(
                 kind_sub_mut(doc, id, "curve_pattern"),
                 field,
@@ -469,6 +472,22 @@ fn settle_operation(pattern: &mut Bag) {
     }
 }
 
+/// Cut is an instance-pattern body option only; the other pattern kinds keep
+/// Add and New and the reducer ignores a cut write there.
+fn cut_on_other_pattern(accepted: &Bag) -> bool {
+    accepted.get("operation").and_then(Value::as_str) == Some("cut")
+}
+
+/// A body-subject cut needs the target part it subtracts from.
+fn cut_needs_target(sub: &Bag) -> bool {
+    sub.get("operation").and_then(Value::as_str) == Some("cut")
+        && sub.get("subject").and_then(Value::as_str) != Some("feature")
+        && sub
+            .get("target_body")
+            .and_then(Value::as_str)
+            .is_none_or(|target| target.is_empty())
+}
+
 fn seed(pattern: &mut Bag, cleared: &BTreeSet<String>, key: &str, value: f64) {
     if !cleared.contains(key) && !pattern.contains_key(key) {
         pattern.insert(key.to_string(), num(value));
@@ -494,7 +513,7 @@ fn add_linear_pattern(doc: &mut Value, payload: &Bag) {
     let Some(accepted) = pattern_inline(payload, &LINEAR_FIELDS, true) else {
         return;
     };
-    if inline_count_problem(&accepted) {
+    if cut_on_other_pattern(&accepted) || inline_count_problem(&accepted) {
         return;
     }
     let mut pattern = body_seed();
@@ -508,7 +527,7 @@ fn add_circular_pattern(doc: &mut Value, payload: &Bag) {
     let Some(accepted) = pattern_inline(payload, &CIRCULAR_FIELDS, false) else {
         return;
     };
-    if inline_count_problem(&accepted) {
+    if cut_on_other_pattern(&accepted) || inline_count_problem(&accepted) {
         return;
     }
     let mut pattern = body_seed();
@@ -529,7 +548,7 @@ fn add_curve_pattern(doc: &mut Value, payload: &Bag) {
     let Some(accepted) = pattern_inline(payload, &CURVE_FIELDS, false) else {
         return;
     };
-    if inline_count_problem(&accepted) {
+    if cut_on_other_pattern(&accepted) || inline_count_problem(&accepted) {
         return;
     }
     let mut pattern = body_seed();
@@ -600,6 +619,9 @@ fn add_instance_pattern(doc: &mut Value, payload: &Bag) {
     let targets = instance_targets(pattern.get("targets"), &sketch);
     write_instance_targets(&mut pattern, targets);
     settle_operation(&mut pattern);
+    if cut_needs_target(&pattern) {
+        return;
+    }
     push_def(
         doc,
         payload,
@@ -615,7 +637,7 @@ fn add_pattern(doc: &mut Value, payload: &Bag) {
     let Some(accepted) = pattern_inline(payload, &LEGACY_FIELDS, true) else {
         return;
     };
-    if legacy_count_problem(&accepted) {
+    if cut_on_other_pattern(&accepted) || legacy_count_problem(&accepted) {
         return;
     }
     let mut legacy = Bag::new();
@@ -676,6 +698,9 @@ fn set_pattern_field(
         payload.get("value"),
     );
     let sub = kind_sub_mut(doc, id, kind)?;
+    if field == "operation" && value.and_then(Value::as_str) == Some("cut") {
+        return None;
+    }
     if refuse_pattern_count(sub, field, value) {
         return None;
     }
@@ -740,6 +765,28 @@ fn set_instance_pattern_field(doc: &mut Value, payload: &Bag) {
     let Some(sub) = kind_sub_mut(doc, id, "instance_pattern") else {
         return;
     };
+    // The cut target rule reads the document as the write would leave it, so
+    // setting Cut without a target or clearing the target under Cut is a no-op.
+    if field != "sketch" && field != "targets" && INSTANCE_FIELDS.contains(&field) {
+        let proposed = |key: &str| -> Option<&Value> {
+            if field == key {
+                value
+            } else {
+                sub.get(key)
+            }
+        };
+        let next_operation = proposed("operation")
+            .and_then(Value::as_str)
+            .filter(|operation| !operation.is_empty());
+        let next_target = proposed("target_body")
+            .and_then(Value::as_str)
+            .filter(|target| !target.is_empty());
+        let next_subject = proposed("subject").and_then(Value::as_str);
+        if next_operation == Some("cut") && next_subject != Some("feature") && next_target.is_none()
+        {
+            return;
+        }
+    }
     // The retired sketch field is an alias for the leading target; every
     // other write folds a lingering sketch key into the list first, so the
     // document never keeps the pair.

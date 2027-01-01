@@ -421,7 +421,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "add_instance_pattern",
-        r#"{"type":"add_instance_pattern","featureId":"ip2","label":"Points","subject":"body","source_body":"body_ex1","operation":"new","delete_original":true,"targets":["?v1"]}"#,
+        r#"{"type":"add_instance_pattern","featureId":"ip2","label":"Points","subject":"body","source_body":"body_ex1","operation":"cut","target_body":"body_ex2","targets":["?v1"]}"#,
     ),
     (
         "set_instance_pattern_field",

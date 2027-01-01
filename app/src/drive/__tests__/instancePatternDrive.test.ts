@@ -184,6 +184,20 @@ describe('the instance pattern mutation catalog', () => {
     expect(validateMutation(raw, { doc: emptyDriveDoc() })).toMatchObject({ ok: true })
   })
 
+  it('accepts Cut with a target part and documents the cut law', () => {
+    expect(validateMutation({
+      type: 'add_instance_pattern', featureId: 'ip1', subject: 'body',
+      source_body: '@body_ex1', operation: 'cut', target_body: '@body_t',
+      targets: ['@sk1'],
+    }, { doc: emptyDriveDoc() })).toMatchObject({ ok: true })
+    const add = mutationInfoOf('add_instance_pattern')
+    expect(add.fields.operation.note).toContain('add | cut | new')
+    expect(add.fields.target_body.note).toContain('with Cut it is required')
+    expect(add.note ?? '').toContain('operation: cut')
+    expect(add.note ?? '').toContain('may be the source')
+    expect(add.note ?? '').toContain('deletes it with a warning')
+  })
+
   it('still accepts the retired sketch key for one release', () => {
     expect(validateMutation(
       { type: 'add_instance_pattern', featureId: 'ip1', sketch: '@sk1' },
@@ -223,6 +237,44 @@ describe('instance pattern boundary refusals', () => {
     expect(refusal({
       type: 'set_instance_pattern_field', featureId: 'ip1', field: 'delete_original', value: 1,
     })).toContain('delete_original')
+  })
+
+  it('refuses Cut without a target part on the add and the setter', () => {
+    expect(refusal({ type: 'add_instance_pattern', featureId: 'ip1', operation: 'cut' }))
+      .toContain('target_body')
+    expect(refusal({
+      type: 'add_instance_pattern', featureId: 'ip1', operation: 'cut', target_body: '',
+    })).toContain('target_body')
+    expect(refusal({ type: 'add_instance_pattern', featureId: 'ip1', operation: 'cut', target_body: '   ' }))
+      .toContain('target_body')
+
+    const doc = emptyDriveDoc()
+    mutationHandlers.add_instance_pattern(doc, {
+      type: 'add_instance_pattern', featureId: 'ip1', operation: 'cut', target_body: '@body_t',
+    })
+    expect(validateMutation({
+      type: 'set_instance_pattern_field', featureId: 'ip1', field: 'operation', value: 'cut',
+    }, { doc })).toMatchObject({ ok: true })
+    expect(validateMutation({
+      type: 'set_instance_pattern_field', featureId: 'ip1', field: 'target_body', value: null,
+    }, { doc })).toMatchObject({ ok: false })
+    expect(validateMutation({
+      type: 'add_instance_pattern', featureId: 'ip2', operation: 'cut', target_body: '@body_t',
+      subject: 'feature', targets: ['@sk1'],
+    }, { doc: emptyDriveDoc() })).toMatchObject({ ok: true })
+  })
+
+  it('refuses operation cut on linear, circular and curve patterns at the boundary', () => {
+    for (const [type, fieldType, required] of [
+      ['add_linear_pattern', 'set_linear_pattern_field', {}],
+      ['add_circular_pattern', 'set_circular_pattern_field', {}],
+      ['add_curve_pattern', 'set_curve_pattern_field', { pathQuery: '@sk1' }],
+    ] as const) {
+      expect(refusal({ type, featureId: 'pt1', operation: 'cut', ...required }), type)
+        .toContain('only supported by an instance pattern')
+      expect(refusal({ type: fieldType, featureId: 'pt1', field: 'operation', value: 'cut' }), fieldType)
+        .toContain('only supported by an instance pattern')
+    }
   })
 
   it('takes a sketch setter beside a stored target list', () => {

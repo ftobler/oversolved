@@ -104,6 +104,7 @@ mod tests {
             LinearDirectionMode,
             PatternSubject,
             PatternOperation,
+            InstancePatternOperation,
             CurveSpacing,
             CurveOrientation,
             InstanceOrientation,

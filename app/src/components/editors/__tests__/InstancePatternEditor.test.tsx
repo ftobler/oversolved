@@ -4,10 +4,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, fireEvent, act, cleanup, screen } from '@testing-library/react'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
-import { INSTANCE_PATTERN_SCHEMA, PATTERN_SOURCE_FIELDS } from '@/components/editors/featureEditorSchemas'
+import {
+  CIRCULAR_PATTERN_SCHEMA, CURVE_PATTERN_SCHEMA, INSTANCE_PATTERN_SCHEMA, LINEAR_PATTERN_SCHEMA,
+  PATTERN_SOURCE_FIELDS,
+} from '@/components/editors/featureEditorSchemas'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import type { PartFeature } from '@/types/cad'
-import type { PickFieldDef } from '@/components/editors/widgets/fieldTypes'
+import type { PickFieldDef, SelectFieldDef } from '@/components/editors/widgets/fieldTypes'
 
 const FEATURES: PartFeature[] = [
   { id: 'ex1', kind: 'extrude', label: 'Extrude 1', extrude: { sketch: [], distance: 1 } },
@@ -87,8 +90,52 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
     // The retired form switch and its sketch row are gone.
     expect(INSTANCE_PATTERN_SCHEMA.fields.some((f) => f.key === 'sketch')).toBe(false)
     expect(INSTANCE_PATTERN_SCHEMA.fields.some((f) => f.type === 'select' && f.key === 'targets')).toBe(false)
-    // The picker sits directly below the shared source rows.
-    expect(INSTANCE_PATTERN_SCHEMA.fields[PATTERN_SOURCE_FIELDS.length]?.key).toBe('targets')
+    // Operation and the two body target rows sit between the shared source
+    // rows and the points picker.
+    expect(PATTERN_SOURCE_FIELDS.some((f) => f.key === 'operation')).toBe(false)
+    expect(PATTERN_SOURCE_FIELDS.some((f) => f.key === 'target_body' && f.type === 'pick'
+      && (f as PickFieldDef).label === 'Target part'
+      && f.showWhen?.({ subject: 'feature' }) === true)).toBe(true)
+    expect(INSTANCE_PATTERN_SCHEMA.fields[PATTERN_SOURCE_FIELDS.length]?.key).toBe('operation')
+    expect(INSTANCE_PATTERN_SCHEMA.fields[PATTERN_SOURCE_FIELDS.length + 1]?.key).toBe('target_body')
+    expect(INSTANCE_PATTERN_SCHEMA.fields[PATTERN_SOURCE_FIELDS.length + 2]?.key).toBe('target_body')
+    expect(INSTANCE_PATTERN_SCHEMA.fields[PATTERN_SOURCE_FIELDS.length + 3]?.key).toBe('targets')
+  })
+
+  it('offers a segmented Add/Cut/New Operation on the instance pattern only', () => {
+    const operation = INSTANCE_PATTERN_SCHEMA.fields.find((f) => f.key === 'operation') as SelectFieldDef
+    expect(operation.type).toBe('select')
+    expect(operation.presentation).toBe('segmented')
+    expect(operation.default).toBe('add')
+    expect(operation.options.map((o) => [o.value, o.label])).toEqual([
+      ['add', 'Add'], ['cut', 'Cut'], ['new', 'New'],
+    ])
+    for (const schema of [LINEAR_PATTERN_SCHEMA, CIRCULAR_PATTERN_SCHEMA, CURVE_PATTERN_SCHEMA]) {
+      const plain = schema.fields.find((f) => f.key === 'operation') as SelectFieldDef
+      expect(plain.presentation).toBeUndefined()
+      expect(plain.options.map((o) => o.value)).toEqual(['add', 'new'])
+    }
+  })
+
+  it('shows the Cut Target part row only for a body cut, required-looking and picked into target_body', () => {
+    const rowAt = (i: number) => INSTANCE_PATTERN_SCHEMA.fields[PATTERN_SOURCE_FIELDS.length + i] as PickFieldDef
+    const cutRow = rowAt(2)
+    expect(cutRow.type).toBe('pick')
+    expect(cutRow.label).toBe('Target part')
+    expect(cutRow.emptyText).toBe('(pick target part)')
+    expect(cutRow.showWhen?.({ subject: 'body', operation: 'cut' })).toBe(true)
+    expect(cutRow.showWhen?.({ subject: 'body', operation: 'add' })).toBe(false)
+    expect(cutRow.showWhen?.({ subject: 'body', operation: 'new' })).toBe(false)
+    expect(cutRow.showWhen?.({ subject: 'feature', operation: 'cut' })).toBe(false)
+
+    renderEditor(makeFeature({ operation: 'cut' }))
+    const labels = labelsNow()
+    expect(labels).toContain('Target part')
+    expect(labels).not.toContain('Merge target')
+    cleanup()
+    renderEditor(makeFeature({ operation: 'add' }))
+    expect(labelsNow()).toContain('Merge target')
+    expect(labelsNow()).not.toContain('Target part')
   })
 
   it('shows Skip Instances with no hint under it', () => {
@@ -111,6 +158,9 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
     expect(labelsNow()).toContain('Delete original')
     cleanup()
     renderEditor(makeFeature({ operation: 'add' }))
+    expect(labelsNow()).not.toContain('Delete original')
+    cleanup()
+    renderEditor(makeFeature({ operation: 'cut' }))
     expect(labelsNow()).not.toContain('Delete original')
     cleanup()
     renderEditor(makeFeature({ subject: 'feature', operation: 'new' }))

@@ -1811,7 +1811,7 @@
           "$ref": "#/$defs/Ref"
         },
         "operation": {
-          "$ref": "#/$defs/PatternOperation"
+          "$ref": "#/$defs/InstancePatternOperation"
         },
         "source_features": {
           "type": "array",
@@ -1842,7 +1842,7 @@
           "type": "boolean"
         },
         "delete_original": {
-          "description": "Remove the source part after building the copies; read only for a body\nsubject with operation `new`.",
+          "description": "Remove the source part after building the copies; read only for a body\nsubject with operation `new` and ignored under add and cut.",
           "type": "boolean"
         },
         "skip": {
@@ -1853,6 +1853,15 @@
         }
       },
       "additionalProperties": false
+    },
+    "InstancePatternOperation": {
+      "description": "The body-subject instance pattern adds Cut beside the other patterns' Add and New.",
+      "type": "string",
+      "enum": [
+        "add",
+        "new",
+        "cut"
+      ]
     },
     "InstanceOrientation": {
       "type": "string",

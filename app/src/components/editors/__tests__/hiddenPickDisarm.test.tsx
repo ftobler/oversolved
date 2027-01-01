@@ -46,6 +46,13 @@ const PATTERN_SOURCE_CASES: HiddenPickCase[] = PATTERN_KINDS.flatMap(kind => [
   },
 ])
 
+const INSTANCE_CUT_TARGET_CASE: HiddenPickCase = {
+  name: 'instance_pattern cut target_body',
+  kind: 'instance_pattern', field: 'target_body', label: 'Target part',
+  visible: { subject: 'body', operation: 'cut' },
+  hidden: { subject: 'body', operation: 'new' },
+}
+
 const CASES: HiddenPickCase[] = [
   {
     name: 'extrude up_to',
@@ -120,6 +127,7 @@ const CASES: HiddenPickCase[] = [
     hidden: { orientation: 'tangent' },
   },
   ...PATTERN_SOURCE_CASES,
+  INSTANCE_CUT_TARGET_CASE,
 ]
 
 function schemaFor(kind: string): FeatureEditorSchema {

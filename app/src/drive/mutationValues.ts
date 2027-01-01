@@ -2067,7 +2067,15 @@ function unreadPitchProblem(mode: unknown, field: 'pitch' | 'pitch_2', label: st
   return invalid(`${label}: ${field} is not read in ${resolved} mode`)
 }
 
+/** Cut is an instance-pattern body option; the other patterns keep Add and New. */
+function patternCutProblem(value: unknown, label: string): ValueViolation | null {
+  if (value !== 'cut') return null
+  return invalid(`${label}: operation "cut" is only supported by an instance pattern; use "add" or "new"`)
+}
+
 function addLinearPattern(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  const cutProblem = patternCutProblem(raw.operation, `add_linear_pattern field ${json('operation')}`)
+  if (cutProblem !== null) return cutProblem
   const generic = inlineFeatureFieldsProblem(raw, ctx, 'linear_pattern', 'set_linear_pattern_field', ['skip'])
   if (generic !== null) return generic
   if (raw.skip !== undefined && raw.skip !== null) {
@@ -2093,6 +2101,8 @@ function addLinearPattern(raw: RawStep, ctx: ValueContext): ValueViolation | nul
 }
 
 function addCircularPattern(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  const cutProblem = patternCutProblem(raw.operation, `add_circular_pattern field ${json('operation')}`)
+  if (cutProblem !== null) return cutProblem
   const generic = inlineFeatureFieldsProblem(raw, ctx, 'circular_pattern', 'set_circular_pattern_field', ['skip'])
   if (generic !== null) return generic
   if (raw.skip !== undefined && raw.skip !== null) {
@@ -2115,6 +2125,10 @@ function setLinearPatternField(raw: RawStep, ctx: ValueContext): ValueViolation 
     if (raw.value === null || raw.value === undefined) return null
     return patternSkipProblem(raw.value, `set_linear_pattern_field field ${json(field)}`)
   }
+  if (field === 'operation') {
+    const cutProblem = patternCutProblem(raw.value, `set_linear_pattern_field field ${json(field)}`)
+    if (cutProblem !== null) return cutProblem
+  }
   const generic = fieldValue(raw, ctx)
   if (generic !== null) return generic
   if (field === 'pitch' || field === 'pitch_2') {
@@ -2134,6 +2148,10 @@ function setCircularPatternField(raw: RawStep, ctx: ValueContext): ValueViolatio
   if (field === 'skip') {
     if (raw.value === null || raw.value === undefined) return null
     return circularSkipProblem(raw.value, `set_circular_pattern_field field ${json(field)}`)
+  }
+  if (field === 'operation') {
+    const cutProblem = patternCutProblem(raw.value, `set_circular_pattern_field field ${json(field)}`)
+    if (cutProblem !== null) return cutProblem
   }
   const generic = fieldValue(raw, ctx)
   if (generic !== null) return generic
@@ -2164,6 +2182,8 @@ function curvePatternModeProblem(
 }
 
 function addCurvePattern(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  const cutProblem = patternCutProblem(raw.operation, `add_curve_pattern field ${json('operation')}`)
+  if (cutProblem !== null) return cutProblem
   const generic = inlineFeatureFieldsProblem(raw, ctx, 'curve_pattern', 'set_curve_pattern_field', ['skip'])
   if (generic !== null) return generic
   if (raw.skip !== undefined && raw.skip !== null) {
@@ -2187,6 +2207,10 @@ function setCurvePatternField(raw: RawStep, ctx: ValueContext): ValueViolation |
   if (field === 'skip') {
     if (raw.value === null || raw.value === undefined) return null
     return circularSkipProblem(raw.value, `set_curve_pattern_field field ${json(field)}`)
+  }
+  if (field === 'operation') {
+    const cutProblem = patternCutProblem(raw.value, `set_curve_pattern_field field ${json(field)}`)
+    if (cutProblem !== null) return cutProblem
   }
   const generic = fieldValue(raw, ctx)
   if (generic !== null) return generic
@@ -2220,9 +2244,26 @@ function instanceTargetsProblem(value: unknown): ValueViolation | null {
   return null
 }
 
+/** Cut subtracts the copies from a target part, so the body-subject cut names
+ *  one; the reducer and loader refuse the same missing or empty target. */
+function instanceCutTargetProblem(
+  subject: unknown,
+  operation: unknown,
+  target: unknown,
+  label: string,
+): ValueViolation | null {
+  if (subject === 'feature' || operation !== 'cut') return null
+  if (typeof target === 'string' && target.trim() !== '') return null
+  return invalid(`${label} requires a non-empty target_body naming the target part when operation is cut`)
+}
+
 function addInstancePattern(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   const generic = inlineFeatureFieldsProblem(raw, ctx, 'instance_pattern', 'set_instance_pattern_field', ['skip', 'targets'])
   if (generic !== null) return generic
+  const cutProblem = instanceCutTargetProblem(
+    raw.subject ?? 'body', raw.operation, raw.target_body, 'add_instance_pattern',
+  )
+  if (cutProblem !== null) return cutProblem
   if (raw.skip !== undefined && raw.skip !== null) {
     const skipProblem = wholeIndexSkipProblem(raw.skip, `add_instance_pattern field ${json('skip')}`, 'an instance pattern')
     if (skipProblem !== null) return skipProblem
@@ -2250,6 +2291,13 @@ function setInstancePatternField(raw: RawStep, ctx: ValueContext): ValueViolatio
     if (ref !== null) return ref
   }
   if (field === 'targets') return instanceTargetsProblem(raw.value)
+  const stored = storedPatternDef(raw, ctx, 'instance_pattern')
+  const proposed = (key: string): unknown => (field === key ? raw.value : stored?.[key])
+  const cutProblem = instanceCutTargetProblem(
+    proposed('subject') ?? 'body', proposed('operation') ?? 'add', proposed('target_body'),
+    `set_instance_pattern_field field ${json(field)}`,
+  )
+  if (cutProblem !== null) return cutProblem
   return null
 }
 
