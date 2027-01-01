@@ -6,6 +6,7 @@
 import type { PartFeature } from '@/types/cad'
 import { resolveBarePlaneId } from '../../solverConstants'
 import { parseQuery } from '@/kernel/query'
+import { isFaceRestriction } from '@/kernel/faceTypes'
 import { pickPhrase } from '@/utils/query/pickName'
 import { stripSelectionWrapper } from '@/utils/query/selectionId'
 import { parseSketchVertexRef } from './partRef'
@@ -155,9 +156,8 @@ function sketchVertexProblemForFeatures(
 const POINT_RESTRICTIONS: ReadonlySet<string> = new Set([
   'vertex', 'straightedge', 'edge', 'flatface', 'cylinderface', 'coneface',
 ])
-const FACE_RESTRICTIONS: ReadonlySet<string> = new Set(['face', 'sphereface', 'torusface'])
 
-function bodyQueryProblem(
+function partQueryProblem(
   ref: string,
   role: Role,
   featuresById: Readonly<Record<string, Dict>>,
@@ -189,7 +189,7 @@ function bodyQueryProblem(
     return instanceNotPointRefusal(role, ref, featuresById)
   }
   if (restriction !== null && POINT_RESTRICTIONS.has(restriction)) return null
-  if (restriction !== null && FACE_RESTRICTIONS.has(restriction)) {
+  if (isFaceRestriction(restriction)) {
     return instanceFaceNotPointRefusal(role, ref, featuresById)
   }
   return instanceNotPointRefusal(role, ref, featuresById)
@@ -217,14 +217,14 @@ export function instancePointPickRefusal(
   }
   const featuresById: Record<string, Dict> = features === undefined
     ? {}
-    : Object.fromEntries(features.map((feature) => [feature.id, feature as unknown as Dict]))
+    : Object.fromEntries(features.map((feature) => [feature.id, feature as Dict]))
   const featureList = features ?? []
 
   if (ref === '@builtin_origin') return null
 
   // A body point query: the kernel still resolves its geometry and may drop
   // one with no point site, but a plain face/edge/plane query is refused here.
-  if (ref.startsWith('?')) return bodyQueryProblem(ref, role, featuresById)
+  if (ref.startsWith('?')) return partQueryProblem(ref, role, featuresById)
 
   // A sketch vertex, canonical-origin viewport id or raw viewport id. A
   // canonical `@a/b/c` is only a sketch vertex when `a` is a sketch feature:
