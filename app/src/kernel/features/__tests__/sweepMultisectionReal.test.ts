@@ -265,6 +265,44 @@ describe.skipIf(!oc)('sweep multisection (real OCC)', () => {
       .toEqual(tokenMultiset(forward.solved.body.face_cap_ancestry))
   }, 120_000)
 
+  it('stations a concave middle section on the inside crossing of its spine', () => {
+    // The single Bezier path swings out past x = 5 and back, crossing the
+    // middle plane x = 5 twice at world y about 1.27 and 2.38 (z = 0). The C
+    // loop's back bar spans local u in [1.05, 1.35] and its mouth covers u
+    // above 1.35, so the second crossing is outside the loop and nearer the
+    // area centroid, which sits in the mouth. The station must choose the
+    // inside back-bar crossing instead of refusing not-on-path.
+    const repo = new Repository()
+    repo.register('_pt_path', FRONT)
+    repo.register('_topo_path', {
+      edges: [{
+        entity_id: 'p0', edge_index: 0, kind: 'spline',
+        start: [-5, 1], c1: [20, 1], c2: [-5, 3], end: [0, 6],
+      }],
+    })
+    const planeX = (x: number): Dict => ({
+      origin: [x, 0, 0], x_axis: [0, 1, 0], y_axis: [0, 0, 1], normal: [1, 0, 0],
+    })
+    const cLoop = (prefix: string, u0: number): Dict[] => {
+      const pts: Vec2[] = [
+        [u0, -0.5], [u0, 0.5], [u0 + 2, 0.5], [u0 + 2, 0.25],
+        [u0 + 0.3, 0.25], [u0 + 0.3, -0.25], [u0 + 2, -0.25], [u0 + 2, -0.5],
+      ]
+      return pts.map((p, i) => ({
+        id: prefix + (i + 1), kind: 'line', start: p, end: pts[(i + 1) % 8],
+      }))
+    }
+    registerSection(repo, 'a', planeX(-5), cLoop('a', 0.85))
+    registerSection(repo, 'm', planeX(5), cLoop('m', 1.05))
+    registerSection(repo, 'b', planeX(0), cLoop('b', 5.85))
+    const { solved, error } = solve(oc!, repo, {
+      sketch: ['@a', '@m', '@b'], path: '@path', multisection: true, operation: 'new',
+    })
+    expect(error).toBeNull()
+    expect(solved?.status).toBe('ok')
+    expect(solved?.volume ?? 0).toBeGreaterThan(0)
+  }, 60_000)
+
   it('refuses the same document without the opt-in, naming the way out', () => {
     const { error } = solve(oc!, seedHandleRepo(), {
       sketch: HANDLE_SECTIONS, path: '@path', operation: 'new',

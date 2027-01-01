@@ -223,6 +223,47 @@ describe('sweepStations findStation', () => {
     expect(outcome.distance).toBeCloseTo(Math.hypot(6 - probe[0], 9 - probe[1]), 9)
   })
 
+  it('falls back to local [0, 0] when the loop has no sampled points', () => {
+    // An empty loop has no interior point and no boundary point, so the
+    // ranking point is the plane origin (local [0, 0]) rather than NaN.
+    const outcome = findStation(STRAIGHT, planeZ(5), [])
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok) return
+    expect(outcome.reason).toBe('not-on-path')
+    expect(outcome.distance).toBe(0)
+  })
+
+  it('ranks two inside crossings by distance to the verified interior point', () => {
+    // The C loop's two arm crossings are both inside the loop. The interior
+    // probe is verified inside (the centroid is not, it sits in the mouth),
+    // and the crossing nearest that probe must win.
+    const loop = cLoop(10, 10, 2, 2)
+    const probe = loopInteriorPoint(loop, CENTROID_ARC_SAMPLES)
+    expect(probe).not.toBeNull()
+    const [px, py] = probe as number[]
+    // Both arm crossings are inside the loop: lower at (4, 1), nearer the
+    // area centroid, and upper at (1, 9), nearer the verified interior probe.
+    const spine = polyline([
+      [[4, 1, 4], [4, 1, 6]],
+      [[4, 1, 6], [1, 9, 6]],
+      [[1, 9, 6], [1, 9, 4]],
+    ])
+    const outcome = findStation(spine, planeZ(5), loop)
+    expect(outcome.ok).toBe(true)
+    if (!outcome.ok) return
+    const lowerDist = Math.hypot(4 - px, 1 - py)
+    const upperDist = Math.hypot(1 - px, 9 - py)
+    expect(lowerDist).not.toBeCloseTo(upperDist, 3)
+    const centroid = loopCentroid(loop)
+    const centroidLower = Math.hypot(4 - centroid[0], 1 - centroid[1])
+    const centroidUpper = Math.hypot(1 - centroid[0], 9 - centroid[1])
+    const nearestToProbe = upperDist < lowerDist ? 9 : 1
+    const nearestToCentroid = centroidUpper < centroidLower ? 9 : 1
+    expect(nearestToCentroid).not.toBe(nearestToProbe)
+    expect(outcome.station.point[0]).toBeCloseTo(nearestToProbe === 9 ? 1 : 4, 9)
+    expect(outcome.station.point[1]).toBeCloseTo(nearestToProbe, 9)
+  })
+
   it('falls back to the first sampled boundary point for a degenerate loop', () => {
     const degenerate: LoopEdge[] = [
       { kind: 'line', start: [10, 10], end: [13, 10] },
