@@ -20,7 +20,7 @@ describe.skipIf(!oc || !solveBytes)('split HLR pieces keep the original edge (re
     const { spec } = (await fixtureSpecs()).cylinder
     const result = await projectViews(spec, undefined, [FRAMES.front], [], 1)
     expect(result).not.toBeNull()
-    const dvp = decodeDvp(result!.projections[0])
+    const dvp = decodeDvp(result!.projections[0]!)
 
     const capRows = dvp.edges
       .map((edge, index) => ({ edge, index }))

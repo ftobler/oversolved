@@ -71,7 +71,7 @@ function cutAt(x: number, ends: Omit<SectionEndsFrame, 'axis' | 'wave'>, more: P
 async function section(spec: Record<string, unknown>, frame: ViewFrame, unitScale = 1): Promise<Picture> {
   const result = await projectViews(spec, undefined, [frame], [], unitScale)
   if (result === null) throw new Error('OCC unavailable')
-  return { view: decodeDvp(result.projections[0]), notes: result.notes }
+  return { view: decodeDvp(result.projections[0]!), notes: result.notes }
 }
 
 const visible = (view: DvpProjection) => view.segments.filter(segment => !isBreak(segment) && (segment.cls & HLR_VISIBLE) !== 0)
@@ -226,7 +226,7 @@ describe.skipIf(!ready)('a section with ends', () => {
       const frame = cutAt(20, ends, { uncut: ['shaft'] })
       const result = await projectViews({}, undefined, [frame], [], 1, { kind: 'assembly', parts })
       expect(result!.notes).toEqual([])
-      return decodeDvp(result!.projections[0])
+      return decodeDvp(result!.projections[0]!)
     }
     const view = await cut({ end: 25 })
     expect(regionArea(view, 1)).toBe(0)

@@ -169,4 +169,20 @@ describe('DVP1 cosmetic threads', () => {
     bytes[4] = DVP_VERSION + 1
     expect(() => decodeDvp(bytes)).toThrow(/unknown version/)
   })
+
+  it('refuses an unknown segment source kind instead of coercing it to edge', () => {
+    const bytes = encodeDvp({
+      ...projection(),
+      segments: [{ cls: 1, sourceKind: 2, source: 0x12345678, curve: 0, params: [0, 0, 1, 0] }],
+    })
+    const needle = [0x78, 0x56, 0x34, 0x12]
+    let at = -1
+    for (let i = 0; i <= bytes.length - needle.length; i++) {
+      if (needle.every((value, k) => bytes[i + k] === value)) { at = i; break }
+    }
+    expect(at).toBeGreaterThan(0)
+    expect(bytes[at - 1]).toBe(2)
+    bytes[at - 1] = 3
+    expect(() => decodeDvp(bytes)).toThrow(/unknown segment source kind 3/)
+  })
 })

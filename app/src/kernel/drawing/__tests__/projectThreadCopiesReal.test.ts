@@ -60,7 +60,7 @@ const secondHole: Dict[] = [
 async function project(spec: Dict, derived?: Parameters<typeof projectViews>[6]): Promise<DvpProjection> {
   const result = await projectViews(spec, undefined, [FRAMES.front], [], 1, undefined, derived)
   expect(result, 'OCC unavailable').not.toBeNull()
-  return decodeDvp(result!.projections[0])
+  return decodeDvp(result!.projections[0]!)
 }
 
 async function resultsOf(spec: Dict): Promise<Record<string, SketchData & { solver_warning?: string }>> {

@@ -156,6 +156,7 @@ function workerProjector(job: ProjectionJob): ReturnType<ProjectionProjector> {
     projections: reply.projections,
     resolutions: reply.resolutions,
     notes: reply.notes,
+    errors: reply.errors,
   })
 }
 

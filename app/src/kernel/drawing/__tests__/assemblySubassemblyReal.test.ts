@@ -105,7 +105,7 @@ describeReal('a rigid sub-assembly in a drawing (real OCC)', () => {
       parts: poses.parts,
     })
     expect(result).not.toBeNull()
-    const projection = decodeDvp(result!.projections[0])
+    const projection = decodeDvp(result!.projections[0]!)
     expect(projection.bodies.map(body => body.instancePath)).toEqual(['rigid/leaf'])
     const xs: number[] = []
     for (const segment of projection.segments) {

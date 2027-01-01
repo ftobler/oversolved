@@ -17,7 +17,7 @@
 import type { DisposeScope } from '../occ/disposeScope'
 import type { HlrRaw } from '../occ/hlr'
 import type { OccModule, OccShape, OccShapeIntersector } from '../occ/occTypes'
-import { shapeBndBox, type ShapeBndBox } from '../occ/primitives'
+import { shapeBndBox, type ShapeBndBox, type SurfaceFrame } from '../occ/primitives'
 import { OCC_CONFUSION } from '../solverConstants'
 import { cross, dot, scale } from '../../utils/vec3'
 import type { EdgeData, EdgeDataCircleArc } from '../../types/cad'
@@ -44,6 +44,20 @@ export interface OutlinePiece {
   params: number[]
 }
 
+/** The torus surface frame when the face fact carries everything the seam
+ *  split needs; null skips this seam's special handling instead of throwing. */
+function tubeSurface(fact: FaceFact | undefined): (SurfaceFrame & { radius: number; minor_radius: number }) | null {
+  if (fact?.surfaceType !== 'torusface') return null
+  const surface = fact.surfaceFrame
+  if (surface === null) return null
+  const { radius, minor_radius } = surface
+  if (typeof radius !== 'number' || !Number.isFinite(radius) || radius <= 0) return null
+  if (typeof minor_radius !== 'number' || !Number.isFinite(minor_radius) || minor_radius <= 0) return null
+  if (!surface.axis.every(Number.isFinite) || !surface.origin.every(Number.isFinite)) return null
+  if (Math.hypot(surface.axis[0], surface.axis[1], surface.axis[2]) <= 0) return null
+  return surface as SurfaceFrame & { radius: number; minor_radius: number }
+}
+
 /** Every torus seam of a body that is the outline in this view. Asked of the body
  *  and not of the HLR's segments: a seam whose ends fall on one point of the view
  *  comes back with no segment at all. */
@@ -60,7 +74,7 @@ function outlineSeams(table: BodySourceTable, frame: ViewFrame): { source: numbe
     if (geom.kind !== 'circle' && geom.kind !== 'arc') return []
     const face = faces.find((canon) => {
       const fact = table.faceFacts[canon]
-      return fact?.surfaceType === 'torusface' && edgeOnSilhouette(geom, fact, frame)
+      return tubeSurface(fact) !== null && fact !== undefined && edgeOnSilhouette(geom, fact, frame)
     })
     return face === undefined ? [] : [{ source, face, geom }]
   })
@@ -244,7 +258,8 @@ export function tubeOutline(
   }
 
   const split = (body: number, source: number, geom: EdgeDataCircleArc, fact: FaceFact): OutlinePiece[] => {
-    const surface = fact.surfaceFrame!
+    const surface = tubeSurface(fact)
+    if (surface === null) return []
     const axis = unit(surface.axis)
     const [x, normal] = [unit(geom.x_axis), unit(geom.axis)]
     const y = cross(normal, x)
@@ -285,7 +300,7 @@ export function tubeOutline(
     }
     ends.sort((a, b) => a - b)
 
-    const beside = surface.minor_radius! * BESIDE
+    const beside = surface.minor_radius * BESIDE
     /** The side the line of sight leaves the surface on. Where that is the
      *  material, as on the hollow half of a ring, the ray meets it from inside. */
     const clearSide = (t: number): Vec3 => {
@@ -295,7 +310,7 @@ export function tubeOutline(
       const away = unit(moved(offset, axis, -along))
       return roundTube
         ? scale(outward(t), dot(outward(t), away) > 0 ? 1 : -1)
-        : scale(away, r > surface.radius! ? 1 : -1)
+        : scale(away, r > surface.radius ? 1 : -1)
     }
     const isVisible = (t: number) => !covered(moved(pointAt(t), clearSide(t), beside), beside)
 

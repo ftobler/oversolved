@@ -148,18 +148,13 @@ export interface DvpProjection {
 
 // ─── surface and curve codes ───
 
-const SURFACE_CODE: Record<SurfaceType, number> = {
-  flatface: 0,
-  cylinderface: 1,
-  coneface: 2,
-  sphereface: 3,
-  torusface: 4,
-  face: 5,
-}
-
 // The DVP1 surface codes are the face vocabulary's order, frozen at version 1;
-// a reorder is a DVP version bump, not an edit here.
+// a reorder is a DVP version bump, not an edit here. Both directions read the
+// one order list.
 const SURFACE_BY_CODE: readonly SurfaceType[] = FACE_RESTRICTION_TYPES
+const SURFACE_CODE = Object.fromEntries(
+  FACE_RESTRICTION_TYPES.map((surface, code) => [surface, code]),
+) as Record<SurfaceType, number>
 
 // 0 line, 1 circle/arc, 2 ellipse, 3 spline. The segment curve namespace is a
 // separate one (0 line, 1 arc, 2 ellipse, 3 polyline).
@@ -490,12 +485,13 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
   for (let i = 0, n = reader.u32(); i < n; i++) {
     const cls = reader.u8()
     const sourceKind = reader.u8()
+    if (sourceKind > 2) throw new Error(`DVP1: unknown segment source kind ${sourceKind}`)
     const source = reader.u32()
     const curve = reader.u8()
     const count = reader.u32()
     const params: number[] = []
     for (let k = 0; k < count; k++) params.push(reader.f64())
-    segments.push({ cls, sourceKind: sourceKind === 1 || sourceKind === 2 ? sourceKind : 0, source, curve, params })
+    segments.push({ cls, sourceKind: sourceKind as 0 | 1 | 2, source, curve, params })
   }
 
   const regions: DvpRegion[] = []

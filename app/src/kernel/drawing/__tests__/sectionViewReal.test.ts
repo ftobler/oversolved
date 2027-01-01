@@ -71,7 +71,7 @@ async function cut(spec: Record<string, unknown>, frame: ViewFrame): Promise<{
 }> {
   const result = await projectViews(spec, undefined, [frame], [], 1)
   if (result === null) throw new Error('OCC unavailable')
-  return { decoded: decodeDvp(result.projections[0]), notes: result.notes }
+  return { decoded: decodeDvp(result.projections[0]!), notes: result.notes }
 }
 
 /** The body rows a view draws lines of. */
@@ -296,7 +296,7 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
     expect(result).not.toBeNull()
     const projections = result!.projections
     expect(projections.length).toBe(2)
-    const decoded = decodeDvp(projections[1])
+    const decoded = decodeDvp(projections[1]!)
     expect(decoded.regions, 'the version 2 region table').toBeDefined()
     const regions = decoded.regions ?? []
     expect(regions.length, 'the hole splits the cap into two regions').toBe(2)
@@ -456,13 +456,13 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
 
   it('chains an outline whose arcs turn both ways, the fixture the hatcher is tested on', async () => {
     const top = await projectViews(sectionProfiles(), undefined, [FRAMES.top, cutAtZ(5)], [], 1)
-    const decoded = decodeDvp(top!.projections[1])
+    const decoded = decodeDvp(top!.projections[1]!)
     expect(hatchedParts(decoded)).toEqual([0, 1, 2])
     const walked = walkLoops(decoded)
     expect(walked.loops).toBe(4)
     expect(walked.forward).toBe(1)
     expect(walked.backward).toBe(1)
-    checkFixture('section-profiles-top', decodeDvp(top!.projections[0]))
+    checkFixture('section-profiles-top', decodeDvp(top!.projections[0]!))
     checkFixture('section-profiles-section', decoded)
   }, 300_000)
 
@@ -479,7 +479,7 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
       path: `at${x}`, spec: block, transform: makeTransform([x, 0, 0], [0, 0, 0, 1]),
     }))
     const assembly = await projectViews({}, undefined, [cutAtX(25), cutAtZ(5)], [], 1, { kind: 'assembly', parts })
-    const [a, b] = assembly!.projections.map(bytes => decodeDvp(bytes))
+    const [a, b] = assembly!.projections.map(bytes => decodeDvp(bytes!))
     expect(hatchedParts(a)).toEqual([2])
     expect(hatchedParts(b)).toEqual([0, 1, 2])
     expect(a.bodies).toEqual(b.bodies)
@@ -492,7 +492,7 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
       { path: 'tapped', spec: { ...threadedPlate(), id: 'part-tapped' }, transform: makeTransform([0, 0, 0], [0, 0, 0, 1]) },
     ]
     const result = await projectViews({}, undefined, [cutAtX(20)], [], 1, { kind: 'assembly', parts })
-    const decoded = decodeDvp(result!.projections[0])
+    const decoded = decodeDvp(result!.projections[0]!)
     expect(decoded.bodies.map(body => body.instancePath)).toEqual(['front', 'tapped'])
     expect(drawnParts(decoded)).toEqual([1])
     expect(decoded.threads).toHaveLength(1)

@@ -367,6 +367,30 @@ describe('projection host', () => {
     expect(engine.projections).toHaveLength(0)
   })
 
+  it('applies successful frames and sets the error only for the failed view', async () => {
+    const engine = new FakeEngine([request('v1', ['a1']), request('v2', ['a2'])])
+    const project = vi.fn(async (job: ProjectionJob) => ({
+      projections: [Uint8Array.from([7, 8]), null],
+      resolutions: job.anchors.map(anchor => ({
+        ...(anchor.instance !== undefined && { instance: anchor.instance }),
+        query: anchor.query,
+        status: 'resolved' as const,
+        minted: anchor.query,
+      })),
+      notes: [],
+      errors: [{ frame: 1, code: 'projection-failed' as const, message: 'view 1: bad frame' }],
+    }))
+    const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: project, fingerprint: FINGERPRINT, occPinTag: PIN })
+    await host.refresh()
+    expect(engine.projections.map(call => call.key)).toEqual(['key-v1'])
+    expect(host.state().errors.get('v2')).toBe('view 1: bad frame')
+    expect(host.state().errors.has('v1')).toBe(false)
+    expect([...host.viewProjections().keys()]).toEqual(['v1'])
+    const rows = engine.resolutions.flatMap(call => call.rows)
+    expect(rows.some(row => row.query === 'a1' && row.minted === 'a1')).toBe(true)
+    expect(rows.some(row => row.query === 'a2' && row.minted === 'a2')).toBe(true)
+  })
+
   it('projects when the projection cache is unavailable', async () => {
     const saved = globalThis.indexedDB
     // @ts-expect-error -- a browser with storage blocked has no usable factory.

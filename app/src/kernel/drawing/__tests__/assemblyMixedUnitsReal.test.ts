@@ -27,7 +27,7 @@ describeReal('an assembly of mixed units (real OCC)', () => {
     ]
     const result = await projectViews({}, undefined, [FRAMES.front], [], 1, { kind: 'assembly', parts })
     expect(result).not.toBeNull()
-    const projection = decodeDvp(result!.projections[0])
+    const projection = decodeDvp(result!.projections[0]!)
     expect(projection.unitToMm).toBe(1)
     const inchIndexes = projection.bodies
       .map((body, index) => ({ body, index }))

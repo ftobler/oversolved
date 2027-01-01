@@ -85,7 +85,7 @@ describe.skipIf(!oc || !solveBytes)('DVP1 golden fixtures (real OCC)', () => {
         const view = VIEW_NAMES[frame]
         let decoded: DvpProjection
         try {
-          decoded = normalise(decodeDvp(projections[frame]))
+          decoded = normalise(decodeDvp(projections[frame]!))
         } catch (e) {
           throw new Error(`${name}-${view}: ${e instanceof Error ? e.message : String(e)}`)
         }
@@ -119,7 +119,7 @@ describe.skipIf(!oc || !solveBytes)('DVP1 golden fixtures (real OCC)', () => {
     ]
     const result = await projectViews({}, undefined, [FRAMES.front], [], 1, { kind: 'assembly', parts })
     expect(result, 'two-boxes-assembly: OCC unavailable').not.toBeNull()
-    const decoded = normalise(decodeDvp(result!.projections[0]))
+    const decoded = normalise(decodeDvp(result!.projections[0]!))
     expect(decoded.bodies.map(body => body.instancePath)).toEqual(['near', 'far'])
     const dvpPath = `${FIXTURE_DIR}two-boxes-assembly-front.dvp`
     const jsonPath = `${FIXTURE_DIR}two-boxes-assembly-front.json`

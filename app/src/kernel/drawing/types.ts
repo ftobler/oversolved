@@ -119,11 +119,22 @@ export interface ProjectionNote {
   message: string
 }
 
+/** One frame that failed while the other frames of the same job projected. */
+export interface ProjectionFrameError {
+  frame: number
+  code: 'projection-failed'
+  message: string
+}
+
 export interface ProjectViewsResult {
-  // One DVP1 byte buffer per requested frame, in request order.
-  projections: Uint8Array[]
+  // One DVP1 byte buffer per requested frame, in request order; null for a
+  // frame named in `errors`.
+  projections: (Uint8Array | null)[]
   resolutions: AnchorResolution[]
   notes: ProjectionNote[]
+  // Per-frame failures. A failure before any frame can be attempted (build
+  // failed, no OCC, invalid request) rejects the whole job instead.
+  errors: ProjectionFrameError[]
   // HLR time spent, summed over the view runs (not the part build).
   ms: number
 }

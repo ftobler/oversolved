@@ -21,7 +21,7 @@ async function extentOf(
 ): Promise<{ near: number; far: number }> {
   const result = await projectViews(spec, undefined, [frame], [], 1, assembly)
   if (result === null) throw new Error('OCC unavailable')
-  const view = decodeDvp(result.projections[0])
+  const view = decodeDvp(result.projections[0]!)
   return { near: view.depthNear, far: view.depthFar }
 }
 

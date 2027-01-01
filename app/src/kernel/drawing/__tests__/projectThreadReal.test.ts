@@ -19,7 +19,7 @@ import type { PartResult, SketchData } from '@/types/cad'
 async function project(spec: Record<string, unknown>, unitToMm = 1): Promise<DvpProjection[]> {
   const result = await projectViews(spec, undefined, FOUR_VIEWS, [], unitToMm)
   expect(result, 'OCC unavailable').not.toBeNull()
-  return result!.projections.map(bytes => decodeDvp(bytes))
+  return result!.projections.map(bytes => decodeDvp(bytes!))
 }
 
 async function cylinderQuery(spec: Record<string, unknown>, radius: number): Promise<string> {
@@ -217,7 +217,7 @@ describe.skipIf(!oc || !solveBytes)('cosmetic thread rows in the projection (rea
       parts: [{ path: 'inst', spec: spec as never, transform }],
     })
     expect(result).not.toBeNull()
-    const dvp = decodeDvp(result!.projections[0])
+    const dvp = decodeDvp(result!.projections[0]!)
     expect(dvp.threads).toHaveLength(1)
     const row = dvp.threads![0]
     const turned = rotateVector(rotation, [20, 15, 0])
