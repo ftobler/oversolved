@@ -189,7 +189,7 @@ export function solvePatternInstances(
         throw new Error('pattern: cut is only supported on an instance pattern')
       }
       const targetRef = (sub.target_body as string) ?? ''
-      if (targetRef === '') {
+      if (targetRef.trim() === '') {
         throw new NeedsPickError('pattern: target part is required; pick a part to cut')
       }
       const target = resolvePatternTargetPart(targetRef, partStore, 'pattern')

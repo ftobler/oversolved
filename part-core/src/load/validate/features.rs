@@ -588,7 +588,7 @@ fn check_instance_pattern(sub: &Map<String, Value>, field: &str) -> R<()> {
         && sub
             .get("target_body")
             .and_then(Value::as_str)
-            .is_none_or(|ref_| ref_.is_empty())
+            .is_none_or(|ref_| ref_.trim().is_empty())
     {
         return fail(
             &format!("{field}.target_body"),
@@ -717,6 +717,7 @@ mod tests {
         for missing in [
             json!({ "subject": "body", "operation": "cut" }),
             json!({ "subject": "body", "operation": "cut", "target_body": "" }),
+            json!({ "subject": "body", "operation": "cut", "target_body": "   " }),
         ] {
             let refused = check_instance_pattern(missing.as_object().unwrap(), "instance_pattern")
                 .expect_err("a cut without a target part is refused");

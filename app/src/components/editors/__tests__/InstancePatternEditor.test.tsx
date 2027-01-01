@@ -9,7 +9,8 @@ import {
   PATTERN_SOURCE_FIELDS,
 } from '@/components/editors/featureEditorSchemas'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
-import type { PartFeature } from '@/types/cad'
+import { usePartEditorStore } from '@/stores/partEditorStore'
+import type { PartFeature, PartResult } from '@/types/cad'
 import type { PickFieldDef, SelectFieldDef } from '@/components/editors/widgets/fieldTypes'
 
 const FEATURES: PartFeature[] = [
@@ -136,6 +137,60 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
     renderEditor(makeFeature({ operation: 'add' }))
     expect(labelsNow()).toContain('Merge target')
     expect(labelsNow()).not.toContain('Target part')
+  })
+
+  it('switches Add to Cut with a target present and the Target part row writes target_body', () => {
+    const parts: Record<string, PartResult> = {
+      body_tgt: { id: 'body_tgt', created_by: 'ex1', modified_by: [] },
+    }
+    usePartEditorStore.setState({ pickParts: parts, parts })
+    const onMutation = vi.fn()
+    const props = (feature: PartFeature, mutate = onMutation) => ({
+      feature, onMutation: mutate, features: FEATURES, schema: INSTANCE_PATTERN_SCHEMA,
+    })
+    const view = render(<FeatureEditor
+      {...props(makeFeature({ operation: 'add', target_body: '@body_tgt' }))}
+    />)
+    expect(labelsNow()).toContain('Merge target')
+    fireEvent.click(screen.getByRole('button', { name: 'Cut' }))
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_instance_pattern_field', featureId: 'ip1', field: 'operation', value: 'cut',
+    })
+
+    const onCutMutation = vi.fn()
+    view.rerender(<FeatureEditor
+      {...props(makeFeature({ operation: 'cut', target_body: '@body_tgt' }), onCutMutation)}
+    />)
+    const labels = labelsNow()
+    expect(labels).toContain('Target part')
+    expect(labels).not.toContain('Merge target')
+    const targetRow = [...document.querySelectorAll<HTMLElement>('.feature-field-row')]
+      .find((row) => row.querySelector('.feature-field-label')?.textContent === 'Target part')!
+    const chip = targetRow.querySelector<HTMLElement>('.feature-pick-chip')!
+    fireEvent.click(chip.querySelector('.feature-pick-chip-item-remove')!)
+    expect(onCutMutation).toHaveBeenCalledWith({
+      type: 'set_instance_pattern_field', featureId: 'ip1', field: 'target_body', value: '',
+    })
+
+    // Clearing the chip armed its field; reset the transient pick state before
+    // testing a fresh pick on the same row.
+    act(() => {
+      useSketchEditorStore.setState({
+        normalSelection: new Set(), chipOwnedSelection: new Set(), activePickField: null, modeStack: [],
+      })
+    })
+    const onPick = vi.fn()
+    view.rerender(<FeatureEditor
+      {...props(makeFeature({ operation: 'cut', target_body: '' }), onPick)}
+    />)
+    const pickRow = [...document.querySelectorAll<HTMLElement>('.feature-field-row')]
+      .find((row) => row.querySelector('.feature-field-label')?.textContent === 'Target part')!
+    fireEvent.click(pickRow.querySelector<HTMLElement>('.feature-pick-chip')!)
+    act(() => { useSketchEditorStore.getState().setNormalSelection(new Set(['@body_tgt'])) })
+    expect(onPick).toHaveBeenCalledWith({
+      type: 'set_instance_pattern_field', featureId: 'ip1', field: 'target_body', value: '@body_tgt',
+    })
+    act(() => { usePartEditorStore.setState({ pickParts: {}, parts: {} }) })
   })
 
   it('shows Skip Instances with no hint under it', () => {

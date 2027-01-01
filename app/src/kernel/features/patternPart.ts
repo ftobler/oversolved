@@ -1,8 +1,9 @@
 // The body subject of a pattern: copy a whole body through a list of instance
 // transforms and either fuse the copies into the source, fuse the whole array
-// into another part (`target_body`, an add), or spawn one new body per copy
-// (operation "new"). The feature subject lives in patternFeature.ts; both share
-// the copies the pattern kind built and the one shared dispatch in pattern.ts.
+// into another part (`target_body`, an add), subtract them from a target part
+// (`target_body`, a cut), or spawn one new body per copy (operation "new"). The
+// feature subject lives in patternFeature.ts; both share the copies the pattern
+// kind built and the one shared dispatch in pattern.ts.
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
@@ -14,7 +15,7 @@ import { carryMarkSites, FoldedWalls, markResult } from './markCarry'
 import { arrayInstancePath, mintCopyUuid } from '../constructionName'
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import { resolvePart, AmbiguousPartRefError } from './shared/partResolution'
-import { booleanWithDiffMany } from '../occ/booleans'
+import { booleanWithDiffMany, countSolids } from '../occ/booleans'
 import { transformCopyWithMapping, rebuildNamesForTransformedCopy, readSourceFaceRows, type NameMaps } from '../occ/transformLineage'
 import { transferBooleanNames } from './booleanLineage'
 import { registerSplitParts, resplitPart, solidHoldingFaces } from './partSplit'
@@ -365,32 +366,40 @@ export function applyPartPatternCut(
       unifyFaces: !target.imported, precision,
     })
     const next = scope.track(r.shape)
-    targetFaces = r.faceOrigin
-      .filter((origin) => !origin.fromTool)
-      .map((origin) => origin.output as OccShape)
-    const names = transferBooleanNames(oc, scope, {
-      partShape: next,
-      faceOrigin: r.faceOrigin,
-      targetFaceNames: fusedNames.faceNames,
-      targetFaceAncestry: fusedNames.faceAncestry,
-      targetCapAncestry: fusedNames.capAncestry,
-      targetFaceOwner: fusedNames.faceOwner,
-      targetEdgeOwner: fusedNames.edgeOwner,
-      toolFaceNames: toolNames.faceNames,
-      toolFaceAncestry: toolNames.faceAncestry,
-      toolCapAncestry: toolNames.capAncestry,
-      toolFaceOwner: toolNames.faceOwner,
-      toolEdgeOwner: toolNames.edgeOwner,
-      toolCreatedBy: featureId,
-      toolUuidScope: null,
-    })
-    fusedNames = names
+    const empty = countSolids(oc, scope, next) === 0
+    if (empty) {
+      targetFaces = []
+    } else {
+      targetFaces = r.faceOrigin
+        .filter((origin) => !origin.fromTool)
+        .map((origin) => origin.output as OccShape)
+      const names = transferBooleanNames(oc, scope, {
+        partShape: next,
+        faceOrigin: r.faceOrigin,
+        targetFaceNames: fusedNames.faceNames,
+        targetFaceAncestry: fusedNames.faceAncestry,
+        targetCapAncestry: fusedNames.capAncestry,
+        targetFaceOwner: fusedNames.faceOwner,
+        targetEdgeOwner: fusedNames.edgeOwner,
+        toolFaceNames: toolNames.faceNames,
+        toolFaceAncestry: toolNames.faceAncestry,
+        toolCapAncestry: toolNames.capAncestry,
+        toolFaceOwner: toolNames.faceOwner,
+        toolEdgeOwner: toolNames.edgeOwner,
+        toolCreatedBy: featureId,
+        toolUuidScope: null,
+      })
+      fusedNames = names
+    }
     lastDiff = r.diff
     // Release the superseded fused shape after the names transfer, never
     // before it; the seed is table-owned so it is never released here.
     if (!firstCut) scope.release(fused)
     for (const copy of built) scope.release(copy.shape)
     fused = next
+    // A consumed target has no solid left for another boolean; stop early so
+    // the final resplit reports the removed-all warning cleanly.
+    if (empty) break
   }
   target.modified_by.push(featureId)
   target.brep_diff = lastDiff

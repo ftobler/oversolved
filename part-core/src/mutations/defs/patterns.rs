@@ -485,7 +485,7 @@ fn cut_needs_target(sub: &Bag) -> bool {
         && sub
             .get("target_body")
             .and_then(Value::as_str)
-            .is_none_or(|target| target.is_empty())
+            .is_none_or(|target| target.trim().is_empty())
 }
 
 fn seed(pattern: &mut Bag, cleared: &BTreeSet<String>, key: &str, value: f64) {
@@ -780,7 +780,7 @@ fn set_instance_pattern_field(doc: &mut Value, payload: &Bag) {
             .filter(|operation| !operation.is_empty());
         let next_target = proposed("target_body")
             .and_then(Value::as_str)
-            .filter(|target| !target.is_empty());
+            .filter(|target| !target.trim().is_empty());
         let next_subject = proposed("subject").and_then(Value::as_str);
         if next_operation == Some("cut") && next_subject != Some("feature") && next_target.is_none()
         {

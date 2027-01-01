@@ -600,11 +600,13 @@ fn an_instance_pattern_add_and_setter_carry_cut_with_its_target() {
 #[test]
 fn cut_without_a_target_is_a_no_op_on_the_instance_pattern() {
     let mut doc = base();
-    run(
-        &mut doc,
-        json!({ "type": "add_instance_pattern", "featureId": "i1", "operation": "cut",
-                "targets": ["@p"] }),
-    );
+    for target in [json!(null), json!(""), json!("   ")] {
+        run(
+            &mut doc,
+            json!({ "type": "add_instance_pattern", "featureId": "i1", "operation": "cut",
+                    "targets": ["@p"], "target_body": target }),
+        );
+    }
     assert_eq!(doc["features"], json!([]));
 
     run(
@@ -629,11 +631,13 @@ fn cut_without_a_target_is_a_no_op_on_the_instance_pattern() {
         json!({ "type": "set_instance_pattern_field", "featureId": "i1",
                 "field": "operation", "value": "cut" }),
     );
-    run(
-        &mut doc,
-        json!({ "type": "set_instance_pattern_field", "featureId": "i1",
-                "field": "target_body", "value": null }),
-    );
+    for target in [json!(null), json!(""), json!("   ")] {
+        run(
+            &mut doc,
+            json!({ "type": "set_instance_pattern_field", "featureId": "i1",
+                    "field": "target_body", "value": target }),
+        );
+    }
     assert_eq!(
         last(&doc)["instance_pattern"]["target_body"],
         json!("@body_t")

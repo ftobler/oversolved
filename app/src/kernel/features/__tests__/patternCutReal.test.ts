@@ -29,7 +29,7 @@ type Dict = Record<string, unknown>
 const FRONT = '@builtin_plane_front'
 
 /** A closed rectangle at (x0, y0) on the front plane, extruded upwards. */
-function rectSketch(id: string, w: number, h: number, x0 = 0, y0 = 0): Dict {
+function rectSketch(id: string, w: number, h: number, x0 = 0, y0 = 0, plane = FRONT): Dict {
   const points: [number, number][] = [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]
   const entities = points.map((_, i) => ({ id: `l${i}`, kind: 'line' }))
   const initial: Record<string, number[]> = {}
@@ -44,7 +44,7 @@ function rectSketch(id: string, w: number, h: number, x0 = 0, y0 = 0): Dict {
     })
     constraints.push({ id: `h${i}`, kind: a[1] === b[1] ? 'horizontal' : 'vertical', target: { entity: `l${i}` } })
   })
-  return { id, kind: 'sketch', plane: FRONT, entities, initial, constraints }
+  return { id, kind: 'sketch', plane, entities, initial, constraints }
 }
 
 function pointSketch(id: string, points: [number, number][], plane = FRONT): Dict {
@@ -111,17 +111,6 @@ describe.skipIf(!oc || !solveBytes)('instance pattern cut through the real kerne
     const scope = new DisposeScope()
     try {
       return volumeOf(occ, scope, h.table.get<OccShape>(store(r, featureId)[partId].shape!))
-    } finally {
-      scope.dispose()
-    }
-  }
-
-  function volumeOfStore(r: BuildResponse, featureId: string): number {
-    const scope = new DisposeScope()
-    try {
-      return Object.values(store(r, featureId))
-        .map((part) => volumeOf(occ, scope, h.table.get<OccShape>(part.shape!)))
-        .reduce((a, b) => a + b, 0)
     } finally {
       scope.dispose()
     }
@@ -201,27 +190,29 @@ describe.skipIf(!oc || !solveBytes)('instance pattern cut through the real kerne
   })
 
   it('refuses a cut with no target part at the kernel', () => {
-    const doc = {
-      version: 9, kind: 'part',
-      features: [
-        rectSketch('sk1', 4, 4),
-        extrude('ex1', 'sk1', 10),
-        rectSketch('skPlate', 80, 40, 20, 0),
-        extrude('exPlate', 'skPlate', 5),
-        pointSketch('skPts', [[30, 10]]),
-        pointSketch('skRef', [[0, 0]]),
-        {
-          id: 'ip1', kind: 'instance_pattern',
-          instance_pattern: {
-            subject: 'body', source_body: '@body_ex1', operation: 'cut', target_body: '',
-            targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed',
+    for (const target of ['', '   ']) {
+      const doc = {
+        version: 9, kind: 'part',
+        features: [
+          rectSketch('sk1', 4, 4),
+          extrude('ex1', 'sk1', 10),
+          rectSketch('skPlate', 80, 40, 20, 0),
+          extrude('exPlate', 'skPlate', 5),
+          pointSketch('skPts', [[30, 10]]),
+          pointSketch('skRef', [[0, 0]]),
+          {
+            id: 'ip1', kind: 'instance_pattern',
+            instance_pattern: {
+              subject: 'body', source_body: '@body_ex1', operation: 'cut', target_body: target,
+              targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed',
+            },
           },
-        },
-      ],
+        ],
+      }
+      const result = h.res(h.run(doc), 'ip1')
+      expect(result.status, JSON.stringify(target)).toBe('needs_pick')
+      expect(String(result.solver_warning)).toContain('target part')
     }
-    const result = h.res(h.run(doc), 'ip1')
-    expect(result.status).toBe('needs_pick')
-    expect(String(result.solver_warning)).toContain('target part')
   })
 
   it('is a quiet no-op when the skip list covers every copy', () => {
@@ -313,6 +304,78 @@ describe.skipIf(!oc || !solveBytes)('instance pattern cut through the real kerne
     expect(volumeOfPart(r, 'ip1', 'body_exPlate')).toBeCloseTo(80 * 20 * 10 - 2 * sourceVolume, 6)
   })
 
+  it('splits the target into sibling bodies through resplitPart and keeps the target id', () => {
+    const r = h.run({
+      version: 9, kind: 'part',
+      features: [
+        rectSketch('sk1', 10, 12, 0, -1),
+        extrude('ex1', 'sk1', 5),
+        rectSketch('skPlate', 60, 10, 20, 0),
+        extrude('exPlate', 'skPlate', 5),
+        pointSketch('skPts', [[45, 0]]),
+        pointSketch('skRef', [[0, 0]]),
+        {
+          id: 'ip1', kind: 'instance_pattern',
+          instance_pattern: {
+            subject: 'body', source_body: '@body_ex1', operation: 'cut', target_body: '@body_exPlate',
+            targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed',
+          },
+        },
+      ],
+    })
+    const result = h.res(r, 'ip1')
+    expect(result.status, String(result.exception)).toBe('ok')
+    expect(result.operation).toBe('cut')
+    expect(result.body_id).toBe('body_exPlate')
+    const ids = result.body_ids as string[]
+    expect(ids).toHaveLength(2)
+    expect(ids).toContain('body_exPlate')
+    const sibling = ids.find((id) => id !== 'body_exPlate')!
+    expect(sibling).toBeDefined()
+    expect(Object.keys(store(r, 'ip1')).sort()).toEqual(['body_ex1', 'body_exPlate', sibling].sort())
+    expect(volumeOfPart(r, 'ip1', 'body_exPlate')).toBeCloseTo(25 * 10 * 5, 6)
+    expect(volumeOfPart(r, 'ip1', sibling)).toBeCloseTo(25 * 10 * 5, 6)
+    const boxes = [boxOf(r, 'ip1', 'body_exPlate'), boxOf(r, 'ip1', sibling)]
+      .sort((a, b) => a[0] - b[0])
+    expect(boxes).toEqual([[20, 0, 0, 45, 10, 5], [55, 0, 0, 80, 10, 5]])
+  }, 240_000)
+
+  it('stops chunked cuts once a chunk consumes the target', () => {
+    // 33 targets (> INSTANCE_FUSE_CHUNK twice over): the first 16 copies miss
+    // the small target plate, the 17th in the second chunk consumes it, and a
+    // third chunk would otherwise cut the now-empty fused shape again.
+    const points: [number, number][] = []
+    for (let i = 0; i < 16; i++) points.push([10 + i, 0])
+    points.push([100, 0])
+    for (let i = 0; i < 16; i++) points.push([40 + i, 0])
+    const r = h.run({
+      version: 9, kind: 'part',
+      features: [
+        rectSketch('sk1', 2, 2),
+        extrude('ex1', 'sk1', 3),
+        planeAt('plT', 0.5),
+        rectSketch('skPlate', 1, 1, 100.5, 0.5, '@plT'),
+        extrude('exPlate', 'skPlate', 1),
+        pointSketch('skPts', points),
+        pointSketch('skRef', [[0, 0]]),
+        {
+          id: 'ip1', kind: 'instance_pattern',
+          instance_pattern: {
+            subject: 'body', source_body: '@body_ex1', operation: 'cut', target_body: '@body_exPlate',
+            targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed',
+          },
+        },
+      ],
+    })
+    const result = h.res(r, 'ip1')
+    expect(result.status, String(result.exception)).toBe('ok')
+    expect(result.body_ids).toEqual([])
+    expect(result.solver_warning).toBe(
+      "instance_pattern: the cut removed all of part 'body_exPlate'; the part was deleted",
+    )
+    expect(Object.keys(store(r, 'ip1'))).toEqual(['body_ex1'])
+  }, 240_000)
+
   it('refuses cut on the other pattern kinds at the kernel', () => {
     const linear = h.run({
       version: 9, kind: 'part',
@@ -329,6 +392,23 @@ describe.skipIf(!oc || !solveBytes)('instance pattern cut through the real kerne
       ],
     })
     expect(String(h.res(linear, 'pt1').exception)).toContain('instance pattern')
+
+    const circular = h.run({
+      version: 9, kind: 'part',
+      features: [
+        rectSketch('sk1', 4, 4, 20, 0),
+        extrude('ex1', 'sk1', 5),
+        {
+          id: 'cp1', kind: 'circular_pattern',
+          circular_pattern: {
+            subject: 'body', source_body: '@body_ex1', operation: 'cut', target_body: '@body_ex1',
+            count: 2, angle: 180, equal_spacing: true,
+            axis_origin: [0, 0, 0], axis_direction: [0, 0, 1],
+          },
+        },
+      ],
+    })
+    expect(String(h.res(circular, 'cp1').exception)).toContain('instance pattern')
 
     const curve = h.run({
       version: 9, kind: 'part',
