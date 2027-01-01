@@ -63,6 +63,23 @@ vi.mock('@/components/Viewport/UserDefinedPlane', () => ({ default: () => null, 
 vi.mock('@/components/Viewport/IdDebugOverlay', () => ({ default: () => null, __esModule: true }))
 vi.mock('@/components/Viewport/IdPickReadout', () => ({ default: () => null, __esModule: true }))
 vi.mock('@/components/Viewport/EnvLight', () => ({ default: () => null, ENV_INTENSITY: 1, ENV_MAP_INTENSITY: 0, __esModule: true }))
+vi.mock('@/components/Viewport/CheckerballOrbs', () => ({
+  default: ({ orbs, hoveredKey }: {
+    orbs: { key: string; aimed?: boolean }[]
+    hoveredKey?: string | null
+  }) => (
+    <div>
+      {orbs.map(orb => (
+        <span
+          key={orb.key}
+          data-orb={orb.key}
+          data-hovered={orb.key === hoveredKey ? 'true' : 'false'}
+          data-aimed={orb.aimed ? 'true' : 'false'}
+        />
+      ))}
+    </div>
+  ),
+}))
 vi.mock('@/components/Viewport/SceneController', () => ({
   default: (props: { cameraRef: { current: THREE.Camera | null } }) => {
     props.cameraRef.current = camera
@@ -84,6 +101,16 @@ function body(vertex: [number, number, number] = [5, 0, 0], query = VERTEX_QUERY
       vertex_queries: [query],
     } as unknown as PartResult,
   }
+}
+
+function orbKeys(container: HTMLElement): string[] {
+  return [...container.querySelectorAll<HTMLElement>('[data-orb]')]
+    .map(el => el.dataset.orb!)
+}
+
+function hoveredOrbKey(container: HTMLElement): string | null {
+  const el = container.querySelector<HTMLElement>('[data-hovered="true"]')
+  return el?.dataset.orb ?? null
 }
 
 beforeEach(() => {
@@ -115,7 +142,7 @@ beforeEach(() => {
 describe('part viewport instance pattern checkerballs', () => {
   it('draws a body point site and the origin only while a point field is armed', () => {
     const inactive = render(<Viewport />)
-    expect(inactive.container.querySelectorAll('mesh')).toHaveLength(0)
+    expect(orbKeys(inactive.container)).toHaveLength(0)
 
     act(() => {
       useSketchEditorStore.setState({
@@ -123,7 +150,10 @@ describe('part viewport instance pattern checkerballs', () => {
       })
     })
     const active = render(<Viewport />)
-    expect(active.container.querySelectorAll('mesh')).toHaveLength(2)
+    expect(orbKeys(active.container)).toEqual([
+      `body1:${VERTEX_QUERY}`,
+      '@builtin_origin',
+    ])
   })
 
   it('clicks an orb through the normal selection path with the stored ref', () => {
@@ -156,6 +186,88 @@ describe('part viewport instance pattern checkerballs', () => {
     expect(useSketchEditorStore.getState().normalSelection.has(originVertex)).toBe(true)
     fireEvent.pointerDown(root, { button: 0, clientX: 50, clientY: 50, pointerId: 2, isPrimary: true })
     expect(useSketchEditorStore.getState().normalSelection.has('@builtin_origin')).toBe(true)
+  })
+
+  it('points the hover cue at the orb the next click picks in a coincident cluster', () => {
+    const originVertex = '?1;@body_body1@u|v0:vertex'
+    const vertexKey = `body1:${originVertex}`
+    usePartEditorStore.setState({ parts: body([0, 0, 0], originVertex) })
+    useSketchEditorStore.setState({
+      activePickField: { featureId: 'ip1', field: 'targets', multi: true },
+    })
+    const { container } = render(<Viewport />)
+    const root = container.firstElementChild!
+    fireEvent.pointerMove(root, { clientX: 50, clientY: 50, pointerId: 1, buttons: 0 })
+    expect(hoveredOrbKey(container)).toBe(vertexKey)
+
+    fireEvent.pointerDown(root, { button: 0, clientX: 50, clientY: 50, pointerId: 1, isPrimary: true })
+    expect(useSketchEditorStore.getState().normalSelection.has(originVertex)).toBe(true)
+    expect(hoveredOrbKey(container)).toBe('@builtin_origin')
+
+    fireEvent.pointerMove(root, { clientX: 50, clientY: 50, pointerId: 1, buttons: 0 })
+    expect(hoveredOrbKey(container)).toBe('@builtin_origin')
+    fireEvent.pointerDown(root, { button: 0, clientX: 50, clientY: 50, pointerId: 2, isPrimary: true })
+    expect(useSketchEditorStore.getState().normalSelection.has('@builtin_origin')).toBe(true)
+    expect(hoveredOrbKey(container)).toBe(vertexKey)
+  })
+
+  it('resets the orb cycle on pointer leave, field change and disarm', () => {
+    const originVertex = '?1;@body_body1@u|v0:vertex'
+    const vertexKey = `body1:${originVertex}`
+    usePartEditorStore.setState({ parts: body([0, 0, 0], originVertex) })
+    useSketchEditorStore.setState({
+      activePickField: { featureId: 'ip1', field: 'targets', multi: true },
+    })
+    const { container } = render(<Viewport />)
+    const root = container.firstElementChild!
+
+    // One click advances the cluster from the vertex to the origin.
+    fireEvent.pointerDown(root, { button: 0, clientX: 50, clientY: 50, pointerId: 1, isPrimary: true })
+    expect(hoveredOrbKey(container)).toBe('@builtin_origin')
+
+    // Leaving the viewport clears the cue and the cycle.
+    fireEvent.pointerLeave(root)
+    expect(hoveredOrbKey(container)).toBeNull()
+    fireEvent.pointerMove(root, { clientX: 50, clientY: 50, pointerId: 2, buttons: 0 })
+    expect(hoveredOrbKey(container)).toBe(vertexKey)
+
+    // Changing the active field resets it again.
+    fireEvent.pointerDown(root, { button: 0, clientX: 50, clientY: 50, pointerId: 2, isPrimary: true })
+    expect(hoveredOrbKey(container)).toBe('@builtin_origin')
+    act(() => {
+      useSketchEditorStore.setState({
+        activePickField: { featureId: 'ip1', field: 'reference' },
+      })
+    })
+    expect(hoveredOrbKey(container)).toBeNull()
+    fireEvent.pointerMove(root, { clientX: 50, clientY: 50, pointerId: 3, buttons: 0 })
+    expect(hoveredOrbKey(container)).toBe(vertexKey)
+
+    // Disarming and re-arming the picker also starts from the nearest orb.
+    fireEvent.pointerDown(root, { button: 0, clientX: 50, clientY: 50, pointerId: 3, isPrimary: true })
+    act(() => {
+      useSketchEditorStore.setState({ activePickField: null })
+    })
+    expect(orbKeys(container)).toEqual([])
+    act(() => {
+      useSketchEditorStore.setState({
+        activePickField: { featureId: 'ip1', field: 'targets', multi: true },
+      })
+    })
+    fireEvent.pointerMove(root, { clientX: 50, clientY: 50, pointerId: 4, buttons: 0 })
+    expect(hoveredOrbKey(container)).toBe(vertexKey)
+  })
+
+  it('toggles a lone orb off on a second click', () => {
+    useSketchEditorStore.setState({
+      activePickField: { featureId: 'ip1', field: 'targets', multi: true },
+    })
+    const { container } = render(<Viewport />)
+    const root = container.firstElementChild!
+    fireEvent.pointerDown(root, { button: 0, clientX: 75, clientY: 50, pointerId: 1, isPrimary: true })
+    expect(useSketchEditorStore.getState().normalSelection.has(VERTEX_QUERY)).toBe(true)
+    fireEvent.pointerDown(root, { button: 0, clientX: 75, clientY: 50, pointerId: 2, isPrimary: true })
+    expect(useSketchEditorStore.getState().normalSelection.has(VERTEX_QUERY)).toBe(false)
   })
 
   it('ignores a non-primary pointer press on an orb', () => {

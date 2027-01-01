@@ -29,7 +29,7 @@ import { useEditReferences } from '@/components/editors/useEditReferences'
 import CheckerballOrbs from '@/components/Viewport/CheckerballOrbs'
 import { instancePatternSites } from '@/components/Viewport/instancePatternSites'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
-import { ANCHOR_GIZMO_PX, orbsAtCursor } from '@/utils/anchorGizmos'
+import { ANCHOR_GIZMO_PX, nextOrbHit, orbsAtCursor, type OrbCycleState } from '@/utils/anchorGizmos'
 import { hiddenSelectedBuiltinPlanes } from '@/utils/featureVisibility'
 import SceneController from '@/components/Viewport/SceneController'
 import FrameFit from '@/components/Viewport/FrameFit'
@@ -214,7 +214,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   const orbClickRef = useRef(false)
   // Repeated clicks at one coincident orb cluster cycle through its sites, so
   // the origin stays reachable beside a body vertex at the same point.
-  const orbCycleRef = useRef<{ keys: string; index: number } | null>(null)
+  const orbCycleRef = useRef<OrbCycleState | null>(null)
   // A hidden built-in plane shows while selected, in the selected look, and
   // goes when deselected. This stays out of `visibleFeatures` (which drives the
   // tree eye, Hide/Show and the document write); the selection subscription
@@ -736,9 +736,15 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     [orbSites, editReferences],
   )
 
+  // A cycle belongs to the pick field it was started on, so disarming the
+  // picker, moving to another field or another feature starts clean.
+  const pickFieldKey = activePickField === null
+    ? null
+    : `${activePickField.featureId}\n${activePickField.field}`
   useEffect(() => {
-    if (!instancePatternPicking) setHoveredOrbKey(null)
-  }, [instancePatternPicking])
+    orbCycleRef.current = null
+    setHoveredOrbKey(null)
+  }, [instancePatternPicking, pickFieldKey])
 
   const previewPartItems = useMemo(() => {
     if (partLayer === 'ghost') {
@@ -826,16 +832,16 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     if (e.target instanceof Element && e.target.closest('.viewport-hud')) return
     const css = cssCursorFromPointer(e)
     const hits = css ? orbsAtCursor(orbSites, toScreen, css, ANCHOR_GIZMO_PX) : []
-    if (hits.length === 0) return
-    const keys = hits.map(hit => hit.key).join('\n')
-    const previous = orbCycleRef.current
-    const index = previous?.keys === keys ? (previous.index + 1) % hits.length : 0
-    orbCycleRef.current = { keys, index }
-    const orb = hits[index]!
+    const step = nextOrbHit(hits, orbCycleRef.current)
+    if (step === null) return
+    orbCycleRef.current = step.cycle
+    const orb = step.hit
     e.preventDefault()
     e.stopPropagation()
     orbClickRef.current = true
-    setHoveredOrbKey(orb.key)
+    // The cue names the candidate the following click picks, so it moves on
+    // as soon as a click advances the cluster.
+    setHoveredOrbKey(nextOrbHit(hits, step.cycle)?.hit.key ?? null)
     useSketchEditorStore.getState().toggleNormalSelection(orb.ref)
   }, [cssCursorFromPointer, orbSites, toScreen])
 
@@ -860,15 +866,8 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
       } else {
         const css = cssCursorFromPointer(e)
         const hits = css ? orbsAtCursor(orbSites, toScreen, css, ANCHOR_GIZMO_PX) : []
-        if (hits.length === 0) {
-          setHoveredOrbKey(prev => prev === null ? prev : null)
-        } else {
-          const keys = hits.map(hit => hit.key).join('\n')
-          const previous = orbCycleRef.current
-          const index = previous?.keys === keys ? previous.index % hits.length : 0
-          const orb = hits[index]!
-          setHoveredOrbKey(prev => prev === orb.key ? prev : orb.key)
-        }
+        const key = nextOrbHit(hits, orbCycleRef.current)?.hit.key ?? null
+        setHoveredOrbKey(prev => prev === key ? prev : key)
       }
     }
     // The box just opened: from here on the gesture belongs to the band, and
@@ -888,6 +887,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     clearAllHover()
     clearIdBufferHover()
     setHoveredOrbKey(null)
+    orbCycleRef.current = null
   }, [clearIdBufferHover])
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => { e.preventDefault() }, [])

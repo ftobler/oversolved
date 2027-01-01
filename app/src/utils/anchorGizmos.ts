@@ -232,6 +232,27 @@ export function orbAtCursor<T extends { key: string; point: Vec3 }>(
   return orbsAtCursor(gizmos, toScreen, cursor, radiusPx)[0] ?? null
 }
 
+/** Where the cursor cluster walk stands after its last click. */
+export interface OrbCycleState {
+  keys: string
+  index: number
+}
+
+/** The orb a hover cue and a click agree on for one cursor cluster, plus the
+ *  cycle state that click records. A newly met cluster starts at its nearest
+ *  orb; meeting the same cluster again advances through its coincident sites,
+ *  so every orb hidden behind another stays reachable. */
+export function nextOrbHit<T extends { key: string }>(
+  hits: readonly T[],
+  previous: OrbCycleState | null,
+): { hit: T; cycle: OrbCycleState } | null {
+  if (hits.length === 0) return null
+  const keys = hits.map(hit => hit.key).join('\n')
+  const index = previous?.keys === keys ? (previous.index + 1) % hits.length : 0
+  const hit = hits[index]
+  return hit === undefined ? null : { hit, cycle: { keys, index } }
+}
+
 /**
  * The committed mate-reference orbs plus the hover candidates, one orb per
  * reference. The committed orbs come first so the candidates a user is choosing
