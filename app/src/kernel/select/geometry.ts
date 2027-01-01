@@ -239,6 +239,7 @@ export function pointOf(c: Candidate): Vec3 | null {
     case 'ellipse':
       return ed.center
     case 'spline': {
+      if (ed.midpoint) return ed.midpoint
       const mid = ed.points[Math.floor(ed.points.length / 2)]
       return mid ?? null
     }

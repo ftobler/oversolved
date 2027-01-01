@@ -5,7 +5,7 @@
 // plane, the cut tool's start), so it sat at an END of the face or outside the
 // face entirely: a mate then welded two features by their ends, and a pocket
 // wall's anchor lay outside the wall it belonged to. Real OCC + Rust solver, so
-// the extent measured here really is the face's own tessellation.
+// the extent is the B-rep face axial range from `faceAxialRange`.
 
 import { describe, it, expect, beforeAll } from 'vitest'
 import { loadOcc } from '../occ/loadOcc'

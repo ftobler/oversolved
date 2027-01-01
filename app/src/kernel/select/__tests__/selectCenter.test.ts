@@ -98,6 +98,21 @@ describe('selectByPredicate: center', () => {
       .toThrow(SelectorError)
   })
 
+  it('reads a spline midpoint from midpoint, falling back to the polyline middle when absent', () => {
+    const midpoint: V3 = [4.625, 0, 5]
+    const regions = (spline: EdgeData) =>
+      ({ body_ex1: partResult('body_ex1', [spline], ['q_spline']) })
+    const points: V3[] = [[0, 0, 0], [1, 2, 0], [2, 3, 0], [4, 1, 0]]
+    const spline: EdgeData = { kind: 'spline', points, midpoint }
+    expect(queriesOf({ kind: 'edge', where: { center: { point: midpoint } } }, regions(spline)))
+      .toEqual(['q_spline'])
+    expect(() => queriesOf({ kind: 'edge', where: { center: { point: [2, 3, 0] } } }, regions(spline)))
+      .toThrow(SelectorError)
+    const legacy: EdgeData = { kind: 'spline', points }
+    expect(queriesOf({ kind: 'edge', where: { center: { point: [2, 3, 0] } } }, regions(legacy)))
+      .toEqual(['q_spline'])
+  })
+
   it('an empty match names the center clause like every other predicate', () => {
     expect(() => selectByPredicate({ kind: 'edge', where: { center: { point: [100, 0, 0] } } }, edges()))
       .toThrow(/center .* matched 0/)

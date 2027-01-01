@@ -10,6 +10,7 @@ import { HandleTable, type OccHandle } from './handleTable'
 import type { OccModule, OccShape, OccSubShape } from './occTypes'
 import {
   edgeToGeom,
+  faceAxialRange,
   readEdgeSamplePoints,
   readSolidEdges,
   readSolidVertices,
@@ -55,6 +56,10 @@ export interface FaceDatum {
   surface_frame?: SurfaceFrame
   // Cylinder axis direction; set for cylinderface only (circular-array axis picks).
   axis?: Vec3
+  // Axial extent of a cylinder/cone/torus face along its surface frame axis,
+  // relative to the frame origin. The metadata pass leaves these absent.
+  axial_lo?: number
+  axial_hi?: number
 }
 
 export interface TessMesh {
@@ -99,6 +104,10 @@ export interface RawFaceGeom {
   area?: number
   // Cylinder axis direction; set for cylinderface only (circular-array axis picks).
   axis?: Vec3
+  // Axial extent of a cylinder/cone/torus face along its surface frame axis,
+  // relative to the frame origin. Computed only on the render pass.
+  axial_lo?: number
+  axial_hi?: number
   // The face's position in the shape's canonical order (occ/partNames.ts),
   // which indexes the body's `face_uuids`. Never leaves the worker; always set
   // by `readShapeFaces`, optional only for hand-built mesh fixtures.
@@ -160,6 +169,11 @@ export function readShapeFaces(
     const { vertices, triangles } = timePhase('mesh.triangulate', () =>
       tessellateFace(oc, scope, face, deflection, angularDeflection))
     const fact = factAt(facts, i)
+    const axial = fact.surfaceType === 'cylinderface'
+      || fact.surfaceType === 'coneface'
+      || fact.surfaceType === 'torusface'
+      ? faceAxialRange(oc, scope, face)
+      : null
     raw.push({
       vertices,
       triangles,
@@ -173,6 +187,7 @@ export function readShapeFaces(
       // A degenerate cylinder axis is null; fold to undefined so the optional
       // field stays absent instead of carrying a null.
       axis: fact.cylinderAxis ?? undefined,
+      ...(axial && { axial_lo: axial.lo, axial_hi: axial.hi }),
       canon,
     })
   }
@@ -246,6 +261,9 @@ function assembleMeshKeeping(rawFaces: RawFaceGeom[]): { mesh: TessMesh; sorted:
       surface_type: rf.surfaceType,
       surface_frame: rf.surfaceFrame ?? undefined,
       axis: rf.axis,
+      ...(rf.axial_lo !== undefined && rf.axial_hi !== undefined
+        ? { axial_lo: rf.axial_lo, axial_hi: rf.axial_hi }
+        : {}),
     })
   })
 
@@ -754,6 +772,7 @@ export function edgeRepresentativePoint(ed: EdgeData): Vec3 | null {
     return [(ed.start[0] + ed.end[0]) / 2, (ed.start[1] + ed.end[1]) / 2, (ed.start[2] + ed.end[2]) / 2]
   }
   if (ed.kind === 'spline') {
+    if (ed.midpoint) return [ed.midpoint[0], ed.midpoint[1], ed.midpoint[2]]
     const pts = ed.points
     if (pts && pts.length) {
       const m = pts[Math.floor(pts.length / 2)]
@@ -857,9 +876,10 @@ export function solidToEdges(
       // recorded owner (or none at all) falls back to the last-modifier rule,
       // the same attribution the fillet/chamfer edge index applies.
       edges.forEach((ed, i) => {
-        // `rep` is the B-rep spline midpoint captured before the render mesh
-        // replaced the display polyline, so identification stays mesh-free and
-        // the metadata and render passes name an edge identically.
+        // `rep` is the spline's exact B-rep parameter midpoint, which survives
+        // the render mesh replacing the display polyline, so identification
+        // stays mesh-free and the metadata and render passes name an edge
+        // identically.
         const pt = raw[i].rep ?? edgeRepresentativePoint(ed)
         const classifiers = pt ? geometryClassifiers(pt, center, half) : []
         const uuid = edge_uuids[i]
