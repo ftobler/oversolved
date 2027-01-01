@@ -482,7 +482,9 @@ fn check_split(sub: &Map<String, Value>, field: &str) -> R<()> {
     })
 }
 
-fn check_pattern_source(sub: &Map<String, Value>, field: &str) -> R<()> {
+/// The shared pattern source fields. Only an instance pattern admits `cut`
+/// beside Add and New; the other three keep the shared two-value list.
+fn check_pattern_source(sub: &Map<String, Value>, field: &str, operations: &[&str]) -> R<()> {
     check_optional(sub, "subject", field, |value, field| {
         check_enum(value, field, &["body", "feature"])
     })?;
@@ -491,12 +493,12 @@ fn check_pattern_source(sub: &Map<String, Value>, field: &str) -> R<()> {
     check_optional(sub, "source_feature", field, check_ref)?;
     check_optional(sub, "target_body", field, check_ref)?;
     check_optional(sub, "operation", field, |value, field| {
-        check_enum(value, field, &["add", "new"])
+        check_enum(value, field, operations)
     })
 }
 
 fn check_linear_pattern(sub: &Map<String, Value>, field: &str) -> R<()> {
-    check_pattern_source(sub, field)?;
+    check_pattern_source(sub, field, &["add", "new"])?;
     if let Some(count) = sub.get("count") {
         check_count(count, &format!("{field}.count"))?;
     }
@@ -537,7 +539,7 @@ fn check_linear_pattern(sub: &Map<String, Value>, field: &str) -> R<()> {
 }
 
 fn check_circular_pattern(sub: &Map<String, Value>, field: &str) -> R<()> {
-    check_pattern_source(sub, field)?;
+    check_pattern_source(sub, field, &["add", "new"])?;
     if let Some(count) = sub.get("count") {
         check_count(count, &format!("{field}.count"))?;
     }
@@ -567,7 +569,7 @@ fn check_circular_pattern(sub: &Map<String, Value>, field: &str) -> R<()> {
 }
 
 fn check_curve_pattern(sub: &Map<String, Value>, field: &str) -> R<()> {
-    check_pattern_source(sub, field)?;
+    check_pattern_source(sub, field, &["add", "new"])?;
     check_optional(sub, "path", field, check_ref_or_ref_list)?;
     if let Some(count) = sub.get("count") {
         check_count(count, &format!("{field}.count"))?;
@@ -617,7 +619,7 @@ fn check_derive_part(sub: &Map<String, Value>, field: &str) -> R<()> {
 }
 
 fn check_instance_pattern(sub: &Map<String, Value>, field: &str) -> R<()> {
-    check_pattern_source(sub, field)?;
+    check_pattern_source(sub, field, &["add", "new", "cut"])?;
     check_optional(sub, "sketch", field, check_ref)?;
     check_optional(sub, "targets", field, check_ref_list)?;
     check_optional(sub, "reference", field, check_ref)?;
@@ -626,6 +628,19 @@ fn check_instance_pattern(sub: &Map<String, Value>, field: &str) -> R<()> {
     })?;
     check_optional(sub, "reverse_normal", field, check_boolean)?;
     check_optional(sub, "delete_original", field, check_boolean)?;
+    // A cut subtracts from a target part, so the body subject's cut names one.
+    if sub.get("subject").and_then(Value::as_str) != Some("feature")
+        && sub.get("operation").and_then(Value::as_str) == Some("cut")
+        && sub
+            .get("target_body")
+            .and_then(Value::as_str)
+            .is_none_or(|ref_| ref_.trim().is_empty())
+    {
+        return fail(
+            &format!("{field}.target_body"),
+            "is required when operation is cut; pick the target part",
+        );
+    }
     check_skip(sub, field, false, "an instance pattern")
 }
 
@@ -739,6 +754,42 @@ fn check_import_step(sub: &Map<String, Value>, field: &str) -> R<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_instance_pattern_accepts_cut_only_with_a_non_empty_target() {
+        let sub = json!({ "subject": "body", "operation": "cut", "target_body": "@body_ex1" });
+        check_instance_pattern(sub.as_object().unwrap(), "instance_pattern")
+            .expect("a cut with a target part is accepted");
+        for missing in [
+            json!({ "subject": "body", "operation": "cut" }),
+            json!({ "subject": "body", "operation": "cut", "target_body": "" }),
+            json!({ "subject": "body", "operation": "cut", "target_body": "   " }),
+        ] {
+            let refused = check_instance_pattern(missing.as_object().unwrap(), "instance_pattern")
+                .expect_err("a cut without a target part is refused");
+            assert!(refused.field.ends_with("target_body"), "{}", refused.field);
+            assert!(
+                refused.message.contains("target part"),
+                "{}",
+                refused.message
+            );
+        }
+    }
+
+    #[test]
+    fn the_other_pattern_kinds_refuse_cut_by_name() {
+        let sub = json!({ "subject": "body", "operation": "cut" });
+        for (name, check) in [
+            ("linear", check_linear_pattern as DefCheck),
+            ("circular", check_circular_pattern),
+            ("curve", check_curve_pattern),
+        ] {
+            let refused = check(sub.as_object().unwrap(), name)
+                .expect_err("only an instance pattern admits operation cut");
+            assert!(refused.field.ends_with("operation"), "{}", refused.field);
+            assert!(refused.message.contains("cut"), "{}", refused.message);
+        }
+    }
 
     #[test]
     fn an_instance_pattern_accepts_delete_original_only_as_a_boolean() {

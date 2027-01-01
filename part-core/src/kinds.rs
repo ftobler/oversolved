@@ -70,6 +70,11 @@ wire_enum! {
 }
 
 wire_enum! {
+    /// The body-subject instance pattern adds Cut beside the other patterns' Add and New.
+    InstancePatternOperation { Add, New, Cut }
+}
+
+wire_enum! {
     CurveSpacing { Equal, Distance }
 }
 

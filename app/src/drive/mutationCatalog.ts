@@ -708,13 +708,19 @@ const DERIVE_SOURCE_NOTE =
 const INSTANCE_PATTERN_NOTE =
   '`subject` selects what is repeated: `body` (the default) copies the part in `source_body`; `operation: add` unions ' +
   'each copy into the source part when they intersect and disjoint copies become separate parts, while ' +
-  '`operation: new` mints one part per copy. `feature` reapplies one or more earlier features (an extrude, revolve, ' +
+  '`operation: new` mints one part per copy and `operation: cut` subtracts each placed copy from the part in ' +
+  '`target_body`. `cut` is an instance-pattern body operation only: the target keeps its id and may be the source ' +
+  'itself, the source stays untouched, the copies are subtractors only and never become parts, and a zero-copy cut ' +
+  'is a quiet no-op while a cut that removes all of the target deletes it with a warning. `feature` reapplies one ' +
+  'or more earlier features (an extrude, revolve, ' +
   'sweep or wrap with operation add or cut, or a hole, which is always a cut), named in `source_features` (the legacy ' +
   'single `source_feature` is still accepted), inside the ' +
   'part each source shaped. `target_body` on a `body` subject with `operation: add` names the part the whole set of ' +
   'copies lands in: the source is instance 0 and is consumed into it, and without a target the ' +
   'copies fuse into the source; a target naming the source itself is the same as empty, a target that does not name ' +
-  'exactly one part is refused, and `operation: new` ignores a stored target. On a `feature` subject `target_body` ' +
+  'exactly one part is refused, and `operation: new` ignores a stored target. On a `body` subject with ' +
+  '`operation: cut`, `target_body` is required and names the part the copies are subtracted from; a missing or ' +
+  'empty target is refused, and picking the source itself cuts the source. On a `feature` subject `target_body` ' +
   'chooses the part when a source touched more than one. There is no ' +
   'count and no centered option: the target list is the instance list. ' +
   'The copies go onto `targets`, ONE list of points where a sketch row expands to its points in place. ' +
@@ -751,7 +757,7 @@ const INSTANCE_PATTERN_NOTE =
   'source\'s profile sketch normal, else the normal of the first target that carries one (so that copy is ' +
   'a pure translation and the rest turn relative to it). `reverse_normal` flips every target normal, not ' +
   'the source normal. `delete_original` (default false) removes the source part after the copies are built on ' +
-  'a `body` subject with `operation: "new"`, leaving only the copies; it is ignored on the add path, the ' +
+  'a `body` subject with `operation: "new"`, leaving only the copies; it is ignored on the add and cut paths, the ' +
   'feature subject and the other pattern kinds, and a zero-copy no-op keeps the source. A target on the ' +
   'reference point is the source\'s own slot and makes no copy, with no ' +
   'warning.'
@@ -2400,16 +2406,16 @@ export const MUTATION_CATALOG = {
       ...featureAddFields(),
       subject: optStr('body | feature; defaults to body.'),
       source_body: optStr('Part subject: the part (stored as `source_body`) to copy, e.g. body_ex2.'),
-      operation: optStr('Part subject: add | new; defaults to add.'),
+      operation: optStr('Part subject: add | cut | new; defaults to add. cut is only supported by an instance pattern and requires target_body.'),
       source_features: optArr('Feature subject: the features to repeat, e.g. ["@ex1", "@ex2"]; each is an extrude, revolve, sweep or wrap with operation add or cut, or a hole (a hole is always a cut).'),
       source_feature: optStr('Feature subject: the legacy single-source form of source_features, e.g. @ex1. Still accepted; a list or the singular key, not both.'),
-      target_body: optStr('The part the pattern lands in (stored as `target_body`): a Part subject with Add fuses the source and every copy into it and consumes the source (empty fuses into the source), while a Feature subject applies every source to it instead of the part each source shaped.'),
+      target_body: optStr('The part the pattern lands in (stored as `target_body`): a Part subject with Add fuses the source and every copy into it and consumes the source (empty fuses into the source); with Cut it is required and names the target part the copies are subtracted from (it may be the source itself), while a Feature subject applies every source to it instead of the part each source shaped.'),
       sketch: optStr('Deprecated one release: the retired sketch-only form, e.g. @sk1. Rewritten into the leading `targets` entry; send `targets` instead.'),
       targets: optArr('The points, e.g. ["@sk1", "@builtin_origin", "@sk2/p1/xy", "?@body_ex1@u|...:vertex"]. A body point query, a sketch vertex, a whole sketch row (all its non-construction points) or `@builtin_origin`; a face, edge, plane or body with no point site is refused. ' + LIST_PICK_SELECTOR_NOTE),
       reference: optStr('The point the copies are measured from: a body point site, a sketch vertex or `@builtin_origin`; a whole sketch row is refused with `pick one of its points`. Default origin `[0, 0, 0]` when absent; `@builtin_origin` is a valid pick for it (there is no centroid default).'),
       orientation: optStr('normal | fixed; defaults to normal (turn each copy onto its target\'s normal).'),
       reverse_normal: optBool('Flip every target normal, not the source normal.'),
-      delete_original: optBool('Body subject with operation new only; default false. True removes the source part after the copies are built, leaving only the copies.'),
+      delete_original: optBool('Body subject with operation new only; default false. True removes the source part after the copies are built, leaving only the copies; Add and Cut ignore it.'),
       skip: optAny(
         'Instances to leave out: a list of positive integer positions in the target list. The editor text ' +
         'form ("1, 2, 6") is accepted too. Instance 0 is the original and cannot be skipped, and an ' +

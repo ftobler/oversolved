@@ -565,6 +565,124 @@ fn an_instance_pattern_add_and_setter_carry_delete_original() {
 }
 
 #[test]
+fn an_instance_pattern_add_and_setter_carry_cut_with_its_target() {
+    let mut doc = base();
+    run(
+        &mut doc,
+        json!({
+            "type": "add_instance_pattern",
+            "featureId": "i1",
+            "operation": "cut",
+            "target_body": "@body_t",
+            "targets": ["@p"],
+        }),
+    );
+    assert_eq!(last(&doc)["instance_pattern"]["operation"], json!("cut"));
+    assert_eq!(
+        last(&doc)["instance_pattern"]["target_body"],
+        json!("@body_t")
+    );
+    run(
+        &mut doc,
+        json!({
+            "type": "set_instance_pattern_field",
+            "featureId": "i1",
+            "field": "target_body",
+            "value": "@body_t2",
+        }),
+    );
+    assert_eq!(
+        last(&doc)["instance_pattern"]["target_body"],
+        json!("@body_t2")
+    );
+}
+
+#[test]
+fn cut_without_a_target_is_a_no_op_on_the_instance_pattern() {
+    let mut doc = base();
+    for target in [json!(null), json!(""), json!("   ")] {
+        run(
+            &mut doc,
+            json!({ "type": "add_instance_pattern", "featureId": "i1", "operation": "cut",
+                    "targets": ["@p"], "target_body": target }),
+        );
+    }
+    assert_eq!(doc["features"], json!([]));
+
+    run(
+        &mut doc,
+        json!({ "type": "add_instance_pattern", "featureId": "i1", "operation": "add",
+                "targets": ["@p"] }),
+    );
+    run(
+        &mut doc,
+        json!({ "type": "set_instance_pattern_field", "featureId": "i1",
+                "field": "operation", "value": "cut" }),
+    );
+    assert_eq!(last(&doc)["instance_pattern"]["operation"], json!("add"));
+
+    run(
+        &mut doc,
+        json!({ "type": "set_instance_pattern_field", "featureId": "i1",
+                "field": "target_body", "value": "@body_t" }),
+    );
+    run(
+        &mut doc,
+        json!({ "type": "set_instance_pattern_field", "featureId": "i1",
+                "field": "operation", "value": "cut" }),
+    );
+    for target in [json!(null), json!(""), json!("   ")] {
+        run(
+            &mut doc,
+            json!({ "type": "set_instance_pattern_field", "featureId": "i1",
+                    "field": "target_body", "value": target }),
+        );
+    }
+    assert_eq!(
+        last(&doc)["instance_pattern"]["target_body"],
+        json!("@body_t")
+    );
+    assert_eq!(last(&doc)["instance_pattern"]["operation"], json!("cut"));
+}
+
+#[test]
+fn the_other_pattern_kinds_refuse_cut_in_the_reducer() {
+    let mut doc = base();
+    for (kind, extra) in [
+        ("add_linear_pattern", json!({})),
+        ("add_circular_pattern", json!({})),
+        ("add_curve_pattern", json!({})),
+        ("add_pattern", json!({ "mode": "linear" })),
+    ] {
+        let mut payload = json!({
+            "type": kind, "featureId": "p1", "operation": "cut", "target_body": "@body_t",
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            payload[key] = value.clone();
+        }
+        run(&mut doc, payload);
+    }
+    assert_eq!(doc["features"], json!([]));
+
+    for kind in ["linear_pattern", "circular_pattern", "curve_pattern"] {
+        let doc_before = json!({ "features": [
+            { "id": "p1", "kind": kind, kind: { "subject": "body", "operation": "add" } }
+        ] });
+        let mut doc = doc_before.clone();
+        let setter = match kind {
+            "linear_pattern" => "set_linear_pattern_field",
+            "circular_pattern" => "set_circular_pattern_field",
+            _ => "set_curve_pattern_field",
+        };
+        run(
+            &mut doc,
+            json!({ "type": setter, "featureId": "p1", "field": "operation", "value": "cut" }),
+        );
+        assert_eq!(doc, doc_before, "{kind} kept its add operation");
+    }
+}
+
+#[test]
 fn a_variable_add_makes_its_label_a_unique_identifier() {
     let mut doc = base();
     run(

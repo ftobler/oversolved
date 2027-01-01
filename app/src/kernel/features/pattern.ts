@@ -32,9 +32,12 @@ import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
 import { clearConsumedPartAncestry, type Repository } from '../query'
 import type { Vec3 } from '@/utils/vec3'
-import { applyPartPattern, resolvePatternSourcePart, type PartPatternResult } from './patternPart'
+import {
+  applyPartPattern, applyPartPatternCut, resolvePatternSourcePart, type PartPatternResult,
+} from './patternPart'
 import { solveFeaturePattern, type PatternResult } from './patternFeature'
 import { resolvePatternTargetPart } from './patternTarget'
+import { NeedsPickError } from '../errors'
 import { subjectReferenceCentre } from './patternReference'
 import { FoldedWalls, markSitesOfPart, markedWalls } from './markCarry'
 import type { FeatureHandle } from './featureHandles'
@@ -167,6 +170,46 @@ export function solvePatternInstances(
   if (subject === 'body') {
     const part = resolvePatternSourcePart(sub, partStore)
     const operation = (sub.operation as string) ?? 'add'
+    // The handle reference is the source part's bounding-box centre before any
+    // copy transform. Read only when a kind offered an arrow so patterns
+    // without one never touch OCC for it (and count 1 never touches the
+    // source shape at all).
+    const copyHandles = (built: PatternCopies) => built.handles === undefined
+      ? []
+      : (() => {
+          if (part.shape === null) return []
+          const reference = subjectReferenceCentre(oc, scope, [table.get<OccShape>(part.shape)])
+          return reference === null ? [] : built.handles(reference)
+        })()
+
+    // Cut is an instance pattern's body option: the placed copies subtract
+    // from the target part instead of fusing into it or minting bodies.
+    if (operation === 'cut') {
+      if (feature.kind !== 'instance_pattern') {
+        throw new Error('pattern: cut is only supported on an instance pattern')
+      }
+      const targetRef = (sub.target_body as string) ?? ''
+      if (targetRef.trim() === '') {
+        throw new NeedsPickError('pattern: target part is required; pick a part to cut')
+      }
+      const target = resolvePatternTargetPart(targetRef, partStore, 'pattern')
+      const built = build()
+      const handles = copyHandles(built)
+      if (built.copies.length === 0) {
+        const noop: PartPatternResult = {
+          status: 'ok',
+          body_id: target.id,
+          body_ids: [target.id],
+          operation: 'cut',
+        }
+        return withHandles(withWarnings(noop, built.warnings, built.extra), handles)
+      }
+      const result = applyPartPatternCut(
+        oc, scope, table, part, target, built.copies, featureId, partStore,
+      )
+      return withHandles(withWarnings(result, built.warnings, built.extra), handles)
+    }
+
     // The merge target is an Add field: "new" mints independent parts and
     // ignores whatever the target row still stores (the mirror's
     // keep_original/merge precedent for a field one mode ignores). A target
@@ -178,17 +221,7 @@ export function solvePatternInstances(
       : null
     const distinctTarget = resolvedTarget !== null && resolvedTarget.id !== part.id ? resolvedTarget : null
     const built = build()
-    // The handle reference is the source part's bounding-box centre before any
-    // copy transform. Read only when a kind offered an arrow so patterns
-    // without one never touch OCC for it (and count 1 never touches the
-    // source shape at all).
-    const handles = built.handles === undefined
-      ? []
-      : (() => {
-          if (part.shape === null) return []
-          const reference = subjectReferenceCentre(oc, scope, [table.get<OccShape>(part.shape)])
-          return reference === null ? [] : built.handles(reference)
-        })()
+    const handles = copyHandles(built)
     // Count 1, 1x1, or a skip list covering every generated instance, leaves the
     // source exactly as it was: ok, no warning, and `new` mints nothing. A
     // distinct target still fuses the source alone into it, because the user

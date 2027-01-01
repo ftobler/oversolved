@@ -4,8 +4,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::kinds::{
-    CurveOrientation, CurveSpacing, InstanceOrientation, LinearDirectionMode, PatternOperation,
-    PatternSubject,
+    CurveOrientation, CurveSpacing, InstanceOrientation, InstancePatternOperation,
+    LinearDirectionMode, PatternOperation, PatternSubject,
 };
 use crate::shared::{NumberOrExpr, Ref, RefOrList, SkipEntry};
 
@@ -227,7 +227,7 @@ pub struct InstancePatternDef {
     pub source_body: Option<Ref>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
-    pub operation: Option<PatternOperation>,
+    pub operation: Option<InstancePatternOperation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub source_features: Option<Vec<Ref>>,
@@ -256,7 +256,7 @@ pub struct InstancePatternDef {
     #[cfg_attr(test, ts(optional))]
     pub reverse_normal: Option<bool>,
     /// Remove the source part after building the copies; read only for a body
-    /// subject with operation `new`.
+    /// subject with operation `new` and ignored under add and cut.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub delete_original: Option<bool>,

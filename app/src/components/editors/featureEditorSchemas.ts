@@ -1147,17 +1147,48 @@ export const PATTERN_SOURCE_FIELDS: EditorFieldDef[] = [
     emptyText: '(pick sources)' },
   { type: 'pick', key: 'target_body', label: 'Target part', transform: resolvePartPickRef, names: 'body',
     showWhen: (d) => d.subject === 'feature', emptyText: '(pick target part)' },
-  { type: 'select', key: 'operation', label: 'Operation', default: 'add',
-    showWhen: (d) => d.subject !== 'feature',
-    options: [{ value: 'add', label: 'Add' }, { value: 'new', label: 'New' }] },
-  // A Part-subject Add lands its whole array in another part: the source is
-  // instance 0 and is consumed into it, so this is the merge target the extrude
-  // family names the same way (the stored key is shared with the Feature
-  // subject's "Target part"). "New" mints independent parts and ignores it.
-  { type: 'pick', key: 'target_body', label: 'Merge target', transform: resolvePartPickRef, names: 'body',
-    showWhen: (d) => d.subject !== 'feature' && (d.operation ?? 'add') === 'add',
-    removeValue: undefined, emptyText: '(the source part)' },
 ]
+
+/** The pattern operation row; only an instance pattern adds Cut, and its row
+ *  is a segmented selector like Extrude's. */
+const patternOperationField = (
+  options: { value: string; label: string }[],
+  presentation?: 'segmented',
+): EditorFieldDef => ({
+  type: 'select', key: 'operation', label: 'Operation', default: 'add',
+  ...(presentation === undefined ? {} : { presentation }),
+  showWhen: (d) => d.subject !== 'feature',
+  options,
+})
+
+const PATTERN_OPERATION_ADD_NEW = patternOperationField([
+  { value: 'add', label: 'Add' },
+  { value: 'new', label: 'New' },
+])
+
+const INSTANCE_PATTERN_OPERATION = patternOperationField([
+  { value: 'add', label: 'Add' },
+  { value: 'cut', label: 'Cut' },
+  { value: 'new', label: 'New' },
+], 'segmented')
+
+// A Part-subject Add lands its whole array in another part: the source is
+// instance 0 and is consumed into it, so this is the merge target the extrude
+// family names the same way (the stored key is shared with the Feature
+// subject's "Target part"). "New" mints independent parts and ignores it.
+const PATTERN_MERGE_TARGET_FIELD: EditorFieldDef = {
+  type: 'pick', key: 'target_body', label: 'Merge target', transform: resolvePartPickRef, names: 'body',
+  showWhen: (d) => d.subject !== 'feature' && (d.operation ?? 'add') === 'add',
+  removeValue: undefined, emptyText: '(the source part)',
+}
+
+// Cut subtracts the placed copies from this part, so it is required on the
+// Cut path; the same key as Add's merge target, shown for the other operation.
+const INSTANCE_CUT_TARGET_FIELD: EditorFieldDef = {
+  type: 'pick', key: 'target_body', label: 'Target part', transform: resolvePartPickRef, names: 'body',
+  showWhen: (d) => d.subject !== 'feature' && d.operation === 'cut',
+  removeValue: undefined, emptyText: '(pick target part)',
+}
 
 /** Show a legacy feature pattern with its inferred subject and the singular
  *  source as the one-element list it means, without rewriting the document. */
@@ -1228,6 +1259,8 @@ export const LINEAR_PATTERN_SCHEMA: FeatureEditorSchema = {
   normalize: normalizePatternSource,
   fields: [
     ...PATTERN_SOURCE_FIELDS,
+    PATTERN_OPERATION_ADD_NEW,
+    PATTERN_MERGE_TARGET_FIELD,
     // How this direction gets its step. The mode keeps the other modes' fields
     // in the document, so switching back restores what was typed; only the
     // active mode's rows show.
@@ -1297,6 +1330,8 @@ export const CIRCULAR_PATTERN_SCHEMA: FeatureEditorSchema = {
   normalize: normalizePatternSource,
   fields: [
     ...PATTERN_SOURCE_FIELDS,
+    PATTERN_OPERATION_ADD_NEW,
+    PATTERN_MERGE_TARGET_FIELD,
     // An axis pick is required; `invert_axis` reverses the sweep. A plane is an
     // axis too: its normal through its origin.
     { type: 'pick', key: 'axis', label: 'Axis', transform: resolveAxisQuery,
@@ -1332,6 +1367,8 @@ export const CURVE_PATTERN_SCHEMA: FeatureEditorSchema = {
   normalize: (raw) => ({ ...normalizePatternSource(raw), path: normalizeRefList(raw.path) }),
   fields: [
     ...PATTERN_SOURCE_FIELDS,
+    PATTERN_OPERATION_ADD_NEW,
+    PATTERN_MERGE_TARGET_FIELD,
     // The path is the sweep's path grammar, picked one curve at a time.
     { type: 'pick', key: 'path', label: 'Path', multi: true,
       addMutationType: 'add_curve_pattern_path', addValueKey: 'pathQuery',
@@ -1371,6 +1408,9 @@ export const INSTANCE_PATTERN_SCHEMA: FeatureEditorSchema = {
   normalize: normalizePatternSource,
   fields: [
     ...PATTERN_SOURCE_FIELDS,
+    INSTANCE_PATTERN_OPERATION,
+    PATTERN_MERGE_TARGET_FIELD,
+    INSTANCE_CUT_TARGET_FIELD,
     // Points, not a target form: what the user clicks is inferred. A body
     // point site, a sketch vertex, a whole sketch row (every non-construction
     // point of it) and the origin mix freely in this one list.

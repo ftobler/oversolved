@@ -50,6 +50,32 @@ describe('the instance pattern document row', () => {
     expect(refusal({ delete_original: 'yes' })).toContain('delete_original')
   })
 
+  it('loads cut with a target part and refuses cut without one', () => {
+    expect(loaded({ subject: 'body', operation: 'cut', target_body: '@body_t' })).toMatchObject({
+      kind: 'instance_pattern',
+      instance_pattern: { operation: 'cut', target_body: '@body_t' },
+    })
+    expect(refusal({ subject: 'body', operation: 'cut' })).toContain('target_body')
+    expect(refusal({ subject: 'body', operation: 'cut', target_body: '' })).toContain('target_body')
+  })
+
+  it('refuses operation cut on linear, circular and curve patterns', () => {
+    for (const kind of ['linear_pattern', 'circular_pattern', 'curve_pattern']) {
+      const result = loadPartDoc({
+        version: CURRENT_DOC_VERSION,
+        kind: 'part',
+        features: [
+          { id: 'pt1', kind, [kind]: { subject: 'body', operation: 'cut', target_body: '@body_t' } },
+        ],
+      })
+      expect(result.ok, kind).toBe(false)
+      if (!result.ok) {
+        expect(result.error.field, kind).toContain(`${kind}.operation`)
+        expect(result.error.message, kind).toContain('cut')
+      }
+    }
+  })
+
   it('loads the picked form', () => {
     expect(loaded({ targets: ['?@ex1:flatface', 'entity:sk1:p'] })).toMatchObject({
       kind: 'instance_pattern',
@@ -79,5 +105,6 @@ describe('the instance pattern document row', () => {
     expect(text).not.toContain('"sketch"')
     expect(text).toContain('"delete_original"')
     expect(text).toContain('normal')
+    expect(text).toContain('"enum":["add","new","cut"]')
   })
 })

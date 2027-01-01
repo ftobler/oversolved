@@ -1,8 +1,9 @@
 // The body subject of a pattern: copy a whole body through a list of instance
 // transforms and either fuse the copies into the source, fuse the whole array
-// into another part (`target_body`, an add), or spawn one new body per copy
-// (operation "new"). The feature subject lives in patternFeature.ts; both share
-// the copies the pattern kind built and the one shared dispatch in pattern.ts.
+// into another part (`target_body`, an add), subtract them from a target part
+// (`target_body`, a cut), or spawn one new body per copy (operation "new"). The
+// feature subject lives in patternFeature.ts; both share the copies the pattern
+// kind built and the one shared dispatch in pattern.ts.
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
@@ -14,7 +15,7 @@ import { carryMarkSites, FoldedWalls, markResult } from './markCarry'
 import { arrayInstancePath, mintCopyUuid } from '../constructionName'
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import { resolvePart, AmbiguousPartRefError } from './shared/partResolution'
-import { booleanWithDiffMany } from '../occ/booleans'
+import { booleanWithDiffMany, countSolids } from '../occ/booleans'
 import { transformCopyWithMapping, rebuildNamesForTransformedCopy, readSourceFaceRows, type NameMaps } from '../occ/transformLineage'
 import { transferBooleanNames } from './booleanLineage'
 import { registerSplitParts, resplitPart, solidHoldingFaces } from './partSplit'
@@ -317,4 +318,103 @@ export function applyPartPattern(
   const sourceThreads = foldedWalls.carry(threadSites).filter((site, i) => site !== threadSites[i])
   const thread = markResult([...sourceThreads, ...foldedWalls.carry(copiedThreads)])
   return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'add', ...thread }
+}
+
+/** Cut each placed copy out of the target part. The source is only the tool's
+ *  geometry template and stays untouched, unless it is the target itself, which
+ *  keeps its id while its own copies cut it. Copies never enter the store and
+ *  their thread marks are not carried: a subtracted tool leaves a post or void,
+ *  not a tapped wall. */
+export function applyPartPatternCut(
+  oc: OccModule,
+  scope: DisposeScope,
+  table: HandleTable,
+  part: PartSolid,
+  target: PartSolid,
+  copies: readonly PatternCopy[],
+  featureId: string,
+  partStore: Record<string, PartSolid>,
+): PartPatternResult {
+  if (part.shape === null) throw new Error('pattern: source part has no shape')
+  if (target.shape === null) throw new Error('pattern: target part has no shape')
+  const sourceShape = table.get<OccShape>(part.shape)
+  // Read once: every copy shares the source's construction names.
+  const sourceNames = readPartNames(oc, scope, sourceShape, part)
+  const rows = readSourceFaceRows(
+    oc, scope, sourceShape, sourceNames.faceNames, sourceNames.faceAncestry, sourceNames.capAncestry, sourceNames.faceOwner,
+  )
+  const buildCopy = (copy: PatternCopy): { shape: OccShape; names: NameMaps } => {
+    const { shape: instShape, builder } = transformCopyWithMapping(oc, scope, sourceShape, copy.trsf)
+    const shape = scope.track(instShape)
+    return { shape, names: rebuildNamesForTransformedCopy(oc, scope, shape, rows, featureId, copy.key, builder) }
+  }
+  let fused: OccShape = table.get<OccShape>(target.shape)
+  let fusedNames: NameMaps = readPartNames(oc, scope, fused, target)
+  // A cut widens by the max precision of the target and the source, like the
+  // add path's merge.
+  const precision = maxPrecision(target.precision, part.precision)
+  let lastDiff: BrepDiff | null = null
+  let targetFaces: OccShape[] = []
+  for (let start = 0; start < copies.length; start += INSTANCE_FUSE_CHUNK) {
+    markFeatureStart(featureId)
+    const built = copies.slice(start, start + INSTANCE_FUSE_CHUNK).map(buildCopy)
+    const toolShapes = built.map((copy) => copy.shape)
+    const toolNames = emptyShapeNames()
+    for (const copy of built) mergeShapeNames(toolNames, copy.names)
+    const firstCut = start === 0
+    const r = booleanWithDiffMany(oc, scope, fused, toolShapes, 'cut', {
+      unifyFaces: !target.imported, precision,
+    })
+    const next = scope.track(r.shape)
+    const empty = countSolids(oc, scope, next) === 0
+    if (empty) {
+      targetFaces = []
+    } else {
+      targetFaces = r.faceOrigin
+        .filter((origin) => !origin.fromTool)
+        .map((origin) => origin.output as OccShape)
+      const names = transferBooleanNames(oc, scope, {
+        partShape: next,
+        faceOrigin: r.faceOrigin,
+        targetFaceNames: fusedNames.faceNames,
+        targetFaceAncestry: fusedNames.faceAncestry,
+        targetCapAncestry: fusedNames.capAncestry,
+        targetFaceOwner: fusedNames.faceOwner,
+        targetEdgeOwner: fusedNames.edgeOwner,
+        toolFaceNames: toolNames.faceNames,
+        toolFaceAncestry: toolNames.faceAncestry,
+        toolCapAncestry: toolNames.capAncestry,
+        toolFaceOwner: toolNames.faceOwner,
+        toolEdgeOwner: toolNames.edgeOwner,
+        toolCreatedBy: featureId,
+        toolUuidScope: null,
+      })
+      fusedNames = names
+    }
+    lastDiff = r.diff
+    // Release the superseded fused shape after the names transfer, never
+    // before it; the seed is table-owned so it is never released here.
+    if (!firstCut) scope.release(fused)
+    for (const copy of built) scope.release(copy.shape)
+    fused = next
+    // A consumed target has no solid left for another boolean; stop early so
+    // the final resplit reports the removed-all warning cleanly.
+    if (empty) break
+  }
+  target.modified_by.push(featureId)
+  target.brep_diff = lastDiff
+  const preferredFirst = solidHoldingFaces(oc, scope, fused, targetFaces)
+  const partIds = resplitPart(
+    oc, scope, table, partStore, target, fused, featureId, fusedNames, preferredFirst, precision,
+  )
+  if (partIds.length === 0) {
+    return {
+      status: 'ok',
+      body_id: target.id,
+      body_ids: [],
+      operation: 'cut',
+      solver_warning: `instance_pattern: the cut removed all of part '${target.id}'; the part was deleted`,
+    }
+  }
+  return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'cut' }
 }

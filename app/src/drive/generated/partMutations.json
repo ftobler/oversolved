@@ -2393,8 +2393,8 @@
         "label": "Points",
         "subject": "body",
         "source_body": "body_ex1",
-        "operation": "new",
-        "delete_original": true,
+        "operation": "cut",
+        "target_body": "body_ex2",
         "targets": [
           "?v1"
         ]
