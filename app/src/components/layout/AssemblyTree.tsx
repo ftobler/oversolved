@@ -98,6 +98,7 @@ export interface AssemblyTreeProps {
   onReorderMate?: (movingId: string, beforeId: string | null) => void
   onOpenPartNewTab: (handle: string) => void
   onDuplicateInstance: (handle: string) => void
+  onAlignInstance: (handle: string) => void
   onDeleteInstance: (handle: string) => void
   onToggleVisible: (handle: string, visible: boolean) => void
   // The menu's visibility command writes the resolved target list as one state
@@ -160,6 +161,7 @@ export function AssemblyTree({
   onReorderMate,
   onOpenPartNewTab,
   onDuplicateInstance,
+  onAlignInstance,
   onDeleteInstance,
   onToggleVisible,
   onSetVisible,
@@ -307,6 +309,7 @@ export function AssemblyTree({
     onEditInstance,
     onOpenPartNewTab,
     onDuplicateInstance,
+    onAlignInstance,
     onToggleVisible,
     onSetVisible,
     onToggleFixed,

@@ -167,6 +167,21 @@ describe('TileMenu rows', () => {
     expect(del).toHaveFocus()
   })
 
+  it('lays a five-tile change row over a three-tile view row as five columns', () => {
+    const change = ['Replace part', 'Duplicate', 'Align', 'Fix'].map(label => tile(label))
+    render(
+      <TileMenu
+        rows={[topRow(), [...change, tile('Delete', { danger: true })]]}
+        position={[0, 0]}
+        onClose={() => {}}
+      />,
+    )
+    expect(screen.getByRole('menu').style.getPropertyValue('--tile-columns')).toBe('5')
+    expect(position(screen.getByRole('menuitem', { name: 'Delete' }))).toEqual(['2', '5'])
+    const spacers = [...document.querySelectorAll<HTMLElement>('.tile-menu-empty')]
+    expect(spacers.map(position)).toEqual([['1', '4'], ['1', '5']])
+  })
+
   it('keeps the flat items path at four columns', () => {
     render(
       <TileMenu

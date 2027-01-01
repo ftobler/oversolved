@@ -26,6 +26,7 @@ function renderTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = 
       mates={mates}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
+      onAlignInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
       onSetVisible={noop}

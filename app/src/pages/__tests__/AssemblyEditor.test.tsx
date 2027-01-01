@@ -1097,7 +1097,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     const menu = document.querySelector('.tile-menu') as HTMLElement
     expect(menu).toBeTruthy()
     expect([...menu.querySelectorAll('.tile-menu-tile')].map(node => node.getAttribute('aria-label')))
-      .toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Fix', 'Delete'])
+      .toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Align', 'Fix', 'Delete'])
 
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Fix' }))
     await tick()

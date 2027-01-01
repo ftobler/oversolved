@@ -174,6 +174,20 @@ describe('createHeadlessAssembly', () => {
     expect(outcome.steps[0].error!.message).toContain('add_mate')
   })
 
+  it('refuses align_part as an unsupported UI command and leaves the document unchanged', async () => {
+    setMateSolver(makeEchoSolver())
+    const s = session()
+    await s.run(STEPS)
+    const before = docHashOf(s.getDoc())
+    const depth = s.history.undoLength()
+    const outcome = await s.run([{ command: 'align_part', params: { handle: 'left' } }])
+    expect(outcome.ok).toBe(false)
+    expect(outcome.steps[0]).toMatchObject({ ok: false, error: { code: 'unsupported' } })
+    expect(outcome.steps[0].error!.message).toContain('assembly editor context menu')
+    expect(docHashOf(s.getDoc())).toBe(before)
+    expect(s.history.undoLength()).toBe(depth)
+  })
+
   it('reports an unbound part by name as a failed step', async () => {
     setMateSolver(makeEchoSolver())
     const s = createHeadlessAssembly({ doc: emptyDriveAssemblyDoc(), parts: new Map(), bundleSource: async () => bundle('x') })

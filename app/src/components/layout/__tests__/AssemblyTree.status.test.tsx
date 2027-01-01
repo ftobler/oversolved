@@ -50,6 +50,7 @@ function renderTree(
       labelFor={extra.labelFor ?? (handle => ({ hGood: 'Good', hBad: 'Bad', hEmpty: 'Empty' })[handle])}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
+      onAlignInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
       onSetVisible={noop}

@@ -15,6 +15,7 @@ import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import { assemblySeedBytes } from '@/session/assemblyEngine'
 import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
+import { quatFromEulerXyz } from '@/utils/transform3d'
 import type { AssemblyDoc, Transform3D } from '@/types/cad'
 
 const docWasm = loadDocWasmNode()
@@ -65,7 +66,20 @@ const solved: Record<string, Transform3D> = {
   p2: { ...IDENTITY, tx: 8 },
 }
 
-const cases: Array<{ name: string; mutation: AssemblyMutationWire }> = [
+function fixedTargetDoc(): AssemblyDoc {
+  const start = baseDoc()
+  start.features![0].instance!.fixed = true
+  return start
+}
+
+function alignedDoc(): AssemblyDoc {
+  const start = baseDoc()
+  const [qx, qy, qz, qw] = quatFromEulerXyz([0, 0, Math.PI / 2])
+  start.features![0].instance!.transform = { ...IDENTITY, tx: 0, qx, qy, qz, qw }
+  return start
+}
+
+const cases: Array<{ name: string; mutation: AssemblyMutationWire; doc?: () => AssemblyDoc }> = [
   {
     name: 'add_part',
     mutation: { type: 'add_part', docId: 'part-c', docRev: 2, handle: 'p3', featureId: 'fp3', fixed: true },
@@ -127,6 +141,46 @@ const cases: Array<{ name: string; mutation: AssemblyMutationWire }> = [
     },
   },
   {
+    name: 'align_part with bake',
+    mutation: {
+      type: 'align_part',
+      handle: 'p1',
+      euler: { rx: 0, ry: 0, rz: 90 },
+      transforms: solved,
+      moved: ['p1', 'p2'],
+    },
+  },
+  {
+    name: 'align_part on a fixed target',
+    mutation: {
+      type: 'align_part',
+      handle: 'p1',
+      euler: { rx: 0, ry: 0, rz: 90 },
+      transforms: solved,
+      moved: ['p2'],
+    },
+    doc: fixedTargetDoc,
+  },
+  {
+    name: 'align_part on an already aligned pose',
+    mutation: {
+      type: 'align_part', handle: 'p1', euler: { rx: 0, ry: 0, rz: 90 },
+    },
+    doc: alignedDoc,
+  },
+  {
+    name: 'align_part 45 degrees',
+    mutation: {
+      type: 'align_part', handle: 'p1', euler: { rx: 45, ry: 0, rz: 0 },
+    },
+  },
+  {
+    name: 'align_part 90 degrees',
+    mutation: {
+      type: 'align_part', handle: 'p1', euler: { rx: 0, ry: 90, rz: 0 },
+    },
+  },
+  {
     name: 'set_part_rotation',
     mutation: { type: 'set_part_rotation', handle: 'p1', euler: { rx: 0, ry: 0, rz: 90 } },
   },
@@ -180,8 +234,8 @@ const cases: Array<{ name: string; mutation: AssemblyMutationWire }> = [
 ]
 
 describeReal('assembly reducer parity', () => {
-  it.each(cases)('$name ends at the same document hash', ({ mutation }) => {
-    const start = baseDoc()
+  it.each(cases)('$name ends at the same document hash', ({ mutation, doc }) => {
+    const start = doc ? doc() : baseDoc()
     const ts = applyAssemblyWire(start, mutation)
     const engine = Engine!.open(JSON.stringify(start), assemblySeedBytes(0), 50)
     try {

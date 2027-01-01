@@ -19,6 +19,7 @@ function renderTree(instances: PartInstance[], onSetVisible = vi.fn()) {
       status={{ verdict: 'none', residualNorm: 0, rank: 0, dof: 0, iters: 0, mates: {}, parts: {} }}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
+      onAlignInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
       onSetVisible={onSetVisible}

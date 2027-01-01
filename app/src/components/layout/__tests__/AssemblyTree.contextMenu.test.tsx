@@ -42,6 +42,7 @@ function renderTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = 
       labelFor={handle => instanceLabel(instances, DOC_NAMES, handle)}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
+      onAlignInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
       onSetVisible={noop}
@@ -80,7 +81,7 @@ describe('AssemblyTree right-click menus', () => {
   it('opens the same items as the part row tridot and suppresses the browser menu', () => {
     const { container } = renderTree()
     const fromDots = dotsLabels(container, 'Part options')
-    expect(fromDots).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Fix', 'Delete'])
+    expect(fromDots).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Align', 'Fix', 'Delete'])
 
     const row = rowByName(container, 'Missing part')
     expect(fireEvent.contextMenu(row)).toBe(false)  // preventDefault, no browser menu
@@ -101,7 +102,7 @@ describe('AssemblyTree right-click menus', () => {
     const onOpenPartNewTab = vi.fn()
     const { container } = renderTree({ instances: [instance('sub', 'asm-sub')], onOpenPartNewTab })
     const fromDots = dotsLabels(container, 'Part options')
-    expect(fromDots).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace assembly', 'Duplicate', 'Fix', 'Delete'])
+    expect(fromDots).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace assembly', 'Duplicate', 'Align', 'Fix', 'Delete'])
 
     expect(fireEvent.contextMenu(rowByName(container, 'Gripper'))).toBe(false)
     expect(openLabels()).toEqual(fromDots)
@@ -121,6 +122,17 @@ describe('AssemblyTree right-click menus', () => {
     const { container } = renderTree({ mates: [mate('m1', 'Fixed 1')], onSelectMate })
     fireEvent.contextMenu(rowByName(container, 'Fixed 1'))
     expect(onSelectMate).toHaveBeenCalledWith('m1')
+  })
+
+  it('routes Align from the part menu to the clicked handle', () => {
+    const onAlignInstance = vi.fn()
+    const { container } = renderTree({ onAlignInstance })
+    fireEvent.contextMenu(rowByName(container, 'Missing part'))
+    const align = [...document.querySelectorAll('.tile-menu-tile')]
+      .find(node => node.getAttribute('aria-label') === 'Align') as HTMLButtonElement
+    expect(align).toBeTruthy()
+    fireEvent.click(align)
+    expect(onAlignInstance).toHaveBeenCalledWith('h1')
   })
 
   it('runs the same handler as the tridot when Fix is chosen from the right-click menu', () => {

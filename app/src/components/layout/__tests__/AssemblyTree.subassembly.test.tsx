@@ -27,6 +27,7 @@ function renderTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = 
       docKindOf={docId => (docId === 'asm-sub' ? 'assembly' : 'part')}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
+      onAlignInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
       onSetVisible={noop}

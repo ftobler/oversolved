@@ -38,10 +38,12 @@ export type DebugRow<K extends AssemblyWireType> = RowMatch<K>
 // The macro rows expand in the drive session and have no operation of their own;
 // `add_parts` is the split STEP import's hidden batch twin of `add_part`, and
 // `paste_parts` is the clipboard paste; both are called straight from the
-// assembly editor rather than from a command.
+// assembly editor rather than from a command. `align_part` is command-backed
+// but the drive does not expose its mutation, so it joins only the Exclude
+// union here and has no catalog row.
 export type AssemblyWireTypeCheck = Expect<
   Equal<
     Exclude<AssemblyWireType, 'add_part_pattern' | 'add_step_part'>,
-    Exclude<AssemblyOperationId, 'set_part_fixed_oneshot' | 'add_parts' | 'paste_parts'>
+    Exclude<AssemblyOperationId, 'set_part_fixed_oneshot' | 'add_parts' | 'paste_parts' | 'align_part'>
   >
 >

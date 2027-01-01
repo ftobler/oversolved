@@ -773,6 +773,15 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     useAssemblyStore.getState().selectPart(handle)
   }, [])
 
+  // Align closes any open instance editor first: the card froze its pose when
+  // it opened, so leaving it up would show the old fields and carry them back
+  // over the snapped pose on the next edit.
+  const handleAlignInstance = useCallback((handle: string) => {
+    closeOpenEditor()
+    setPoseBasis(null)
+    runCommand('align_part', { handle })
+  }, [closeOpenEditor, runCommand])
+
   // Instance edit: open the right edit card and attach the gizmo to the part
   // being edited. Switching editors commits any open session so each edited
   // subject's changes land in their own step. Cancel needs no snapshot of the
@@ -1045,6 +1054,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         onEditInstance: handleEditInstance,
         onOpenPartNewTab: handleOpenPartNewTab,
         onDuplicateInstance: handle => runCommand('duplicate_part', handle),
+        onAlignInstance: handleAlignInstance,
         onToggleVisible: (handle, visible) => runCommand('set_part_visible', { handle, visible }),
         onSetVisible: handleSetVisible,
         onToggleFixed: (handle, fixed) => runCommand('set_part_fixed_oneshot', { handle, fixed }),
@@ -1058,7 +1068,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     : null), [
     contextMenu, instances, mates, flatAvailable, flatInstances,
     rowSelection, handleRebindInstance, handleEditInstance, handleOpenPartNewTab,
-    requestRenameMate, runCommand, handleSetVisible, knownKind,
+    handleAlignInstance, requestRenameMate, runCommand, handleSetVisible, knownKind,
   ])
 
   const selectedMate = doc && selectedMateId ? findMate(doc, selectedMateId) : undefined
@@ -1301,6 +1311,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
                 onReorderMate={(movingId, beforeId) => runCommand('reorder_mate', { movingId, beforeId })}
                 onOpenPartNewTab={handleOpenPartNewTab}
                 onDuplicateInstance={(handle) => runCommand('duplicate_part', handle)}
+                onAlignInstance={handleAlignInstance}
                 onDeleteInstance={(handle) => runCommand('delete_part', handle)}
                 onToggleVisible={(handle, visible) => runCommand('set_part_visible', { handle, visible })}
                 onSetVisible={handleSetVisible}

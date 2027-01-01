@@ -55,6 +55,7 @@ export type AssemblyMutationWire =
   | ({ type: 'set_part_fixed_oneshot'; handle: string; fixed: boolean } & BakeWire)
   | ({ type: 'set_part_position'; handle: string; pos: { tx: number; ty: number; tz: number } } & BakeWire)
   | ({ type: 'set_part_rotation'; handle: string; euler: { rx: number; ry: number; rz: number } } & BakeWire)
+  | ({ type: 'align_part'; handle: string; euler: { rx: number; ry: number; rz: number } } & BakeWire)
   | ({ type: 'set_part_doc'; handle: string; docId: string } & BakeWire)
   | ({ type: 'set_part_transform'; handle: string; transform: Transform3D } & BakeWire)
   | {

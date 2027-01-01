@@ -24,6 +24,7 @@ const ASSEMBLY_FIXED_COMMAND_NAMES = [
   'insert_part_instance',
   'add_part',
   'duplicate_part',
+  'align_part',
   'delete_part',
   'set_part_visible',
   'set_builtin_visible',
@@ -59,6 +60,7 @@ export const ASSEMBLY_COMMAND_NAMES: readonly AssemblyCommandName[] = [
 export const ASSEMBLY_OPERATION_BY_COMMAND: Readonly<Record<string, AssemblyOperationId>> = {
   add_part: 'add_part',
   duplicate_part: 'duplicate_part',
+  align_part: 'align_part',
   set_part_visible: 'set_part_visible',
   set_builtin_visible: 'set_builtin_visible',
   set_part_fixed: 'set_part_fixed',
@@ -311,6 +313,15 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
     params: valueParam(Field.string()),
     run: (ctx, handle) => {
       ctx.runOperation('duplicate_part', handle)
+      return okResult()
+    },
+  }),
+  spec({
+    id: 'align_part',
+    label: 'Align part',
+    params: objectParams({ handle: Field.string() }),
+    run: (ctx, params) => {
+      ctx.runOperation('align_part', params)
       return okResult()
     },
   }),

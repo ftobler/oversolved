@@ -337,6 +337,40 @@
       ]
     },
     {
+      "description": "Snap an instance to the nearest 45-degree orientation and move its origin to the assembly origin.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "align_part"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "euler": {
+          "$ref": "#/$defs/EulerDeg"
+        },
+        "transforms": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Transform3D"
+          },
+          "default": {}
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "handle",
+        "euler"
+      ]
+    },
+    {
       "description": "Point an instance at another part document.",
       "type": "object",
       "properties": {

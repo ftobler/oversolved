@@ -20,6 +20,7 @@ function renderTree(onToggleBuiltinVisible = noop) {
       mates={[]}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
+      onAlignInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
       onSetVisible={noop}

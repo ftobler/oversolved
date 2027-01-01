@@ -47,6 +47,7 @@ function renderTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = 
       onReorderMate={noop}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
+      onAlignInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
       onSetVisible={noop}
@@ -130,7 +131,7 @@ describe('AssemblyTree long press', () => {
     expect(row).toHaveClass('dragging')
     fireEvent.pointerUp(window, { clientY: 10, clientX: 0, pointerId: 1 })
 
-    expect(openLabels()).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Fix', 'Delete'])
+    expect(openLabels()).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Align', 'Fix', 'Delete'])
     expect(onSelectPart).toHaveBeenCalledWith('p1')
   })
 
@@ -213,7 +214,7 @@ describe('AssemblyTree long press', () => {
     expect(fireEvent.contextMenu(rowByName(container, 'Alpha'))).toBe(false)
     fireEvent.pointerUp(window, { clientY: 10, clientX: 0, pointerId: 1 })
 
-    expect(openLabels()).toHaveLength(7)
+    expect(openLabels()).toHaveLength(8)
   })
 
   it('opens the mate menu on a mate row hold', () => {
@@ -240,7 +241,7 @@ describe('AssemblyTree long press', () => {
     expect(row).not.toHaveClass('dragging')
     fireEvent.pointerUp(window, { clientY: 10, clientX: 0, pointerId: 1 })
 
-    expect(openLabels()).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Fix', 'Delete'])
+    expect(openLabels()).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Align', 'Fix', 'Delete'])
   })
 
   it('leaves a hold on an edited row\'s own button to that button', () => {

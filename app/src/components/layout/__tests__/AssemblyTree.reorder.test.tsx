@@ -53,6 +53,7 @@ function renderTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = 
       onReorderMate={noop}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
+      onAlignInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
       onSetVisible={noop}

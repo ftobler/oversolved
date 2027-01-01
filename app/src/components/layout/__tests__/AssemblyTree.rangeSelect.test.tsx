@@ -74,6 +74,7 @@ function Harness({ options }: { options: TreeOptions }) {
       onReorderMate={options.onReorderMate ?? noop}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
+      onAlignInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
       onSetVisible={noop}

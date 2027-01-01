@@ -23,12 +23,15 @@ import {
   bakeSolvedTransforms,
   clearMateRef,
   duplicateInstance,
+  findInstance,
+  IDENTITY_TRANSFORM,
   moveInstance,
   moveMate,
   pasteParts,
   removeInstance,
   removeMate,
   setBuiltinVisible,
+  setInstanceAligned,
   setInstanceFixedFromSolved,
   setInstancePartDoc,
   setInstancePosition,
@@ -37,6 +40,7 @@ import {
   setInstanceVisible,
   setMateLabel,
   setMateRef,
+  snappedAlignRotation,
   updateMate,
 } from '@/utils/assemblyMutations'
 
@@ -78,6 +82,10 @@ const APPLY: { readonly [K in AssemblyOperationId]: Applier } = {
         ...(input.featureId !== undefined && { featureId: input.featureId }),
       })
   ),
+  align_part: (doc, input: AssemblyOperationInputs['align_part'], transforms) => {
+    const pose = transforms[input.handle] ?? findInstance(doc, input.handle)?.transform ?? IDENTITY_TRANSFORM
+    return setInstanceAligned(doc, input.handle, snappedAlignRotation(pose))
+  },
   delete_part: (doc, handle: string) => removeInstance(doc, handle),
   set_part_visible: (doc, input: AssemblyOperationInputs['set_part_visible']) => (
     setInstanceVisible(doc, input.handle, input.visible)

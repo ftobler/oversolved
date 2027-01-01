@@ -201,6 +201,7 @@ const PART_PARAMS: Readonly<Record<string, unknown>> = {
 const ASSEMBLY_PARAMS: Readonly<Record<string, unknown>> = {
   add_part: { docId: 'part-1', docRev: 1 },
   duplicate_part: 'handle-1',
+  align_part: { handle: 'handle-1' },
   delete_part: 'handle-1',
   set_part_visible: { handle: 'handle-1', visible: true },
   // The origin is never toggleable; a plane keeps this fixture's success path.

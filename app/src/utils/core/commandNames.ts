@@ -88,6 +88,7 @@ export const COMMAND_NAMES = [
   'insert_part_instance',
   'add_part',
   'duplicate_part',
+  'align_part',
   'delete_part',
   'set_part_visible',
   'set_builtin_visible',

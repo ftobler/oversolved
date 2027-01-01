@@ -20,6 +20,7 @@ import {
   removeInstance,
   removeMate,
   setBuiltinVisible,
+  setInstanceAligned,
   setInstanceFixedFromSolved,
   setInstancePartDoc,
   setInstancePosition,
@@ -113,6 +114,10 @@ export function applyAssemblyWire(doc: AssemblyDoc, mutation: AssemblyMutationWi
     case 'set_part_rotation':
       return baked(doc, mutation.transforms ?? {}, mutation.moved, next => (
         setInstanceRotation(next, mutation.handle, mutation.euler)
+      ))
+    case 'align_part':
+      return baked(doc, mutation.transforms ?? {}, mutation.moved, next => (
+        setInstanceAligned(next, mutation.handle, mutation.euler)
       ))
     case 'set_part_doc':
       return baked(doc, mutation.transforms ?? {}, mutation.moved, next => (

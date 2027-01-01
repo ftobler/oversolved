@@ -15,6 +15,7 @@ import { DOCUMENT_KIND_ICONS, type DocumentKind } from '@/utils/documentKindIcon
 import { MATE_KIND_LABELS } from '@/utils/mateKinds'
 import { replaceDocumentItem } from '@/utils/replaceDocumentItem'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
+import contextAlignIcon from '@/assets/icons/context-align.svg'
 import contextDeleteIcon from '@/assets/icons/context-delete.svg'
 import contextDuplicateIcon from '@/assets/icons/context-duplicate.svg'
 import contextHideIcon from '@/assets/icons/context-hide.svg'
@@ -87,6 +88,7 @@ export interface PartMenuCallbacks {
   onEditInstance: (handle: string) => void
   onOpenPartNewTab: (handle: string) => void
   onDuplicateInstance: (handle: string) => void
+  onAlignInstance: (handle: string) => void
   // The row's eye: one instance, a per-row toggle by design.
   onToggleVisible: (handle: string, visible: boolean) => void
   // The menu's Hide/Show and Show all: the resolved target list written as one
@@ -112,7 +114,7 @@ export interface MateMenuCallbacks {
 /**
  * A part instance's menu as two rows: the view row (Open, Hide/Show, Show all
  * parts, and Show flat/folded for a sheet part) over the change row (Replace
- * part or assembly, Duplicate, Fix/Unfix, Delete). `fixed` is the
+ * part or assembly, Duplicate, Align, Fix/Unfix, Delete). `fixed` is the
  * instance's authored pin, not a mate, and the toggle word follows it. The
  * visibility item writes every resolved target in one step; the Show all slot
  * rides the same callback and is greyed rather than dropped when nothing is
@@ -167,6 +169,11 @@ export function partMenuRows(
       label: 'Duplicate',
       icon: contextDuplicateIcon,
       onClick: () => callbacks.onDuplicateInstance(inst.handle),
+    },
+    {
+      label: 'Align',
+      icon: contextAlignIcon,
+      onClick: () => callbacks.onAlignInstance(inst.handle),
     },
     {
       label: inst.fixed ? 'Unfix' : 'Fix',
