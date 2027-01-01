@@ -674,6 +674,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
       ],
     })
     expect(h.res(r, 'ip1').status).toBe('ok')
+    expect(h.res(r, 'ip1').reference_rule).toBe('the reference pick')
     expect(h.res(r, 'ip1').source_normal_rule).toBe('first target')
     // Source normal = the target's own normal, so the copy is a pure translation.
     const box = boxOf(r, 'ip1', 'body_ip1')
@@ -946,34 +947,90 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
     expect(String(h.res(r, 'ip1').solver_warning)).toContain('no target resolved; the list is empty')
   })
 
-  it('refuses with no reference point unless the source sketch holds exactly one', () => {
-    const doc = (points: number): Record<string, unknown> => ({
+  it('anchors copies at the origin when no reference is stored', () => {
+    const r = h.run({
       version: 9, kind: 'part',
       features: [
-        ...cutWithPoints(points),
-        pointSketch('skPts', [[52, 2]]),
+        rectSketch('skBlk', 4, 4),
+        extrude('exBlk', 'skBlk', 5),
+        pointSketch('skPts', [[20, 0], [40, 0]]),
         {
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
-            subject: 'feature', source_features: ['@exCut'],
+            subject: 'body', source_body: '@body_exBlk', operation: 'new',
             targets: ['@skPts'], orientation: 'fixed',
           },
         },
       ],
     })
-    for (const points of [0, 2]) {
-      const refused = h.run(doc(points))
-      expect(String(h.res(refused, 'ip1').exception), `${points} points`)
-        .toContain('no reference point; pick a reference, or give the source sketch exactly one point')
-    }
-
-    // Exactly one point is the source sketch's own reference, as before.
-    const one = h.run(doc(1))
-    const result = h.res(one, 'ip1')
+    const result = h.res(r, 'ip1')
     expect(result.status, String(result.exception)).toBe('ok')
-    expect(result.reference_rule).toBe('the source sketch\'s only point')
-    // The sketch point (30, 0, 0) lands on the target (52, 2, 0), so the copy of
-    // the 4 x 4 cut spans 52..56, 2..6 and the plate loses two slots.
-    expect(volumeOfStore(one, 'ip1')).toBeCloseTo(80 * 40 * 5 - 2 * 4 * 4 * 5, 6)
+    expect(result.reference_rule).toBe('the origin point')
+    expect(result.source_normal_rule).toBe('first target')
+    // The source at the origin is carried to each target: the copy box starts
+    // exactly on the target point, with the source's own origin at [0, 0, 0].
+    expect(boxOf(r, 'ip1', 'body_ip1')).toEqual([20, 0, 0, 24, 4, 5])
+    expect(boxOf(r, 'ip1', 'body_ip1_1')).toEqual([40, 0, 0, 44, 4, 5])
+    expect(volumeOfStore(r, 'ip1')).toBeCloseTo(4 * 4 * 5 * 3, 6)
+  })
+
+  it('defaults a source with a single sketch point to the origin, not that point', () => {
+    // The cut source sits at x 30..34 on an 80 x 40 plate and its sketch holds
+    // one non-construction point at (30, 0). With target (2, 0), the origin
+    // default shifts the copy by (2, 0) to x 32..36, which overlaps the source
+    // cut at x 32..34 so the plate loses a 6 x 4 slot (volume 16000 - 120). The
+    // old sketch-singleton fallback used (30, 0) as the reference and landed a
+    // disjoint copy at x 2..6, removing two 4 x 4 slots (16000 - 160).
+    const doc = (points: number): Record<string, unknown> => ({
+      version: 9, kind: 'part',
+      features: [
+        ...cutWithPoints(points),
+        pointSketch('skPts', [[2, 0]]),
+        {
+          id: 'ip1', kind: 'instance_pattern',
+          instance_pattern: {
+            subject: 'feature', source_features: ['@exCut'], targets: ['@skPts'],
+          },
+        },
+      ],
+    })
+    for (const points of [0, 1, 2]) {
+      const r = h.run(doc(points))
+      const result = h.res(r, 'ip1')
+      expect(result.status, `${points} points: ${String(result.exception)}`).toBe('ok')
+      expect(result.reference_rule).toBe('the origin point')
+      expect(result.source_normal_rule).toBe('sketch plane')
+      expect(volumeOfStore(r, 'ip1')).toBeCloseTo(80 * 40 * 5 - 6 * 4 * 5, 6)
+    }
+  })
+
+  it('treats an explicit origin pick exactly like an empty reference', () => {
+    const doc = (reference: string | null): Record<string, unknown> => {
+      const ip: Dict = {
+        subject: 'body', source_body: '@body_ex1', operation: 'new', targets: ['@skPts'],
+      }
+      if (reference !== null) ip.reference = reference
+      return {
+        version: 9, kind: 'part',
+        features: [
+          rectSketch('sk1', 4, 4),
+          extrude('ex1', 'sk1', 5),
+          pointSketch('skPts', fourPoints),
+          { id: 'ip1', kind: 'instance_pattern', instance_pattern: ip },
+        ],
+      }
+    }
+    const empty = h.run(doc(null))
+    const explicit = h.run(doc('@builtin_origin'))
+    expect(h.res(empty, 'ip1').status).toBe('ok')
+    expect(h.res(explicit, 'ip1').status).toBe('ok')
+    expect(h.res(empty, 'ip1').reference_rule).toBe('the origin point')
+    expect(h.res(explicit, 'ip1').reference_rule).toBe('the reference pick')
+    expect(h.res(empty, 'ip1').source_normal_rule).toBe('first target')
+    expect(h.res(explicit, 'ip1').source_normal_rule).toBe('first target')
+    expect(boxOf(explicit, 'ip1', 'body_ip1')).toEqual(boxOf(empty, 'ip1', 'body_ip1'))
+    expect(boxOf(explicit, 'ip1', 'body_ip1_2')).toEqual(boxOf(empty, 'ip1', 'body_ip1_2'))
+    expect(faceUuids(explicit, 'ip1', 'body_ip1')).toEqual(faceUuids(empty, 'ip1', 'body_ip1'))
+    expect(volumeOfStore(explicit, 'ip1')).toBeCloseTo(volumeOfStore(empty, 'ip1'), 6)
   })
 })

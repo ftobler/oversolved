@@ -84,7 +84,7 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
     expect(points.removeMutationType).toBe('remove_instance_pattern_target')
     expect(points.emptyText).toBe('(pick points)')
     const reference = INSTANCE_PATTERN_SCHEMA.fields.find((f) => f.key === 'reference') as PickFieldDef
-    expect(reference.emptyText).toBe('(pick the reference point)')
+    expect(reference.emptyText).toBe('(origin)')
     expect(reference.hint).toBeUndefined()
     // The retired form switch and its sketch row are gone.
     expect(INSTANCE_PATTERN_SCHEMA.fields.some((f) => f.key === 'sketch')).toBe(false)
@@ -150,6 +150,25 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
     expect(reference.validatePick!('@sk1', FEATURES)).toContain('is a whole sketch')
     expect(reference.validatePick!('@sk1', FEATURES)).toContain('pick one of its points')
     expect(reference.validatePick!('@builtin_origin', FEATURES)).toBeNull()
+    expect(reference.validatePick!('@sk1/p1/xy', FEATURES)).toBeNull()
+    expect(reference.validatePick!('vertex:sk1:p1:xy', FEATURES)).toBeNull()
+    expect(reference.validatePick!('?9,5;@body_ex1@u|v1:vertex', FEATURES)).toBeNull()
+    expect(reference.validatePick!('?9,5;@body_ex1@u|v1:flatface', FEATURES)).toBeNull()
+    expect(reference.validatePick!('@builtin_plane_top', FEATURES)).toContain('is a plane, not a point')
+    expect(reference.validatePick!('?9,5;@body_ex1@u|v1:face', FEATURES)).toContain('is a face, not a point')
+  })
+
+  it('sets the reference to the explicit origin pick', () => {
+    const onMutation = renderEditor(makeFeature({ reference: '@sk1/p1/xy' }))
+    const referenceChip = [...document.querySelectorAll<HTMLElement>('.feature-field-row')]
+      .find(r => r.querySelector('.feature-field-label')?.textContent === 'Reference')
+      ?.querySelector<HTMLElement>('.feature-pick-chip')
+    expect(referenceChip).toBeDefined()
+    fireEvent.click(referenceChip!)
+    pick('@builtin_origin')
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_instance_pattern_field', featureId: 'ip1', field: 'reference', value: '@builtin_origin',
+    })
   })
 
   it('toasts a non-point pick instead of storing it', () => {

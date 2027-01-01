@@ -741,11 +741,10 @@ const INSTANCE_PATTERN_NOTE =
   'construction name key is the sketch point entity id, a vertex pick\'s full `eid:sub`, or a short hash ' +
   'of the body pick, so deleting an earlier target never renames a later copy\'s faces. `reference` is the ' +
   'point the copies are measured from: a body point site, a sketch vertex or `@builtin_origin`; a whole ' +
-  'sketch row is refused with `pick one of its points`. Absent, it is the source sketch\'s only ' +
-  'non-construction point when the first source feature has one; otherwise the feature refuses with ' +
-  '`no reference point; pick a reference, or give the source sketch exactly one point`. There is no ' +
-  'centroid default, on purpose: a copy measured from a volume centroid is a placement nobody asked for ' +
-  'and one that moves whenever the source\'s shape changes. `orientation: "normal"` (the default) turns ' +
+  'sketch row is refused with `pick one of its points`. Empty (absent) defaults to the origin point ' +
+  '`[0, 0, 0]` with no normal, and `@builtin_origin` is a valid explicit pick for that same point. There ' +
+  'is no centroid default, on purpose: a copy measured from a volume centroid is a placement nobody asked ' +
+  'for and one that moves whenever the source\'s shape changes. `orientation: "normal"` (the default) turns ' +
   'onto its target normal, with the minimal rotation about `source_normal x target_normal`; a target ' +
   'without a normal is moved only, and when nothing carries a normal every copy is a translation, the same ' +
   'as `fixed`. `fixed` only translates. The source normal is the reference\'s own normal, else the first ' +
@@ -2404,7 +2403,7 @@ export const MUTATION_CATALOG = {
       target_body: optStr('The part the pattern lands in (stored as `target_body`): a Part subject with Add fuses the source and every copy into it and consumes the source (empty fuses into the source), while a Feature subject applies every source to it instead of the part each source shaped.'),
       sketch: optStr('Deprecated one release: the retired sketch-only form, e.g. @sk1. Rewritten into the leading `targets` entry; send `targets` instead.'),
       targets: optArr('The points, e.g. ["@sk1", "@builtin_origin", "@sk2/p1/xy", "?@body_ex1@u|...:vertex"]. A body point query, a sketch vertex, a whole sketch row (all its non-construction points) or `@builtin_origin`; a face, edge, plane or body with no point site is refused. ' + LIST_PICK_SELECTOR_NOTE),
-      reference: optStr('The point the copies are measured from: a body point site, a sketch vertex or `@builtin_origin`; a whole sketch row is refused with `pick one of its points`. Absent, the source sketch\'s only point; with neither the feature refuses (there is no centroid default).'),
+      reference: optStr('The point the copies are measured from: a body point site, a sketch vertex or `@builtin_origin`; a whole sketch row is refused with `pick one of its points`. Default origin `[0, 0, 0]` when absent; `@builtin_origin` is a valid pick for it (there is no centroid default).'),
       orientation: optStr('normal | fixed; defaults to normal (turn each copy onto its target\'s normal).'),
       reverse_normal: optBool('Flip every target normal, not the source normal.'),
       skip: optAny(
