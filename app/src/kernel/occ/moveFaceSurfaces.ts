@@ -41,14 +41,18 @@ import type {
   OccSurfaceAdaptor,
 } from './occTypes'
 import { canonicalFaces } from './partNames'
-import { faceCentroid, faceNormal, makeBoxAt, makeCylinderWithFaces, shapeBndBox } from './primitives'
+import { faceArea, faceCentroid, faceNormal, makeBoxAt, makeCylinderWithFaces, shapeBndBox } from './primitives'
 import {
   FACE_CLASSIFIER_GAP_CHECK_TOL,
   FACE_CLASSIFIER_USE_BND_BOX,
-  MESH_PURPOSE_NONE,
   noProgress,
 } from './defaultArgs'
-import { TOL_LENGTH_SLACK, TOL_SURFACE_IDENTITY, TOL_SURFACE_PARALLEL } from '../solverConstants'
+import {
+  OCC_CONFUSION,
+  TOL_LENGTH_SLACK,
+  TOL_SURFACE_IDENTITY,
+  TOL_SURFACE_PARALLEL,
+} from '../solverConstants'
 import { add, cross, dot, scale, sub, type Vec3 } from '@/utils/vec3'
 import { makeHalfSpaceBox } from './halfSpace'
 import { rungCatalog } from './moveFaceRungs'
@@ -84,15 +88,8 @@ export interface MovedSurface {
 // rung (analytic surface distance, the shipped planar on-plane distance
 // `onPickedPlane` before the refactor, and the parameter-space test) and its
 // angular companion at 1e-9. The parameter-space test stays tight on purpose:
-// a projected point's own residual (up to the mesh deflection, stretched by
-// tan(semi) on a cone's slant) is far below the piece's own size, and a point
-// near a wire classifies ON either way.
-
-/** The mesh deflection [[representativePoints]] triangulates a face with. A
- *  curved triangle's centroid sits off the surface by up to this much, which is
- *  why a curved region's point test goes through the surface's own parameter
- *  space rather than a 3D distance. */
-export const MOVE_FACE_MESH_TOL = 0.05
+// an exact sampled point's residual is far below the piece's own size, and a
+// point near a wire classifies ON, which the strict-IN seed filter rejects.
 
 const norm = (v: Vec3): number => Math.hypot(v[0], v[1], v[2])
 
@@ -257,41 +254,80 @@ function coneOutside(
   return shape
 }
 
-/** One internal point per piece of a face: a mesh triangle centroid. A face
- *  centroid can sit in a hole of an annulus; a triangle centroid cannot. */
-export function representativePoints(
+/** A seed point exactly on the underlying surface plus the UV it was evaluated at. */
+export interface SurfaceSample {
+  point: Vec3
+  uv: [number, number]
+}
+
+// The grid resolutions tried in order: the next grid refines the previous one
+// only when no sample survived its trim test.
+const SEED_GRID_SIZES = [3, 5, 9, 17] as const
+
+// The piece's own trim is classified in its surface's parameter space, so this
+// is parameter slack rather than the 3D identity rung. The old projected-point
+// path used the same rung (see the surface-identity comment above).
+const SEED_PARAM_TOL = TOL_SURFACE_IDENTITY
+
+/**
+ * Interior points of `face`, evaluated with D1 at grid fractions of the
+ * surface's UV parameter rectangle. Unlike a mesh centroid, every point is
+ * exactly on the underlying surface; the UV rectangle is not the trim, so each
+ * point is kept only when it classifies strictly inside the face's wires. The
+ * grid refines (3x3, 5x5, 9x9, 17x17) until at least one point survives, and
+ * returns [] when the face has zero area or exhaustion leaves none (safe
+ * refusal upstream).
+ */
+export function surfaceSamplePoints(
   oc: OccModule,
   scope: DisposeScope,
   face: OccShape,
-): Vec3[] {
-  const mesher = scope.track(new oc.BRepMesh_IncrementalMesh_2(face, MOVE_FACE_MESH_TOL, false, 0.3, false))
-  void mesher
-  const loc = scope.track(new oc.TopLoc_Location_1())
-  const handle = scope.track(oc.BRep_Tool.Triangulation(face, loc, MESH_PURPOSE_NONE))
-  if (handle.IsNull()) return []
-  const tri = handle.get()
-  if (tri === null) return []
-  // A face placed by a TopLoc_Location stores its mesh in local coordinates;
-  // transform each node to world so the centroid is classified in the body's
-  // own space. Identity for the solids built here, non-identity for a placed
-  // import.
-  const trsf = scope.track(loc.Transformation())
-  const out: Vec3[] = []
-  for (let i = 1; i <= tri.NbTriangles(); i++) {
-    const t = scope.track(tri.Triangle(i))
-    const a = scope.track(tri.Node(t.Value(1)))
-    const b = scope.track(tri.Node(t.Value(2)))
-    const c = scope.track(tri.Node(t.Value(3)))
-    a.Transform(trsf)
-    b.Transform(trsf)
-    c.Transform(trsf)
-    out.push([(a.X() + b.X() + c.X()) / 3, (a.Y() + b.Y() + c.Y()) / 3, (a.Z() + b.Z() + c.Z()) / 3])
+): SurfaceSample[] {
+  const adaptor = scope.track(new oc.BRepAdaptor_Surface_2(face, true))
+  const uFirst = adaptor.FirstUParameter()
+  const vFirst = adaptor.FirstVParameter()
+  const uSpan = adaptor.LastUParameter() - uFirst
+  const vSpan = adaptor.LastVParameter() - vFirst
+  // A pole or a collapsed edge has no parameter extent in one direction: every
+  // grid line would collapse onto the same point.
+  if (!(Math.abs(uSpan) > TOL_LENGTH_SLACK) || !(Math.abs(vSpan) > TOL_LENGTH_SLACK)) return []
+  const vPeriodic = adaptor.IsVPeriodic()
+  const periods = {
+    u: adaptor.IsUPeriodic() ? adaptor.UPeriod() : null,
+    v: vPeriodic ? adaptor.VPeriod() : null,
   }
-  return out
+  const pnt = scope.track(new oc.gp_Pnt_1())
+  const du = scope.track(new oc.gp_Vec_1())
+  const dv = scope.track(new oc.gp_Vec_1())
+  let area: number | null = null
+  for (let grid = 0; grid < SEED_GRID_SIZES.length; grid++) {
+    if (grid > 0) {
+      if (area === null) area = faceArea(oc, scope, face)
+      if (!(area > 0)) return []
+    }
+    const n = SEED_GRID_SIZES[grid]
+    const out: SurfaceSample[] = []
+    const seen: Vec3[] = []
+    for (let i = 1; i <= n; i++) {
+      const u = uFirst + (uSpan * i) / (n + 1)
+      for (let j = 1; j <= n; j++) {
+        const v = vFirst + (vSpan * j) / (n + 1)
+        adaptor.D1(u, v, pnt, du, dv)
+        const point: Vec3 = [pnt.X(), pnt.Y(), pnt.Z()]
+        if (!pointInFaceUv(oc, scope, face, [u, v], SEED_PARAM_TOL, vPeriodic, periods)) continue
+        if (seen.some((q) => norm(sub(point, q)) <= OCC_CONFUSION)) continue
+        seen.push(point)
+        out.push({ point, uv: [u, v] })
+      }
+    }
+    if (out.length > 0) return out
+  }
+  return []
 }
 
 /** Classify `p` against `face`: true when IN or ON. `tol` is the classifier's
- *  tolerance, so an off-surface mesh centroid still lands (see regionTol). */
+ *  tolerance. Wrap's projected sketch point can sit off the surface by its fit
+ *  tolerance, so it accepts ON as well. */
 export function pointInFace(
   oc: OccModule,
   scope: DisposeScope,
@@ -306,14 +342,23 @@ export function pointInFace(
   return state === oc.TopAbs_State.TopAbs_IN.value || state === oc.TopAbs_State.TopAbs_ON.value
 }
 
+/** The surface periods a parameter-space lift needs; null is non-periodic. */
+export interface UvPeriods {
+  u: number | null
+  v: number | null
+}
+
 /**
  * Classify a point already expressed in the surface's parameter space against
- * `face`'s wires (IN or ON). The 3D form projects first, which is unreliable on
- * a closed or periodic surface (an off-face point can project onto the wrong
- * branch and read IN), so the curved kinds project analytically and classify
- * here. `u` is an angle on every curved kind and the wires may sit on any 2π
- * lift of it; `v` is an angle only on a torus (on a cylinder or cone it is a
- * length, so a 2π shift there would wrap a far-away point into the face).
+ * `face`'s wires, strictly IN: ON is a boundary hit, not interiority. The 3D
+ * form projects first, which is unreliable on a closed or periodic surface (an
+ * off-face point can project onto the wrong branch and read IN), so callers
+ * that project analytically classify here. Periodic directions try one period
+ * lift either side (`u` on a cylinder/cone, `v` only on a torus); the pass uses
+ * the surface's own period, not a hardcoded 2π, because a plane's UV are
+ * lengths and a large face's grid point could alias into the trim through a
+ * fake 2π shift. Pass `periods` to reuse the caller's adaptor read; otherwise
+ * the face's adaptor supplies them.
  */
 export function pointInFaceUv(
   oc: OccModule,
@@ -322,17 +367,26 @@ export function pointInFaceUv(
   uv: [number, number],
   tol: number,
   vPeriodic: boolean,
+  periods?: UvPeriods,
 ): boolean {
-  const twoPi = 2 * Math.PI
-  for (const du of [0, -twoPi, twoPi]) {
-    for (const dv of vPeriodic ? [0, -twoPi, twoPi] : [0]) {
+  let uPeriod: number | null
+  let vPeriod: number | null
+  if (periods !== undefined) {
+    uPeriod = periods.u
+    vPeriod = periods.v
+  } else {
+    const adaptor = scope.track(new oc.BRepAdaptor_Surface_2(face, true))
+    uPeriod = adaptor.IsUPeriodic() ? adaptor.UPeriod() : null
+    vPeriod = vPeriodic && adaptor.IsVPeriodic() ? adaptor.VPeriod() : null
+  }
+  const uShifts = uPeriod !== null && uPeriod > 0 ? [0, -uPeriod, uPeriod] : [0]
+  const vShifts = vPeriod !== null && vPeriod > 0 ? [0, -vPeriod, vPeriod] : [0]
+  for (const du of uShifts) {
+    for (const dv of vShifts) {
       const pnt = scope.track(new oc.gp_Pnt2d_3(uv[0] + du, uv[1] + dv))
       const classifier = scope.track(new oc.BRepClass_FaceClassifier_1())
       classifier.Perform_1(face, pnt, tol, FACE_CLASSIFIER_USE_BND_BOX, FACE_CLASSIFIER_GAP_CHECK_TOL)
-      const state = classifier.State().value
-      if (state === oc.TopAbs_State.TopAbs_IN.value || state === oc.TopAbs_State.TopAbs_ON.value) {
-        return true
-      }
+      if (classifier.State().value === oc.TopAbs_State.TopAbs_IN.value) return true
     }
   }
   return false
