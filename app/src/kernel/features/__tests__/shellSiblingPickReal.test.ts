@@ -72,8 +72,8 @@ const SKETCH = {
   visible: false,
 }
 
-// Repicked: the bore's centroid sits inside the bore, so the old centroid token
-// read `_in`; the verified interior point is outside the bore (`_out`).
+// Repicked: the crescent area's centroid lies in the bore, so the old centroid
+// token read the bore as `_in`; the verified interior point is outside it (`_out`).
 const EXTRUDE = {
   id: EXTRUDE_ID,
   kind: 'extrude',

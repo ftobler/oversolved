@@ -198,6 +198,7 @@ describe("decorateTopology", () => {
     // Fixture premise: the right area's centroid is in the notch and outside it.
     const centroid = loopCentroid(right)
     expect(pointInLoop(centroid, right, CENTROID_ARC_SAMPLES)).toBe(false)
+    expect(centroid[0]).toBeGreaterThan(2)  // the centroid sits on the notch side of the inner line
 
     const structural = {
       intersection_points: {},
