@@ -99,6 +99,14 @@ describe('instance pattern field appliers', () => {
     expect(patternOf(doc)).not.toHaveProperty('skip')
   })
 
+  it('stores the explicit origin reference and clears it back to empty', () => {
+    const doc = makeDoc()
+    applyAddInstancePattern(doc, 'ip1', undefined, { targets: ['@sk1'], reference: '@builtin_origin' })
+    expect(patternOf(doc).reference).toBe('@builtin_origin')
+    applySetInstancePatternField(doc, 'ip1', 'reference', '')
+    expect(patternOf(doc)).not.toHaveProperty('reference')
+  })
+
   it('toggles and removes a target ref', () => {
     const doc = makeDoc()
     applyAddInstancePattern(doc, 'ip1', undefined, { targets: ['?@ex1:flatface'] })
@@ -167,6 +175,12 @@ describe('the instance pattern mutation catalog', () => {
     expect(add.note ?? '').toContain('is consumed into it')
     expect(add.fields.target_body.note).toContain('Feature subject')
     expect(add.note ?? '').toContain('free end')
+    // The reference defaults to the origin, and the explicit origin is a pick.
+    expect(add.note ?? '').toContain('defaults to the origin point')
+    expect(add.note ?? '').toContain('`@builtin_origin` is a valid explicit pick')
+    expect(add.fields.reference.note ?? '').toContain('Default origin')
+    expect(add.fields.reference.note ?? '').toContain('`@builtin_origin` is a valid pick')
+    expect(add.note ?? '').not.toContain('source sketch')
     // One list, with a sketch row expanding to its points; the retired
     // `sketch` key is still accepted for one release and rewritten.
     expect(add.note ?? '').toContain('a sketch row expands to its points')

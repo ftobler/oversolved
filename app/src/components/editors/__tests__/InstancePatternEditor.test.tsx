@@ -82,7 +82,7 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
     expect(points.removeMutationType).toBe('remove_instance_pattern_target')
     expect(points.emptyText).toBe('(pick points)')
     const reference = INSTANCE_PATTERN_SCHEMA.fields.find((f) => f.key === 'reference') as PickFieldDef
-    expect(reference.emptyText).toBe('(pick the reference point)')
+    expect(reference.emptyText).toBe('(origin)')
     expect(reference.hint).toBeUndefined()
     // The retired form switch and its sketch row are gone.
     expect(INSTANCE_PATTERN_SCHEMA.fields.some((f) => f.key === 'sketch')).toBe(false)
@@ -149,6 +149,76 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
     const chip = pointsChip()
     const chips = [...chip.querySelectorAll('.feature-pick-chip-item-text')].map((n) => n.textContent)
     expect(chips).toEqual(['Sketch 1', 'Entity of Sketch 1'])
+  })
+
+  it('accepts the four point ref kinds and refuses non-points at the pick rule', () => {
+    const points = INSTANCE_PATTERN_SCHEMA.fields.find((f) => f.key === 'targets') as PickFieldDef
+    const reference = INSTANCE_PATTERN_SCHEMA.fields.find((f) => f.key === 'reference') as PickFieldDef
+    expect(points.validatePick!('@sk1', FEATURES)).toBeNull()
+    expect(points.validatePick!('@sk1/l1/end', FEATURES)).toBeNull()
+    expect(points.validatePick!('vertex:sk1:p1:xy', FEATURES)).toBeNull()
+    expect(points.validatePick!('@builtin_origin', FEATURES)).toBeNull()
+    expect(points.validatePick!('?9,5;@body_ex1@u|v1:vertex', FEATURES)).toBeNull()
+    expect(points.validatePick!('?9,5;@body_ex1@u|v1:flatface', FEATURES)).toBeNull()
+    expect(points.validatePick!('@builtin_plane_top', FEATURES)).toContain('is a plane, not a point')
+    expect(points.validatePick!('?9,5;@body_ex1@u|v1:face', FEATURES)).toContain('is a face, not a point')
+    expect(points.validatePick!('entity:sk1:p1', FEATURES)).toContain('is not a point')
+    expect(points.validatePick!('vertex:sk1:p3:xy', FEATURES)).toContain('construction geometry')
+    expect(points.validatePick!('@sk1/p1', FEATURES)).toBeNull()
+    expect(points.validatePick!('@sk1/l1', FEATURES)).toContain('is not a point')
+    expect(points.validatePick!('$sk1', FEATURES)).toBeNull()
+    expect(reference.validatePick!('$sk1', FEATURES)).toContain('is a whole sketch')
+    expect(reference.validatePick!('@sk1', FEATURES)).toContain('is a whole sketch')
+    expect(reference.validatePick!('@sk1', FEATURES)).toContain('pick one of its points')
+    expect(reference.validatePick!('@builtin_origin', FEATURES)).toBeNull()
+    expect(reference.validatePick!('@sk1/p1/xy', FEATURES)).toBeNull()
+    expect(reference.validatePick!('vertex:sk1:p1:xy', FEATURES)).toBeNull()
+    expect(reference.validatePick!('?9,5;@body_ex1@u|v1:vertex', FEATURES)).toBeNull()
+    expect(reference.validatePick!('?9,5;@body_ex1@u|v1:flatface', FEATURES)).toBeNull()
+    expect(reference.validatePick!('@builtin_plane_top', FEATURES)).toContain('is a plane, not a point')
+    expect(reference.validatePick!('?9,5;@body_ex1@u|v1:face', FEATURES)).toContain('is a face, not a point')
+  })
+
+  it('sets the reference to the explicit origin pick', () => {
+    const onMutation = renderEditor(makeFeature({ reference: '@sk1/p1/xy' }))
+    const referenceChip = [...document.querySelectorAll<HTMLElement>('.feature-field-row')]
+      .find(r => r.querySelector('.feature-field-label')?.textContent === 'Reference')
+      ?.querySelector<HTMLElement>('.feature-pick-chip')
+    expect(referenceChip).toBeDefined()
+    fireEvent.click(referenceChip!)
+    pick('@builtin_origin')
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_instance_pattern_field', featureId: 'ip1', field: 'reference', value: '@builtin_origin',
+    })
+  })
+
+  it('accepts a body query that carries sketch lineage ancestry tokens', () => {
+    const points = INSTANCE_PATTERN_SCHEMA.fields.find((f) => f.key === 'targets') as PickFieldDef
+    const query = makeAncestryQuery(
+      ['@u|e_1', '@ex1', '@body_ex1', '@sk1/FTWh'],
+      'straightedge',
+    )
+    expect(points.validatePick!(query, FEATURES)).toBeNull()
+    const sketchArea = makeAncestryQuery(['@sk1'], 'flatface')
+    expect(points.validatePick!(sketchArea, FEATURES)).toContain('is not a point')
+  })
+
+  it('toasts a non-point pick instead of storing it', () => {
+    const onMutation = vi.fn()
+    render(
+      <ToastProvider>
+        <FeatureEditor
+          feature={makeFeature()}
+          onMutation={onMutation}
+          features={FEATURES}
+          schema={INSTANCE_PATTERN_SCHEMA}
+        />
+      </ToastProvider>,
+    )
+    fireEvent.click(pointsChip())
+    pick('@builtin_plane_top')
+    expect(onMutation).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toContain('is a plane, not a point')
   })
 })
 

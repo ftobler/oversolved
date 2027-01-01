@@ -14,15 +14,15 @@
 // point reached twice (a sketch row plus one of its own point picks, or the
 // same pick twice) is kept once with a warning naming the dropped row.
 //
-// Reference. A `reference` pick wins; else a feature subject whose first
-// source's profile sketch holds exactly one non-construction point uses that
-// point. There is no centroid default: the seed's volume centroid is a
-// placement nobody asked for and one that moves whenever the source's shape
-// changes, so a document with neither rule refuses and names both ways to give
-// a reference. Source normal: the reference's normal, else the first source's
-// sketch plane normal, else the first target that carries one (so that copy is
-// a pure translation and the rest turn relative to it). `reverse_normal` flips
-// the target normals, not the source.
+// Reference. A `reference` pick (body point site, sketch vertex or
+// `@builtin_origin`) is the point the copies are measured from. With no stored
+// reference the origin point `[0, 0, 0]` with no normal is the default, the same
+// geometry an explicit `@builtin_origin` authors; there is no implicit
+// source-sketch point and no centroid default. Source normal: the reference's
+// normal, else the first source's sketch plane normal (a feature subject), else
+// the first target that carries one (so that copy is a pure translation and the
+// rest turn relative to it). `reverse_normal` flips the target normals, not the
+// source.
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule } from '../occ/occTypes'
@@ -38,6 +38,7 @@ import { sketchPointSites } from './shared/sketchPointSites'
 import {
   axisSenseContext, faceIndexCache, resolvePickTarget, type PickTarget, type PickTargetContext,
 } from './shared/pickTarget'
+import { instanceNotPointRefusal } from './shared/pointRefs'
 import { instanceTotalProblem, toInstances } from './patternInstances'
 import {
   keptInstances, solvePatternInstances, type Dict, type PatternCopy,
@@ -130,24 +131,6 @@ function sketchPoints(
     out.push({ entityId: id, point: sketchToWorld2d([params[0] ?? 0, params[1] ?? 0], plane) as Vec3, plane })
   }
   return out
-}
-
-/** The one non-construction point a source's profile sketch holds, when it
- *  holds exactly one. */
-function singleProfilePoint(
-  source: Dict | null,
-  globalRepo: Repository,
-  featuresById: Record<string, Dict>,
-): SketchPoint | null {
-  if (source === null) return null
-  const sketch = profileSketchOf(source, featuresById)
-  if (sketch === null) return null
-  const id = String(sketch.id ?? '')
-  const entities = (sketch.entities as Dict[] | undefined) ?? []
-  const points = entities.filter((entity) => entity.kind === 'point' && entity.construction !== true)
-  if (points.length !== 1) return null
-  const sites = sketchPoints(id, sketch, globalRepo, featuresById)
-  return sites.length === 1 ? sites[0] : null
 }
 
 interface ResolvedTargets {
@@ -267,36 +250,21 @@ function targetRefs(sub: Dict): string[] {
   return Array.isArray(raw) ? raw.filter((ref): ref is string => typeof ref === 'string' && ref !== '') : []
 }
 
-function resolvedReference(
-  sub: Dict,
-  ctx: PickTargetContext,
-  sketchPoint: SketchPoint | null,
-): ReferencePoint {
+function resolvedReference(sub: Dict, ctx: PickTargetContext): ReferencePoint {
   const sense = axisSenseContext(ctx)
   const indexFor = faceIndexCache(ctx)
   const ref = typeof sub.reference === 'string' ? sub.reference : ''
-  if (ref !== '') {
-    const picked = resolvePickTarget(ctx, ref, sense, indexFor, 'reference')
-    if (picked === null) {
-      throw new Error(
-        `instance_pattern: ${pickPhrase('reference', ref, { featuresById: ctx.featuresById })} is not a point`,
-      )
-    }
-    return { point: picked.point, normal: picked.normal, rule: 'the reference pick' }
+  if (ref === '') {
+    return { point: [0, 0, 0], normal: null, rule: 'the origin point' }
   }
-  if (sketchPoint !== null) {
-    const len = Math.hypot(...sketchPoint.plane.normal)
-    return {
-      point: sketchPoint.point,
-      normal: len < 1e-12 ? null : sketchPoint.plane.normal.map((n) => n / len) as Vec3,
-      rule: 'the source sketch\'s only point',
-    }
+  // The shared point resolver already handles `@builtin_origin`, body point
+  // sites, sketch vertices and the refusals for everything else; an explicit
+  // origin pick is a stored pick, not a sentinel for the default.
+  const picked = resolvePickTarget(ctx, ref, sense, indexFor, 'reference')
+  if (picked === null) {
+    throw new Error(`instance_pattern: ${instanceNotPointRefusal('reference', ref, ctx.featuresById)}`)
   }
-  // No centroid, no first target: either is a placement the user did not ask
-  // for, and the centroid moves whenever the source's shape changes.
-  throw new Error(
-    'instance_pattern: no reference point; pick a reference, or give the source sketch exactly one point',
-  )
+  return { point: picked.point, normal: picked.normal, rule: 'the reference pick' }
 }
 
 /** The source normal, first rule that applies. */
@@ -373,15 +341,13 @@ export function buildInstancePatternCopies(
     if (refs.length === 0) throw new NeedsPickError(message)
     throw new Error(message)
   }
-  const sketchPoint: SketchPoint | null = singleProfilePoint(source, globalRepo, featuresById)
-
   const cap = instanceTotalProblem(resolved.targets.length)
   if (cap !== null) throw new Error(`instance_pattern: ${cap}`)
   const generated = toInstances(resolved.targets.map((_, i) => i + 1))
   const { kept, warnings } = keptInstances(generated, sub, resolved.targets.length, 'the target list')
 
   const keptTargets = kept.map((instance) => resolved.targets[Number(instance.index) - 1])
-  const reference = resolvedReference(sub, ctx, sketchPoint)
+  const reference = resolvedReference(sub, ctx)
   const sourceNormal = sourceNormalOf(reference, subject, source, keptTargets, globalRepo, featuresById)
   const orientation: InstanceOrientation = sub.orientation === 'fixed' ? 'fixed' : 'normal'
   const placed = placeOnTargets({

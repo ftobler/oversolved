@@ -578,7 +578,8 @@ describe.skipIf(!oc || !solveBytes)('a hole as a pattern source (real OCC + Rust
         {
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
-            subject: 'feature', source_features: ['@h1'], targets: ['@sk_targets'], orientation: 'fixed',
+            subject: 'feature', source_features: ['@h1'], targets: ['@sk_targets'],
+            reference: '@sk_hole/p1/xy', orientation: 'fixed',
           },
         },
       ],

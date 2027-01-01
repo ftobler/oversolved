@@ -1022,7 +1022,7 @@ part's material without renaming it.
     source_body: "@body_ex1"
     operation: add
     targets: ["@sk_points"]      # one list: a sketch row stands for all its points
-    reference: "@sk_points/p1/xy"  # needed unless the source sketch holds one point
+    reference: "@sk_points/p1/xy"  # optional; empty defaults to the origin [0, 0, 0]
     orientation: normal          # normal (default) | fixed
     reverse_normal: false        # flip every target normal, not the source normal
     skip: [2]                    # positional, 1..N in list order with each sketch expanded
@@ -1079,12 +1079,11 @@ point is the source's own slot and makes no copy, quietly.
 
 `reference` is the point the copies are measured from: a body point site, a
 sketch vertex or `@builtin_origin`; a whole sketch row is refused with `pick
-one of its points`. Absent, it is the source sketch's only non-construction
-point when the first source feature has one. There is no centroid default: a
-document with no reference pick and no single-point source sketch refuses,
-naming both ways to give one, because a copy measured from a volume centroid is
-a placement nobody asked for and one that moves whenever the source's shape
-changes.
+one of its points`. Empty or absent defaults to the origin point `[0, 0, 0]`
+with no normal, and `@builtin_origin` is a valid explicit pick for that same
+point. There is no centroid default, on purpose: a copy measured from a volume
+centroid is a placement nobody asked for and one that moves whenever the
+source's shape changes.
 
 `orientation: normal` (the default) turns each copy so the source normal maps
 onto its target normal with the minimal rotation, then translates the reference

@@ -1381,7 +1381,7 @@ export const INSTANCE_PATTERN_SCHEMA: FeatureEditorSchema = {
       emptyText: '(pick points)' },
     { type: 'pick', key: 'reference', label: 'Reference', transform: stripSelectionWrapper,
       validatePick: (id, features) => instancePointPickRefusal('reference', id, features),
-      emptyText: '(pick the reference point)' },
+      emptyText: '(origin)' },
     { type: 'select', key: 'orientation', label: 'Orientation', default: 'normal',
       options: [{ value: 'normal', label: 'Normal' }, { value: 'fixed', label: 'Fixed' }] },
     { type: 'checkbox', key: 'reverse_normal', label: 'Flip normal', default: false,

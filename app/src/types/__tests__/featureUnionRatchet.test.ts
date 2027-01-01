@@ -148,6 +148,9 @@ const RATCHETS: Ratchet[] = [
     // same boundary read its sibling helpers spend.
     // 362: the full-side fillet work replaced that loose-record read in
     // `resolveField` with the constraint's typed fields.
+    // 363: the shared point-ref rules moved into `kernel/features/shared/pointRefs.ts`,
+    // which keeps one `Dict` alias for the feature rows its refusal helpers read,
+    // the same repository-boundary allowance as the sibling pick-target modules.
     // 360: the non-strict direction and axis query resolvers were deleted; each
     // spelled its own loose `partStore` record.
     token: 'Record<string, unknown>',
