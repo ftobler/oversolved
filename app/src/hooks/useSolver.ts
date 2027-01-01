@@ -29,7 +29,6 @@ import { workspaceDeriveClosure } from '@/workspace/deriveSources'
 import type { DerivedSourceRequest } from '@/kernel/derivedSourceTypes'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useDevSettingsStore } from '@/stores/devSettingsStore'
-import { isDevBuild } from '@/kernel/isDevBuild'
 
 const SKETCH_KINDS = new Set(['sketch', 'plane'])
 
@@ -774,11 +773,11 @@ export function useSolver(
         rollbackPosition: adjustedRollback,
         validate: opts?.validate,
         bypassCache: opts?.bypassCache,
-        // The reuse parity oracle, on for every mesh a solve serves from an
-        // earlier build while the app is a dev build: a stale reuse fails that
-        // solve loudly instead of painting a body nobody can explain. Off in a
-        // production build, where it would double the render.
-        verifyMeshReuse: isDevBuild(),
+        // The reuse parity oracle re-tessellates every reused body, so editor
+        // solves leave it off; the geometry-preserving copies and the
+        // real-kernel suites guard reuse. A debugging dev solve opts in with
+        // VITE_VERIFY_MESH_REUSE=1 to fail loudly on a stale reuse.
+        verifyMeshReuse: import.meta.env?.VITE_VERIFY_MESH_REUSE === '1',
       }, files, derivedSources)
       // A stale solve must exit before any setState: a newer reSolve owns the
       // toast and the spinner, so a stale null must not paint "Local solver

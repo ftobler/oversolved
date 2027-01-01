@@ -1302,6 +1302,8 @@ export interface OccModule extends OccBaseModule {
   // ─── face-profile loop extraction (extrude/revolve from a face) ───
   BRepTools: {
     OuterWire(face: OccShape): OccShape
+    // Drop every triangulation and polygon-on-triangulation stored on `shape`.
+    Clean(shape: OccShape, force?: boolean): void
   }
   BRepTools_WireExplorer_3: new (wire: OccShape, face: OccShape) => OccWireExplorer
   BRepAdaptor_Curve2d_2: new (edge: OccShape, face: OccShape) => OccCurve2dAdaptor
