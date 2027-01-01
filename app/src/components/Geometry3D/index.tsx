@@ -8,7 +8,9 @@ import { VertexDot, VertexHighlight } from '@/components/Geometry3D/VertexDots'
 
 // Entity geometry rendering
 import { EntityLines } from '@/components/Geometry3D/EntityLines'
+import { SketchVertexDots } from '@/components/Geometry3D/SketchVertexDots'
 import { sketchExtent } from '@/utils/geometry/drawGeometry'
+import { sketchPointGroups } from '@/utils/geometry/sketchPointGroups'
 
 // Constraint display
 import { ConstraintOverlays } from '@/components/Geometry3D/Constraints'
@@ -257,6 +259,21 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
     )
   }, [displaySketch, featureId, featureDef?.constraints, stale, topology])
 
+  // One coordinate point-group index shared by the drawn dot marks, the
+  // inferred rings and the pick-side predicates. Inferred handles enter only
+  // when the markers are mounted, so an invisible handle never changes a
+  // real point's hover or pick state.
+  const pointGroups = useMemo(
+    () => sketchPointGroups(
+      featureId,
+      displaySketch,
+      isEditing && !stale
+        ? inferredCandidates.map(c => ({ id: c.id, position: [c.position[0], c.position[1]] as const }))
+        : [],
+    ),
+    [featureId, displaySketch, isEditing, stale, inferredCandidates],
+  )
+
   const extent = useMemo(() => sketchExtent(displaySketch), [displaySketch])
 
   const rot = resolvedPlaneTransform
@@ -430,9 +447,10 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
   return (
     <group ref={groupRef} rotation={rot} position={pos ?? [0, 0, 0]}>
       {topology && !stale && <TopologySurfaces topology={topology} isEditing={isEditing} activeFeatureId={activeFeatureId} />}
-      <EntityLines sketch={displaySketch} featureId={featureId} color={entityStatus || broken.length > 0 ? getEntityColor : baseColor} lineWidth={2} isEditing={isEditing} constraints={featureDef?.constraints} />
+      <EntityLines sketch={displaySketch} featureId={featureId} color={entityStatus || broken.length > 0 ? getEntityColor : baseColor} lineWidth={2} isEditing={isEditing} />
+      <SketchVertexDots pointGroups={pointGroups} color={entityStatus || broken.length > 0 ? getEntityColor : baseColor} isEditing={isEditing} />
       {(constraints || droppedConstraints?.length || broken.length > 0) && isEditing && <ConstraintOverlays constraints={constraints ?? {}} sketch={displaySketch} extent={extent} featureId={featureId} planeTransform={resolvedPlaneTransform} droppedConstraints={droppedConstraints} brokenProjections={broken} authoredConstraints={featureDef?.constraints} onSelectionContextMenu={onSelectionContextMenu} geometryStale={stale} />}
-      {isEditing && !stale && <InferredContactMarkers candidates={inferredCandidates} />}
+      {isEditing && !stale && <InferredContactMarkers candidates={inferredCandidates} pointGroups={pointGroups} />}
       {isEditing && <DragPlane featureId={featureId} sketch={displaySketch} sketchGroupRef={groupRef} otherSketches={otherSketches} constraints={featureDef?.constraints} heldIds={dragHeldIds} topology={stale ? undefined : topology} />}
       {isEditing && <DragSnapIndicator />}
       <DrawPreview featureId={featureId} activeFeatureId={activeFeatureId} sketch={displaySketch} otherSketches={otherSketches} />
@@ -448,6 +466,7 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
 // Re-export components for external use if needed
 export { VertexDot, VertexHighlight }
 export { EntityLines }
+export { SketchVertexDots }
 export { ConstraintOverlays }
 export { TopologySurfaces }
 export { DragPlane, DragSnapIndicator }

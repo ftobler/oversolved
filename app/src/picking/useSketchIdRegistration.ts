@@ -5,7 +5,7 @@ import type { Sketch, PlaneTransform, PartConstraint, Topology } from '@/types/c
 import { planeTransformKey } from './planeTransformKey'
 import { inferredContactCandidates } from '@/utils/geometry/snapDetection'
 import { buildPlaneMatrix } from './idRegistrationUtils'
-import { buildSketchSegments, buildSketchVertices, sketchJointMarks } from './sketchIdBuilders'
+import { buildSketchSegments, buildSketchVertices } from './sketchIdBuilders'
 import { SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME } from './layerNames'
 import { pointPickables, polylinePickables } from './probeMarks'
 import { clearProbeSource, probeSourceKeys, replaceProbeSource } from './sceneProbeStore'
@@ -18,13 +18,13 @@ import { clearProbeSource, probeSourceKeys, replaceProbeSource } from './scenePr
  * Sketch entities are 2D in the sketch plane; the hook applies the plane
  * transform (rotation + origin) so the registered segments and vertex
  * centers sit at the same world positions as the visible
- * EntityLines/VertexDots geometry. The layer's shader then handles
- * screen-space fattening as usual.
+ * EntityLines/SketchVertexDots geometry. Every point-group member registers
+ * (no suppression); the layer's shader handles screen-space fattening as usual.
  *
  * Composite-ID format matches the live store:
  *   entity composite:  `entity:${featureId}:${entityId}`
  *   vertex composite:  `vertex:${featureId}:${entityId}:${vertexKey}`
- * (built by VertexDots and EntityLines, see their composite-key helpers.)
+ * (built by SketchVertexDots and EntityLines, see their composite-key helpers.)
  *
  * Inactive features (those not being edited) are still registered, so a
  * user can pick across other visible sketches. Suppressing those is a
@@ -54,20 +54,16 @@ export function useSketchIdRegistration(params: {
   // the plane changes but not just because the prop reference shifts.
   const planeKey = useMemo(() => planeTransformKey(planeTransform), [planeTransform])
 
-  // Constraint-backed coincident clusters: hide partner vertices so pick matches
-  // the deduped render.
-  const suppressed = useMemo(
-    () => sketchJointMarks(constraints ?? [], featureId, sketch ?? {}).suppressed,
-    [constraints, featureId, sketch],
-  )
-
   useEffect(() => {
     if (!enabled) return
     if (!sketch || Object.keys(sketch).length === 0) return
 
     const m = buildPlaneMatrix(planeTransform)
     const seg = buildSketchSegments(featureId, sketch, m)
-    const vtx = buildSketchVertices(featureId, sketch, m, suppressed)
+    // Every sketch vertex registers, including every member of a co-located
+    // point group. The registry's mark index recovers members that lost their
+    // pixel; render draws one dot per group.
+    const vtx = buildSketchVertices(featureId, sketch, m)
 
     // Inferred contacts (tangencies + curve-curve intersections) register as
     // pickable 0-D handles in the vertex layer, carrying their `dock:`/`isect:`
@@ -151,5 +147,5 @@ export function useSketchIdRegistration(params: {
     // object identity isn't. `constraints`/`topology` drive the inferred-contact
     // set (a new tangent or crossing adds a handle, materializing one removes it).
     // eslint-disable-next-line react-hooks/exhaustive-deps -- planeTransform identity is intentionally excluded; see note above
-  }, [pipeline, featureId, sketch, planeKey, enabled, suppressed, constraints, topology, inferredContacts])
+  }, [pipeline, featureId, sketch, planeKey, enabled, constraints, topology, inferredContacts])
 }

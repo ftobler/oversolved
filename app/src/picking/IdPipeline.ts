@@ -763,7 +763,9 @@ export class IdPipeline {
   /**
    * Every entity under the cursor, not just the winner. The mate pick chip
    * consumes this: at a corner one pixel names several matable entities, and the
-   * user cycles among them. `resolveAllSync(...)[0]` is `resolveSync(...)`.
+   * user cycles among them. A co-located sketch point expands to every registered
+   * member of its coordinate group, with the first entry (the anchor) leading.
+   * `resolveAllSync(...)[0]` is `resolveSync(...)`.
    */
   resolveAllSync(
     renderer: THREE.WebGLRenderer,

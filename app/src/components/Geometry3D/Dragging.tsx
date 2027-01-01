@@ -141,9 +141,9 @@ export function DragPlane({ featureId, sketch, sketchGroupRef, otherSketches, co
     if (currentDrag.type === 'vertex' && sketch) {
       const pixelsPerUnit = p2w(camera)
       const { vertexCandidates, entityCandidates } = snapCandidates
-      // The dragged entity, its coincident partners and any line already
-      // holding the dragged point are all excluded in the pure layer, so the
-      // rule is testable without the viewport.
+      // The dragged point group's members and owning entities, and any line
+      // already holding the dragged point, are all excluded in the pure layer,
+      // so the rule is testable without the viewport.
       const skips = dragSnapSkips(constraints ?? [], featureId, currentDrag)
 
       const result = computeDragMove(

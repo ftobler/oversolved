@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import * as THREE from 'three'
 import { buildSketchVertices } from '@/picking/sketchIdBuilders'
-import { suppressedCoincidentVertexIds } from '@/utils/geometry/dragLogic'
+import { sketchPointGroups } from '@/utils/geometry/sketchPointGroups'
 import type { Sketch, LineSegment } from '@/types/cad'
 
-// Two line segments meeting at a corner joined by a coincident constraint must
-// register one pickable vertex at that corner, not two stacked ids -- otherwise
-// hover/select races between the partner the render layer hid and the one it
-// drew. The merge is constraint-backed: drop the coincident and both return.
+// Two line segments meeting at a corner are one visible point group, but every
+// member keeps its own query id in the pick layer so all of them stay
+// addressable. Coordinate grouping does not consult constraints; dropping a
+// coincident rows constraint changes nothing while the points still coincide.
 const identity = new THREE.Matrix4()
 
 const cornerSketch = (): Sketch => ({
@@ -15,22 +15,24 @@ const cornerSketch = (): Sketch => ({
   lineB: { start: [2, 0], end: [2, 2] } as LineSegment,
 })
 
-describe('useSketchIdRegistration coincident dedup', () => {
-  it('registers a single corner vertex when a coincident constraint bonds them', () => {
-    const suppressed = suppressedCoincidentVertexIds(
-      [{ kind: 'coincident', a: '$lineAend', b: '$lineBstart' }], 'S1')
-    const vtx = buildSketchVertices('S1', cornerSketch(), identity, suppressed)
-
-    // lineA:end is the kept leader; lineB:start (the larger id) is hidden.
-    expect(vtx.vertexQueries).toContain('vertex:S1:lineA:end')
-    expect(vtx.vertexQueries).not.toContain('vertex:S1:lineB:start')
-    // The other free endpoints stay pickable.
-    expect(vtx.vertexQueries).toContain('vertex:S1:lineA:start')
-    expect(vtx.vertexQueries).toContain('vertex:S1:lineB:end')
+describe('useSketchIdRegistration point-group registration', () => {
+  it('registers every corner member, with the group anchor first', () => {
+    const sketch = cornerSketch()
+    const vtx = buildSketchVertices('S1', sketch, identity)
+    expect(vtx.vertexQueries).toEqual([
+      'vertex:S1:lineA:start',
+      'vertex:S1:lineA:end',
+      'vertex:S1:lineB:start',
+      'vertex:S1:lineB:end',
+    ])
+    const groups = sketchPointGroups('S1', sketch)
+    const group = groups.groupOf('vertex:S1:lineB:start')!
+    expect(group.anchorId).toBe('vertex:S1:lineA:end')
+    expect(group.memberIds).toEqual(['vertex:S1:lineA:end', 'vertex:S1:lineB:start'])
   })
 
-  it('registers both corner vertices when the points merely overlap (no constraint)', () => {
-    const vtx = buildSketchVertices('S1', cornerSketch(), identity, suppressedCoincidentVertexIds([], 'S1'))
+  it('merges by coordinates even with no coincident constraint in the document', () => {
+    const vtx = buildSketchVertices('S1', cornerSketch(), identity)
     expect(vtx.vertexQueries).toContain('vertex:S1:lineA:end')
     expect(vtx.vertexQueries).toContain('vertex:S1:lineB:start')
   })

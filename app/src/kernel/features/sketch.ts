@@ -1772,7 +1772,18 @@ export interface DragContext {
    *  pairs the cursor delta is added to. The list is built once at drag start;
    *  the gesture cannot change it. */
   group?: DragGroupMember[]
+  /** Set when the drag is a point-group vertex gesture with more than one
+   *  point handle. Every handle is pinned to the cursor each frame; the anchor
+   *  runs below are the unique owning entities. */
+  pointHandles?: DragPointHandle[]
 }
+
+/** One point handle of a coordinate point-group drag: a direct param pair, an
+ *  arc endpoint's radius/angle, or an ellipse axis handle. */
+export type DragPointHandle =
+  | { kind: 'direct'; entityId: string; xIndex: number; yIndex: number }
+  | { kind: 'arc'; entityId: string; centerIndices: [number, number]; radiusIndex: number; angleIndex: number }
+  | { kind: 'ellipse'; entityId: string; key: EllipseAxisKey; paramOffset: number }
 
 /** One member of a group drag, resolved against the lowered layout. A whole
  *  entity anchors its whole param block and translates every coordinate pair; a
@@ -1883,6 +1894,7 @@ export function prepareDragContext(
   derivedMembers?: ReadonlyArray<ProjectionMemberEntity>,
   group?: DragMember[],
   solveContext?: { variables?: Record<string, number>; laterVariables?: Record<string, number> },
+  pointMembers?: readonly DragMember[],
 ): DragContext | null {
   try {
     // The hard solve and the drag must lower the same numbers: resolve the
@@ -1941,6 +1953,94 @@ export function prepareDragContext(
         entityParamOffset: ent.offset,
         entityCoordPairs: [],
         group: groupMembers,
+      }
+    }
+
+    // A point-group vertex drag: every handle is pinned to the cursor each
+    // frame and every unique owning entity gets one drag anchor run. The
+    // pressed anchor alone keeps the exact existing single-handle path below.
+    const pointGroupDrag = pointMembers !== undefined
+      && (pointMembers.length > 1
+        || (pointMembers.length === 1
+          && (pointMembers[0].entityId !== dragEntityId
+            || pointMembers[0].vertexKey !== dragVertexKey)))
+    if (pointMembers !== undefined && pointMembers.length === 0) return null
+    if (pointGroupDrag) {
+      const pinned = new Set(pinnedIds)
+      const handles: DragPointHandle[] = []
+      const entities: EntityLayout[] = []
+      const seenEntities = new Set<string>()
+      const seenHandles = new Set<string>()
+      for (const member of pointMembers!) {
+        if (pinned.has(member.entityId)) continue
+        const memberEnt = layout.find(l => l.id === member.entityId)
+        if (!memberEnt) continue
+        const memberHandles = memberEnt.kind === 'fit_spline'
+          ? fitSplineHandlesFromFlags(memberEnt.flags)
+          : undefined
+        const key = member.vertexKey
+        let handle: DragPointHandle | null = null
+        const vi = entityVertexIndices(memberEnt.kind, memberEnt.size, memberHandles)?.[key]
+        if (vi) {
+          handle = {
+            kind: 'direct',
+            entityId: memberEnt.id,
+            xIndex: memberEnt.offset + vi[0],
+            yIndex: memberEnt.offset + vi[1],
+          }
+        } else if (memberEnt.kind === 'ellipse' && isEllipseAxisKey(key)) {
+          handle = {
+            kind: 'ellipse',
+            entityId: memberEnt.id,
+            key,
+            paramOffset: memberEnt.offset,
+          }
+        } else if (memberEnt.kind === 'arc' && (key === 'start' || key === 'end')) {
+          handle = {
+            kind: 'arc',
+            entityId: memberEnt.id,
+            centerIndices: [memberEnt.offset, memberEnt.offset + 1],
+            radiusIndex: memberEnt.offset + 2,
+            angleIndex: memberEnt.offset + (key === 'start' ? 3 : 4),
+          }
+        }
+        if (!handle) continue
+        const handleKey = handle.kind === 'direct'
+          ? `d:${handle.xIndex}:${handle.yIndex}`
+          : handle.kind === 'ellipse'
+            ? `e:${handle.paramOffset}:${handle.key}`
+            : `a:${handle.angleIndex}`
+        if (seenHandles.has(handleKey)) continue
+        seenHandles.add(handleKey)
+        handles.push(handle)
+        if (!seenEntities.has(memberEnt.id)) {
+          seenEntities.add(memberEnt.id)
+          entities.push(memberEnt)
+        }
+      }
+      // No handle maps: fall back to the static preview and solver commit.
+      if (handles.length === 0) return null
+      input.options = {
+        dragMode: true,
+        dragAnchors: entities.map(memberEnt => ({
+          paramOffset: memberEnt.offset,
+          paramCount: memberEnt.size,
+        })),
+        skipStatusPass: true,
+      }
+      const first = handles[0]
+      const cursorIndices: [number, number] = first.kind === 'direct'
+        ? [first.xIndex, first.yIndex]
+        : [entities[0].offset, entities[0].offset + 1]
+      return {
+        input,
+        layout,
+        params0: [...input.params],
+        cursorIndices,
+        isEdgeDrag: false,
+        entityParamOffset: entities[0].offset,
+        entityCoordPairs: [],
+        pointHandles: handles,
       }
     }
 
@@ -2203,7 +2303,32 @@ export function solveSketchDrag(
     for (let i = 0; i < n; i++) {
       input.params[i] = warmStartParams[i]
     }
-    if (ctx.arcEndpoint) {
+    if (ctx.pointHandles && ctx.pointHandles.length > 0) {
+      for (const handle of ctx.pointHandles) {
+        if (handle.kind === 'direct') {
+          input.params[handle.xIndex] = cursorWorld[0]
+          input.params[handle.yIndex] = cursorWorld[1]
+        } else if (handle.kind === 'arc') {
+          const dx = cursorWorld[0] - input.params[handle.centerIndices[0]]
+          const dy = cursorWorld[1] - input.params[handle.centerIndices[1]]
+          input.params[handle.radiusIndex] = Math.hypot(dx, dy)
+          const prev = input.params[handle.angleIndex]
+          let ang = (Math.atan2(dy, dx) * 180) / Math.PI
+          ang += Math.round((prev - ang) / 360) * 360
+          input.params[handle.angleIndex] = ang
+        } else {
+          const off = handle.paramOffset
+          const next = ellipseAxisDrag(
+            input.params.slice(off, off + 5), handle.key, cursorWorld, ENTITY_SIZE_FLOOR,
+          )
+          if (next) {
+            input.params[off + 2] = next.a
+            input.params[off + 3] = next.b
+            input.params[off + 4] = next.theta
+          }
+        }
+      }
+    } else if (ctx.arcEndpoint) {
       // Map the cursor XY into the arc's radius and angle. The center comes from
       // the warm start (REG_WEIGHT_DRAG biases it to stay put unless constraints
       // move it), so radius = |cursor - center| and angle points at the cursor;

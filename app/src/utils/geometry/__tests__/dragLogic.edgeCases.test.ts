@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { computeDragMutation, computeDragMutations, collectCoincidentVertexIds } from '@/utils/geometry/dragLogic'
+import { computeDragMutation, computeDragMutations, dragSnapSkips } from '@/utils/geometry/dragLogic'
 import type { SnapTarget } from '@/utils/geometry/snapDetection'
 
 // Branches the main dragLogic suite leaves uncovered: body-snap releases (which
-// plan the projection and bind to it), and parseLocalVertexRef's reject paths
-// (a `$` ref with no recognized vertex key, or an empty entity id).
+// plan the projection and bind to it), and the hold-line skip scan's two ref
+// forms.
 
 const FEATURE = 'S1'
 const EDGE_Q = '?body:b1/edge:3'
@@ -103,20 +103,43 @@ describe('computeDragMutations: a body snap projects and constrains', () => {
   })
 })
 
-describe('collectCoincidentVertexIds rejects malformed local refs', () => {
-  it('ignores a partner ref that ends in no known vertex key', () => {
+describe('dragSnapSkips hold-line scan reads both ref forms', () => {
+  it('ignores a non-local builtin ref in the hold-line scan', () => {
     const constraints = [
-      { kind: 'coincident', a: '$L1start', b: '$bogusRef' },  // "bogusRef" has no key suffix
+      { kind: 'coincident', a: '$L1start', b: '@builtin_origin' },
     ]
-    const ids = collectCoincidentVertexIds(constraints, FEATURE, 'L1', 'start')
-    expect([...ids]).toEqual(['vertex:S1:L1:start'])
+    const skips = dragSnapSkips(constraints, FEATURE, makeDrag())
+    expect(skips.entityIds.size).toBe(1)
   })
 
-  it('ignores a partner ref whose entity id would be empty', () => {
+  it('reads an object-form hold line like a string-form one', () => {
     const constraints = [
-      { kind: 'coincident', a: '$L1start', b: '$start' },  // key matches but entity id is ''
+      { kind: 'coincident', a: { entity: 'L1', point: 'start' }, b: { entity: 'L4' } },
+      { kind: 'midpoint', line: { entity: 'L5' }, point: { entity: 'L1', point: 'start' } },
     ]
-    const ids = collectCoincidentVertexIds(constraints, FEATURE, 'L1', 'start')
-    expect([...ids]).toEqual(['vertex:S1:L1:start'])
+    const skips = dragSnapSkips(constraints, FEATURE, makeDrag())
+    expect(skips.entityIds.has(`${FEATURE}:L4`)).toBe(true)
+    expect(skips.entityIds.has(`${FEATURE}:L5`)).toBe(true)
+  })
+
+  it('keeps a whole-entity ref whose id ends in a vertex key as the whole entity', () => {
+    const constraints = [{ kind: 'coincident', a: '$L1start', b: '$blend' }]
+    const skips = dragSnapSkips(constraints, FEATURE, makeDrag())
+    // `$blend` names the whole entity `blend`, not the `end` point of `bl`.
+    expect(skips.entityIds.has(`${FEATURE}:blend`)).toBe(true)
+    expect(skips.entityIds.has(`${FEATURE}:bl`)).toBe(false)
+  })
+
+  it('resolves a vertex ref for a known entity while a sibling whole id ends in a key', () => {
+    const drag = {
+      ...makeDrag({ entityId: 'entity', vertexKey: 'end' }),
+      pointGroupMembers: [{ entityId: 'entity', vertexKey: 'end' }],
+    }
+    const constraints = [{ kind: 'coincident', a: '$entityend', b: '$blend' }]
+    const skips = dragSnapSkips(constraints, FEATURE, drag)
+    // `$entityend` resolves as entity:end (the dragged point is on `entity`),
+    // while `$blend` stays the whole line `blend`.
+    expect(skips.entityIds.has(`${FEATURE}:blend`)).toBe(true)
+    expect(skips.entityIds.has(`${FEATURE}:entityend`)).toBe(false)
   })
 })

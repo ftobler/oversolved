@@ -14,6 +14,7 @@ export function dispatchSketchClick(
   entityKind: string | undefined,
   clientX: number,
   clientY: number,
+  toggleId?: string,
 ): void {
   const state = useSketchEditorStore.getState()
   const effectiveTool = getEffectiveTool(state.activeTool)
@@ -61,7 +62,7 @@ export function dispatchSketchClick(
     return
   }
 
-  state.toggleNormalSelection(id)
+  state.toggleNormalSelection(toggleId ?? id)
 }
 
 /**

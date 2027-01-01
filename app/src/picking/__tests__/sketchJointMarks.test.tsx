@@ -1,12 +1,19 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { renderHook } from '@testing-library/react'
+import { render, renderHook, cleanup } from '@testing-library/react'
 import * as THREE from 'three'
 import type { Sketch, PartConstraint } from '@/types/cad'
-import { buildSketchVertices, sketchJointMarks } from '../sketchIdBuilders'
+import { buildSketchVertices } from '../sketchIdBuilders'
 import { IdPipeline } from '../IdPipeline'
 import { setLivePipeline } from '../IdPipelineContext'
 import { useSketchIdRegistration } from '../useSketchIdRegistration'
+import { sketchPointGroups } from '@/utils/geometry/sketchPointGroups'
 import report from './fixtures/coveredEndpointSketch.json'
+
+const MockDot = vi.fn((_props: Record<string, unknown>) => null)
+vi.mock('@/components/Geometry3D/VertexDots', () => ({
+  VertexDot: (props: Record<string, unknown>) => { MockDot(props); return null },
+  Dot: () => null,
+}))
 
 vi.mock('@/kernel/isDevBuild', () => ({ isDevBuild: () => false, isDevOrTestBuild: () => false }))
 
@@ -16,26 +23,31 @@ const identity = new THREE.Matrix4()
 const reportSketch = Object.fromEntries(Object.entries(report.initial).map(([id, p]) => [
   id, p.length === 4 ? { start: [p[0], p[1]], end: [p[2], p[3]] } : { x: p[0], y: p[1] },
 ])) as unknown as Sketch
-const reportConstraints = report.constraints as unknown as PartConstraint[]
 
 const cell = (v: readonly number[]) => `${v[0].toFixed(3)},${v[1].toFixed(3)}`
 
-describe('one mark per joint', () => {
-  afterEach(() => { setLivePipeline(null) })
+describe('one point group per coordinate', () => {
+  afterEach(() => { setLivePipeline(null); cleanup(); MockDot.mockClear() })
 
-  it('report 20261227_2124: every place of the sketch has exactly one pickable point', () => {
-    const { suppressed } = sketchJointMarks(reportConstraints, report.id, reportSketch)
+  it('report 20261227_2124: every query registers and one dot is drawn per place', async () => {
     const all = buildSketchVertices(report.id, reportSketch, identity)
-    const marked = buildSketchVertices(report.id, reportSketch, identity, suppressed)
+    const index = sketchPointGroups(report.id, reportSketch)
 
-    const places = marked.vertices.map(cell)
+    // Every real member stays pickable by its own query.
+    const memberIds = index.groups.flatMap(g => g.memberIds)
+    expect(new Set(memberIds)).toEqual(new Set(all.vertexQueries))
+    // One group per distinct place, and each group anchor names that place.
+    const places = index.groups.map(g => cell([g.position[0], g.position[1]]))
     expect(new Set(places).size).toBe(places.length)
-    expect(new Set(places)).toEqual(new Set(all.vertices.map(cell)))
-    // The end the user could not select.
-    expect(marked.vertexQueries).toContain(`vertex:${report.id}:yhrq3VFumw8E9xf_:start`)
+    // The end the user could not select is registered and is a group anchor.
+    expect(all.vertexQueries).toContain(`vertex:${report.id}:yhrq3VFumw8E9xf_:start`)
+    expect(index.groups.length).toBeLessThan(all.vertexQueries.length)
+
+    const { SketchVertexDots } = await import('@/components/Geometry3D/SketchVertexDots')
+    render(<SketchVertexDots pointGroups={index} color="#aaa" />)
+    expect(MockDot).toHaveBeenCalledTimes(index.groups.length)
   })
 
-  // a1 leads by name but the shown sketch has no such entity.
   const chain = [
     { kind: 'coincident', a: '$a1end', b: '$lineCstart' },
     { kind: 'coincident', a: '$lineCstart', b: '$lineBend' },
@@ -45,23 +57,24 @@ describe('one mark per joint', () => {
     lineC: { start: [5, 0], end: [5, 5] },
   } as unknown as Sketch
 
-  it('a joint whose leading point is missing from the sketch is marked by the next one', () => {
-    const { suppressed, standIns } = sketchJointMarks(chain, 'S1', shown)
-    const ids = buildSketchVertices('S1', shown, identity, suppressed).vertexQueries
+  it('a joint is grouped by geometry and anchored by the first member entry', () => {
+    const index = sketchPointGroups('S1', shown)
+    const group = index.groupOf('vertex:S1:lineC:start')!
+    expect(group.anchorId).toBe('vertex:S1:lineB:end')
+    expect([...group.memberIds].sort()).toEqual(['vertex:S1:lineB:end', 'vertex:S1:lineC:start'])
+    const ids = buildSketchVertices('S1', shown, identity).vertexQueries
     expect(ids).toContain('vertex:S1:lineB:end')
-    expect(ids).not.toContain('vertex:S1:lineC:start')
-    // The drawn dot answers for the partners it hides.
-    expect([...standIns.get('vertex:S1:lineB:end')!].sort()).toEqual(['a1:end', 'lineC:start'])
+    expect(ids).toContain('vertex:S1:lineC:start')
   })
 
-  it('registration takes the same choice', () => {
+  it('registration keeps every member of a co-located corner', () => {
     const p = new IdPipeline({ width: 16, height: 16 })
     setLivePipeline(p)
     renderHook(() => useSketchIdRegistration({
       featureId: 'S1', sketch: shown, constraints: chain as unknown as PartConstraint[],
     }))
     expect(p.registry.lookupKey('sketchVertex', 'vertex:S1:lineB:end')).toBeDefined()
-    expect(p.registry.lookupKey('sketchVertex', 'vertex:S1:lineC:start')).toBeUndefined()
+    expect(p.registry.lookupKey('sketchVertex', 'vertex:S1:lineC:start')).toBeDefined()
     p.dispose()
   })
 

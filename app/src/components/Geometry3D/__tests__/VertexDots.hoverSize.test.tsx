@@ -26,9 +26,9 @@ function dotProps(): Record<string, unknown> {
   return MockDot.mock.calls[MockDot.mock.calls.length - 1]?.[0] as Record<string, unknown>
 }
 
-function renderStartDot() {
+function renderStartDot(extra: Record<string, unknown> = {}) {
   return render(
-    <VertexDot x={0} y={0} px={4} baseColor="#aaaaaa" featureId="sk1" entityId="l1" vertexKey="start" />,
+    <VertexDot x={0} y={0} px={4} baseColor="#aaaaaa" {...extra} />,
   )
 }
 
@@ -55,26 +55,23 @@ describe('VertexDot hover size', () => {
   })
 
   it('keeps the caller px while hovered and paints the hover colour', () => {
-    useEditorState.setState({ hoveredVertexId: 'vertex:sk1:l1:start' })
-    renderStartDot()
+    renderStartDot({ hovered: true })
     expect(dotProps().px).toBe(4)
     expect(dotProps().color).toBe(COLOR_HOVER)
   })
 
   it('keeps the caller px while selected and paints the selection colour', () => {
     useEditorState.setState({
-      normalSelection: new Set(['vertex:sk1:l1:start']),
       editingFeatureId: 'sk1',
       activeSketchFeatureId: 'sk1',
     })
-    renderStartDot()
+    renderStartDot({ selected: true })
     expect(dotProps().px).toBe(4)
     expect(dotProps().color).toEqual(markColor(COLOR_SELECTED_SKETCH))
   })
 
   it('keeps the caller px under a constraint hover', () => {
-    useEditorState.setState({ hoveredConstraintEntityIds: new Set(['l1:start']) })
-    renderStartDot()
+    renderStartDot({ constraintHovered: true })
     expect(dotProps().px).toBe(4)
     expect(dotProps().color).toEqual(markColor(COLOR_CONSTRAINT_HOVER))
   })

@@ -477,6 +477,107 @@ describe.skipIf(!solveBytes)('prepareDragContext + solveSketchDrag (real WASM so
     expect(Math.abs(a1.radius - 6)).toBeLessThan(CURSOR_TOL)
   })
 
+  it('a multi-point group drag pins every handle to the cursor and anchors each entity once', () => {
+    const feature = {
+      id: 'pointGroupSketch', kind: 'sketch', plane: '@builtin_plane_front',
+      entities: [
+        { id: 'L1', kind: 'line' },
+        { id: 'L2', kind: 'line' },
+      ],
+      initial: { L1: [0, 0, 10, 0], L2: [10, 0, 20, 5] },
+      constraints: [],
+    } as unknown as SketchFeature
+    const pointMembers = [
+      { entityId: 'L1', vertexKey: 'end' },
+      { entityId: 'L2', vertexKey: 'start' },
+    ]
+    const ctx = prepareDragContext(feature, 'L1', 'end', [0, 0], undefined, undefined, undefined, undefined, pointMembers)!
+    expect(ctx).not.toBeNull()
+    expect(ctx.pointHandles).toHaveLength(2)
+    expect(ctx.input.options.dragAnchors).toHaveLength(2)
+    const cursor: [number, number] = [12, 3]
+    const result = solveSketchDrag(ctx, [...ctx.params0], cursor)!
+    expect(result).not.toBeNull()
+    const l1 = result.sketch.L1 as { end: [number, number] }
+    const l2 = result.sketch.L2 as { start: [number, number] }
+    expect(Math.hypot(l1.end[0] - cursor[0], l1.end[1] - cursor[1])).toBeLessThan(CURSOR_TOL)
+    expect(Math.hypot(l2.start[0] - cursor[0], l2.start[1] - cursor[1])).toBeLessThan(CURSOR_TOL)
+  })
+
+  it('a constrained coincident point group previews both members ending on the cursor together', () => {
+    const feature = {
+      id: 'constrainedPointGroup', kind: 'sketch', plane: '@builtin_plane_front',
+      entities: [
+        { id: 'L1', kind: 'line' },
+        { id: 'L2', kind: 'line' },
+      ],
+      initial: { L1: [0, 0, 10, 0], L2: [10, 0, 20, 5] },
+      constraints: [
+        { id: 'c1', kind: 'coincident', a: { entity: 'L1', point: 'end' }, b: { entity: 'L2', point: 'start' } },
+      ],
+    } as unknown as SketchFeature
+    const pointMembers = [
+      { entityId: 'L1', vertexKey: 'end' },
+      { entityId: 'L2', vertexKey: 'start' },
+    ]
+    const ctx = prepareDragContext(feature, 'L1', 'end', [0, 0], undefined, undefined, undefined, undefined, pointMembers)!
+    expect(ctx).not.toBeNull()
+    const cursor: [number, number] = [12, 3]
+    const result = solveSketchDrag(ctx, [...ctx.params0], cursor)!
+    const l1 = result.sketch.L1 as { end: [number, number] }
+    const l2 = result.sketch.L2 as { start: [number, number] }
+    expect(Math.hypot(l1.end[0] - cursor[0], l1.end[1] - cursor[1])).toBeLessThan(CURSOR_TOL)
+    expect(Math.hypot(l2.start[0] - l1.end[0], l2.start[1] - l1.end[1])).toBeLessThan(1e-3)
+  })
+
+  it('a single-member point group keeps the exact single-handle context path', () => {
+    const feature = rectSketchFeature('singlePointGroup')
+    const plain = prepareDragContext(feature, 'bottom', 'start')!
+    const withGroup = prepareDragContext(
+      feature, 'bottom', 'start', [0, 0], undefined, undefined, undefined, undefined,
+      [{ entityId: 'bottom', vertexKey: 'start' }],
+    )!
+    expect(withGroup.pointHandles).toBeUndefined()
+    expect(withGroup.cursorIndices).toEqual(plain.cursorIndices)
+    expect(withGroup.input.options).toEqual(plain.input.options)
+  })
+
+  it('maps arc endpoint and ellipse axis point handles in a group and skips unmappable members', () => {
+    const feature = {
+      id: 'derivedPointGroup', kind: 'sketch', plane: '@builtin_plane_front',
+      entities: [
+        { id: 'A1', kind: 'arc' },
+        { id: 'E1', kind: 'ellipse' },
+        { id: 'L1', kind: 'line' },
+      ],
+      initial: { A1: [0, 0, 5, 0, 90], E1: [20, 20, 4, 2, 0], L1: [0, 0, 1, 0] },
+      constraints: [],
+    } as unknown as SketchFeature
+    const pointMembers = [
+      { entityId: 'A1', vertexKey: 'start' },
+      { entityId: 'E1', vertexKey: 'major1' },
+      { entityId: 'L1', vertexKey: 'start' },
+      { entityId: 'L1', vertexKey: 'bogus' },
+    ]
+    const ctx = prepareDragContext(feature, 'A1', 'start', [0, 0], undefined, undefined, undefined, undefined, pointMembers)!
+    expect(ctx).not.toBeNull()
+    expect(ctx.pointHandles?.map(h => h.kind)).toEqual(['arc', 'ellipse', 'direct'])
+    expect(ctx.input.options.dragAnchors).toHaveLength(3)
+  })
+
+  it('falls back to no context when no point member maps to a handle', () => {
+    const feature = {
+      id: 'unmappedGroup', kind: 'sketch', plane: '@builtin_plane_front',
+      entities: [{ id: 'C1', kind: 'circle' }],
+      initial: { C1: [0, 0, 5] },
+      constraints: [],
+    } as unknown as SketchFeature
+    expect(prepareDragContext(
+      feature, 'C1', 'start', [0, 0], undefined, undefined, undefined, undefined,
+      [{ entityId: 'C1', vertexKey: 'start' }],
+    )).toBeNull()
+  })
+
   it('point entity drags and previews as {x,y}', () => {
     // A point is the only kind whose preview shape carries bare x/y rather than
     // a start/end/center pair; the drag commit reads that shape.

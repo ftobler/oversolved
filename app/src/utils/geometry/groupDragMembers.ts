@@ -4,6 +4,7 @@
 // selected entity or vertex the whole in-sketch selection moves with it, and
 // the release commits it as one move_sketch_group.
 import type { DragMember } from '@/types/drag'
+import type { SketchPointGroupIndex } from '@/utils/geometry/sketchPointGroups'
 
 export interface GroupDragStart {
   type: 'vertex' | 'edge'
@@ -50,14 +51,37 @@ export function groupDragMembers(
   selection: ReadonlySet<string>,
   featureId: string,
   start: GroupDragStart,
+  pointGroups?: SketchPointGroupIndex,
 ): DragMember[] | undefined {
   const wholeEntities: string[] = []
   const points: Array<{ entityId: string; vertexKey: string }> = []
+  const selectedPoints: Array<{ entityId: string; vertexKey: string }> = []
   for (const id of selection) {
     const ref = localSelectionRef(id, featureId)
     if (ref === null) continue
     if (ref.kind === 'entity') wholeEntities.push(ref.entityId)
-    else if (ref.vertexKey !== undefined) points.push({ entityId: ref.entityId, vertexKey: ref.vertexKey })
+    else if (ref.vertexKey !== undefined) {
+      selectedPoints.push({ entityId: ref.entityId, vertexKey: ref.vertexKey })
+    }
+  }
+  // A single selected point stays a point drag (the vertex gesture carries its
+  // own point group and snap behavior); expansion belongs to a multi-selection
+  // translation so a selected corner never splits from its partner there.
+  if (wholeEntities.length + selectedPoints.length <= 1) return undefined
+  if (pointGroups) {
+    for (const point of selectedPoints) {
+      const group = pointGroups.groupOf(`vertex:${featureId}:${point.entityId}:${point.vertexKey}`)
+      if (!group) {
+        points.push(point)
+        continue
+      }
+      for (const member of group.members) {
+        if (member.inferred) continue
+        points.push({ entityId: member.entityId, vertexKey: member.vertexKey })
+      }
+    }
+  } else {
+    points.push(...selectedPoints)
   }
 
   const startSelected = wholeEntities.includes(start.entityId)

@@ -1,11 +1,13 @@
 import { Line } from '@react-three/drei'
 import * as THREE from 'three'
-import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useScreenScale } from '@/components/Geometry3D/useScreenScale'
-import { COLOR_SNAP, COLOR_HOVER, highlightState } from '@/components/Geometry3D/constants'
+import { COLOR_SNAP, COLOR_HOVER, COLOR_CONSTRAINT_HOVER, highlightState } from '@/components/Geometry3D/constants'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { useMarkColor } from '@/components/Viewport/markColor'
-import type { SnapCandidate } from '@/utils/geometry/snapDetection'
+import { hasInferredContactMarkers, type SnapCandidate } from '@/utils/geometry/snapDetection'
+import type { SketchPointGroup, SketchPointGroupIndex } from '@/utils/geometry/sketchPointGroups'
+import { usePointGroupHighlight } from '@/components/Geometry3D/usePointGroupHighlight'
+import { useEditReferences } from '@/components/editors/useEditReferences'
 
 // A hollow ring drawn at constant pixel size, billboarded to face the camera.
 // Hollow (not a filled dot) signals "inferred, not yet a real point" -- it is a
@@ -15,15 +17,34 @@ const RING_PTS: [number, number, number][] = Array.from({ length: 17 }, (_, i) =
   return [Math.cos(t), Math.sin(t), 0]
 })
 
-function DockRing({ x, y, px, id }: { x: number; y: number; px: number; id: string }) {
+function standaloneGroup(id: string, x: number, y: number): SketchPointGroup {
+  const member = { id, entityId: '', vertexKey: '', x, y, px: 4, inferred: true }
+  return {
+    anchorId: id,
+    anchor: member,
+    members: [member],
+    memberIds: [id],
+    position: [x, y],
+    dotPx: 4,
+    kind: 'inferred',
+  }
+}
+
+function DockRing({ x, y, px, group, editReferences }: {
+  x: number; y: number; px: number; group: SketchPointGroup
+  editReferences?: ReadonlySet<string>
+}) {
   // The contact picks via the vertex ID layer, so hover lands on hoveredVertexId
   // and click toggles the handle into normalSelection (see useSketchIdRegistration).
-  const hovered = useSketchEditorStore(s => s.hoveredVertexId === id)
-  const selected = useSketchEditorStore(s => s.normalSelection.has(id))
+  // A ring sharing a place with a real point reads the same group state as the dot,
+  // including the open feature's edit references.
+  const { selected, hovered, constraintHovered } = usePointGroupHighlight(group, editReferences)
   const state = highlightState(selected, hovered)
   const selectedColor = useMarkColor(usePartSelectionColor())
+  const constraintHoverColor = useMarkColor(COLOR_CONSTRAINT_HOVER)
   const color = state === 'selected' ? selectedColor
     : state === 'hovered' ? COLOR_HOVER
+    : constraintHovered ? constraintHoverColor
     : COLOR_SNAP
   const groupRef = useScreenScale<THREE.Group>(px, { billboard: true })
   return (
@@ -45,13 +66,27 @@ function DockRing({ x, y, px, id }: { x: number; y: number; px: number; id: stri
 /** Pure projection of a precomputed inferred-contact set. The candidate walk
  *  (docks x vertices plus pairwise proximity filters) is memoized at the call
  *  site, so it does not re-run on unrelated store churn. */
-export function InferredContactMarkers({ candidates }: { candidates: SnapCandidate[] }) {
-  if (candidates.length === 0) return null
+export function InferredContactMarkers({ candidates, pointGroups }: {
+  candidates: SnapCandidate[]
+  pointGroups?: SketchPointGroupIndex
+}) {
+  const editReferences = useEditReferences()
+  if (!hasInferredContactMarkers(candidates)) return null
   return (
     <>
-      {candidates.map(c => (
-        <DockRing key={c.id} id={c.id} x={c.position[0]} y={c.position[1]} px={4} />
-      ))}
+      {candidates.map(c => {
+        const group = pointGroups?.groupOf(c.id) ?? standaloneGroup(c.id, c.position[0], c.position[1])
+        return (
+          <DockRing
+            key={c.id}
+            x={c.position[0]}
+            y={c.position[1]}
+            px={4}
+            group={group}
+            editReferences={editReferences}
+          />
+        )
+      })}
     </>
   )
 }

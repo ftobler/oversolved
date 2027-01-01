@@ -80,8 +80,10 @@ export interface ResolveOptions {
  * at one position are the same situation reached from inside a layer rather
  * than across three. The difference is that a point mark cannot share its
  * pixel, so without the expansion the losers are not ranked last, they are
- * absent -- see `IdRegistry.setMarkPosition`. Everything that already consumes
- * this list covers them with no change.
+ * absent -- see `IdRegistry.setMarkPosition`. Sketch registration keeps every
+ * point-group member present, so this recovers the whole group with the first
+ * registered member (the group anchor) leading. Everything that already
+ * consumes this list covers them with no change.
  *
  * `pixels` is laid out row-major, row 0 = top row of the window in canvas
  * coordinates (the caller is responsible for matching `readRenderTargetPixels`'s

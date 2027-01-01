@@ -46,7 +46,8 @@ export interface MarkPickKeys {
  * One point pickable per vertex/query pair, skipping non-finite positions the
  * way `VertexIdLayer` does before it allocates an id, and skipping the body's
  * hidden seam vertices it also skips: a vertex nothing draws must not be a mark
- * a probe read reports.
+ * a probe read reports. Co-located sketch point-group members are all kept so
+ * the probe sees every query the pick layer registers.
  */
 export function pointPickables(
   layer: string,

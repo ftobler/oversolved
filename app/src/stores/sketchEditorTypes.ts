@@ -129,6 +129,12 @@ export interface EdgeVertexDragPending {
   /** The whole moved set when the pressed element is part of a multi-selection;
    *  absent for a single drag. */
   group?: DragMember[]
+  /** The pressed point's writable coordinate point-group members (anchor
+   *  included), built at pointer-down. */
+  pointMembers?: DragMember[]
+  /** The pressed point's full real coordinate group, held/projected members
+   *  included, for snap skips and the preview. */
+  pointGroupMembers?: DragMember[]
 }
 
 export interface DimLabelDragPending {

@@ -230,17 +230,23 @@ describe('DragPlane vertex snap candidates', () => {
   })
 
   it('does not snap to a coincident partner that moves with the dragged vertex', () => {
-    // lineA:end is bonded to lineB:start by a coincident constraint; lineB runs
-    // through the dragged point, so the partner vertex and lineB's body are both
-    // out. A body snap here would pull the point back onto the line it already
-    // lies on and store a redundant point-on-line row.
+    // lineA:end and lineB:start share a coordinate group; lineB runs through the
+    // dragged point, so the partner vertex and lineB's body are both out. A body
+    // snap here would pull the point back onto the line it already lies on and
+    // store a redundant point-on-line row.
     const bonded: Sketch = {
       lineA: { start: [100, 100], end: [1, 0] },
       lineB: { start: [1, 0], end: [-100, -100] },
     }
     const constraints = [{ kind: 'coincident', a: '$lineAend', b: '$lineBstart' }]
     useEditorState.setState({
-    drag: vertexDrag('S1', { vertexKey: 'end' }),
+    drag: vertexDrag('S1', {
+      vertexKey: 'end',
+      pointMembers: [
+        { entityId: 'lineA', vertexKey: 'end' },
+        { entityId: 'lineB', vertexKey: 'start' },
+      ],
+    }),
   })
     proj.point = { x: 1, y: 0, z: 0 }
     render(

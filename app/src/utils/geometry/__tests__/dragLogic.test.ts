@@ -95,15 +95,16 @@ describe('computeDragMove', () => {
   })
 
   it('returns vertex snap when cursor is near another vertex', () => {
-    // L2 start is at [10, 0]; cursor near [10, 0] with large threshold
-    const drag = makeDrag({ entityId: 'L1' })  // dragging L1, so L2 vertices are candidates
+    // L2's free end is at [10, 10]; its start shares L1's end and is owned by
+    // the dragged line's corner, so the free end is the snap target.
+    const drag = makeDrag({ entityId: 'L1' })
     const { vertexCandidates, entityCandidates, skips } = buildCandidates(makeSketch(), FEATURE, 'L1')
     const result = computeDragMove(
-      [10.01, 0], vertexCandidates, entityCandidates, skips, drag,
+      [10.01, 10], vertexCandidates, entityCandidates, skips, drag,
       1,  // 1 unit per pixel = large radius
     )
     expect(result.snapTarget?.kind).toBe('vertex')
-    expect(result.snapTarget?.vertexId).toBe('vertex:S1:L2:start')
+    expect(result.snapTarget?.vertexId).toBe('vertex:S1:L2:end')
   })
 
   it('returns entity snap when cursor is on entity body but not near vertex', () => {
@@ -521,6 +522,11 @@ const twistDrag = () => makeDrag({
   vertexKey: 'start',
   startWorld: [14.298334, 7.967438],
   currentWorld: [14.298334, 7.967438],
+  // The anchor's coordinate group: L1:end and L2:start share this corner.
+  pointMembers: [
+    { entityId: T_L1, vertexKey: 'end' },
+    { entityId: T_L2, vertexKey: 'start' },
+  ],
 })
 
 const twistMove = (skips: ReturnType<typeof dragSnapSkips>, cursor: [number, number]) => {
@@ -530,14 +536,15 @@ const twistMove = (skips: ReturnType<typeof dragSnapSkips>, cursor: [number, num
 }
 
 describe('dragSnapSkips', () => {
-  it('skips the bonded partner vertex and every entity that owns one', () => {
+  it('skips every dragged point-group member vertex and owning entity', () => {
     const skips = dragSnapSkips(twistConstraints(), TWIST, twistDrag())
     expect(skips.vertexIds.has(`vertex:${TWIST}:${T_L1}:end`)).toBe(true)
+    expect(skips.vertexIds.has(`vertex:${TWIST}:${T_L2}:start`)).toBe(true)
     expect(skips.entityIds.has(`${TWIST}:${T_L1}`)).toBe(true)
     expect(skips.entityIds.has(`${TWIST}:${T_L2}`)).toBe(true)
   })
 
-  it('does not snap the dragged corner onto the bonded partner line body', () => {
+  it('does not snap the dragged corner onto a partner line body', () => {
     const skips = dragSnapSkips(twistConstraints(), TWIST, twistDrag())
     // A hair off L1's body, 2.7 units from the corner and far from every vertex:
     // only L1's body is close enough for an entity snap.
@@ -545,19 +552,18 @@ describe('dragSnapSkips', () => {
     expect(result.snapTarget).toBeNull()
   })
 
-  it('still snaps to a line that is not bonded to the dragged vertex', () => {
+  it('still snaps to a line outside the dragged point group', () => {
     const skips = dragSnapSkips(twistConstraints(), TWIST, twistDrag())
-    // Midpoint of L3's body, which holds no vertex in the dragged vertex's
-    // coincident cluster.
+    // Midpoint of L3's body, which owns no vertex of the dragged point group.
     const result = twistMove(skips, [6.5473, 6.4842])
     expect(result.snapTarget?.kind).toBe('entity')
     expect(result.snapTarget?.entityRef).toBe(`entity:${TWIST}:${T_L3}`)
   })
 
-  it('still snaps to a vertex that is not bonded to the dragged vertex', () => {
+  it('still snaps to a vertex outside the dragged point group', () => {
     const skips = dragSnapSkips(twistConstraints(), TWIST, twistDrag())
-    // L0's end and L1's start share this point but are two bridges away from the
-    // dragged corner, so one of them stays a vertex candidate.
+    // L0's end and L1's start share this point but are not in the dragged
+    // corner group, so that place stays a vertex candidate.
     const result = twistMove(skips, [-3.61953, 3.65477])
     expect(result.snapTarget?.kind).toBe('vertex')
     expect(result.snapTarget?.vertexId).not.toBe(`vertex:${TWIST}:${T_L1}:end`)

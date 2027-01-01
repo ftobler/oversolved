@@ -2,11 +2,10 @@
 // grow back.
 //
 // 1. A feature-level reference to a feature is `@id`. No non-test source builds
-//    a `$<id>` feature ref. The four host-local `$` emitters below are the
-//    only legitimate ones (a sketch's own constraint operands, the mirrored
-//    clone of those operands, a local vertex ref in the drag loop, and the wire
-//    codec's local branch); a feature writer routes through the query engine
-//    instead.
+//    a `$<id>` feature ref. The host-local `$` emitters below are the only
+//    legitimate ones (a sketch's own constraint operands, operand projection,
+//    the wire codec's local branch, and the freeze applier's whole-entity fixed
+//    target); a feature writer routes through the query engine instead.
 // 2. No leaf solver overlays flat params over the sub-dict. The overlay can be
 //    spelled several ways (`{ ...sub, ...feature }`, `{ ...sub, ...rest }` after
 //    destructuring the kind key out, either order, or an Object.assign); all of
@@ -68,12 +67,11 @@ describe('doc-ref-canon ratchets', () => {
   // The literal shapes a feature-level `$` writer would take. A writer minting
   // `'$' + featureId` or `` `$${featureId}` `` is the regression.
   const DOLLAR_EMIT_TOKENS = ["'$' +", '"$" +', '`$${']
-  // The legitimate host-local emitters: constraint-operand targets, a local
-  // vertex ref in the drag loop, the wire codec's own local branch, and the
-  // freeze applier's whole-entity fixed target.
+  // The legitimate host-local emitters: constraint-operand targets, operand
+  // projection, the wire codec's own local branch, and the freeze applier's
+  // whole-entity fixed target.
   const DOLLAR_EMIT_ALLOWLIST = new Set([
     'utils/yamlMutations/helpers.ts',
-    'utils/geometry/dragLogic.ts',
     'kernel/queryWire.ts',
     'kernel/features/sketch.ts',
     'tools/operandProjection.ts',
