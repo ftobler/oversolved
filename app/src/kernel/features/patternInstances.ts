@@ -57,6 +57,36 @@ export function generatedCount(count: number, centered: boolean): number {
   return centered ? Math.max(0, 2 * count - 1) : Math.max(0, count)
 }
 
+/**
+ * The angle one circular neighbour sits from the previous, in degrees. Equal
+ * spacing divides a full turn by the generated total so no copy lands on the
+ * source, and puts a smaller sweep's two end instances on the sweep ends; with
+ * equal spacing off the angle is the step between neighbours. An equal-spaced
+ * angle past a full turn is refused rather than silently wrapped.
+ */
+export function circularStep(
+  angle: number,
+  equalSpacing: boolean,
+  count: number,
+  centered: boolean,
+): number {
+  if (!equalSpacing) return angle
+  if (angle > 360 + 1e-9) {
+    throw new Error(
+      `pattern: angle ${angle} deg is more than a full turn with equal spacing; ` +
+        'use 360 deg or less, or turn equal spacing off to set a step',
+    )
+  }
+  // A full turn (within the tolerance the coincidence test uses) divides by the
+  // generated total, so no instance lands on the source.
+  if (Math.abs(angle - 360) <= 1e-9) return 360 / generatedCount(count, centered)
+  // A smaller sweep puts the two end instances on the sweep ends. Count 1
+  // generates no copies, so its step is never used.
+  if (count === 1) return angle
+  const span = centered ? 2 * (count - 1) : count - 1
+  return angle / span
+}
+
 /** The offsets one rectangular axis generates, the seed 0 included. The seed
  *  row/column is the original's own line, so a 1 x N row is legal. */
 export function axisOffsets(count: number, centered: boolean): number[] {

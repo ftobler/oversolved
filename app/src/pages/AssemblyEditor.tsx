@@ -6,7 +6,7 @@ import { useAssemblySolve } from '@/hooks/useAssemblySolve'
 import { useAssemblyWorkspaceFollow } from '@/hooks/useAssemblyWorkspaceFollow'
 import { capturePreview } from '@/persistence/previewStore/capture'
 import { useAssemblyUndoRedo } from '@/hooks/useAssemblyUndoRedo'
-import { useAssemblyClipboard } from '@/hooks/useAssemblyClipboard'
+import { useAssemblyClipboard, assemblyCopyHandles } from '@/hooks/useAssemblyClipboard'
 import { useViewOptionsDocument } from '@/hooks/useViewOptionsDocument'
 import { ASSEMBLY_UNDO_LABELS } from '@/utils/core/assemblyUndoLabels'
 import type { ViewOptionKey, ViewOptionValue } from '@/utils/viewOptions'
@@ -37,7 +37,16 @@ import {
   findMate,
   mintFeatureId,
   mintInstanceHandle,
+  partInstances,
 } from '@/utils/assemblyMutations'
+import {
+  planPartArray,
+  type ArrayMode,
+  type ArrayParams,
+  type ArraySource,
+  type CircularArrayParams,
+  type LinearArrayParams,
+} from '@/utils/assemblyArray'
 import { fixFirstPart, runAssemblyOperation, type AddPartInput, type AssemblyOperationId, type AssemblyOperationInputs } from '@/utils/assemblyOperations'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { interpretEntry } from '@/workspace/kinds'
@@ -60,6 +69,7 @@ import { PanelsToggle } from '@/components/layout/PanelsToggle'
 import { MateEditor } from '@/components/layout/MateEditor'
 import { PartInstanceEditor } from '@/components/layout/PartInstanceEditor'
 import AssemblyPartPicker, { type AssemblyPartPickerMode } from '@/components/dialogs/AssemblyPartPicker'
+import AssemblyArrayDialog from '@/components/dialogs/AssemblyArrayDialog'
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import TileMenu from '@/components/dialogs/TileMenu'
 import { assemblyMenuItems } from '@/utils/assemblyContextMenu'
@@ -74,6 +84,8 @@ import AssemblyMeasurementDisplay from '@/components/layout/AssemblyMeasurementD
 import AssemblyDofReadout from '@/components/layout/AssemblyDofReadout'
 import type { MateKind, MateFeatureDef, MateRef, PartInstance, Transform3D } from '@/types/cad'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
+import featureLinearPatternIcon from '@/assets/icons/feature-linear-pattern.svg'
+import featureCircularPatternIcon from '@/assets/icons/feature-circular-pattern.svg'
 import measurementIcon from '@/assets/icons/measurement.svg'
 import '@/pages/Part.css'
 import '@/pages/Assembly.css'
@@ -127,6 +139,9 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   // what to write; insert carries neither.
   const [picker, setPicker] = useState<AssemblyPartPickerMode | null>(null)
   const pickerOpen = picker !== null
+  // The array dialog's mode and the source handles frozen when it opened. The
+  // confirm still re-resolves each handle against the live document.
+  const [arrayDialog, setArrayDialog] = useState<{ mode: ArrayMode; handles: string[] } | null>(null)
   // The mate the tridot menu asked to rename, with the name the row was showing
   // so the dialog opens pre-filled even when the mate has no explicit label.
   const [renameMateTarget, setRenameMateTarget] = useState<{ id: string; currentName: string } | null>(null)
@@ -461,6 +476,26 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
 
   const openPicker = useCallback(() => setPicker({ kind: 'insert' }), [])
 
+  // The array command's front half: the clipboard's one selection rule, filtered
+  // to live instances in document order, opens the dialog without touching an
+  // open edit session. Nothing selected means a toast and no dialog.
+  const openArrayDialog = useCallback((mode: ArrayMode) => {
+    const live = assemblyHistory.doc()
+    if (live === null) {
+      toast.reject('The assembly is not open.')
+      return
+    }
+    const selected = new Set(assemblyCopyHandles())
+    const handles = partInstances(live)
+      .map(instance => instance.handle)
+      .filter(handle => selected.has(handle))
+    if (handles.length === 0) {
+      toast.reject('Select a part to array first.')
+      return
+    }
+    setArrayDialog({ mode, handles })
+  }, [toast])
+
   const exportRef = useRef<AssemblyExportHandle>(null)
   const openExport = useCallback(() => exportRef.current?.openExport(), [])
 
@@ -566,6 +601,56 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     useAssemblyStore.getState().selectPartRows([...handles])
   }, [closeOpenEditor, runOperation])
   const insertPart = useCallback((part: AddPartInput) => insertParts([part]), [insertParts])
+
+  // The array dialog's confirm: close the dialog, re-read the live document and
+  // settled poses, resolve every source handle and its live workspace entry,
+  // plan the copies, and only then land the batch through insertParts. Any
+  // refusal, preflight or engine, toasts and writes nothing.
+  const handleArrayConfirm = useCallback((mode: ArrayMode, params: ArrayParams) => {
+    const dialog = arrayDialog
+    setArrayDialog(null)
+    if (dialog === null) return
+    const live = assemblyHistory.doc()
+    if (live === null) {
+      toast.reject('The assembly is not open.')
+      return
+    }
+    const poses = useAssemblyStore.getState().settledPoses()
+    const sources: ArraySource[] = []
+    for (const handle of dialog.handles) {
+      const instance = findInstance(live, handle)
+      if (instance === undefined) {
+        toast.reject('A selected part is no longer in the assembly.')
+        return
+      }
+      const liveParts = knownPartIds.current
+      if (liveParts !== null
+          && !liveParts.has(instance.doc_id)
+          && !knownAssemblyIds.current?.has(instance.doc_id)) {
+        toast.reject('Part is not a live entry in this workspace')
+        return
+      }
+      sources.push({
+        handle,
+        docId: instance.doc_id,
+        docRev: instance.doc_rev,
+        transform: poses[handle] ?? instance.transform,
+      })
+    }
+    const plan = mode === 'linear'
+      ? planPartArray(sources, params as LinearArrayParams)
+      : planPartArray(sources, params as CircularArrayParams)
+    if (!plan.ok) {
+      toast.reject(plan.error)
+      return
+    }
+    if (plan.parts.length === 0) return
+    try {
+      insertParts(plan.parts)
+    } catch (error) {
+      toast.reject(errorMessage(error, 'Failed to array parts'))
+    }
+  }, [arrayDialog, insertParts, toast])
 
   // Ctrl+C / Ctrl+V of part instances. The guard sets and names are read at
   // event time through the hook's ref, so a paste checks the list as it stands.
@@ -954,6 +1039,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     cancelEdit: handleCancelEdit,
     homeView: () => viewportRef.current?.homeView(),  // camera-only; intentional no-op when the viewport is absent
     openInsertPart: openPicker,
+    openPartArray: openArrayDialog,
     insertPart,
     openExport,
     mintMateId: mintFeatureId,
@@ -966,7 +1052,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     redoDepth: () => useAssemblyStore.getState().redoStack.length,
   }), [
     runOperation, handleUndo, handleRedo, handleDeleteSelected, handleCancelEdit,
-    openPicker, insertPart, openExport, closeOpenEditor, handleMateInserted,
+    openPicker, openArrayDialog, insertPart, openExport, closeOpenEditor, handleMateInserted,
     handleDeleteSubject, manipulationLive, cancelManipulation,
   ])
   const commandRegistry = useCommandRegistryWithContext(commandContext)
@@ -1237,6 +1323,22 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
             >
               <Icon src={featurePartIcon} />
             </button>
+            <button
+              className="editor-btn"
+              title="Linear array"
+              aria-label="Linear array"
+              onClick={() => runCommand('array_parts_linear')}
+            >
+              <Icon src={featureLinearPatternIcon} />
+            </button>
+            <button
+              className="editor-btn"
+              title="Circular array"
+              aria-label="Circular array"
+              onClick={() => runCommand('array_parts_circular')}
+            >
+              <Icon src={featureCircularPatternIcon} />
+            </button>
             <div className="toolbar-group-gap" />
             {MATE_KINDS.map(kind => (
               <button
@@ -1364,6 +1466,15 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         onClose={closePicker}
         onPick={handlePick}
       />
+      {arrayDialog !== null && (
+        <AssemblyArrayDialog
+          isOpen
+          mode={arrayDialog.mode}
+          sourceCount={arrayDialog.handles.length}
+          onConfirm={handleArrayConfirm}
+          onCancel={() => setArrayDialog(null)}
+        />
+      )}
       {/* One menu for the page-owned surfaces. The tree draws its own beside
           its rows; both resolve their items through the shared builders. */}
       {contextMenu && viewportMenuRows && (

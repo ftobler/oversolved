@@ -128,7 +128,8 @@ export const ASSEMBLY_OPERATIONS: {
   },
   add_parts: {
     // The batch is add_part repeated: the bake runs once for the whole set, the
-    // set is one undo entry and one solve. The split STEP import is its caller.
+    // set is one undo entry and one solve. The split STEP import and the array
+    // dialog's confirm are its callers.
     id: 'add_parts', label: ASSEMBLY_UNDO_LABELS.addPart, bake: true, undo: 'one-shot', solve: 'solve',
   },
   paste_parts: {

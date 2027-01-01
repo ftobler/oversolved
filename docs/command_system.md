@@ -103,7 +103,7 @@ they test without a viewport.
 ### Command Tables (`session/partCommandSpecs.ts`, `session/assemblyCommandSpecs.ts`)
 
 `PART_COMMAND_SPECS` (the sketch/part editor, 72 specs),
-`ASSEMBLY_COMMAND_SPECS` (the assembly editor, 31 specs) and
+`ASSEMBLY_COMMAND_SPECS` (the assembly editor, 33 specs) and
 `DRAWING_COMMAND_SPECS` (the drawing editor) are the single source of truth for
 which commands each editor registers. All are static data: every body reads its
 inputs from the `CommandContext` it is handed, so the table is enumerable
@@ -324,6 +324,8 @@ both register). Regenerate with `npm run docs:commands`;
 | `apply_radius_difference` | Apply Radius Difference | - | yes | sketch/part |
 | `apply_tangent` | Apply Tangent | `t` | yes | sketch/part |
 | `apply_vertical` | Apply Vertical | `v` | yes | sketch/part |
+| `array_parts_circular` | Circular array | - | no | assembly |
+| `array_parts_linear` | Linear array | - | no | assembly |
 | `cancel_draw` | Cancel | `escape` | no | sketch/part |
 | `cancel_edit` | Cancel edit | `escape` | no | assembly/drawing |
 | `delete_mate` | Delete mate | - | yes | assembly |

@@ -195,6 +195,8 @@ function isTransientBundleFailure(e: unknown): boolean {
 // delete_selected.
 const UI_ONLY_COMMANDS: Readonly<Record<string, string>> = {
   insert_part_instance: 'use an add_part mutation step',
+  array_parts_linear: 'place copies with add_part steps',
+  array_parts_circular: 'place copies with add_part steps',
   export_assembly: 'use the export tool',
   delete_selected: 'use delete_part or delete_mate',
   cancel_edit: 'there is no editor session headlessly',
@@ -753,6 +755,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     deleteSelected: () => {},
     cancelEdit: () => {},
     openInsertPart: () => {},
+    openPartArray: () => {},
     // Nothing is selected headlessly, so an insert is the operation alone.
     insertPart: part => { runAssemblyOperation('add_part', part, host()) },
     openExport: () => {},

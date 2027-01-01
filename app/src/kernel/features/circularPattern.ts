@@ -21,7 +21,7 @@ import type { Repository } from '../query'
 import { makeRotationTrsf } from '../occ/transforms'
 import { resolveAxisQueryStrict } from './shared/directionQuery'
 import {
-  circularCoincidentRefusal, generatedCount, instanceIndices, toInstances,
+  circularCoincidentRefusal, circularStep, generatedCount, instanceIndices, toInstances,
 } from './patternInstances'
 import {
   keptInstances, patternCountOf, patternNumber, solvePatternInstances,
@@ -81,30 +81,6 @@ export function resolvePatternAxis(
   const len = Math.hypot(dir[0], dir[1], dir[2])
   if (len < 1e-12) throw new Error('pattern: axis_direction must be a non-zero vector')
   return [origin ?? [0, 0, 0], dir.map((c) => c / len)]
-}
-
-/** The angle one neighbour sits from the previous, in degrees. */
-export function circularStep(
-  angle: number,
-  equalSpacing: boolean,
-  count: number,
-  centered: boolean,
-): number {
-  if (!equalSpacing) return angle
-  if (angle > 360 + 1e-9) {
-    throw new Error(
-      `pattern: angle ${angle} deg is more than a full turn with equal spacing; ` +
-        'use 360 deg or less, or turn equal spacing off to set a step',
-    )
-  }
-  // A full turn (within the tolerance the coincidence test uses) divides by the
-  // generated total, so no instance lands on the source.
-  if (Math.abs(angle - 360) <= 1e-9) return 360 / generatedCount(count, centered)
-  // A smaller sweep puts the two end instances on the sweep ends. Count 1
-  // generates no copies, so its step is never used.
-  if (count === 1) return angle
-  const span = centered ? 2 * (count - 1) : count - 1
-  return angle / span
 }
 
 /**

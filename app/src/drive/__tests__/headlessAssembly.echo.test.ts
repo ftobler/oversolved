@@ -174,6 +174,19 @@ describe('createHeadlessAssembly', () => {
     expect(outcome.steps[0].error!.message).toContain('add_mate')
   })
 
+  it('refuses the array commands as UI-only, naming add_part steps', async () => {
+    setMateSolver(makeEchoSolver())
+    for (const command of ['array_parts_linear', 'array_parts_circular']) {
+      const s = session()
+      const outcome = await s.run([{ command }])
+      expect(outcome.ok).toBe(false)
+      expect(outcome.steps[0]).toMatchObject({ ok: false, error: { code: 'unsupported' } })
+      expect(outcome.steps[0].error!.message).toContain(command)
+      expect(outcome.steps[0].error!.message).toContain('place copies with add_part steps')
+      expect(s.history.undoLength()).toBe(0)
+    }
+  })
+
   it('reports an unbound part by name as a failed step', async () => {
     setMateSolver(makeEchoSolver())
     const s = createHeadlessAssembly({ doc: emptyDriveAssemblyDoc(), parts: new Map(), bundleSource: async () => bundle('x') })
