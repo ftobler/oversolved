@@ -397,16 +397,26 @@ fn check_transform(sub: &Map<String, Value>, field: &str) -> R<()> {
     check_optional(sub, "operation", field, |value, field| {
         check_enum(value, field, &["new", "replace"])
     })?;
+    check_optional(sub, "kind", field, |value, field| {
+        check_enum(
+            value,
+            field,
+            &["manual", "target", "direction_distance", "directive_length"],
+        )
+    })?;
     check_optional(sub, "translation", field, check_vec3)?;
     for key in [
         "translation_from",
         "translation_to",
+        "direction_query",
         "rotation_axis",
         "scale_center_from",
     ] {
         check_optional(sub, key, field, check_ref)?;
     }
     check_optional(sub, "rotation_angle", field, check_expr)?;
+    check_optional(sub, "distance", field, check_expr)?;
+    check_optional(sub, "invert", field, check_boolean)?;
     for key in [
         "rotation_euler",
         "rotation_axis_origin",
@@ -727,6 +737,35 @@ mod tests {
         .expect_err("plane2 must be a reference");
         assert!(
             refused.message.contains("reference string"),
+            "{}",
+            refused.message
+        );
+    }
+
+    #[test]
+    fn a_transform_accepts_its_translation_kind_and_fields() {
+        let sub = json!({
+            "bodies": ["@b1"],
+            "kind": "direction_distance",
+            "direction_query": "?4;@b1:straightedge",
+            "distance": "w/2",
+            "invert": true,
+            "translation_from": "@builtin_origin",
+            "translation_to": "@sk1/p1/xy",
+        });
+        let map = sub.as_object().expect("the payload is an object");
+        check_transform(map, "features[0].transform").expect("the fields are valid");
+    }
+
+    #[test]
+    fn an_unknown_transform_translation_kind_is_refused_by_name() {
+        let sub = json!({ "bodies": ["@b1"], "kind": "sideways" });
+        let map = sub.as_object().expect("the payload is an object");
+        let refused = check_transform(map, "features[0].transform")
+            .expect_err("a misspelled kind is refused");
+        assert!(refused.message.contains("sideways"), "{}", refused.message);
+        assert!(
+            refused.message.contains("direction_distance"),
             "{}",
             refused.message
         );

@@ -229,6 +229,7 @@ export function resolvedDefsMutation(m: DefsMutation): DefsMutation {
         rotation_axis: optionalPick(m.rotation_axis) as string | undefined,
         translation_from: optionalPick(m.translation_from) as string | undefined,
         translation_to: optionalPick(m.translation_to) as string | undefined,
+        direction_query: optionalPick(m.direction_query) as string | undefined,
         scale_center_from: optionalPick(m.scale_center_from) as string | undefined,
       }
     case 'add_mirror':

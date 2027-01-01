@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::kinds::{
     HelixDirection, HelixHand, HelixMode, HelixRadiusMode, MirrorSubject, SplitKeep,
-    TransformOperation,
+    TransformOperation, TransformTranslationKind,
 };
 use crate::shared::{NumberOrExpr, Ref};
 
@@ -17,6 +17,11 @@ pub struct TransformFeatureDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub operation: Option<TransformOperation>,
+    /// How the translation is chosen. Absent infers manual, or target when both
+    /// point refs are present, so saved documents do not move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub kind: Option<TransformTranslationKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub translation: Option<[f64; 3]>,
@@ -26,6 +31,18 @@ pub struct TransformFeatureDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub translation_to: Option<Ref>,
+    /// Direction pick for direction_distance and directive_length.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub direction_query: Option<Ref>,
+    /// Length along the direction in direction_distance mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub distance: Option<NumberOrExpr>,
+    /// Flip the picked direction's sense.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub invert: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub rotation_angle: Option<NumberOrExpr>,

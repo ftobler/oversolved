@@ -994,6 +994,7 @@ fn add_transform(doc: &mut Value, payload: &Bag) {
     let mut transform = Bag::new();
     transform.insert("bodies".to_string(), Value::Array(Vec::new()));
     transform.insert("operation".to_string(), Value::String("new".to_string()));
+    transform.insert("kind".to_string(), Value::String("manual".to_string()));
     transform.insert("translation".to_string(), Value::Array(vec![num(0.0); 3]));
     transform.insert("rotation_angle".to_string(), num(0.0));
     transform.insert("scale".to_string(), num(1.0));

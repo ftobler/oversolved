@@ -119,6 +119,24 @@ const CASES: HiddenPickCase[] = [
     visible: { orientation: 'normal_to' },
     hidden: { orientation: 'tangent' },
   },
+  {
+    name: 'transform translation_from',
+    kind: 'transform', field: 'translation_from', label: 'Reference point',
+    visible: { kind: 'target' },
+    hidden: { kind: 'manual' },
+  },
+  {
+    name: 'transform translation_to',
+    kind: 'transform', field: 'translation_to', label: 'Target point',
+    visible: { kind: 'target' },
+    hidden: { kind: 'manual' },
+  },
+  {
+    name: 'transform direction_query',
+    kind: 'transform', field: 'direction_query', label: 'Direction',
+    visible: { kind: 'direction_distance' },
+    hidden: { kind: 'target' },
+  },
   ...PATTERN_SOURCE_CASES,
 ]
 

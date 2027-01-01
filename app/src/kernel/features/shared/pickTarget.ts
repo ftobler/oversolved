@@ -34,6 +34,7 @@ import { resolveSketchPlane } from '../postRegister'
 import { sketchToWorld2d, type PlaneLike } from './planes'
 import { resolveAxisCarrier, type AxisSenseContext } from './axisSense'
 import { axialEndPointOf, outlinePointOfEdges } from './bodyPointSites'
+import { INSTANCE_SITE_WORDING, type SiteWording } from './drillSite'
 import {
   instanceEdgeNotPointRefusal,
   instanceFaceNotPointRefusal,
@@ -71,6 +72,18 @@ export interface PickTargetContext {
   globalRepo: Repository
   partStore: Record<string, PartSolid>
   featuresById: Record<string, Dict>
+  // The calling feature's prefix in a refusal sentence and its sketch-point
+  // wording. Defaults keep the instance pattern's sentences unchanged.
+  leaf?: string
+  wording?: SiteWording
+}
+
+function leafOf(ctx: PickTargetContext): string {
+  return ctx.leaf ?? 'instance_pattern'
+}
+
+function wordingOf(ctx: PickTargetContext): SiteWording {
+  return ctx.wording ?? INSTANCE_SITE_WORDING
 }
 
 function unit(v: readonly number[] | null | undefined): Vec3 | null {
@@ -109,8 +122,9 @@ function sketchVertexTarget(ctx: PickTargetContext, ref: string): PickTarget | n
     named.entityId,
     named.sub,
     featureRows(ctx.featuresById),
+    wordingOf(ctx),
   )
-  if (problem !== null) throw new Error(`instance_pattern: ${problem}`)
+  if (problem !== null) throw new Error(`${leafOf(ctx)}: ${problem}`)
   const entities = (sketch.entities as Dict[] | undefined) ?? []
   const entity = entities.find((row) => row.id === named.entityId)
   if (entity === undefined) return null
@@ -160,7 +174,7 @@ function faceOutlinePoint(oc: OccModule, scope: DisposeScope, face: OccShape): V
 /** The refusal an arbitrary face pick earns: it is not a point, and the table
  *  names the picks that do give one. */
 function refuseFacePick(ctx: PickTargetContext, ref: string, role: 'target' | 'reference'): never {
-  throw new Error(`instance_pattern: ${instanceFaceNotPointRefusal(role, ref, ctx.featuresById)}`)
+  throw new Error(`${leafOf(ctx)}: ${instanceFaceNotPointRefusal(role, ref, ctx.featuresById)}`)
 }
 
 function faceTarget(
@@ -281,16 +295,17 @@ export function resolvePickTarget(
   role: 'target' | 'reference' = 'target',
 ): PickTarget | null {
   if (!ref) return null
+  const leaf = leafOf(ctx)
   if (ref === '@builtin_origin') {
     return { key: shortRefKey(ref), label: 'origin', point: [0, 0, 0], normal: null }
   }
   if (isWholeSketchRef(ctx, ref)) {
-    throw new Error(`instance_pattern: ${instanceWholeSketchRefusal(role, ref, ctx.featuresById)}`)
+    throw new Error(`${leaf}: ${instanceWholeSketchRefusal(role, ref, ctx.featuresById)}`)
   }
   if (ref.startsWith('?')) {
     const querySketch = sketchIdFromQuery(ref, ctx.globalRepo)
     if (querySketch !== null) {
-      throw new Error(`instance_pattern: ${instanceNotPointRefusal(role, ref, ctx.featuresById)}`)
+      throw new Error(`${leaf}: ${instanceNotPointRefusal(role, ref, ctx.featuresById)}`)
     }
   }
   const vertexPick = parseInstanceSketchVertex(ref)
@@ -298,33 +313,33 @@ export function resolvePickTarget(
     return sketchVertexTarget(ctx, ref)
   }
   if (isSingleSketchEntityRef(ctx, ref)) {
-    throw new Error(`instance_pattern: ${instanceNotPointRefusal(role, ref, ctx.featuresById)}`)
+    throw new Error(`${leaf}: ${instanceNotPointRefusal(role, ref, ctx.featuresById)}`)
   }
   const bare = ref.replace(/^[@$]/, '')
   const feature = ctx.featuresById[bare]
   const builtin = bare.startsWith('builtin_plane_')
   if (feature?.kind === 'plane' || builtin || resolveBarePlaneId(ref) !== null || resolveBarePlaneId(bare) !== null) {
-    throw new Error(`instance_pattern: ${instancePlaneNotPointRefusal(role, ref, ctx.featuresById)}`)
+    throw new Error(`${leaf}: ${instancePlaneNotPointRefusal(role, ref, ctx.featuresById)}`)
   }
   if (feature !== undefined && feature.kind !== 'sketch') {
-    throw new Error(`instance_pattern: ${instanceNotPointRefusal(role, ref, ctx.featuresById)}`)
+    throw new Error(`${leaf}: ${instanceNotPointRefusal(role, ref, ctx.featuresById)}`)
   }
   if (!ref.includes('/') && bare.startsWith('body_')) {
-    throw new Error(`instance_pattern: ${instanceSolidNotPointRefusal(role, ref, ctx.featuresById)}`)
+    throw new Error(`${leaf}: ${instanceSolidNotPointRefusal(role, ref, ctx.featuresById)}`)
   }
 
   const data = ctx.globalRepo.query(ref, null, ctx.partStore) as Dict | null
   if (data !== null) {
     const type = String(data.type ?? '')
     if (type === 'sketch-feature') {
-      throw new Error(`instance_pattern: ${instanceWholeSketchRefusal(role, ref, ctx.featuresById)}`)
+      throw new Error(`${leaf}: ${instanceWholeSketchRefusal(role, ref, ctx.featuresById)}`)
     }
     if (type === 'vertex') return vertexTarget(ref, data)
     if (type === 'solid' || type === 'part') {
-      throw new Error(`instance_pattern: ${instanceSolidNotPointRefusal(role, ref, ctx.featuresById)}`)
+      throw new Error(`${leaf}: ${instanceSolidNotPointRefusal(role, ref, ctx.featuresById)}`)
     }
     if (type === 'plane') {
-      throw new Error(`instance_pattern: ${instancePlaneNotPointRefusal(role, ref, ctx.featuresById)}`)
+      throw new Error(`${leaf}: ${instancePlaneNotPointRefusal(role, ref, ctx.featuresById)}`)
     }
     const kind = typeof data.kind === 'string' ? data.kind : ''
     const edgeLike = type === 'edge' || type === 'straightedge'
@@ -333,7 +348,7 @@ export function resolvePickTarget(
     if (edgeLike) {
       const target = edgeTarget(ctx, ref, data, sense)
       if (target !== null) return target
-      throw new Error(`instance_pattern: ${instanceEdgeNotPointRefusal(role, ref, ctx.featuresById)}`)
+      throw new Error(`${leaf}: ${instanceEdgeNotPointRefusal(role, ref, ctx.featuresById)}`)
     }
     if (type.endsWith('face') || (data.centroid !== undefined && data.normal !== undefined)) {
       return faceTarget(ctx, ref, data, sense, indexFor, role)

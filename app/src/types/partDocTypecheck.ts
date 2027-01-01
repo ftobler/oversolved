@@ -53,6 +53,7 @@ type ReExportPairs = {
   SplitKeep: [Cad.SplitKeep, Generated.SplitKeep]
   SplitFeatureDef: [Cad.SplitFeatureDef, Generated.SplitFeatureDef]
   TransformFeatureDef: [Cad.TransformFeatureDef, Generated.TransformFeatureDef]
+  TransformTranslationKind: [Cad.TransformTranslationKind, Generated.TransformTranslationKind]
   VariableFeatureDef: [Cad.VariableFeatureDef, Generated.VariableFeatureDef]
   HelixRadiusMode: [Cad.HelixRadiusMode, Generated.HelixRadiusMode]
   HelixMode: [Cad.HelixMode, Generated.HelixMode]

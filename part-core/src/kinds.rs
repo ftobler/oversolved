@@ -121,6 +121,11 @@ wire_enum! {
 }
 
 wire_enum! {
+    /// How a transform's translation is chosen.
+    TransformTranslationKind { Manual, Target, DirectionDistance, DirectiveLength }
+}
+
+wire_enum! {
     HelixRadiusMode { Derived, Entered }
 }
 

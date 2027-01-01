@@ -207,3 +207,115 @@ describe('TransformEditor (via FeatureEditor)', () => {
     })
   })
 })
+
+describe('TransformEditor translation kinds', () => {
+  const labels = () => [...document.querySelectorAll('.feature-field-label')].map(node => node.textContent)
+
+  it('offers the four translation kinds, defaulting to manual', () => {
+    render(<FeatureEditor feature={makeFeature()} onMutation={vi.fn()} schema={TRANSFORM_SCHEMA} />)
+    const kind = TRANSFORM_SCHEMA.fields.find(field => field.key === 'kind')
+    expect(kind?.type).toBe('select')
+    if (kind?.type !== 'select') throw new Error('kind must be a select')
+    expect(kind.options.map(option => option.value))
+      .toEqual(['manual', 'target', 'direction_distance', 'directive_length'])
+    expect(kind.default).toBe('manual')
+    expect(screen.getByRole('combobox', { name: 'Translation' })).toHaveTextContent('Manual')
+    expect(labels()).toContain('X')
+    expect(labels()).not.toContain('Reference point')
+    expect(labels()).not.toContain('Distance')
+  })
+
+  it('normalizes the legacy pair to target for display without writing it back', () => {
+    const legacy = {
+      bodies: [], operation: 'new', translation_from: '@a', translation_to: '@b',
+    }
+    expect(TRANSFORM_SCHEMA.normalize!(legacy).kind).toBe('target')
+    expect(TRANSFORM_SCHEMA.normalize!(legacy)).not.toBe(legacy)
+    expect('kind' in legacy).toBe(false)
+    expect(TRANSFORM_SCHEMA.normalize!({ bodies: [], translation_from: '@a' }).kind).toBe('manual')
+  })
+
+  it('shows only the active kind rows while keeping rotation and scale', () => {
+    const feature = (kind: string) => ({
+      id: 'tr1', kind: 'transform', label: 'Transform',
+      transform: { bodies: [], operation: 'new', kind },
+    }) as unknown as PartFeature
+    const { unmount } = render(<FeatureEditor feature={feature('target')} onMutation={vi.fn()} schema={TRANSFORM_SCHEMA} />)
+    expect(labels()).toContain('Reference point')
+    expect(labels()).toContain('Target point')
+    expect(labels()).not.toContain('X')
+    expect(labels()).not.toContain('Direction')
+    expect(labels()).toContain('Angle')
+    expect(labels()).toContain('Factor')
+    unmount()
+
+    const distanceView = render(
+      <FeatureEditor feature={feature('direction_distance')} onMutation={vi.fn()} schema={TRANSFORM_SCHEMA} />,
+    )
+    expect(labels()).toContain('Direction')
+    expect(labels()).toContain('Distance')
+    expect(labels()).toContain('Invert')
+    expect(labels()).not.toContain('Reference point')
+    distanceView.unmount()
+
+    render(<FeatureEditor feature={feature('directive_length')} onMutation={vi.fn()} schema={TRANSFORM_SCHEMA} />)
+    expect(labels()).toContain('Direction')
+    expect(labels()).toContain('Invert')
+    expect(labels()).not.toContain('Distance')
+    expect(labels()).not.toContain('X')
+  })
+
+  it('switching the kind writes set_transform_field kind', () => {
+    const onMutation = vi.fn()
+    render(<FeatureEditor feature={makeFeature()} onMutation={onMutation} schema={TRANSFORM_SCHEMA} />)
+    fireEvent.click(screen.getByRole('combobox', { name: 'Translation' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Target' }))
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_transform_field', featureId: 'tr1', field: 'kind', value: 'target',
+    })
+  })
+
+  it('picks the target reference point at its own field and refuses non-points', () => {
+    const onMutation = vi.fn()
+    const targetFeature = {
+      id: 'tr1', kind: 'transform', label: 'Transform',
+      transform: { bodies: [], operation: 'new', kind: 'target' },
+    } as unknown as PartFeature
+    const features: PartFeature[] = [
+      { id: 'sk1', kind: 'sketch', label: 'Sketch 1', entities: [], initial: {} },
+    ] as unknown as PartFeature[]
+    render(
+      <FeatureEditor feature={targetFeature} onMutation={onMutation} features={features} schema={TRANSFORM_SCHEMA} />,
+    )
+    const row = [...document.querySelectorAll<HTMLElement>('.feature-field-row')]
+      .find(element => element.querySelector('.feature-field-label')?.textContent === 'Reference point')!
+    fireEvent.click(row.querySelector<HTMLElement>('.feature-pick-chip')!)
+    pick('@builtin_origin')
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_transform_field', featureId: 'tr1', field: 'translation_from', value: '@builtin_origin',
+    })
+
+    const reference = TRANSFORM_SCHEMA.fields.find(field => field.key === 'translation_from')
+    const target = TRANSFORM_SCHEMA.fields.find(field => field.key === 'translation_to')
+    if (reference?.type !== 'pick' || target?.type !== 'pick') throw new Error('target fields must be picks')
+    expect(reference.validatePick!('@builtin_origin', features)).toBeNull()
+    expect(reference.validatePick!('@sk1', features)).toContain('is a whole sketch')
+    expect(reference.validatePick!('@sk1', features)).toContain('pick one of its points')
+    expect(target.validatePick!('@builtin_plane_top', features)).toContain('is a plane, not a point')
+  })
+
+  it('validates the direction pick by the kind', () => {
+    const direction = TRANSFORM_SCHEMA.fields.find(field => field.key === 'direction_query')
+    if (direction?.type !== 'pick') throw new Error('direction_query must be a pick')
+    expect(direction.validatePick!('face:ex1:?4;@ex1:flatface', [], { kind: 'direction_distance' }))
+      .toBeNull()
+    expect(direction.validatePick!('face:ex1:?4;@ex1:flatface', [], { kind: 'directive_length' }))
+      .toContain('needs a pick with a length')
+    expect(direction.validatePick!('edge:ex1:?4;@ex1:straightedge', [], { kind: 'directive_length' }))
+      .toBeNull()
+    const distance = TRANSFORM_SCHEMA.fields.find(field => field.key === 'distance')
+    if (distance?.type !== 'number') throw new Error('distance must be a number field')
+    expect(distance.validate!(-1)).toContain('0 or more')
+    expect(distance.validate!(0)).toBeNull()
+  })
+})

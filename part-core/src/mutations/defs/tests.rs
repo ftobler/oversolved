@@ -674,6 +674,27 @@ fn a_transform_given_euler_angles_drops_the_seeded_axis_angle() {
 }
 
 #[test]
+fn a_transform_seeds_manual_kind_and_accepts_a_translation_kind_inline() {
+    let mut doc = base();
+    run(
+        &mut doc,
+        json!({ "type": "add_transform", "featureId": "t1" }),
+    );
+    assert_eq!(last(&doc)["transform"]["kind"], json!("manual"));
+    run(
+        &mut doc,
+        json!({
+            "type": "add_transform", "featureId": "t2", "kind": "target",
+            "translation_from": "@builtin_origin", "translation_to": "@sk1/p1/xy",
+        }),
+    );
+    let transform = &last(&doc)["transform"];
+    assert_eq!(transform["kind"], json!("target"));
+    assert_eq!(transform["translation_from"], json!("@builtin_origin"));
+    assert_eq!(transform["translation_to"], json!("@sk1/p1/xy"));
+}
+
+#[test]
 fn an_unknown_split_side_is_refused() {
     let mut doc = base();
     run(

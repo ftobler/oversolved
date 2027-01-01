@@ -107,7 +107,7 @@ export const EXPR_FIELDS_BY_KIND: { [K in ExprFieldKind]: readonly ExprFieldPath
   linear_pattern: ['count', 'pitch', 'count_2', 'pitch_2', 'direction', 'direction_2'],
   circular_pattern: ['count', 'angle'],
   curve_pattern: ['count', 'distance'],
-  transform: ['rotation_angle', 'scale'],
+  transform: ['rotation_angle', 'scale', 'distance'],
   plane: ['offset', 'angle', 'rotation', 'rotation_angle'],
   helix: ['radius', 'pitch', 'turns', 'height', 'helix_angle', 'offset', 'start_angle'],
   import_step: ['scale'],

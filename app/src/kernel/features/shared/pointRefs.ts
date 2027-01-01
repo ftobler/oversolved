@@ -9,7 +9,7 @@ import { parseQuery } from '@/kernel/query'
 import { pickPhrase } from '@/utils/query/pickName'
 import { stripSelectionWrapper } from '@/utils/query/selectionId'
 import { sketchIdFromAncestry, parseSketchVertexRef } from './partRef'
-import { INSTANCE_SITE_WORDING } from './drillSite'
+import { INSTANCE_SITE_WORDING, type SiteWording } from './drillSite'
 import { pickedVertexSiteReason } from './sketchPointSites'
 import { featureRows, sketchDisplayName, type NamingRow } from '@/utils/core/displayNames'
 
@@ -112,6 +112,7 @@ export function instanceSketchVertexProblem(
   entityId: string,
   sub: string,
   features: readonly (PartFeature | Dict)[],
+  wording: SiteWording = INSTANCE_SITE_WORDING,
 ): string | null {
   const entities = (sketch?.entities as Dict[] | undefined) ?? []
   return pickedVertexSiteReason(
@@ -119,7 +120,7 @@ export function instanceSketchVertexProblem(
     sketchId,
     entityId,
     sub,
-    INSTANCE_SITE_WORDING,
+    wording,
     { sketch: sketch ?? { id: sketchId }, features: features as NamingRow[] },
   )
 }
@@ -130,6 +131,7 @@ function sketchVertexProblemForFeatures(
   featuresById: Readonly<Record<string, Dict>>,
   role: Role,
   ref: string,
+  wording: SiteWording,
 ): string | null {
   const sketch = featuresById[pick.sketchId]
   if (sketch === undefined) {
@@ -137,7 +139,7 @@ function sketchVertexProblemForFeatures(
     return `${sketchDisplayName(pick.sketchId, featuresRows)} has no such entity; pick the point again`
   }
   if (sketch.kind !== 'sketch') return instanceNotPointRefusal(role, ref, featuresById)
-  return instanceSketchVertexProblem(sketch, pick.sketchId, pick.entityId, pick.sub, features)
+  return instanceSketchVertexProblem(sketch, pick.sketchId, pick.entityId, pick.sub, features, wording)
 }
 
 const POINT_RESTRICTIONS: ReadonlySet<string> = new Set([
@@ -187,6 +189,8 @@ export function instancePointPickRefusal(
   role: Role,
   selectionId: string,
   features?: readonly PartFeature[],
+  allowWholeSketch: boolean = role !== 'reference',
+  wording: SiteWording = INSTANCE_SITE_WORDING,
 ): string | null {
   if (!selectionId) return null
   let ref = selectionId
@@ -218,7 +222,7 @@ export function instancePointPickRefusal(
       : featuresById[vertexPick.sketchId]
     if (ref.startsWith('vertex:')) {
       if (features === undefined) return null
-      return sketchVertexProblemForFeatures(vertexPick, featureList, featuresById, role, ref)
+      return sketchVertexProblemForFeatures(vertexPick, featureList, featuresById, role, ref, wording)
     }
     if (knownSketch === undefined) {
       // An unknown canonical three-part ref: could be a body fallback ref.
@@ -234,6 +238,7 @@ export function instancePointPickRefusal(
       vertexPick.entityId,
       vertexPick.sub,
       featureList,
+      wording,
     )
   }
   if (ref.startsWith('entity:') || ref.startsWith('vertex:')) {
@@ -249,7 +254,7 @@ export function instancePointPickRefusal(
   if (feature !== undefined) {
     if (feature.kind === 'sketch') {
       if (ref.includes('/')) return instanceNotPointRefusal(role, ref, featuresById)
-      return role === 'reference' ? instanceWholeSketchRefusal(role, ref, featuresById) : null
+      return allowWholeSketch ? null : instanceWholeSketchRefusal(role, ref, featuresById)
     }
     if (feature.kind === 'plane') return instancePlaneNotPointRefusal(role, ref, featuresById)
     return instanceNotPointRefusal(role, ref, featuresById)

@@ -83,6 +83,18 @@ export const INSTANCE_SITE_WORDING: SiteWording = {
   pickHint: 'or list the targets one by one',
 }
 
+/** The transform's point pickers read the same sketch vertex rule with their
+ *  own nouns. */
+export const TRANSFORM_SITE_WORDING: SiteWording = {
+  feature: 'transform',
+  site: 'point',
+  meaning: 'a transform translates from one picked point to another',
+  needVerb: 'place its translation',
+  flagVerb: 'use it as a point',
+  noSite: 'no non-construction point',
+  pickHint: 'or pick another point',
+}
+
 /** The sketch as a sentence subject, `sketch 'Holes'` / `sketch 2` / `the
  *  sketch`. A bare sketch id is not a name the user can read. */
 function sketchSubject(sketchId: string, naming: SketchNaming): string {

@@ -3099,6 +3099,9 @@
           "operation": {
             "$ref": "#/$defs/Given"
           },
+          "kind": {
+            "$ref": "#/$defs/Given"
+          },
           "translation": {
             "$ref": "#/$defs/Given"
           },
@@ -3106,6 +3109,15 @@
             "$ref": "#/$defs/Given"
           },
           "translation_to": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction_query": {
+            "$ref": "#/$defs/Given"
+          },
+          "distance": {
+            "$ref": "#/$defs/Given"
+          },
+          "invert": {
             "$ref": "#/$defs/Given"
           },
           "rotation_angle": {

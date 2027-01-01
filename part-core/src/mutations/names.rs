@@ -429,7 +429,7 @@ fn expression_fields(kind: &str) -> Option<(&'static str, &'static [&'static str
         ),
         "circular_pattern" => ("circular_pattern", &["count", "angle"]),
         "curve_pattern" => ("curve_pattern", &["count", "distance"]),
-        "transform" => ("transform", &["rotation_angle", "scale"]),
+        "transform" => ("transform", &["rotation_angle", "scale", "distance"]),
         "plane" => (
             "definition",
             &["offset", "angle", "rotation", "rotation_angle"],

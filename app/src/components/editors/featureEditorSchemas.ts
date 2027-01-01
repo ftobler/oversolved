@@ -15,7 +15,7 @@ import { MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
 import { parseSketchLocationRef, parseSketchVertexRef, pickedSketchEntity, entityKindPhrase, noAreaReason } from '@/kernel/features/shared/partRef'
 import { isNonPlanarProfileFace, profileRefFamily } from '@/kernel/features/profileRefFamily'
 import { ENTITY_BY_KIND } from '@/registry/entityRegistry'
-import { circleDrillSiteReason, HOLE_SITE_WORDING } from '@/kernel/features/shared/drillSite'
+import { circleDrillSiteReason, HOLE_SITE_WORDING, TRANSFORM_SITE_WORDING } from '@/kernel/features/shared/drillSite'
 import { pickedVertexSiteReason } from '@/kernel/features/shared/sketchPointSites'
 import { instancePointPickRefusal } from '@/kernel/features/shared/pointRefs'
 import { sketchDisplayName } from '@/utils/core/displayNames'
@@ -28,6 +28,9 @@ import { arrayCountProblem, MAX_ARRAY_COUNT } from '@/persistence/docSchema'
 import { patternSubject } from '@/utils/core/patternSubject'
 import { formatSkipList, parseSkipList, SKIP_LIST_TITLE, type SkipEntry } from '@/utils/core/patternSkip'
 import { LINEAR_DIRECTION_MODES, LINEAR_DIRECTION_MODE_LABELS } from '@/utils/core/linearPatternModes'
+import {
+  TRANSFORM_TRANSLATION_KINDS, TRANSFORM_TRANSLATION_KIND_LABELS, transformTranslationKindOf,
+} from '@/utils/core/transformTranslationKinds'
 import { solvedNumber } from '@/utils/core/solvedValue'
 import { PATTERN_SOURCE_KIND_LIST, isPatternSourceKind } from '@/kernel/features/patternSourceKinds'
 import { featureDisplayName } from '@/utils/core/displayNames'
@@ -871,10 +874,33 @@ export const SURFACE_MARK_SCHEMA: FeatureEditorSchema = {
   },
 }
 
+/** The translation kind the editor shows: the stored kind, or the legacy
+ *  inference for a document without one. The inference is display-only and
+ *  never written back by normalize. */
+function normalizeTransform(raw: SchemaData): SchemaData {
+  return { ...raw, kind: transformTranslationKindOf(raw) }
+}
+
+const transformKind = (data: SchemaData) => transformTranslationKindOf(data)
+const transformIs = (...kinds: readonly string[]) =>
+  (data: SchemaData): boolean => kinds.includes(transformKind(data))
+
+function transformDirectionPick(
+  selectionId: string,
+  _features?: readonly PartFeature[],
+  data?: SchemaData,
+): string | null {
+  return data?.kind === 'directive_length' ? directiveLengthPickProblem(selectionId) : null
+}
+
 export const TRANSFORM_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_transform',
   subKey: 'transform',
-  defaults: { bodies: [], operation: 'new', translation: [0, 0, 0], rotation_angle: 0, scale: 1 },
+  normalize: normalizeTransform,
+  defaults: {
+    bodies: [], operation: 'new', kind: 'manual', translation: [0, 0, 0],
+    rotation_angle: 0, scale: 1,
+  },
   fields: [
     // Plural, and deliberately without a `transform:` coercion, for the same
     // reason DELETE_BODY_SCHEMA's field has none: `@ex1` here means every body
@@ -886,9 +912,34 @@ export const TRANSFORM_SCHEMA: FeatureEditorSchema = {
       emptyText: '(pick parts)' },
     { type: 'select', key: 'operation', label: 'Operation', default: 'new',
       options: [{ value: 'new', label: 'New' }, { value: 'replace', label: 'Replace' }] },
-    { type: 'number', key: 'translation', label: 'X', arrayField: 'translation', arrayIndex: 0, default: 0, quantity: 'length' },
-    { type: 'number', key: 'translation', label: 'Y', arrayField: 'translation', arrayIndex: 1, default: 0, quantity: 'length' },
-    { type: 'number', key: 'translation', label: 'Z', arrayField: 'translation', arrayIndex: 2, default: 0, quantity: 'length' },
+    // Translation kind: the mode keeps the other modes' stored values, so
+    // switching back restores what was typed; only the active mode's rows show.
+    { type: 'select', key: 'kind', label: 'Translation', default: 'manual',
+      options: TRANSFORM_TRANSLATION_KINDS.map((kind) => ({
+        value: kind, label: TRANSFORM_TRANSLATION_KIND_LABELS[kind],
+      })) },
+    { type: 'number', key: 'translation', label: 'X', arrayField: 'translation', arrayIndex: 0, default: 0, quantity: 'length',
+      showWhen: transformIs('manual') },
+    { type: 'number', key: 'translation', label: 'Y', arrayField: 'translation', arrayIndex: 1, default: 0, quantity: 'length',
+      showWhen: transformIs('manual') },
+    { type: 'number', key: 'translation', label: 'Z', arrayField: 'translation', arrayIndex: 2, default: 0, quantity: 'length',
+      showWhen: transformIs('manual') },
+    { type: 'pick', key: 'translation_from', label: 'Reference point', transform: stripSelectionWrapper,
+      showWhen: transformIs('target'),
+      validatePick: (id, features) => instancePointPickRefusal('reference', id, features, false, TRANSFORM_SITE_WORDING),
+      emptyText: '(pick reference)' },
+    { type: 'pick', key: 'translation_to', label: 'Target point', transform: stripSelectionWrapper,
+      showWhen: transformIs('target'),
+      validatePick: (id, features) => instancePointPickRefusal('target', id, features, false, TRANSFORM_SITE_WORDING),
+      emptyText: '(pick target)' },
+    { type: 'pick', key: 'direction_query', label: 'Direction', transform: resolveAxisQuery,
+      showWhen: transformIs('direction_distance', 'directive_length'),
+      validatePick: transformDirectionPick,
+      emptyText: '(pick direction)' },
+    { type: 'number', key: 'distance', label: 'Distance', default: 20, validate: nonNegative, min: 0, quantity: 'length',
+      showWhen: transformIs('direction_distance') },
+    { type: 'checkbox', key: 'invert', label: 'Invert', default: false,
+      showWhen: transformIs('direction_distance', 'directive_length') },
     { type: 'number', key: 'rotation_angle', label: 'Angle', default: 0, quantity: 'angle' },
     // A face pick counts as an axis too (a cylinder face's own axis, a flat
     // face's normal) and so does a plane (its normal through its origin), so the

@@ -50,6 +50,10 @@ import { featureFieldNames, partFinishSchema, planeDefinitionSchema, type JsonSc
 import { arrayCountProblem } from '@/persistence/docSchema'
 import { skipValue } from '@/utils/core/patternSkip'
 import { linearDirectionModeOf, unreadDirectionFieldProblem } from '@/utils/core/linearPatternModes'
+import {
+  TRANSFORM_TRANSLATION_FIELDS, isTransformTranslationField, transformTranslationKindOf,
+  unreadTransformFieldProblem, type TransformTranslationKind,
+} from '@/utils/core/transformTranslationKinds'
 import { MAX_TWIST_DEG } from '@/utils/core/twistLimits'
 import { MAX_ARRAY_CELLS } from '@/utils/core/arrayLimits'
 import { parseSketchLocationRef, parseSketchVertexRef, pickedSketchEntity } from '@/kernel/features/shared/partRef'
@@ -2416,8 +2420,60 @@ function setWrapField(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   return null
 }
 
+/** The stored transform sub-definition a setter names, or null when the
+ *  caller has no document, or the feature is not a transform. */
+function storedTransformDef(raw: RawStep, ctx: ValueContext): RawStep | null {
+  if (ctx.doc === null) return null
+  const feature = (ctx.doc.features ?? []).find(entry => entry.id === raw.featureId)
+  if (feature === undefined || feature.kind !== 'transform') return null
+  return (feature as { transform?: RawStep }).transform ?? {}
+}
+
+/** The translation field a kind does not read, refused by name: the kind hides
+ *  its own rows, so storing another kind's value would read as accepted while
+ *  the kernel ignores it. Rotation and scale sit outside the table. */
+function unreadTransformProblem(kind: TransformTranslationKind, field: string, label: string): ValueViolation | null {
+  const problem = unreadTransformFieldProblem(kind, field)
+  return problem === null ? null : invalid(`${label}: ${problem}`)
+}
+
+function transformDistanceProblem(value: unknown, label: string): ValueViolation | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value < 0) {
+    return invalid(`${label} must be 0 or more, got ${json(value)}`)
+  }
+  return null
+}
+
 function addTransform(raw: RawStep, ctx: ValueContext): ValueViolation | null {
-  return inlineFeatureFieldsProblem(raw, ctx, 'transform', 'set_transform_field')
+  const generic = inlineFeatureFieldsProblem(raw, ctx, 'transform', 'set_transform_field')
+  if (generic !== null) return generic
+  const kind = transformTranslationKindOf(raw)
+  for (const field of TRANSFORM_TRANSLATION_FIELDS) {
+    if (!(field in raw) || raw[field] === undefined || raw[field] === null) continue
+    const problem = unreadTransformProblem(kind, field, `add_transform field ${json(field)}`)
+    if (problem !== null) return problem
+  }
+  if (raw.distance !== undefined && raw.distance !== null) {
+    return transformDistanceProblem(raw.distance, 'add_transform field "distance"')
+  }
+  return null
+}
+
+function setTransformField(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  const generic = fieldValue(raw, ctx)
+  if (generic !== null) return generic
+  const field = raw.field
+  if (typeof field !== 'string' || !isTransformTranslationField(field)) return null
+  if (field === 'distance' && raw.value !== null && raw.value !== undefined) {
+    const problem = transformDistanceProblem(raw.value, 'set_transform_field field "distance"')
+    if (problem !== null) return problem
+  }
+  // A null clear is the documented way to remove an optional field, so it is
+  // allowed even when the active kind does not read that field.
+  if (raw.value === null || raw.value === undefined) return null
+  const stored = storedTransformDef(raw, ctx)
+  const kind = transformTranslationKindOf(stored ?? {})
+  return unreadTransformProblem(kind, field, `set_transform_field field ${json(field)}`)
 }
 
 function addImportStep(raw: RawStep): ValueViolation | null {
@@ -3385,7 +3441,7 @@ export const MUTATION_VALUE_RULES = {
   add_surface_mark_face: queryField('faceQuery'),
   remove_surface_mark_face: indexField('index'),
   add_transform: addTransform,
-  set_transform_field: fieldValue,
+  set_transform_field: setTransformField,
   add_transform_body: queryField('bodyQuery'),
   remove_transform_body: indexField('index'),
   rename_part: renamePart,
