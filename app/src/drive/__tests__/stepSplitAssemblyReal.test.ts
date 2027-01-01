@@ -137,6 +137,8 @@ describeReal('STEP split into an assembly of parts', () => {
     expect(run.instances[0].handle).toBe('part')
     const stepOutcome = run.outcome.steps[0] as ScriptStepOutcome
     expect(stepOutcome.handles).toEqual(['part'])
-    expect(stepOutcome.part).toEqual({ docId: 'step_one', name: 'one', fileId: 'one' })
+    expect(stepOutcome.part).toEqual({
+      docId: 'step_one', name: 'one', fileId: 'one', partIds: [expect.stringMatching(/^body_/)],
+    })
   }, 180_000)
 })

@@ -49,7 +49,7 @@ function bundle(docId: string): InjectedBundle {
 
 // A STEP document's body ids follow its import_step feature id: read it from the
 // synthesized document so the injected multi-body bundle agrees with the solve.
-function stepBodyIds(doc: PartDoc, count: number): string[] {
+function stepPartIds(doc: PartDoc, count: number): string[] {
   const feature = (doc.features ?? []).find(candidate => candidate.kind === 'import_step')
   if (feature === undefined) throw new Error('no import_step feature')
   const base = `body_${feature.id}`
@@ -57,7 +57,7 @@ function stepBodyIds(doc: PartDoc, count: number): string[] {
 }
 
 function multiBundle(docId: string, doc: PartDoc, count: number): InjectedBundle {
-  const ids = stepBodyIds(doc, count)
+  const ids = stepPartIds(doc, count)
   const part: PartBundle = {
     doc_id: docId,
     content_hash: 'h',
@@ -210,7 +210,7 @@ describe('add_step_part', () => {
     expect(outcome.ok).toBe(true)
     const step = outcome.steps[0] as ScriptStepOutcome
     const bound = run.boundParts()['step_f-multi'] as PartDoc
-    const ids = stepBodyIds(bound, 3)
+    const ids = stepPartIds(bound, 3)
     expect(step.handles).toEqual(['a_1', 'a_2', 'a_3'])
     expect(step.partIds).toEqual(ids)
     expect(step.part).toMatchObject({ docId: 'step_f-multi', fileId: 'f-multi', partIds: ids })

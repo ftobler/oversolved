@@ -30,7 +30,7 @@ describe('mutationCatalogPayload', () => {
   it('serves the field listings the catalog declares', () => {
     const payload = mutationCatalogPayload()
     const addPart = payload.assembly.families.parts.find(row => row.type === 'add_part')!
-    expect(Object.keys(addPart.fields)).toEqual(['handle', 'part', 'position', 'rotation', 'fixed'])
+    expect(Object.keys(addPart.fields)).toEqual(['handle', 'part', 'partId', 'position', 'rotation', 'fixed'])
     expect(addPart.fields.handle.required).toBe(true)
     expect(addPart.fields.position.required).toBe(false)
   })

@@ -81,6 +81,7 @@ describe('anchor descriptor fallback (C7)', () => {
       const id = anchorIdFor(geom, 'point')
       return makeBundle(doc_id, content_hash, {
         bodies: [{
+          partId: 'body_1',
           mesh: {
             vertices: new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0, 10, 10, 0]),
             indices: new Uint32Array([0, 1, 2, 1, 3, 2]),
@@ -90,6 +91,7 @@ describe('anchor descriptor fallback (C7)', () => {
           entityAnchors: { faces: [[id]], edges: [], vertices: [] },
         }],
         anchors: { [id]: { kind: 'point', point: [x, 0, 0], axis: [0, 0, 1], geom_hash: geom, created_by: 'feat1' } },
+        partAnchors: { body_1: [id] },
       })
     }
     vi.mocked(relay.requestBuildBundle).mockImplementation(

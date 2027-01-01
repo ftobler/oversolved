@@ -561,18 +561,28 @@ describeReal('headless assembly with the real mate solver', () => {
     expect(pin!.features[0]).toMatchObject({ status: 'exception' })
   }, 180_000)
 
-  it('inserts a part with no solid body and marks its row red', async () => {
+  it('keeps a legacy instance over an empty document and marks its row red', async () => {
     const parts = new Map([['plate', plateDoc()], ['empty', emptyPart()]])
+    const seed = emptyDriveAssemblyDoc()
+    seed.features = [
+      ...(seed.features ?? []),
+      {
+        id: 'inst_empty',
+        kind: 'part_instance',
+        instance: {
+          handle: 'empty',
+          doc_id: 'empty',
+          doc_rev: 0,
+          transform: { tx: 40, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
+        },
+      },
+    ] as AssemblyDoc['features']
     const result = await runAssemblyHeadless({
-      doc: emptyDriveAssemblyDoc(),
+      doc: seed,
       parts,
-      steps: [
-        { mutation: { type: 'add_part', handle: 'plate', part: 'plate', fixed: true } },
-        { mutation: { type: 'add_part', handle: 'empty', part: 'empty', position: [40, 0, 0] } },
-      ],
+      steps: [{ mutation: { type: 'add_part', handle: 'plate', part: 'plate', fixed: true } }],
     })
 
-    // The insert is never refused: the instance is placed and the run succeeds.
     expect(result.ok).toBe(true)
     expect(result.instances.map(instance => instance.handle).sort()).toEqual(['empty', 'plate'])
     expect(result.solve.parts['empty']).toEqual({

@@ -223,6 +223,7 @@ describeReal('the section tool (real OCC + doc-wasm)', { deps: { oc, solver: sol
     const session = openSession({ doc_id: 'joint', kind: 'assembly' })
     const host = createProjectionHost({
       engine: session.handle, workspace, projector, occPinTag: OCC_PIN_TAG,
+      partRefsOf: async () => undefined,
       assemblySolve: async (_docId, parts) => {
         const placed = parts.map(part => [part, makeTransform([0, 0, offsets[part.handle]], [0, 0, 0, 1])] as const)
         return {

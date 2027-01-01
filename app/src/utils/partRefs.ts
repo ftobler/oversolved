@@ -22,13 +22,13 @@ export function partRefsFromBundle(
   bundle: PartBundle,
   spec?: { part_style?: unknown },
 ): PartRef[] {
-  const partIds = bundle.bodies.map(body => body.partId)
+  const partIds = bundle.bodies.map(mesh => mesh.partId)
   if (partIds.some(id => typeof id !== 'string' || id === '')) {
     throw new Error(PART_WITHOUT_ID)
   }
   const ids = partIds as string[]
   const labels = storedPartNames(spec ?? {})
-  return bundle.bodies.map((_body, index) => ({
+  return bundle.bodies.map((_mesh, index) => ({
     docId: bundle.doc_id,
     partId: ids[index],
     name: partDisplayName(ids[index], labels, ids),
@@ -40,7 +40,7 @@ export function partRefsFromBundle(
  *  `registerSplitParts` / features/importStep.ts naming: the first solid keeps
  *  the bare `body_<featureId>`; later solids take `_1`, `_2`, ... in solid
  *  order. A zero-solid file yields the single whole-shape body. */
-export function importStepBodyIds(featureId: string, solidCount: number): string[] {
+export function importStepPartIds(featureId: string, solidCount: number): string[] {
   const base = `body_${featureId}`
   if (solidCount <= 1) return [base]
   return Array.from({ length: solidCount }, (_, index) => index === 0 ? base : `${base}_${index}`)

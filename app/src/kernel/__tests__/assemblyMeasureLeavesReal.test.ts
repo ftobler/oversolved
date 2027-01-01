@@ -215,6 +215,7 @@ describeReal('sub-assembly measurement through leaf parts', () => {
       doc_id: 'plate',
       transform: plateLeaf!.transform,
       partIndex: 0,
+      part_id: 'body_ex1',
       kind: 'face',
       index: faceIndex,
     })

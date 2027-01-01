@@ -805,9 +805,9 @@ export function partViewOfBundle(bundle: PartBundle, partId?: string): PartViewR
     if (bundle.partAnchors !== undefined) return bundle.partAnchors[id] ?? []
     // A malformed multi-body bundle without ownership still must not leak a
     // sibling's anchors: derive one body's owned ids from its entity slots.
-    const body = bundle.bodies.find(candidate => candidate.partId === id)
-    if (body?.entityAnchors === undefined) return []
-    const slots = body.entityAnchors
+    const mesh = bundle.bodies.find(candidate => candidate.partId === id)
+    if (mesh?.entityAnchors === undefined) return []
+    const slots = mesh.entityAnchors
     return [...new Set([...slots.faces.flat(), ...slots.edges.flat(), ...slots.vertices.flat()])]
   }
   const anchorsFor = (id: string): Record<string, Anchor> => {
@@ -828,7 +828,7 @@ export function partViewOfBundle(bundle: PartBundle, partId?: string): PartViewR
     return out
   }
   if (partId !== undefined) {
-    const mesh = bundle.bodies.find(body => body.partId === partId)
+    const mesh = bundle.bodies.find(candidate => candidate.partId === partId)
     // A body fixture without a partId can never match an explicit ref.
     if (mesh === undefined) {
       return { ok: false, reason: 'missing-part', error: MISSING_PART_ERROR }

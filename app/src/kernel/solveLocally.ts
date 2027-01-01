@@ -984,10 +984,10 @@ function partSheetState(
       | { body_id?: unknown; body_ids?: unknown }
       | undefined
     if (result === undefined) continue
-    const bodyIds = Array.isArray(result.body_ids)
+    const partIds = Array.isArray(result.body_ids)
       ? result.body_ids.filter((id): id is string => typeof id === 'string')
       : typeof result.body_id === 'string' ? [result.body_id] : []
-    if (!bodyIds.includes(partId)) continue
+    if (!partIds.includes(partId)) continue
     touched = feature.kind === 'sheet_metal_end' ? 'ended' : 'tracked'
   }
   return touched

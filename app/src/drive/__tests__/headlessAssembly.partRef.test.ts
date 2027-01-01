@@ -9,7 +9,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import type { AssemblyDoc, PartDoc, PartResult } from '@/types/cad'
 import { MISSING_PART_ERROR, type PartBundle } from '@/kernel/partBundle'
 import { BUNDLE_SCHEMA } from '@/kernel/partBundle'
-import { NO_PARTS_TO_PLACE, PART_WITHOUT_ID, importStepBodyIds } from '@/utils/partRefs'
+import { NO_PARTS_TO_PLACE, PART_WITHOUT_ID, importStepPartIds } from '@/utils/partRefs'
 import { makeEchoSolver } from '@/kernel/solveAssemblyTestUtils'
 import { emptyDriveAssemblyDoc, setMateSolver, type InjectedBundle } from '../headlessAssembly'
 import { runAssemblyHeadless } from '../headlessOps'
@@ -44,7 +44,7 @@ function partsBundle(
   docId: string,
   partIds: string[],
   extra: Partial<PartBundle> = {},
-  bodies?: Record<string, PartResult>,
+  partResults?: Record<string, PartResult>,
 ): InjectedBundle {
   const mesh = (partId?: string) => ({
     ...(partId !== undefined && { partId }),
@@ -66,7 +66,7 @@ function partsBundle(
     bundle.bodies = []
     bundle.partAnchors = {}
   }
-  const results = bodies ?? Object.fromEntries(partIds.map(id => [
+  const results = partResults ?? Object.fromEntries(partIds.map(id => [
     id, { id, created_by: 'ex1', modified_by: [] } as PartResult,
   ]))
   return { bundle, bodies: results }
@@ -322,4 +322,4 @@ describe('headless add_part / set_part_doc part references', () => {
 
 // Importing the STEP naming helper here keeps the bundle fixtures above tied to
 // the same body-id convention a synthesized import uses.
-void importStepBodyIds
+void importStepPartIds

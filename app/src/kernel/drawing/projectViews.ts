@@ -934,14 +934,14 @@ export async function projectViews(
         parts.push({ name: instance?.label, precision: part.precision ?? null })
         // Only the placed part's own body is addressable on this instance:
         // anchors on a sibling part of the same document must not resolve.
-        const allBodies = part.response.bodies as Record<string, BodySourcePayload>
+        const allParts = part.response.bodies as Record<string, BodySourcePayload>
         const placedPart = instance?.partId
-        if (placedPart !== undefined && allBodies[placedPart] === undefined) {
+        if (placedPart !== undefined && allParts[placedPart] === undefined) {
           throw new Error(`projection: part ${placedPart} of ${part.handle} is not in its build`)
         }
         const bodies = placedPart === undefined
-          ? allBodies
-          : { [placedPart]: allBodies[placedPart] } as Record<string, BodySourcePayload>
+          ? allParts
+          : { [placedPart]: allParts[placedPart] } as Record<string, BodySourcePayload>
         sources.set(part.handle, {
           repo: repoFromSnapshot(finalRepoSnapshot(part.response._build_state)),
           bodies,

@@ -31,7 +31,7 @@ import type { StepImportMode } from './stepImportMode'
 import { randomId } from '@/utils/yamlMutations'
 import { randomUuid } from '@/utils/randomUuid'
 import { appendPartInstance, emptyAssemblyDoc } from '@/utils/assemblyMutations'
-import { importStepBodyIds, NO_PARTS_TO_PLACE, PART_WITHOUT_ID } from '@/utils/partRefs'
+import { importStepPartIds, NO_PARTS_TO_PLACE, PART_WITHOUT_ID } from '@/utils/partRefs'
 import { loadPartRefs } from '@/workspace/partBundleLookup'
 
 /** The real part list of a reused workspace document, for tests injectable. */
@@ -341,7 +341,7 @@ async function ensureStepPart(
   // The edge is what makes the part reachable from the workspace: the delete
   // guard and the assembly bundle key both read it.
   addReference(ctx.tree, id, fileId)
-  const partIds = importStepBodyIds(featureId, solidCount)
+  const partIds = importStepPartIds(featureId, solidCount)
   ctx.partIds.set(id, partIds)
   return { id, name, fileId, partIds }
 }

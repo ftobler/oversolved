@@ -24,7 +24,7 @@ describe('BUNDLE_SCHEMA 14 part ownership', () => {
   it('toPartBundle records partId, partAnchors and frameAnchors', () => {
     const bundle = toPartBundle('doc', 'h', { body_a: emptyPart('body_a'), body_b: emptyPart('body_b') })
     expect(BUNDLE_SCHEMA).toBe(14)
-    expect(bundle.bodies.map(body => body.partId)).toEqual(['body_a', 'body_b'])
+    expect(bundle.bodies.map(mesh => mesh.partId)).toEqual(['body_a', 'body_b'])
     expect(Object.keys(bundle.partAnchors ?? {})).toEqual(['body_a', 'body_b'])
     expect(bundle.frameAnchors).toHaveLength(Object.keys(PART_FRAME_ANCHORS).length)
     const owned = Object.values(bundle.partAnchors ?? {}).flat()

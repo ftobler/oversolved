@@ -21,7 +21,7 @@ function frameBundle(doc_id: string, content_hash: string): PartBundle {
     frameAnchors.push(id)
     anchors[id] = { ...anchor, point: [...anchor.point], axis: [...anchor.axis] }
   }
-  const body = (partId: string, faceId: string, x: number): { mesh: PartMesh; anchor: Anchor } => {
+  const makePart = (partId: string, faceId: string, x: number): { mesh: PartMesh; anchor: Anchor } => {
     const anchor: Anchor = {
       kind: 'plane', point: [x, 0, 0], axis: [0, 0, 1], geom_hash: `@u|${faceId}`, created_by: 'ex1',
     }
@@ -39,8 +39,8 @@ function frameBundle(doc_id: string, content_hash: string): PartBundle {
       anchor,
     }
   }
-  const a = body('body_a', 'a', 0)
-  const b = body('body_b', 'b', 10)
+  const a = makePart('body_a', 'a', 0)
+  const b = makePart('body_b', 'b', 10)
   const partAnchors: Record<string, string[]> = { body_a: [], body_b: [] }
   for (const [partId, made] of [['body_a', a], ['body_b', b]] as const) {
     const id = anchorIdFor(made.anchor.geom_hash, 'plane')

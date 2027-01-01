@@ -9,7 +9,7 @@
 
 import { loadPartDocText } from '@/persistence/docSchema'
 import { deriveEdgesOf, workspaceDeriveClosure } from '@/workspace/deriveSources'
-import { closureKey, refsInSpec, workspaceDocGraph, type DocumentSpec } from '@/workspace/docRefs'
+import { closureKey, parseDocumentSpec, refsInSpec, workspaceDocGraph, type DocumentSpec } from '@/workspace/docRefs'
 import { fileIdsMissingFromWorker } from '@/kernel/worker/workerFiles'
 import { getFileRegistry } from '@/persistence/fileRegistry'
 import { buildBundleViaWorker } from '@/kernel/worker/solverClient'
@@ -17,8 +17,6 @@ import { bundleCacheGet, bundleCachePut } from '@/kernel/bundleCache'
 import type { PartBundle } from '@/kernel/partBundle'
 import { partRefsFromBundle, type PartRef } from '@/utils/partRefs'
 import type { WorkspaceEntry } from '@/workspace/types'
-
-type Dict = Record<string, unknown>
 
 /** The workspace session reads the loader needs; `WorkspaceSession` satisfies it. */
 export interface PartBundleSession {
@@ -33,7 +31,7 @@ export async function buildPartBundleViaWorker(
   session: PartBundleSession | null,
   docId: string,
   contentHash: string,
-  spec: Dict,
+  spec: DocumentSpec,
   entries?: readonly import('@/workspace/types').EntryMeta[],
 ): Promise<PartBundle> {
   let derivedSources: import('@/kernel/derivedSourceTypes').DerivedSourceRequest[] | undefined
@@ -101,7 +99,8 @@ export async function loadPartBundle(
   if (entry.kind !== 'document') throw new Error(`Not a part document: ${docId}`)
   const loaded = loadPartDocText(entry.text ?? '', { name: entry.name })
   if (!loaded.ok) throw new Error(`Cannot read part document ${docId}`)
-  const spec = loaded.doc as unknown as DocumentSpec
+  const spec = parseDocumentSpec(entry.text ?? '')
+  if (spec === null) throw new Error(`Cannot read part document ${docId}`)
   const entries = await session.listEntries()
   const graph = workspaceDocGraph(entries, id => session.readEntry(id))
   const key = await closureKey(graph, docId)
@@ -111,7 +110,7 @@ export async function loadPartBundle(
   if (pending !== undefined) return pending
   const work = (async (): Promise<LoadedPartBundle> => {
     let bundle = await bundleCacheGet(docId, key, { touch: true })
-    if (!bundle || !bundle.bodies.every(body => body.entityAnchors)) {
+    if (!bundle || !bundle.bodies.every(mesh => mesh.entityAnchors)) {
       bundle = await buildPartBundleViaWorker(session, docId, key, spec, entries)
       try {
         await bundleCachePut(bundle)

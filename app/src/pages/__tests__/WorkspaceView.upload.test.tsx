@@ -7,6 +7,13 @@ import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { parse as parseYaml } from 'yaml'
 
 vi.mock('@/hooks/usePreview', () => ({ usePreview: () => undefined }))
+vi.mock('@/kernel/worker/solverClient', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/kernel/worker/solverClient')>()
+  return {
+    ...actual,
+    probeStepViaWorker: vi.fn(async () => ({ solidCount: 1, leftovers: 0 })),
+  }
+})
 
 import WorkspaceView from '@/pages/WorkspaceView'
 

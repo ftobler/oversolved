@@ -30,7 +30,7 @@ import type { PartInputSpec, RelayService } from '@/kernel/worker/solverProtocol
 import { runEphemeralBuild, splitStepLocally } from '@/kernel/solveLocally'
 import { KernelFault } from '@/kernel/errors'
 import { scaleBundleToMillimetres, toPartBundle, partViewOfBundle, MISSING_PART_ERROR, type Anchor, type PartBundle } from '@/kernel/partBundle'
-import { importStepBodyIds, NO_PARTS_TO_PLACE, partRefsFromBundle } from '@/utils/partRefs'
+import { importStepPartIds, NO_PARTS_TO_PLACE, partRefsFromBundle } from '@/utils/partRefs'
 import { lengthUnitOf, partToAssemblyScale } from '@/utils/lengthUnit'
 import { markFeatureStart } from '@/kernel/featureProgress'
 import { partSolvePayload } from '@/drive/solveWriteBack'
@@ -242,7 +242,7 @@ function stepPartName(doc: PartDoc, fileId: string): string {
 // The body id a synthesized STEP document's single imported part carries.
 function importStepFeatureId(doc: PartDoc): string | undefined {
   const feature = (doc.features ?? []).find(candidate => candidate.kind === 'import_step')
-  return feature === undefined ? undefined : importStepBodyIds(feature.id, 1)[0]
+  return feature === undefined ? undefined : importStepPartIds(feature.id, 1)[0]
 }
 
 function uiOnlyRefusal(command: string): ScriptFailure | null {
@@ -1005,9 +1005,9 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
       partId: partIds[index],
       position: request.position,
       rotation: request.rotation,
-      // Only the anchor carries the flag: a free sibling keeps its seed pose
-      // and must not materialize an authored `fixed: false`.
-      ...(index === 0 && { fixed: true }),
+      // An expanded multi-part placement anchors its first instance; a
+      // single-part import keeps the free placement it always had.
+      ...(index === 0 && handles.length > 1 && { fixed: true }),
     }, docId))
     needsSolve = false
     if (inputs.length === 1) runAssemblyOperation('add_part', inputs[0], host())
@@ -1059,7 +1059,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
       binding.set(docId, part)
       files.set(solidFile, solid.bytes)
       let partId = existing === undefined
-        ? importStepBodyIds(featureId, 1)[0]
+        ? importStepPartIds(featureId, 1)[0]
         : importStepFeatureId(part)
       if (partId === undefined) {
         const resolved = await resolvePartTarget(docId, undefined)

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { toPartBundle } from '@/kernel/partBundle'
-import { importStepBodyIds, partRefsFromBundle } from '@/utils/partRefs'
+import { importStepPartIds, partRefsFromBundle } from '@/utils/partRefs'
 import type { PartResult } from '@/types/cad'
 
 function emptyPart(id: string): PartResult {
@@ -25,10 +25,10 @@ describe('partRefsFromBundle', () => {
   })
 })
 
-describe('importStepBodyIds', () => {
+describe('importStepPartIds', () => {
   it('matches the registerSplitParts naming for zero, one and several solids', () => {
-    expect(importStepBodyIds('imp', 0)).toEqual(['body_imp'])
-    expect(importStepBodyIds('imp', 1)).toEqual(['body_imp'])
-    expect(importStepBodyIds('imp', 3)).toEqual(['body_imp', 'body_imp_1', 'body_imp_2'])
+    expect(importStepPartIds('imp', 0)).toEqual(['body_imp'])
+    expect(importStepPartIds('imp', 1)).toEqual(['body_imp'])
+    expect(importStepPartIds('imp', 3)).toEqual(['body_imp', 'body_imp_1', 'body_imp_2'])
   })
 })
