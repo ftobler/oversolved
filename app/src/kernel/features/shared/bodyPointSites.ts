@@ -320,10 +320,7 @@ export function bodyPointSiteOf(
 export function bodyPointSites(part: PartResult): BodyPointSite[] {
   const out: BodyPointSite[] = []
   const edgeByQuery = edgeGeomsByQuery(part)
-  const vertexCount = Math.min(
-    part.vertices?.length ?? 0,
-    Math.max(part.vertex_queries?.length ?? 0, part.vertices?.length ?? 0),
-  )
+  const vertexCount = part.vertices?.length ?? 0
   for (let i = 0; i < vertexCount; i++) {
     const site = vertexPointSite(part, i)
     if (site !== null) out.push(site)

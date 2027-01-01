@@ -8,7 +8,7 @@ import { resolveBarePlaneId } from '../../solverConstants'
 import { parseQuery } from '@/kernel/query'
 import { pickPhrase } from '@/utils/query/pickName'
 import { stripSelectionWrapper } from '@/utils/query/selectionId'
-import { sketchIdFromAncestry, parseSketchVertexRef } from './partRef'
+import { parseSketchVertexRef } from './partRef'
 import { INSTANCE_SITE_WORDING, type SiteWording } from './drillSite'
 import { pickedVertexSiteReason } from './sketchPointSites'
 import { featureRows, sketchDisplayName, type NamingRow } from '@/utils/core/displayNames'
@@ -33,6 +33,18 @@ export function parseInstanceSketchVertex(ref: string): InstanceSketchVertexPick
   const [sketchId, entityId, sub] = parts
   if (!sketchId || !entityId || !sub) return null
   return { sketchId, entityId, sub }
+}
+
+/** The old app-saved two-part sketch entity ref `@<sketch>/<entity>`. Only a
+ *  point entity resolves (as its `xy` point site); other entity kinds stay
+ *  refused as not points. */
+export function parseLegacySketchPointRef(ref: string): { sketchId: string; entityId: string } | null {
+  if (!ref.startsWith('@')) return null
+  const parts = ref.slice(1).split('/')
+  if (parts.length !== 2) return null
+  const [sketchId, entityId] = parts
+  if (!sketchId || !entityId) return null
+  return { sketchId, entityId }
 }
 
 function namingOf(featuresById: Readonly<Record<string, Dict>> | undefined): {
@@ -153,10 +165,12 @@ function bodyQueryProblem(
   featuresById: Readonly<Record<string, Dict>>,
 ): string | null {
   let restriction: string | null = null
+  let ancestorIds: readonly string[] = []
   try {
     const parsed = parseQuery(ref)
     if (parsed.kind !== 'ancestry') return instanceNotPointRefusal(role, ref, featuresById)
     restriction = parsed.typeRestriction
+    ancestorIds = parsed.ancestorIds
   } catch {
     // A shape-only caller may hand a shorthand query without the length
     // header; the trailing `:<type>` still states what was picked.
@@ -164,12 +178,16 @@ function bodyQueryProblem(
     const tail = colon < 0 ? '' : ref.slice(colon + 1).split('@')[0]
     restriction = tail === '' ? null : tail
   }
+  // A sketch area pick carries the sketch as a BARE `@<sketchId>` token. A
+  // body element's query can also carry sketch lineage as `@<sketch>/<uuid>`
+  // (the primitive's own ancestry); that names a body element, not a sketch
+  // area. This mirrors `sketchIdFromQuery` in the kernel.
   const sketchIds = new Set(
     Object.entries(featuresById)
       .filter(([, row]) => row.kind === 'sketch')
       .map(([id]) => id),
   )
-  if (sketchIdFromAncestry(ref, sketchIds) !== null) {
+  if (ancestorIds.some((id) => id.startsWith('@') && !id.includes('/') && sketchIds.has(id.slice(1)))) {
     return instanceNotPointRefusal(role, ref, featuresById)
   }
   if (restriction !== null && POINT_RESTRICTIONS.has(restriction)) return null
@@ -225,10 +243,6 @@ export function instancePointPickRefusal(
       return sketchVertexProblemForFeatures(vertexPick, featureList, featuresById, role, ref, wording)
     }
     if (knownSketch === undefined) {
-      // An unknown canonical three-part ref: could be a body fallback ref.
-      if (ref.startsWith('@') && features !== undefined) {
-        return instanceNotPointRefusal(role, ref, featuresById)
-      }
       return features === undefined ? null : instanceNotPointRefusal(role, ref, featuresById)
     }
     if (knownSketch.kind !== 'sketch') return instanceNotPointRefusal(role, ref, featuresById)
@@ -239,6 +253,22 @@ export function instancePointPickRefusal(
       vertexPick.sub,
       featureList,
       wording,
+    )
+  }
+  const legacyPoint = parseLegacySketchPointRef(ref)
+  if (legacyPoint !== null) {
+    if (features === undefined) return null
+    const sketch = featuresById[legacyPoint.sketchId]
+    if (sketch?.kind !== 'sketch') return instanceNotPointRefusal(role, ref, featuresById)
+    const entities = (sketch.entities as Dict[] | undefined) ?? []
+    const entity = entities.find((row) => row.id === legacyPoint.entityId)
+    if (entity?.kind !== 'point') return instanceNotPointRefusal(role, ref, featuresById)
+    return instanceSketchVertexProblem(
+      sketch,
+      legacyPoint.sketchId,
+      legacyPoint.entityId,
+      'xy',
+      featureList,
     )
   }
   if (ref.startsWith('entity:') || ref.startsWith('vertex:')) {
@@ -258,12 +288,6 @@ export function instancePointPickRefusal(
     }
     if (feature.kind === 'plane') return instancePlaneNotPointRefusal(role, ref, featuresById)
     return instanceNotPointRefusal(role, ref, featuresById)
-  }
-  // A part body ref (`@body_...` or a bare body id) is not a point.
-  if (ref.startsWith('@') || ref.startsWith('$')) {
-    if (ref.split('/').length === 1 && (ref.includes('body_') || bare !== '')) {
-      return instanceNotPointRefusal(role, ref, featuresById)
-    }
   }
   return instanceNotPointRefusal(role, ref, featuresById)
 }
