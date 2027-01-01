@@ -544,3 +544,17 @@ fn touched_dimension(id: String, view: Vec<String>) -> Vec<String> {
     touched.extend(view);
     touched
 }
+
+#[cfg(test)]
+mod tests {
+    use super::unit_along;
+
+    #[test]
+    fn unit_along_stores_positive_zero() {
+        // A view frame's zero axis divides to -0.0; stored as-is it would
+        // serialize as -0 in YAML and reopen as 0 through JSON.
+        let unit = unit_along([-0.0, -0.0, -1.0]).expect("a nonzero vector");
+        assert_eq!(unit, [0.0, 0.0, -1.0]);
+        assert!(unit[0].is_sign_positive() && unit[1].is_sign_positive());
+    }
+}
