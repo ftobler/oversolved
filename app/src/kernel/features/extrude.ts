@@ -17,6 +17,7 @@ import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
 import { AmbiguousQueryError, withoutCapSides } from '../query'
 import { faceNormal, faceCentroid, type Vec3 } from '../occ/primitives'
+import { faceLoopsOfFace } from '../occ/faceLoops'
 import { booleanWithHistory, shapesIntersect, shapesTouch } from '../occ/booleans'
 import { collectExtrudeLoops } from './faceProfile'
 import { resolveDirection } from './shared/directionQuery'
@@ -26,7 +27,7 @@ import { resolvePartIds } from './shared/partResolution'
 import { partFrame, projectedRadius } from './shared/partExtent'
 import { surfaceEntityIds } from './shared/partRef'
 import { joinProfileReferences, openJointHint, profileAreaReport, type ProfileReferenceLoops } from './shared/profileLoops'
-import { loopCentroid } from '../profileLoops'
+import { CENTROID_ARC_SAMPLES, loopCentroid, loopInteriorPoint, loopPts, type LoopEdge } from '../profileLoops'
 import { linearHandle, offsetAlong } from './featureHandles'
 import { applyPartOperation, type PartOperation } from './partOps'
 import { makeTranslationTrsf, transformCopy } from '../occ/transforms'
@@ -145,6 +146,28 @@ function partFaceName(
     return uuid ? { uuid, ancestry: withoutCapSides(part.face_ancestry?.[uuid] ?? []) } : null
   }
   return null
+}
+
+/**
+ * A verified point inside a picked planar face, in world coordinates. The
+ * face's own pcurve loops and plane decide it, so a concave face orients its
+ * up_to sweep from material the face actually contains rather than from a
+ * centroid that can fall in its notch. A loop with no verified interior falls
+ * back to its first boundary sample; only a face with no loop at all keeps the
+ * centroid.
+ */
+function faceProfileOrigin(oc: OccModule, scope: DisposeScope, face: OccShape): Vec3 {
+  const { loops, plane } = faceLoopsOfFace(oc, scope, face)
+  const loop = loops[0] as LoopEdge[] | undefined
+  if (loop !== undefined) {
+    const probe = loopInteriorPoint(loop, CENTROID_ARC_SAMPLES)
+    const sample = probe ?? loopPts(loop, CENTROID_ARC_SAMPLES)[0]
+    if (sample !== undefined) {
+      const p = sketchToWorld2d(sample, plane)
+      return [p[0], p[1], p[2]]
+    }
+  }
+  return faceCentroid(oc, scope, face)
 }
 
 /**
@@ -765,7 +788,7 @@ export function solveExtrude(
     const nominal = (direction === 'reverse' ? reverseVec : faceNormalVec) as Vec3
     if (upToTarget !== null || termination === 'up_to_next') {
       const target = upToTarget
-      const profileOrigin = faceCentroid(oc, scope, cqFaces[0])
+      const profileOrigin = faceProfileOrigin(oc, scope, cqFaces[0])
       let dirVec: Vec3
       let targetFace: OccShape | null = null
       if (termination === 'up_to_next') {
@@ -866,13 +889,17 @@ export function solveExtrude(
       direction,
       sweepDistance,
     )
-    // The ray and the inside classifier use the profile itself, not the sketch
-    // plane's frame origin: a plane placed away from its drawing would decide
-    // the side from a point the profile never occupies.
-    const profileOrigin =
-      firstPt !== null && allLoops.length > 0
-        ? sketchToWorld2d(loopCentroid(allLoops[0]), firstPt)
-        : effectivePlane.origin
+    // The ray and the inside classifier use a point inside the profile itself,
+    // not the sketch plane's frame origin or the loop's area centroid: a plane
+    // placed away from its drawing, or a concave loop whose centroid falls in
+    // its notch, would decide the side from a point the profile never occupies.
+    let profileOrigin: number[] = effectivePlane.origin
+    if (firstPt !== null && allLoops.length > 0) {
+      const loop = allLoops[0]
+      const probe = loopInteriorPoint(loop, CENTROID_ARC_SAMPLES)
+      const sample = probe ?? loopPts(loop, CENTROID_ARC_SAMPLES)[0]
+      if (sample !== undefined) profileOrigin = sketchToWorld2d(sample, firstPt)
+    }
     let targetFace: OccShape | null = null
     let sweepDir: Vec3 = directionVec as Vec3
     if (upToTarget !== null || termination === 'up_to_next') {
