@@ -1016,7 +1016,7 @@ function edgeAnchorPoint(ed: EdgeData): Vec3 {
     case 'ellipse': return ed.center
     case 'spline': {
       const midIdx = Math.floor(ed.points.length / 2)
-      return ed.points[midIdx]
+      return ed.midpoint ?? ed.points[midIdx]
     }
   }
 }

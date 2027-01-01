@@ -148,9 +148,9 @@ describe.skipIf(!oc)('readFaceFacts parity with the per-face readers (real OCC)'
     try {
       const box = makeBox(oc!, scope, 3, 4, 5)  // 6 faces
       const cyl = makeCylinder(oc!, scope, [0, 0, 0], [0, 0, 1], 2, 3)  // 3 faces
-      expect(() => readShapeFaces(oc!, scope, cyl, 0.1, 0.1, { known: readFaceFacts(oc!, box) }))
+      expect(() => readShapeFaces(oc!, scope, cyl, 0.1, 0.1, readFaceFacts(oc!, box)))
         .toThrow('face facts: 6 read for 3 faces')
-      expect(() => readShapeFaces(oc!, scope, box, 0.1, 0.1, { known: readFaceFacts(oc!, cyl) }))
+      expect(() => readShapeFaces(oc!, scope, box, 0.1, 0.1, readFaceFacts(oc!, cyl)))
         .toThrow('face facts: no fact for face 3 (3 read)')
     } finally {
       scope.dispose()

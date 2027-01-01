@@ -7,6 +7,7 @@
 
 import type { PartResult, EdgeData, EdgeKind } from '@/types/cad'
 import type { SurfaceType } from '@/kernel/occ/primitives'
+import { circleSweep, conicBounds, type Bounds3 } from '@/kernel/occ/curveBounds'
 import type { EdgeGeometry, FaceGeometry, SelectKind, Vec3, VertexGeometry } from './types'
 
 /** One selectable element, resolved to its owning body and index. */
@@ -174,10 +175,10 @@ export function isSeamEdge(c: Candidate): boolean {
 }
 
 /** The direction a parallel/perpendicular test compares: an edge's own tangent
- *  (a line's direction, a conic's tangent at mid-sweep, a spline's tangent at
- *  its middle sample), a flat face's normal or a curved analytic face's axis
- *  (not its radial normal, which would make "parallel" mean a seam). A full
- *  circle has no single tangent. A seam has no direction either: it is the
+ *  (a line's direction, a conic's tangent at mid-sweep, a spline's published
+ *  exact mid-curve tangent), a flat face's normal or a curved analytic face's
+ *  axis (not its radial normal, which would make "parallel" mean a seam). A
+ *  full circle has no single tangent. A seam has no direction either: it is the
  *  face meeting itself, not a boundary between two faces, so there is no other
  *  surface to compare against. On a cylinder it happens to lie along the axis
  *  and so used to match `parallel`; the other predicates still return it. */
@@ -206,20 +207,10 @@ export function directionOf(c: Candidate): Vec3 | null {
       return isFullTurn(ed) ? null : conicTangent(ed, ed.radius, ed.radius)
     case 'ellipse':
       return isFullTurn(ed) ? null : conicTangent(ed, ed.a, ed.b)
-    case 'spline': {
-      // The middle sample's central difference is the curve's tangent there;
-      // the first-to-last chord is only a fallback for a two-sample spline.
-      const mid = Math.floor(ed.points.length / 2)
-      const before = ed.points[mid - 1]
-      const after = ed.points[mid + 1]
-      if (before && after) {
-        return normalize([after[0] - before[0], after[1] - before[1], after[2] - before[2]])
-      }
-      const first = ed.points[0]
-      const last = ed.points[ed.points.length - 1]
-      if (!first || !last) return null
-      return normalize([last[0] - first[0], last[1] - first[1], last[2] - first[2]])
-    }
+    case 'spline':
+      // The exact B-rep tangent at the parameter midpoint; absent on an older
+      // result or a degenerate span, where the predicate refuses (null).
+      return ed.midTangent ? normalize(ed.midTangent) : null
   }
 }
 
@@ -238,11 +229,10 @@ export function pointOf(c: Candidate): Vec3 | null {
       return ed.center
     case 'ellipse':
       return ed.center
-    case 'spline': {
-      if (ed.midpoint) return ed.midpoint
-      const mid = ed.points[Math.floor(ed.points.length / 2)]
-      return mid ?? null
-    }
+    case 'spline':
+      // The exact B-rep parameter midpoint; absent on an older result or a
+      // failed read, where the predicate refuses (null).
+      return ed.midpoint ?? null
   }
 }
 
@@ -275,11 +265,7 @@ export function convexityOf(c: Candidate): EdgeKind | null {
   return edgeData(c)?.convexity ?? null
 }
 
-/** The axis-aligned bounding box of an element, for the `within` range test. */
-export interface Bounds3 {
-  min: Vec3
-  max: Vec3
-}
+export type { Bounds3 }
 
 function boundsOfPoints(points: readonly Vec3[]): Bounds3 | null {
   if (points.length === 0) return null
@@ -294,50 +280,16 @@ function boundsOfPoints(points: readonly Vec3[]): Bounds3 | null {
   return { min, max }
 }
 
-/** World half-extents of a full conic in its own plane. A circle of radius r
- *  with in-plane axes x and y reaches `r * sqrt(x[i]^2 + y[i]^2)` along world
- *  axis i, not r on every axis (a Y-axis cylinder's base circle is flat in Y). */
-function conicHalfExtents(axis: Vec3, xAxis: Vec3, a: number, b: number): Vec3 {
-  const x = normalize(xAxis)
-  const y = normalize(cross(axis, xAxis))
-  return [
-    Math.hypot(a * x[0], b * y[0]),
-    Math.hypot(a * x[1], b * y[1]),
-    Math.hypot(a * x[2], b * y[2]),
-  ]
-}
-
+/** A face reads only its published B-rep bounds; a result without them has no
+ *  face box and matches nothing (the render mesh is never a fallback). */
 function faceBounds(c: Candidate): Bounds3 | null {
-  const mesh = c.part.mesh
-  const triangles = mesh?.triangle_to_face
-  if (!mesh || !triangles) return null
-  const verts = mesh.vertices
-  const faces = mesh.faces
-  if (!verts || !faces) return null
-  const vertexAt = (i: number): Vec3 => {
-    if (verts instanceof Float32Array) return [verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2]]
-    const v = (verts as [number, number, number][])[i]
-    return [v[0], v[1], v[2]]
-  }
-  const triangleAt = (t: number): readonly number[] => {
-    if (faces instanceof Uint32Array) return [faces[t * 3], faces[t * 3 + 1], faces[t * 3 + 2]]
-    return (faces as [number, number, number][])[t]
-  }
-  const points: Vec3[] = []
-  for (let t = 0; t < triangles.length; t++) {
-    if (triangles[t] !== c.index) continue
-    const tri = triangleAt(t)
-    if (!tri) continue
-    for (let k = 0; k < 3; k++) points.push(vertexAt(tri[k]))
-  }
-  return boundsOfPoints(points)
+  return c.part.mesh?.face_data?.[c.index]?.bounds ?? null
 }
 
-/** A line and a spline read their own points; a full conic is exact in its
- *  plane, while a partial arc uses its whole conic's bounds (conservative: a
- *  range that excludes the removed sweep can still exclude the arc). A face
- *  reads its mesh triangles; a solve without `triangle_to_face` has no face
- *  bounds and matches nothing. */
+/** A line reads its endpoints; a conic uses its exact sweep-aware bounds; a
+ *  spline reads its published B-rep bounds. A face reads its published B-rep
+ *  bounds; absent bounds return null so `within` refuses rather than reading
+ *  the mesh or polyline. */
 export function bboxOf(c: Candidate): Bounds3 | null {
   if (c.kind === 'vertex') {
     // A vertex's box degenerates to its own point, so `within` tests the point
@@ -351,23 +303,40 @@ export function bboxOf(c: Candidate): Bounds3 | null {
   switch (ed.kind) {
     case 'line':
       return boundsOfPoints([ed.start, ed.end])
-    case 'circle':
-    case 'arc': {
-      const half = conicHalfExtents(ed.axis, ed.x_axis, ed.radius, ed.radius)
-      return {
-        min: [ed.center[0] - half[0], ed.center[1] - half[1], ed.center[2] - half[2]],
-        max: [ed.center[0] + half[0], ed.center[1] + half[1], ed.center[2] + half[2]],
-      }
+    case 'circle': {
+      const sweep = circleSweep(ed.angle_start, ed.angle_end)
+      return conicBounds({
+        center: ed.center,
+        axis: ed.axis,
+        x_axis: ed.x_axis,
+        a: ed.radius,
+        b: ed.radius,
+        angle_start: sweep.angle_start,
+        angle_end: sweep.angle_end,
+      })
     }
-    case 'ellipse': {
-      const half = conicHalfExtents(ed.axis, ed.x_axis, ed.a, ed.b)
-      return {
-        min: [ed.center[0] - half[0], ed.center[1] - half[1], ed.center[2] - half[2]],
-        max: [ed.center[0] + half[0], ed.center[1] + half[1], ed.center[2] + half[2]],
-      }
-    }
+    case 'arc':
+      return conicBounds({
+        center: ed.center,
+        axis: ed.axis,
+        x_axis: ed.x_axis,
+        a: ed.radius,
+        b: ed.radius,
+        angle_start: ed.angle_start,
+        angle_end: ed.angle_end,
+      })
+    case 'ellipse':
+      return conicBounds({
+        center: ed.center,
+        axis: ed.axis,
+        x_axis: ed.x_axis,
+        a: ed.a,
+        b: ed.b,
+        angle_start: ed.angle_start,
+        angle_end: ed.angle_end,
+      })
     case 'spline':
-      return boundsOfPoints(ed.points)
+      return ed.bounds ?? null
   }
 }
 

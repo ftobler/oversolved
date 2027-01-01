@@ -10,8 +10,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { loadOcc } from '../../occ/loadOcc'
 import { DisposeScope } from '../../occ/disposeScope'
 import { HandleTable } from '../../occ/handleTable'
-import { makeFaceFromWire, makeLineEdge, makeWire } from '../../occ/primitives'
-import { solidToEdges, solidToFaceEdgeQueries } from '../../occ/tessellation'
+import { makeBezierEdge, makeCylinder, makeFaceFromWire, makeLineEdge, makeWire } from '../../occ/primitives'
+import { solidToEdges, solidToFaceEdgeQueries, solidToMesh } from '../../occ/tessellation'
 import type { OccModule, OccShape } from '../../occ/occTypes'
 import { measureLocally, setSolveLocalsForTest, solveLocally } from '../../solveLocally'
 import { setSketchSolver, resetSketchSolver } from '../../features/sketch'
@@ -518,6 +518,110 @@ describe.skipIf(!oc || !solveBytes)('selectByPredicate (real OCC + Rust solver)'
     // EdgeGeometry.kind is `string`, so the geometry union needs the cast.
     const cornerPoint = (geo as VertexGeometry).point
     cornerPoint.forEach((v, i) => expect(v).toBeCloseTo([10, 10, 5][i], 6))
+  })
+
+  it('publishes a spline midTangent that an independent adaptor difference matches', () => {
+    const poles: [number, number, number][] = [[0, 0, 0], [2, 5, 0], [8, 1, 0], [10, 0, 0]]
+    for (const oriented of [poles, [...poles].reverse()]) {
+      const scope = new DisposeScope()
+      const table = new HandleTable()
+      try {
+        const bez = scope.track(makeBezierEdge(oc!, scope, oriented))
+        const line = scope.track(makeLineEdge(oc!, scope, oriented[3], oriented[0]))
+        const wire = scope.track(makeWire(oc!, scope, [bez, line], { requireClosed: true }))
+        const handle = table.register(wire)
+        const rows = solidToEdges(oc!, table, handle)
+        const spline = rows.edges.find((ed) => ed.kind === 'spline')
+        expect(spline).toBeDefined()
+        if (!spline || spline.kind !== 'spline') return
+        expect(spline.midTangent).toBeDefined()
+        expect(spline.midpoint).toBeDefined()
+        expect(spline.bounds).toBeDefined()
+        const tangent = spline.midTangent!
+
+        // Re-derive the mid-curve tangent from the adaptor with an independently
+        // chosen step (1e-5 of the span, not edgeToGeom's 1e-4), reading the
+        // points on the same edge the wire carries.
+        const ad = scope.track(new oc!.BRepAdaptor_Curve_2(bez))
+        const u0 = ad.FirstParameter()
+        const u1 = ad.LastParameter()
+        const span = u1 - u0
+        const absSpan = Math.abs(span)
+        const h = Math.min(absSpan * 1e-5, absSpan / 4)
+        const um = (u0 + u1) / 2
+        const before = ad.Value(um - h)
+        const after = ad.Value(um + h)
+        const sign = span >= 0 ? 1 : -1
+        const diff = [
+          (after.X() - before.X()) * sign,
+          (after.Y() - before.Y()) * sign,
+          (after.Z() - before.Z()) * sign,
+        ]
+        before.delete()
+        after.delete()
+        const len = Math.hypot(diff[0], diff[1], diff[2])
+        const expected = diff.map((v) => v / len)
+        const dot = tangent[0] * expected[0] + tangent[1] * expected[1] + tangent[2] * expected[2]
+        expect(dot).toBeGreaterThan(1 - 1e-7)
+        expect(Math.hypot(tangent[0], tangent[1], tangent[2])).toBeCloseTo(1, 9)
+        // The curve turns upward at its midpoint, so the tangent cannot be
+        // mistaken for the end chord along X.
+        expect(Math.abs(tangent[1])).toBeGreaterThan(0.1)
+      } finally {
+        table.disposeAll()
+        scope.dispose()
+      }
+    }
+  })
+
+  it('keeps face bounds and selections identical across mesh deflections', () => {
+    const scope = new DisposeScope()
+    const table = new HandleTable()
+    try {
+      const shape = scope.track(makeCylinder(oc!, scope, [0, 0, 0], [0, 0, 1], 3, 10))
+      const handle = table.register(shape)
+      const selector: Selector = {
+        kind: 'face',
+        where: { within: { axis: 'z', min: 9, max: 10 } },
+      }
+      const build = (
+        deflection: number,
+        angularDeflection: number,
+      ): { part: PartResult; queries: string[]; bounds: unknown[] } => {
+        const mesh = solidToMesh(oc!, table, handle, {
+          deflection,
+          angularDeflection,
+          createdBy: 'ex1',
+          partId: 'body_cyl',
+        })
+        const edges = solidToEdges(oc!, table, handle, { createdBy: 'ex1', partId: 'body_cyl' })
+        const part: PartResult = {
+          id: 'body_cyl',
+          created_by: 'ex1',
+          modified_by: [],
+          mesh,
+          edges: edges.edges,
+          edge_queries: edges.edge_queries,
+        }
+        const result = selectByPredicate(selector, { body_cyl: part })
+        return {
+          part,
+          queries: result.queries,
+          bounds: (part.mesh?.face_data ?? []).map((fd) => fd.bounds),
+        }
+      }
+      const coarse = build(0.5, 0.8)
+      const fine = build(0.02, 0.05)
+      // The meshes really differ; the B-rep bounds and the selection do not.
+      expect(fine.part.mesh!.vertices.length).not.toBe(coarse.part.mesh!.vertices.length)
+      expect(fine.queries).toEqual(coarse.queries)
+      expect(fine.queries).toHaveLength(1)
+      expect(fine.bounds).toEqual(coarse.bounds)
+      for (const bounds of fine.bounds) expect(bounds).toBeDefined()
+    } finally {
+      table.disposeAll()
+      scope.dispose()
+    }
   })
 
   it('the corner query is one of the body arrays a viewport click reads', async () => {

@@ -90,10 +90,18 @@ describe('selectByPredicate: within', () => {
     }
   })
 
-  it('tests a selected face by its mesh bbox, not its centroid', () => {
+  it('reads a selected face by its published bounds, ignoring the mesh bbox', () => {
+    // The mesh triangles sit near the origin; the published B-rep bounds are
+    // deliberately larger, so any read of the mesh would match x 0..2.
     const faces: FaceData[] = [
-      { centroid: [0.5, 0.5, 0], normal: [0, 0, 1], surface_type: 'flatface' },
-      { centroid: [5.5, 0.5, 0], normal: [0, 0, 1], surface_type: 'flatface' },
+      {
+        centroid: [5.5, 0.5, 0], normal: [0, 0, 1], surface_type: 'flatface',
+        bounds: { min: [5, 0, 0], max: [6, 1, 0] },
+      },
+      {
+        centroid: [100.5, 0.5, 0], normal: [0, 0, 1], surface_type: 'flatface',
+        bounds: { min: [100, 0, 0], max: [101, 1, 0] },
+      },
     ]
     const parts = {
       body_b: partResult('body_b', [], [], faces, ['f0', 'f1'], {
@@ -102,8 +110,25 @@ describe('selectByPredicate: within', () => {
         triangle_to_face: [0, 1],
       }),
     }
-    expect(queriesOf({ kind: 'face', where: { within: { axis: 'x', min: 0, max: 2 } } }, parts))
+    expect(() => queriesOf({ kind: 'face', where: { within: { axis: 'x', min: 0, max: 2 } } }, parts))
+      .toThrow(SelectorError)
+    expect(queriesOf({ kind: 'face', where: { within: { axis: 'x', min: 0, max: 6 } } }, parts))
       .toEqual(['f0'])
+  })
+
+  it('refuses a face without published bounds instead of reading the mesh', () => {
+    const faces: FaceData[] = [
+      { centroid: [0.5, 0.5, 0], normal: [0, 0, 1], surface_type: 'flatface' },
+    ]
+    const parts = {
+      body_b: partResult('body_b', [], [], faces, ['f0'], {
+        vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+        faces: [[0, 1, 2]],
+        triangle_to_face: [0],
+      }),
+    }
+    expect(() => queriesOf({ kind: 'face', where: { within: { axis: 'x', min: 0, max: 2 } } }, parts))
+      .toThrow(SelectorError)
   })
 })
 

@@ -38,6 +38,8 @@ import { ref, makeAncestryQuery, constructionUuidToken, lineageTokens } from '..
 import type { EdgeData } from '@/types/cad'
 import { timePhase } from './phaseTimer'
 import { readFaceFacts, assertFactCount, factAt, factNormal, type FaceFact } from './faceFacts'
+import { createFaceBoundsCache, faceBoundsExact } from './faceBoundsExact'
+import type { Bounds3 } from './curveBounds'
 
 export interface FaceDatum {
   centroid: Vec3
@@ -60,6 +62,9 @@ export interface FaceDatum {
   // relative to the frame origin. The metadata pass leaves these absent.
   axial_lo?: number
   axial_hi?: number
+  // Exact world bounds of the face from the B-rep, absent on a face whose
+  // bounds could not be proven and on the metadata pass.
+  bounds?: Bounds3
 }
 
 export interface TessMesh {
@@ -108,6 +113,9 @@ export interface RawFaceGeom {
   // relative to the frame origin. Computed only on the render pass.
   axial_lo?: number
   axial_hi?: number
+  // Exact world bounds from the B-rep, computed only when the read asks for
+  // them (the render mesh pass, not flatMesh/stepIo).
+  bounds?: Bounds3
   // The face's position in the shape's canonical order (occ/partNames.ts),
   // which indexes the body's `face_uuids`. Never leaves the worker; always set
   // by `readShapeFaces`, optional only for hand-built mesh fixtures.
@@ -137,13 +145,12 @@ function canonicalCount(raw: readonly { canon?: number }[]): number {
   return n
 }
 
-export interface ReadShapeFacesOptions {
-  // A fact table already read off this same solid, when the caller has one.
-  known?: readonly FaceFact[]
-  // Compute each face's exact B-rep area with one `faceArea` GProp read. True
-  // by default for the render mesh; STL and the flat pattern pass false because
-  // they never read area and must not pay a GProp pass per face.
+/** Options shared by the face readers. `computeArea` belongs to the exact-area
+ *  change; `computeBounds` gates the B-rep face bounds, on for the render mesh
+ *  pass and off for the flat-mesh and STL writers that never read them. */
+export interface ShapeFaceOptions {
   computeArea?: boolean
+  computeBounds?: boolean
 }
 
 /** Mirror of `_sort_shape_faces`: tessellate + classify every face (unsorted). */
@@ -153,16 +160,22 @@ export function readShapeFaces(
   solid: OccShape,
   deflection: number,
   angularDeflection: number,
-  options: ReadShapeFacesOptions = {},
+  known?: readonly FaceFact[],
+  options?: ShapeFaceOptions,
 ): RawFaceGeom[] {
   const E = oc.TopAbs_ShapeEnum
   // One bulk read for every face's facts, in the explorer order the loop
   // below walks (faceFacts.ts), unless the caller already holds it.
-  const facts = options.known ?? timePhase('mesh.faceFacts', () => readFaceFacts(oc, solid))
-  const computeArea = options.computeArea ?? true
+  const facts = known ?? timePhase('mesh.faceFacts', () => readFaceFacts(oc, solid))
+  const computeArea = options?.computeArea ?? true
   const exp = scope.track(new oc.TopExp_Explorer_2(solid, E.TopAbs_FACE, E.TopAbs_SHAPE))
   const raw: RawFaceGeom[] = []
   const canonOf = canonicalCounter()
+  const computeBounds = options?.computeBounds !== false
+  // Spline edge bounds are cached by edge identity across the faces of one
+  // readShapeFaces call; the mesh pass and the edge pass run in separate
+  // scopes, so each evaluates the shared wire edges separately.
+  const boundsCache = computeBounds ? createFaceBoundsCache() : null
   for (let i = 0; exp.More(); exp.Next(), i++) {
     const face = scope.track(oc.TopoDS.Face_1(exp.Current()))
     const canon = canonOf(face as OccSubShape)
@@ -174,6 +187,17 @@ export function readShapeFaces(
       || fact.surfaceType === 'torusface'
       ? faceAxialRange(oc, scope, face)
       : null
+    let bounds: Bounds3 | undefined
+    if (computeBounds) {
+      // Independent of tessellateFace so a zero-triangle face keeps bounds. A
+      // per-face failure omits only this face's bounds; it never aborts the
+      // whole read.
+      try {
+        bounds = faceBoundsExact(oc, scope, face, fact.surfaceType, boundsCache) ?? undefined
+      } catch (e) {
+        if (isKernelTrap(e)) throw e
+      }
+    }
     raw.push({
       vertices,
       triangles,
@@ -188,6 +212,7 @@ export function readShapeFaces(
       // field stays absent instead of carrying a null.
       axis: fact.cylinderAxis ?? undefined,
       ...(axial && { axial_lo: axial.lo, axial_hi: axial.hi }),
+      ...(bounds !== undefined && { bounds }),
       canon,
     })
   }
@@ -264,6 +289,7 @@ function assembleMeshKeeping(rawFaces: RawFaceGeom[]): { mesh: TessMesh; sorted:
       ...(rf.axial_lo !== undefined && rf.axial_hi !== undefined
         ? { axial_lo: rf.axial_lo, axial_hi: rf.axial_hi }
         : {}),
+      ...(rf.bounds !== undefined ? { bounds: rf.bounds } : {}),
     })
   })
 
@@ -366,7 +392,7 @@ export function solidToMesh(
     // dropped the mesh. That breaks the provenance mesh-reuse proof, so
     // discard any prior triangulation before meshing.
     oc.BRepTools.Clean(solid)
-    const raw = readShapeFaces(oc, scope, solid, deflection, angularDeflection, { known: opts.faceFacts })
+    const raw = readShapeFaces(oc, scope, solid, deflection, angularDeflection, opts.faceFacts)
     assertAligned(canonicalCount(raw), opts.faceUuids, `${opts.partId ?? 'solid'} faces`)
     const { mesh, sorted } = assembleMeshKeeping(raw)
     const { center, half } = partFrame(oc, scope, solid)

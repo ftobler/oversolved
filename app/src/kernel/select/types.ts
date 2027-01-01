@@ -20,9 +20,10 @@ export type RadiusTest =
 
 /** A point match: an element's centre must lie within `radius` of `point`.
  *  "Centre" is the same representative point `extreme` projects: a line's
- *  midpoint, a conic's centre (NOT its mid-sweep point), a spline's middle
- *  sample, or a face centroid. The radius is optional; the measure tolerance's
- *  absolute floor is the default and is always added to a supplied radius. */
+ *  midpoint, a conic's centre (NOT its mid-sweep point), a spline's exact
+ *  B-rep parameter midpoint, or a face centroid. The radius is optional; the
+ *  measure tolerance's absolute floor is the default and is always added to a
+ *  supplied radius. */
 export interface CenterPointTest {
   point: Vec3
   radius?: number
@@ -49,7 +50,7 @@ export type Predicate =
   | { not: Predicate }
   // Edge tangent / face normal (CQ "|Z" / the ">Z" axis). An edge tests its own
   // tangent: a line's direction, an arc's tangent at mid-sweep, a spline's
-  // tangent at its middle sample. A full circle has no single tangent and
+  // published exact mid-curve tangent. A full circle has no single tangent and
   // matches neither test.
   | { parallel: Vec3 }
   | { perpendicular: Vec3 }
@@ -59,15 +60,17 @@ export type Predicate =
   // The min/max-projection group of the current candidate set (CQ ">Z"), grouped
   // within the measure tolerance so a box top yields all four of its edges.
   | { extreme: { axis: Vec3; side: 'min' | 'max' } }
-  // The element's whole bounding box lies inside a world-axis range. A missing
-  // min or max is open on that side; a cone of edges "between z=10 and z=20"
-  // does not need the extreme chains.
+  // The element's whole bounding box lies inside a world-axis range. The box
+  // is the published B-rep bounds (select never reads the mesh or polyline);
+  // an element without bounds matches nothing. A missing min or max is open on
+  // that side; a cone of edges "between z=10 and z=20" does not need the
+  // extreme chains.
   | { within: { axis: 'x' | 'y' | 'z'; min?: number; max?: number } }
   // The element's centre point lies within `radius` of a world point. This is
   // the position sibling of `extreme`: a line's midpoint, a conic's centre (not
-  // its mid-sweep point), a spline's middle sample or a face centroid. Omit
-  // `radius` for the measure tolerance's absolute floor, which is also added to
-  // a supplied radius, the same absolute floor `within` uses.
+  // its mid-sweep point), a spline's exact B-rep parameter midpoint or a face
+  // centroid. Omit `radius` for the measure tolerance's absolute floor, which
+  // is also added to a supplied radius, the same absolute floor `within` uses.
   | { center: CenterTest }
   // Edges bounding the faces the inner selector names (adjacency).
   | { on_face: Selector }

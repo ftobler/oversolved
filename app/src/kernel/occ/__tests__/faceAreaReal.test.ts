@@ -223,7 +223,7 @@ describe.skipIf(!oc)('face area is the exact B-rep area (real OCC)', () => {
     const scope = new DisposeScope()
     try {
       const box = scope.track(makeBox(occ, scope, 10, 10, 10))
-      const raw = readShapeFaces(occ, scope, box, 0.1, 0.1, { computeArea: false })
+      const raw = readShapeFaces(occ, scope, box, 0.1, 0.1, undefined, { computeArea: false })
       expect(raw.length).toBeGreaterThan(0)
       expect(raw.every((r) => r.area === undefined)).toBe(true)
       const mesh = assembleMesh(raw)

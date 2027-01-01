@@ -297,4 +297,33 @@ describe.skipIf(!oc)('readShapeFaceMetadata: mesh-free face identification', () 
       table.assertNoLeaks()
     }
   })
+
+  // The metadata pass leaves bounds absent (like axial_lo/axial_hi); the render
+  // pass publishes the exact B-rep bounds on every face it reads.
+  it('metadata face_data omits bounds while the render pass publishes exact bounds', () => {
+    const table = new HandleTable()
+    const h = buildCylinder(occ, table, { center: [0, 0, 0], axis: [0, 0, 1], radius: 3, height: 10 })
+    try {
+      const scope = new DisposeScope()
+      try {
+        const meta = readShapeFaceMetadata(occ, scope, table.get(h))
+        expect(meta.face_data).toHaveLength(3)
+        for (const fd of meta.face_data) expect(Object.hasOwn(fd, 'bounds')).toBe(false)
+      } finally {
+        scope.dispose()
+      }
+      const mesh = solidToMesh(occ, table, h)
+      for (const fd of mesh.face_data) expect(fd.bounds).toBeDefined()
+      const wall = mesh.face_data.find(fd => fd.surface_type === 'cylinderface')!
+      expect(wall.bounds!.min[0]).toBeCloseTo(-3, 9)
+      expect(wall.bounds!.min[1]).toBeCloseTo(-3, 9)
+      expect(wall.bounds!.min[2]).toBeCloseTo(0, 9)
+      expect(wall.bounds!.max[0]).toBeCloseTo(3, 9)
+      expect(wall.bounds!.max[1]).toBeCloseTo(3, 9)
+      expect(wall.bounds!.max[2]).toBeCloseTo(10, 9)
+    } finally {
+      table.release(h)
+      table.assertNoLeaks()
+    }
+  })
 })
