@@ -22,6 +22,34 @@ pub struct ThreadSpec {
     pub name: Option<String>,
 }
 
+/// The knurl pattern the tool makes: axial ridges, one diagonal hand, or the
+/// two crossing hands of a diamond knurl.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum KnurlPattern {
+    Straight,
+    DiagonalLeft,
+    DiagonalRight,
+    Diamond,
+}
+
+/// A knurl's pattern, pitch and, only when the pattern and pitch do not say
+/// it, its name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct KnurlSpec {
+    pub pattern: KnurlPattern,
+    /// The pitch in millimetres, the ridge spacing a knurl tool is named by.
+    pub pitch: f64,
+    /// A knurl's own name, replacing the DIN 82 text. Absent for a standard
+    /// knurl whose text is derived from its pattern and pitch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub name: Option<String>,
+}
+
 /// What a surface mark declares, tagged so a second mark type needs no format
 /// change.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -29,6 +57,7 @@ pub struct ThreadSpec {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum MarkSpec {
     Thread(ThreadSpec),
+    Knurl(KnurlSpec),
 }
 
 /// A cosmetic mark on one or more cylinder faces. It never changes geometry.
@@ -51,6 +80,6 @@ pub struct SurfaceMarkFeatureDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub reverse: Option<bool>,
-    /// The mark itself, currently only a thread.
+    /// The mark itself, a thread or a knurl.
     pub mark: MarkSpec,
 }

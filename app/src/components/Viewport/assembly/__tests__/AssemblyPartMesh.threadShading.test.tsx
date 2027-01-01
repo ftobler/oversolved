@@ -96,6 +96,20 @@ describe('AssemblyPartMesh thread shading', () => {
     expect(programKey(container)).toBe('finish:fdm')
   })
 
+  it('asks the Canvas for a frame when a knurl mark changes its pattern or pitch', () => {
+    const withMark = (threads: AssemblyThreadFaces) => (
+      <AssemblyPartMesh item={item} curves={[]} selected={false} aiming={false} onGrab={() => {}} threads={threads} />
+    )
+    const knurl = (pitch: number): AssemblyThreadFaces => ({
+      threads: [{ face: 0, center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch, wall: 2.5, pattern: 'diamond' }],
+      faceIds: new Uint32Array([0, 1]),
+    })
+    const { rerender } = render(withMark(knurl(0.8)))
+    invalidate.mockClear()
+    rerender(withMark(knurl(1.2)))
+    expect(invalidate).toHaveBeenCalledTimes(1)
+  })
+
   it('asks the Canvas for a frame when the FDM direction changes', () => {
     const part = (finish: PartFinish) => (
       <AssemblyPartMesh item={{ ...item, look: { finish } }} curves={[]} selected={false} aiming={false} onGrab={() => {}} />

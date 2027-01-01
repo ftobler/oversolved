@@ -21,6 +21,11 @@ const markSelect = (): SelectFieldDef => field<SelectFieldDef>('_mark_size')
 const markDiameter = (): NumberFieldDef => field<NumberFieldDef>('_mark_diameter')
 const markPitch = (): NumberFieldDef => field<NumberFieldDef>('_mark_pitch')
 const markName = (): TextFieldDef => field<TextFieldDef>('_mark_name')
+const markType = (): SelectFieldDef => field<SelectFieldDef>('_mark_type')
+const knurlPattern = (): SelectFieldDef => field<SelectFieldDef>('_knurl_pattern')
+const knurlPitch = (): NumberFieldDef => field<NumberFieldDef>('_knurl_pitch')
+const knurlOwnName = (): CheckboxFieldDef => field<CheckboxFieldDef>('_knurl_own_name')
+const knurlName = (): TextFieldDef => field<TextFieldDef>('_knurl_name')
 const fullLength = (): CheckboxFieldDef => field<CheckboxFieldDef>('full_length')
 const lengthField = (): NumberFieldDef => field<NumberFieldDef>('length')
 const reverseField = (): CheckboxFieldDef => field<CheckboxFieldDef>('reverse')
@@ -175,6 +180,82 @@ describe('the surface mark schema', () => {
     })
     expect(rule.mutation('sm1', {}, null)).toBeNull()
     expect(rule.mutation('sm1', {}, { surface_mark: { faces: [] } })).toBeNull()
+  })
+
+  it('normalizes a knurl mark and shows only its pattern, pitch and name controls', () => {
+    const stored = SURFACE_MARK_SCHEMA.normalize!({
+      faces: ['?f1'],
+      mark: { type: 'knurl', pattern: 'diagonal_left', pitch: 1.2, name: 'Cross 16' },
+    })
+    expect(stored.mark).toEqual({ type: 'knurl', pattern: 'diagonal_left', pitch: 1.2, name: 'Cross 16' })
+    expect(stored._mark_type).toBe('knurl')
+    expect(stored._knurl_pattern).toBe('diagonal_left')
+    expect(stored._knurl_pitch).toBe(1.2)
+    expect(stored._knurl_name).toBe('Cross 16')
+    const knurl = { mark: { type: 'knurl', pattern: 'diamond', pitch: 0.8 } }
+    const named = { mark: { type: 'knurl', pattern: 'diagonal_left', pitch: 1.2, name: 'Cross 16' } }
+    expect(markType().valueFrom!(knurl)).toBe('knurl')
+    expect(markType().valueFrom!({ mark: { type: 'thread', nominal: 6, pitch: 1 } })).toBe('thread')
+    expect(markDiameter().showWhen!(knurl)).toBe(false)
+    expect(markPitch().showWhen!(knurl)).toBe(false)
+    expect(knurlPattern().showWhen!(knurl)).toBe(true)
+    expect(knurlPitch().showWhen!(knurl)).toBe(true)
+    expect(knurlOwnName().showWhen!(knurl)).toBe(true)
+    expect(knurlName().showWhen!(knurl)).toBe(false)
+    expect(knurlName().showWhen!(named)).toBe(true)
+    expect(knurlOwnName().isChecked!(knurl)).toBe(false)
+    expect(knurlOwnName().isChecked!(named)).toBe(true)
+    expect(knurlOwnName().getMutation!(true, knurl, MM)).toEqual({
+      field: 'mark',
+      value: { type: 'knurl', pattern: 'diamond', pitch: 0.8, name: 'DIN 82 RGE 0.8' },
+    })
+    expect(knurlOwnName().getMutation!(false, named, MM)).toEqual({
+      field: 'mark',
+      value: { type: 'knurl', pattern: 'diagonal_left', pitch: 1.2 },
+    })
+    expect(knurlName().placeholder).toBe('Knurl name')
+    expect(knurlPattern().options.map(option => option.value)).toEqual([
+      'straight', 'diagonal_left', 'diagonal_right', 'diamond',
+    ])
+    expect(knurlPattern().options.map(option => option.label)).toEqual([
+      'Straight', 'Diagonal left', 'Diagonal right', 'Diamond',
+    ])
+    expect(knurlPitch().suggestions).toEqual([0.5, 0.6, 0.8, 1, 1.2, 1.6])
+    expect(knurlPitch().validate!(0)).not.toBeNull()
+    expect(knurlPitch().validate!(0.8)).toBeNull()
+  })
+
+  it('switches the mark between thread and knurl and edits the knurl fields', () => {
+    expect(markType().options.map(option => option.label)).toEqual(['Thread', 'Knurl'])
+    expect(markType().getMutation!('knurl', { mark: { type: 'thread', nominal: 6, pitch: 1 } }, MM)).toEqual({
+      field: 'mark',
+      value: { type: 'knurl', pattern: 'diamond', pitch: 0.8 },
+    })
+    expect(markType().getMutation!('thread', { mark: { type: 'knurl', pattern: 'straight', pitch: 0.6 } }, MM)).toEqual({
+      field: 'mark',
+      value: { type: 'thread', nominal: 6, pitch: 1 },
+    })
+    const current = { mark: { type: 'knurl', pattern: 'diamond', pitch: 0.8 } }
+    expect(knurlPattern().getMutation!('straight', current, MM)).toEqual({
+      field: 'mark',
+      value: { type: 'knurl', pattern: 'straight', pitch: 0.8 },
+    })
+    expect(knurlPitch().getMutation!(1.6, current, MM)).toEqual({
+      field: 'mark',
+      value: { type: 'knurl', pattern: 'diamond', pitch: 1.6 },
+    })
+    expect(knurlName().getMutation!('  Rolled  ', current, MM)).toEqual({
+      field: 'mark',
+      value: { type: 'knurl', pattern: 'diamond', pitch: 0.8, name: 'Rolled' },
+    })
+    expect(knurlName().getMutation!('', { mark: { type: 'knurl', pattern: 'diamond', pitch: 0.8, name: 'Rolled' } }, MM)).toEqual({
+      field: 'mark',
+      value: { type: 'knurl', pattern: 'diamond', pitch: 0.8 },
+    })
+    // A knurl never proposes a thread size for its face.
+    expect(SURFACE_MARK_SCHEMA.proposeOnFirstPick!.mutation(
+      'sm1', current, { surface_mark: { faces: [{ proposed: { nominal: 10, pitch: 1.5 } }] } },
+    )).toBeNull()
   })
 
   it('writes the full-length switch and shows the length and reverse controls only when off', () => {

@@ -5,7 +5,9 @@ use doc_core::document::Applied;
 use doc_core::ids::IdSource;
 use doc_core::refusal::Refusal;
 
-use crate::doc::features::{DrawingFeature, LeaderStyle, NoteAttach, NoteDef, NoteLeader, TextDef};
+use crate::doc::features::{
+    Anchor, DrawingFeature, LeaderStyle, NoteAttach, NoteDef, NoteLeader, TextDef,
+};
 use crate::doc::DrawingDoc;
 use crate::mutations::dimensions::anchor_is_usable;
 use crate::mutations::family::{NoteField, NoteFieldValue, TextField, TextFieldValue};
@@ -21,7 +23,16 @@ pub(crate) fn add_note(
     // the same stored spelling here.
     note.attach = note.attach.normalized();
     attach_is_usable(doc, &note.attach, "note")?;
-    text_is_usable(&note.text, "note")?;
+    if note.text.as_deref() == Some("")
+        && note
+            .leader
+            .anchor
+            .as_ref()
+            .is_some_and(|anchor| anchor.role.is_mark())
+    {
+        note.text = None;
+    }
+    note_text_is_usable(&note.text, note.leader.anchor.as_ref(), "note")?;
     finite_point(note.at, "note position")?;
     leader_is_usable(doc, &note.attach, &note.leader)?;
     let id = pick_id(doc, ids, given_id)?;
@@ -75,8 +86,21 @@ pub(crate) fn set_note_field(
     };
     match (field, value) {
         (NoteField::Text, NoteFieldValue::Text(text)) => {
-            text_is_usable(text, "note")?;
-            next.text = text.clone();
+            if text.is_empty()
+                && next
+                    .leader
+                    .anchor
+                    .as_ref()
+                    .is_some_and(|a| a.role.is_mark())
+            {
+                next.text = None;
+            } else {
+                text_is_usable(text, "note")?;
+                next.text = Some(text.clone());
+            }
+        }
+        (NoteField::Text, NoteFieldValue::Clear(_)) => {
+            next.text = None;
         }
         (NoteField::At, NoteFieldValue::At(at)) => {
             finite_point(*at, "note position")?;
@@ -101,6 +125,7 @@ pub(crate) fn set_note_field(
         }
         _ => return Err(Refusal::refused("that value is not valid for that field")),
     }
+    note_text_is_usable(&next.text, next.leader.anchor.as_ref(), "note")?;
     if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
         *note = next;
     }
@@ -158,6 +183,18 @@ fn text_is_usable(text: &str, what: &str) -> Result<(), Refusal> {
         return Err(Refusal::refused(format!("a {what} needs text")));
     }
     Ok(())
+}
+
+fn note_text_is_usable(
+    text: &Option<String>,
+    anchor: Option<&Anchor>,
+    what: &str,
+) -> Result<(), Refusal> {
+    match text {
+        Some(text) => text_is_usable(text, what),
+        None if anchor.is_some_and(|anchor| anchor.role.is_mark()) => Ok(()),
+        None => Err(Refusal::refused(format!("a {what} needs text"))),
+    }
 }
 
 fn leader_style_named(name: &str) -> Result<LeaderStyle, Refusal> {

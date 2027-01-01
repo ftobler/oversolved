@@ -125,10 +125,16 @@ pub(super) fn geometry(
             }
         }
     }
-    // A cosmetic thread is no geometry, so HLR never draws its major diameter
-    // or its end. It is derived last: over the hatch and the outlines, and
+    // A cosmetic thread or knurl is no geometry, so HLR never draws its
+    // representation. It is derived last: over the hatch and the outlines, and
     // clipped with them in a detail view.
     for (primitive, target) in annotate::thread::thread_marks(placement, projection, ends) {
+        if let Some(pick) = &primitive.style().pick {
+            picks.insert(pick.clone(), target);
+        }
+        primitives.push(primitive);
+    }
+    for (primitive, target) in annotate::knurl::knurl_marks(placement, projection, ends) {
         if let Some(pick) = &primitive.style().pick {
             picks.insert(pick.clone(), target);
         }
@@ -779,7 +785,7 @@ fn centre_mark_state(
     resolutions: &ResolutionStore,
     def: &CentreMarkDef,
 ) -> MarkState {
-    let answer = annotate::anchor::resolve(
+    let answer = annotate::anchor::resolve_with_placement(
         &def.anchor,
         projection,
         placement.frame,
@@ -787,6 +793,7 @@ fn centre_mark_state(
         placement.source.doc_id.as_str(),
         resolutions,
         placement.scale,
+        Some(placement),
     );
     if answer.state == AnchorState::Pending {
         return MarkState::Pending;

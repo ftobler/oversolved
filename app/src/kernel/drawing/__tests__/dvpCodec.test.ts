@@ -83,6 +83,21 @@ describe('DVP1 cosmetic threads', () => {
     expect(decoded.regions).toHaveLength(1)
   })
 
+  it('round-trips a knurl mark with its pattern, pitch and optional name', () => {
+    const rows: DvpThread[] = [
+      {
+        face: 0, center: [1, 2, 3], axis: [0, 0, 1], length: 8, wall: 2.5, minor: 2.5, major: 2.5,
+        external: true, mark: { type: 'knurl', pattern: 'diamond', pitch: 0.8 },
+      },
+      {
+        face: 0, center: [4, 2, 3], axis: [1, 0, 0], length: 6, wall: 1.5, minor: 1.5, major: 1.5,
+        external: false, mark: { type: 'knurl', pattern: 'diagonal_left', pitch: 1.2, name: 'Rolled' },
+      },
+    ]
+    const decoded = decodeDvp(encodeDvp({ ...projection(), threads: rows }))
+    expect(decoded.threads).toEqual(rows)
+  })
+
   it('decodes a version 4 thread row, which has no designation', () => {
     const thread = { face: 0, center: [1, 2, 3] as [number, number, number], axis: [0, 0, 1] as [number, number, number], length: 8, minor: 2.5, major: 3 }
     const strings = ['body', 'face']

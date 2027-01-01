@@ -45,6 +45,8 @@ type ReExportPairs = {
   HoleTip: [Cad.HoleTip, Generated.HoleTip]
   HoleFeatureDef: [Cad.HoleFeatureDef, Generated.HoleFeatureDef]
   ThreadSpec: [Cad.ThreadSpec, Generated.ThreadSpec]
+  KnurlPattern: [Cad.KnurlPattern, Generated.KnurlPattern]
+  KnurlSpec: [Cad.KnurlSpec, Generated.KnurlSpec]
   MarkSpec: [Cad.MarkSpec, Generated.MarkSpec]
   SurfaceMarkFeatureDef: [Cad.SurfaceMarkFeatureDef, Generated.SurfaceMarkFeatureDef]
   SurfaceMarkFeatureKind: [Cad.SurfaceMarkFeatureKind, Generated.SurfaceMarkFeatureKind]

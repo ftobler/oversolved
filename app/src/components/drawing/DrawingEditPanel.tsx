@@ -274,10 +274,11 @@ function TextField({ label, value, onChange, focusKey = null, placeholder, evalu
   )
 }
 
-function TextItemTextarea({ value, onChange, focusKey }: {
+function TextItemTextarea({ value, onChange, focusKey, placeholder }: {
   value: string
   onChange: (value: string) => void
   focusKey: number | null
+  placeholder?: string
 }) {
   const ref = useFocusRequest<HTMLTextAreaElement>(focusKey)
   return (
@@ -286,6 +287,7 @@ function TextItemTextarea({ value, onChange, focusKey }: {
       rows={3}
       className="feature-field-input feature-field-textarea"
       value={value}
+      placeholder={placeholder}
       onChange={event => onChange(event.target.value)}
     />
   )
@@ -860,7 +862,8 @@ export function DrawingEditPanel({
       <label className="feature-field-row feature-field-row--stacked">
         <span className="feature-field-label">Text</span>
         <TextItemTextarea
-          value={textItemDef(feature).text}
+          value={textItemDef(feature).text ?? ''}
+          placeholder={feature.kind === 'note' && textItemDef(feature).text === undefined ? 'Mark name' : undefined}
           focusKey={focus?.field === 'text' ? focus.seq : null}
           onChange={value => execute(setTextItemField(feature, { field: 'text', value }))}
         />

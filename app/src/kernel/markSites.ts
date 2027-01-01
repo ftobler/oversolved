@@ -1,5 +1,5 @@
-// Cosmetic surface marks as the display layers read them, shared by the part
-// viewport's shading and the drawing projection's thread table.
+// Cosmetic surface marks (threads and knurls) as the display layers read them,
+// shared by the part viewport's shading and the drawing projection's mark table.
 //
 // A mark changes no geometry. A feature that declares one (the hole's thread,
 // or a surface mark) reports each picked wall (where the run starts, its axis,
@@ -13,28 +13,31 @@
 
 import type { LengthUnit, MarkSpec, Mesh3D, SketchData, ThreadDisplayData, MarkSiteData } from '../types/cad'
 import { MM_PER_LENGTH_UNIT } from '../utils/lengthUnit'
-import { tapDrill, threadName } from './threadTable'
+import { tapDrill } from './threadTable'
+import { markText } from './markTable'
 import { parseAncestry, partitionAncestryIds } from './queryWire'
 
 type Vec3 = [number, number, number]
 
-/** One thread mark as the display layers read it, in document length units. */
+/** One surface mark as the display layers read it, in document length units. */
 export interface ThreadSite {
   center: Vec3
   axis: Vec3
   length: number
-  // The thread pitch in document units: the millimetres divided by the unit,
+  // The mark's pitch in document units: the millimetres divided by the unit,
   // so an inch document's ridges are not 25.4x too coarse.
   pitch: number
   // The wall radius: the bore wall or the shaft's outside, the face the shading
   // and the drawing's wall match ride on.
   wall: number
   // The thread's minor radius: the tap drill's radius for either a bore or a
-  // shaft, in document units.
+  // shaft, in document units. A knurl has no second diameter; both radii are the
+  // wall.
   minor: number
   // The thread's nominal radius (the major diameter), in document units.
   major: number
-  // The thread as the document names it: its own name or `M<nominal>x<pitch>`.
+  // The mark as the document names it: a thread's own name or
+  // `M<nominal>x<pitch>`, or a knurl's own name or `DIN 82 RGE 0.8`.
   name: string
   // The tagged mark as the document carries it, for the projection wire.
   mark: MarkSpec
@@ -42,7 +45,7 @@ export interface ThreadSite {
   external: boolean
 }
 
-/** Thread marks keyed by the wall face's UUID. */
+/** Surface marks keyed by the wall face's UUID. */
 export type ThreadSiteIndex = ReadonlyMap<string, ThreadSite>
 
 /**
@@ -96,10 +99,12 @@ export function collectMarkSites(
   const out = new Map<string, ThreadSite>()
   const perUnit = MM_PER_LENGTH_UNIT[lengthUnit]
   for (const site of markSitesAfter(features, solveResults)) {
-    if (site.mark.type !== 'thread') continue
     const mark = site.mark
+    if (mark.type !== 'thread' && mark.type !== 'knurl') continue
     const pitch = mark.pitch / perUnit
     if (!(pitch > 0) || !(site.length > 0)) continue
+    // A knurl is the finished wall itself: no second diameter to draw.
+    const thread = mark.type === 'thread' ? mark : null
     // One shared record per site: the pieces of a split wall are one mark.
     const record: ThreadSite = {
       center: site.center,
@@ -107,9 +112,9 @@ export function collectMarkSites(
       length: site.length,
       pitch,
       wall: site.radius,
-      minor: tapDrill(mark) / perUnit / 2,
-      major: mark.nominal / perUnit / 2,
-      name: threadName(mark),
+      minor: thread === null ? site.radius : tapDrill(thread) / perUnit / 2,
+      major: thread === null ? site.radius : thread.nominal / perUnit / 2,
+      name: markText(mark),
       mark,
       external: site.external,
     }

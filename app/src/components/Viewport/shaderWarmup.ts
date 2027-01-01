@@ -166,6 +166,7 @@ const WARM_CORNERS = [1, 1, 1, -1, -1, 1, 1, -1, 1]
 const WARM_CURVATURE = [0, 0, 0, 0, 0, 0]
 const WARM_THREAD_COORDS = [1, 0, 0, 1, 0.5, 0.5, 0, 1, 0, 1, 0, 1]
 const WARM_THREAD_AXES = [0, 0, 1, 0, 0, 1, 0, 0, 1]
+const WARM_MARK = [0, 0, 0, 0, 0, 0]
 
 function buildWarmGeometry(): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry()
@@ -177,6 +178,7 @@ function buildWarmGeometry(): THREE.BufferGeometry {
   geometry.setAttribute('aCurvature', new THREE.Float32BufferAttribute(WARM_CURVATURE, 2))
   geometry.setAttribute('aThreadCoord', new THREE.Float32BufferAttribute(WARM_THREAD_COORDS, 4))
   geometry.setAttribute('aThreadAxis', new THREE.Float32BufferAttribute(WARM_THREAD_AXES, 3))
+  geometry.setAttribute('aMark', new THREE.Float32BufferAttribute(WARM_MARK, 2))
   return geometry
 }
 

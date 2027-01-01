@@ -133,6 +133,32 @@ describeReal('cosmetic thread rows in the projection (real OCC)', { deps: { oc, 
     }
   })
 
+  it('emits a knurl row with its pattern, pitch and finished wall in every view', async () => {
+    const base = { features: [circleSketch('sk1', 0, 0, 10), extrude('sk1', 'ex1', 20)] }
+    const skin = await cylinderQuery(base, 5)
+    const spec = {
+      ...base,
+      features: [
+        ...(base.features as Record<string, unknown>[]),
+        {
+          id: 'sm1', kind: 'surface_mark',
+          surface_mark: { faces: [skin], mark: { type: 'knurl', pattern: 'diamond', pitch: 0.8 } },
+        },
+      ],
+    }
+    const views = await project(spec)
+    for (const [index, dvp] of views.entries()) {
+      expect(dvp.threads, `view ${index}`).toHaveLength(1)
+      const row = dvp.threads![0]
+      expect(row.mark).toEqual({ type: 'knurl', pattern: 'diamond', pitch: 0.8 })
+      expect(row.external).toBe(true)
+      expect(row.wall).toBeCloseTo(5, 9)
+      expect(row.minor).toBeCloseTo(5, 9)
+      expect(row.major).toBeCloseTo(5, 9)
+      expect(row.length).toBeCloseTo(20, 6)
+    }
+  })
+
   it('emits an internal row for a bore marked after an extrude cut', async () => {
     const base = {
       features: [

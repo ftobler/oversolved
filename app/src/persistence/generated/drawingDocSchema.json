@@ -907,6 +907,11 @@
             "thread"
           ],
           "additionalProperties": false
+        },
+        {
+          "description": "A drawn knurl patch. The anchor's `ref` names the marked cylinder face,\nwhich carries it through a change of pattern or pitch.",
+          "type": "string",
+          "const": "knurl"
         }
       ]
     },
@@ -1192,6 +1197,7 @@
           "maxItems": 2
         },
         "text": {
+          "description": "The typed words, or absent when the note follows the surface mark its\nleader points at. A typed text stays when the mark changes.",
           "type": "string"
         },
         "leader": {
@@ -1206,7 +1212,6 @@
       "required": [
         "attach",
         "at",
-        "text",
         "leader"
       ]
     },

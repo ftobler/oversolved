@@ -91,6 +91,9 @@ pub(crate) fn thread_marks(
 ) -> Vec<(Primitive, PickTarget)> {
     let mut marks = Vec::new();
     for row in &projection.threads {
+        if matches!(row.mark, crate::projection::ThreadMark::Knurl { .. }) {
+            continue;
+        }
         if !row_allowed(placement, projection, row) {
             continue;
         }
@@ -424,7 +427,7 @@ impl<'a> SeenThread<'a> {
 }
 
 /// A thread curve carried into sheet millimetres.
-fn on_sheet(curve: &Curve2d, placement: &Placement, style: Style) -> Option<Primitive> {
+pub(crate) fn on_sheet(curve: &Curve2d, placement: &Placement, style: Style) -> Option<Primitive> {
     match curve {
         Curve2d::Line { p0, p1 } => Some(Primitive::Line {
             a: placement.model_to_sheet(*p0),
@@ -466,7 +469,7 @@ fn on_sheet(curve: &Curve2d, placement: &Placement, style: Style) -> Option<Prim
 }
 
 /// The view's body and instance filters, applied to the bore face's body.
-fn row_allowed(placement: &Placement, projection: &Projection, row: &ThreadRow) -> bool {
+pub(crate) fn row_allowed(placement: &Placement, projection: &Projection, row: &ThreadRow) -> bool {
     let Some(face) = projection.faces.get(row.face as usize) else {
         return false;
     };
@@ -494,7 +497,7 @@ fn row_allowed(placement: &Placement, projection: &Projection, row: &ThreadRow) 
 
 /// End when the axis is along the view normal, side when it is across it, else
 /// oblique. `None` only for a degenerate view direction.
-fn classify(axis: [f64; 3], dir: [f64; 3]) -> Option<ThreadView> {
+pub(crate) fn classify(axis: [f64; 3], dir: [f64; 3]) -> Option<ThreadView> {
     let dir = normalised(dir)?;
     let along = dot(axis, dir).abs();
     Some(if along >= 1.0 - 1e-6 {
@@ -509,7 +512,7 @@ fn classify(axis: [f64; 3], dir: [f64; 3]) -> Option<ThreadView> {
 /// Whether the bore is in front in a side view: one of its silhouette pieces is
 /// visible, or a section cut passes through it (the cut opens the bore to the
 /// viewer even though the cut table carries no silhouette for the cut edge).
-fn side_visible(projection: &Projection, row: &ThreadRow) -> bool {
+pub(crate) fn side_visible(projection: &Projection, row: &ThreadRow) -> bool {
     let silhouette = projection.segments.iter().any(|segment| {
         segment.source_kind == 1 && segment.source == row.face && segment.class & 1 != 0
     });

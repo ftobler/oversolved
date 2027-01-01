@@ -348,7 +348,7 @@ pub fn view_space(frame: ViewFrame) -> MeasureSpace {
 
 pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
     let def = context.def;
-    let a = anchor::resolve(
+    let a = anchor::resolve_with_placement(
         &def.a,
         context.projection,
         context.placement.frame,
@@ -356,9 +356,10 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
         context.source_doc_id,
         context.resolutions,
         context.placement.scale,
+        Some(context.placement),
     );
     let b = def.b.as_ref().map(|anchor| {
-        anchor::resolve(
+        anchor::resolve_with_placement(
             anchor,
             context.projection,
             context.placement.frame,
@@ -366,6 +367,7 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
             context.source_doc_id,
             context.resolutions,
             context.placement.scale,
+            Some(context.placement),
         )
     });
     if let Some(message) = state_failure(context, &a, b.as_ref()) {

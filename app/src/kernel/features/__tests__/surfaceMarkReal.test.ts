@@ -683,6 +683,132 @@ describe.skipIf(!oc || !solveBytes)('surface mark (real OCC + Rust solver)', { t
     }
   })
 
+  it('marks a knurl for every pattern, names it, refuses pitch zero and changes no geometry', () => {
+    const { result: base, skin } = shaftBase()
+    const basePart = h.part(base, 'body_ex1')
+    for (const [pattern, din] of [
+      ['straight', 'RAA'],
+      ['diagonal_left', 'RBL'],
+      ['diagonal_right', 'RBR'],
+      ['diamond', 'RGE'],
+    ] as const) {
+      const mark = { type: 'knurl', pattern, pitch: 0.8 }
+      const result = h.run({
+        features: [
+          ...(cylinderDoc(5, 20).features as Dict[]),
+          surfaceMark([skin], mark),
+        ],
+      })
+      expect(h.res(result, 'sm1').status, String(h.res(result, 'sm1').exception)).toBe('ok')
+      const [site] = sitesOf(h, result, 'sm1')
+      expect(site).toMatchObject({ external: true, mark, radius: 5, length: 20 })
+      expect(reportOf(h, result, 'sm1').faces[0]).toMatchObject({ external: true, diameter: 10 })
+      expect(reportOf(h, result, 'sm1').faces[0].proposed).toBeUndefined()
+      expect(h.res(result, 'sm1').solver_warning).toBeUndefined()
+      const shade = [...collectMarkSites([{ id: 'sm1', kind: 'surface_mark' }], resultsOf(result), 'mm')!.values()][0]
+      expect(shade.name).toBe(`DIN 82 ${din} 0.8`)
+      expect(shade.minor).toBeCloseTo(shade.wall, 9)
+      expect(shade.major).toBeCloseTo(shade.wall, 9)
+      const markedPart = h.part(result, 'body_ex1')
+      expect(markedPart.mesh).toEqual(basePart.mesh)
+      expect(markedPart.modified_by).toEqual(basePart.modified_by)
+      expect(partVolume(h, result, 'sm1', 'body_ex1'))
+        .toBeCloseTo(partVolume(h, base, 'ex1', 'body_ex1'), 9)
+    }
+    const named = h.run({
+      features: [
+        ...(cylinderDoc(5, 20).features as Dict[]),
+        surfaceMark([skin], { type: 'knurl', pattern: 'diamond', pitch: 0.8, name: 'Cross knurl 32 TPI' }),
+      ],
+    })
+    expect(h.res(named, 'sm1').status).toBe('ok')
+    const namedShade = [...collectMarkSites([{ id: 'sm1' }], resultsOf(named), 'mm')!.values()][0]
+    expect(namedShade.name).toBe('Cross knurl 32 TPI')
+    for (const mark of [
+      { type: 'knurl', pattern: 'diamond', pitch: 0 },
+      { type: 'knurl', pattern: 'diamond', pitch: -1 },
+      { type: 'knurl', pattern: 'bogus', pitch: 0.8 },
+      { type: 'knurl', pattern: 'diamond', pitch: 0.8, nominal: 6 },
+    ]) {
+      const result = h.run({
+        features: [
+          ...(cylinderDoc(5, 20).features as Dict[]),
+          surfaceMark([skin], mark),
+        ],
+      })
+      expect(h.res(result, 'sm1').status, JSON.stringify(mark)).toBe('exception')
+    }
+  })
+
+  it('keeps one mark per face when a knurl replaces a thread and the other way round', () => {
+    const { skin } = shaftBase()
+    const features = (marks: Dict[]): Dict[] => [...(cylinderDoc(5, 20).features as Dict[]), ...marks]
+    const knurl = surfaceMark([skin], { type: 'knurl', pattern: 'diamond', pitch: 0.8 }, {}, 'sm1')
+    const thread = surfaceMark([skin], { type: 'thread', nominal: 10, pitch: 1.5 }, {}, 'sm2')
+    const knurlThenThread = h.run({ features: features([knurl, thread]) })
+    expect(h.res(knurlThenThread, 'sm2').status).toBe('ok')
+    const threadWins = markSitesAfter([{ id: 'ex1' }, { id: 'sm1' }, { id: 'sm2' }], resultsOf(knurlThenThread))
+    expect(threadWins).toHaveLength(1)
+    expect(threadWins[0].mark).toEqual({ type: 'thread', nominal: 10, pitch: 1.5 })
+    const threadOnly = markSitesAfter([{ id: 'ex1' }, { id: 'sm1' }], resultsOf(knurlThenThread))
+    expect(threadOnly).toHaveLength(1)
+    expect(threadOnly[0].mark).toEqual({ type: 'knurl', pattern: 'diamond', pitch: 0.8 })
+
+    const threadThenKnurl = h.run({
+      features: features([
+        surfaceMark([skin], { type: 'thread', nominal: 10, pitch: 1.5 }, {}, 'sm1'),
+        surfaceMark([skin], { type: 'knurl', pattern: 'diamond', pitch: 0.8 }, {}, 'sm2'),
+      ]),
+    })
+    expect(h.res(threadThenKnurl, 'sm2').status).toBe('ok')
+    const knurlWins = markSitesAfter([{ id: 'ex1' }, { id: 'sm1' }, { id: 'sm2' }], resultsOf(threadThenKnurl))
+    expect(knurlWins).toHaveLength(1)
+    expect(knurlWins[0].mark).toEqual({ type: 'knurl', pattern: 'diamond', pitch: 0.8 })
+    const restored = markSitesAfter([{ id: 'ex1' }, { id: 'sm1' }], resultsOf(threadThenKnurl))
+    expect(restored).toHaveLength(1)
+    expect(restored[0].mark).toEqual({ type: 'thread', nominal: 10, pitch: 1.5 })
+  })
+
+  it('carries a knurl mark through mirror, pattern, move and derive', () => {
+    const base = cylinderDoc(5, 20)
+    const { skin } = shaftBase()
+    const mark = { type: 'knurl', pattern: 'diamond', pitch: 0.8 }
+    const markFeature = surfaceMark([skin], mark)
+    const plane = { id: 'pl1', kind: 'plane', definition: { mode: 'offset', plane: '@builtin_plane_right', offset: 10 } }
+    const mirrored = h.run({
+      features: [
+        ...(base.features as Dict[]), plane, markFeature,
+        { id: 'mi1', kind: 'mirror', mirror: { body: '@body_ex1', plane: '@pl1', keep_original: true, merge: false } },
+      ],
+    })
+    expect(h.res(mirrored, 'mi1').status, String(h.res(mirrored, 'mi1').exception)).toBe('ok')
+    expect(sitesOf(h, mirrored, 'mi1')[0]).toMatchObject({ external: true, mark, radius: 5, length: 20 })
+    const copied = h.run({
+      features: [
+        ...(base.features as Dict[]), markFeature,
+        { id: 'tr1', kind: 'transform', transform: { bodies: ['@body_ex1'], operation: 'new', translation: [20, 0, 0] } },
+      ],
+    })
+    expect(h.res(copied, 'tr1').status, String(h.res(copied, 'tr1').exception)).toBe('ok')
+    expect(sitesOf(h, copied, 'tr1')[0]).toMatchObject({ external: true, mark, radius: 5, length: 20 })
+    const sourceSpec = { ...base, features: [...(base.features as Dict[]), markFeature] }
+    const sourceHarness = extrudeTestHarness()
+    const sourceBuilt = sourceHarness.run(sourceSpec)
+    const sourceStore = sourceBuilt._build_state!.checkpoints.sm1.body_store_snapshot as Record<string, PartSolid>
+    const sourceMarks = markSitesAfter([{ id: 'ex1' }, { id: 'sm1' }], resultsOf(sourceBuilt))
+    const lookup: DerivedSourceLookup = {
+      get: (id) => id === 'src' ? {
+        docId: 'src', key: 'knurl', name: 'Shaft', lengthUnit: 'mm',
+        solids: sourceStore, table: sourceHarness.table, marks: sourceMarks,
+      } : undefined,
+    }
+    const derived = h.run({
+      features: [{ id: 'dv1', kind: 'derive_part', derive_part: { source: 'src', operation: 'new', targets: [] } }],
+    }, { derivedSources: lookup })
+    expect(h.res(derived, 'dv1').status, String(h.res(derived, 'dv1').exception)).toBe('ok')
+    expect(sitesOf(h, derived, 'dv1')[0]).toMatchObject({ external: true, mark, radius: 5, length: 20 })
+  })
+
   it('keeps a named thread on the Hole tool too', () => {
     const result = h.run({
       features: [

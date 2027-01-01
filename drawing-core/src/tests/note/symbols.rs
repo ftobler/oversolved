@@ -115,7 +115,7 @@ fn sheet_note(text_at: [f64; 2], tip: [f64; 2], style: Option<LeaderStyle>) -> D
     let doc = base_doc(NoteDef {
         attach: NoteAttach::Sheet(Ref::new("s1")),
         at: text_at,
-        text: "NOTE".to_string(),
+        text: Some("NOTE".to_string()),
         leader: free_leader(tip),
         leader_style: style,
     });

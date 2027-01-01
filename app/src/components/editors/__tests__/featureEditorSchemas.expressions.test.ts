@@ -22,6 +22,7 @@ const NUMBER_ONLY_KEYS = new Set([
   'hole._thread_pitch',
   'surface_mark._mark_diameter',
   'surface_mark._mark_pitch',
+  'surface_mark._knurl_pitch',
 ])
 
 describe('editor number fields and the expression table', () => {

@@ -14,7 +14,7 @@ mod tests;
 
 pub use decode::{decode, DecodeError};
 pub use types::{
-    Body, Curve2d, DepthExtent, EdgeGeom, EdgeRow, FaceRow, Frame, Projection, Region, RegionCurve,
-    RegionLoop, Segment, SurfaceFacts, ThreadMark, ThreadRow, Vec3, VertexRow, DVP_MAGIC,
-    DVP_VERSION,
+    Body, Curve2d, DepthExtent, EdgeGeom, EdgeRow, FaceRow, Frame, KnurlPattern, Projection,
+    Region, RegionCurve, RegionLoop, Segment, SurfaceFacts, ThreadMark, ThreadRow, Vec3, VertexRow,
+    DVP_MAGIC, DVP_VERSION,
 };

@@ -9,9 +9,9 @@ use std::fmt;
 
 use super::bytes::{Eof, Reader};
 use super::types::{
-    Body, Curve2d, DepthExtent, EdgeGeom, EdgeRow, FaceRow, Frame, Projection, Region, RegionCurve,
-    RegionLoop, Segment, SurfaceFacts, ThreadMark, ThreadRow, Vec3, VertexRow, DVP_MAGIC,
-    DVP_VERSION,
+    Body, Curve2d, DepthExtent, EdgeGeom, EdgeRow, FaceRow, Frame, KnurlPattern, Projection,
+    Region, RegionCurve, RegionLoop, Segment, SurfaceFacts, ThreadMark, ThreadRow, Vec3, VertexRow,
+    DVP_MAGIC, DVP_VERSION,
 };
 
 /// Why a `DVP1` buffer was refused.
@@ -37,6 +37,8 @@ pub enum DecodeError {
     BadCurveKind(u8),
     /// A mark kind byte names a mark this layout does not define.
     BadMarkKind(u8),
+    /// A knurl pattern byte is outside 0..=3.
+    BadKnurlPattern(u8),
     /// A segment source kind byte is not 0 (edge), 1 (face) or 2 (body).
     BadSourceKind(u8),
     /// A numeric field is NaN or infinite.
@@ -84,6 +86,7 @@ impl fmt::Display for DecodeError {
             }
             DecodeError::BadCurveKind(k) => write!(f, "DVP1: unknown segment curve kind {k}"),
             DecodeError::BadMarkKind(k) => write!(f, "DVP1: unknown mark kind {k}"),
+            DecodeError::BadKnurlPattern(k) => write!(f, "DVP1: unknown knurl pattern {k}"),
             DecodeError::BadSourceKind(k) => write!(f, "DVP1: unknown segment source kind {k}"),
             DecodeError::NonFinite { field } => write!(f, "DVP1: {field} is not finite"),
             DecodeError::NotPositive { field } => {
@@ -518,6 +521,19 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
                         name: None,
                     }
                 }
+                1 if version >= 9 => {
+                    let code = r.u8()?;
+                    let pattern =
+                        KnurlPattern::from_code(code).ok_or(DecodeError::BadKnurlPattern(code))?;
+                    let pitch = r.f64()?;
+                    let index = r.u32()?;
+                    thread_refs.push((index != u32::MAX).then_some(index));
+                    ThreadMark::Knurl {
+                        pattern,
+                        pitch,
+                        name: None,
+                    }
+                }
                 other => return Err(DecodeError::BadMarkKind(other)),
             };
             threads.push(ThreadRow {
@@ -555,7 +571,7 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
             return Err(DecodeError::BadStringRef { row, index });
         };
         match &mut threads[row].mark {
-            ThreadMark::Thread { name, .. } => *name = Some(text),
+            ThreadMark::Thread { name, .. } | ThreadMark::Knurl { name, .. } => *name = Some(text),
             ThreadMark::Legacy { designation } => *designation = Some(text),
         }
     }

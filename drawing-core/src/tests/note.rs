@@ -171,7 +171,7 @@ fn edge_leader(content: &str, text_side: f64) -> LeaderFixture {
     let mut doc = base_doc(NoteDef {
         attach: NoteAttach::View(Ref::new("v1")),
         at: [0.0, 0.0],
-        text: content.to_string(),
+        text: Some(content.to_string()),
         leader: NoteLeader {
             anchor: None,
             at: [0.0, 0.0],
@@ -209,7 +209,7 @@ fn a_note_leader_anchor_is_requested_with_its_view() {
     let doc = base_doc(NoteDef {
         attach: NoteAttach::View(Ref::new("v1")),
         at: [0.0, 0.0],
-        text: "NOTE".to_string(),
+        text: Some("NOTE".to_string()),
         leader: NoteLeader {
             anchor: Some(Anchor {
                 r#ref: "q1".to_string(),
@@ -353,7 +353,7 @@ fn a_face_leader_ends_on_the_cut_curve() {
     let doc = base_doc(NoteDef {
         attach: NoteAttach::View(Ref::new("v1")),
         at: [5.0, -20.0],
-        text: "WALL".to_string(),
+        text: Some("WALL".to_string()),
         leader: NoteLeader {
             anchor: Some(Anchor {
                 r#ref: "wall".to_string(),
@@ -381,7 +381,7 @@ fn an_unresolved_anchor_draws_the_text_only_and_reports_the_status() {
         &base_doc(NoteDef {
             attach: NoteAttach::View(Ref::new("v1")),
             at: [0.0, 0.0],
-            text: "NOTE".to_string(),
+            text: Some("NOTE".to_string()),
             leader: NoteLeader {
                 anchor: None,
                 at: [0.0, 0.0],
@@ -394,7 +394,7 @@ fn an_unresolved_anchor_draws_the_text_only_and_reports_the_status() {
     let doc = base_doc(NoteDef {
         attach: NoteAttach::View(Ref::new("v1")),
         at: [5.0, -20.0],
-        text: "NOTE".to_string(),
+        text: Some("NOTE".to_string()),
         leader: NoteLeader {
             anchor: Some(Anchor {
                 r#ref: query,
@@ -468,7 +468,7 @@ fn a_circle_leader_snaps_to_the_circle_nearest_the_hint() {
     let mut doc = base_doc(NoteDef {
         attach: NoteAttach::View(Ref::new("v1")),
         at: [0.0, 0.0],
-        text: "HOLE".to_string(),
+        text: Some("HOLE".to_string()),
         leader: NoteLeader {
             anchor: None,
             at: [0.0, 0.0],
@@ -510,7 +510,7 @@ fn a_free_tip_is_drawn_where_it_is_stored_and_requests_nothing() {
     let mut doc = base_doc(NoteDef {
         attach: NoteAttach::View(Ref::new("v1")),
         at: [30.0, 20.0],
-        text: "NOTE".to_string(),
+        text: Some("NOTE".to_string()),
         leader: free_leader([4.0, -3.0]),
         leader_style: None,
     });
@@ -539,7 +539,7 @@ fn a_sheet_note_draws_its_leader_and_a_text_draws_none() {
     let mut doc = base_doc(NoteDef {
         attach: NoteAttach::Sheet(Ref::new("s1")),
         at: [60.0, 50.0],
-        text: "SEE SHEET 2".to_string(),
+        text: Some("SEE SHEET 2".to_string()),
         leader: free_leader([40.0, 30.0]),
         leader_style: None,
     });
@@ -592,7 +592,7 @@ impl LeaderCase {
         let mut doc = base_doc(NoteDef {
             attach: NoteAttach::View(Ref::new("v1")),
             at: [30.0, 30.0],
-            text: "NOTE".to_string(),
+            text: Some("NOTE".to_string()),
             leader: free_leader([0.0, 0.0]),
             leader_style: None,
         });

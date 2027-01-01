@@ -19,7 +19,9 @@ mod tests {
     use crate::assembly::*;
     use crate::doc::features::derive::DerivePartDef;
     use crate::doc::features::hole::HoleFeatureDef;
-    use crate::doc::features::mark::{MarkSpec, SurfaceMarkFeatureDef, ThreadSpec};
+    use crate::doc::features::mark::{
+        KnurlPattern, KnurlSpec, MarkSpec, SurfaceMarkFeatureDef, ThreadSpec,
+    };
     use crate::doc::features::patterns::{
         CircularPatternDef, CurvePatternDef, InstancePatternDef, LinearPatternDef, PatternSourceDef,
     };
@@ -192,6 +194,8 @@ mod tests {
             BooleanFeatureDef,
             DeletePartFeatureDef,
             ThreadSpec,
+            KnurlPattern,
+            KnurlSpec,
             MarkSpec,
             HoleFeatureDef,
             SurfaceMarkFeatureDef,

@@ -104,6 +104,34 @@ describe('useNoteTool', () => {
     expect(addNotes).toHaveLength(1)
   })
 
+  it.each<{ name: string; anchor: Anchor }>([
+    { name: 'a thread', anchor: { ref: 'q1', role: { thread: { part: 'major' } } } },
+    { name: 'a knurl', anchor: { ref: 'q1', role: 'knurl' } },
+  ])('places a mark note with no typed text so the label follows $name', ({ anchor }) => {
+    const leader: DrawingLeaderResult = {
+      anchor,
+      view: 'v1',
+      source: 'part-1',
+      generation: 'g1',
+      origin: [100, 100],
+      tip: [110, 120],
+    }
+    const fake = fakeSession({ anchor: leader })
+    const options = toolOptions(fake.session)
+    const { result } = renderHook(() => useNoteTool(options))
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick('h:v1:q1:knurl', [110, 120]))
+    act(() => result.current.onPlace([150, 140]))
+    const add = fake.preview.mock.calls.map(call => call[0] as { type?: string }).find(m => m.type === 'add_note')
+    expect(add).toEqual({
+      type: 'add_note',
+      attach: { view: '@v1' },
+      at: [50, 40],
+      leader: { anchor, at: [10, 20] },
+    })
+    expect(add).not.toHaveProperty('text')
+  })
+
   it.each([
     ['in the view under the cursor', { view: 'v1', origin: [100, 100] as [number, number] }, { view: '@v1' }, [30, 40], [50, 60]],
     ['on the sheet outside every view', null, { sheet: '@s1' }, [130, 140], [150, 160]],

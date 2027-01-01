@@ -248,6 +248,7 @@ export const THREAD_GLSL = `
   float threadVisible = 1.0 - smoothstep( 0.15, 0.35, threadWidth );
   threadVisible *= step( 0.0, vThreadCoord.w ) * smoothstep( 0.0, 0.2, vThreadCoord.z )
     * smoothstep( 0.0, 0.2, vThreadCoord.w - vThreadCoord.z );
+  threadVisible *= 1.0 - step( 0.5, vMark.x );
   float threadAxisLength = length( vThreadAxis );
   threadVisible *= step( 1e-3, threadAxisLength );
   vec3 threadAxis = vThreadAxis / max( threadAxisLength, 1e-3 );
@@ -256,11 +257,59 @@ export const THREAD_GLSL = `
   diffuseColor.rgb *= 1.0 - ${THREAD_ROOT_SHADE} * threadVisible * ( 0.5 - 0.5 * cos( threadWave ) );
 `
 
+// The knurl pattern: ridges around the wall at a whole number of turns, so
+// sin(ridges * theta) meets itself at the seam. Straight knurls vary only
+// around the wall, the two diagonal patterns follow one 30-degree helix with
+// axial part s * tan(30 deg), and the diamond pattern crosses both hands. The
+// fade uses the analytic phase derivative so the wall shades plain once the
+// ridges are narrower than about three pixels. No branch and no comment, for
+// the same reason as THREAD_GLSL.
+export const KNURL_GLSL = `
+  float knurlR2 = max( dot( vThreadCoord.xy, vThreadCoord.xy ), 1e-4 );
+  float knurlTheta = atan( vThreadCoord.y, vThreadCoord.x + 1e-4 );
+  vec2 knurlDu = vec2( dFdx( vThreadCoord.x ), dFdy( vThreadCoord.x ) );
+  vec2 knurlDv = vec2( dFdx( vThreadCoord.y ), dFdy( vThreadCoord.y ) );
+  vec2 knurlDs = vec2( dFdx( vThreadCoord.z ), dFdy( vThreadCoord.z ) );
+  vec2 knurlDtheta = ( vThreadCoord.x * knurlDv - vThreadCoord.y * knurlDu ) / knurlR2;
+  float knurlPattern = vMark.x;
+  float knurlRidges = max( vMark.y, 1.0 );
+  float knurlDiag = step( 1.5, knurlPattern );
+  float knurlDiamond = step( 3.5, knurlPattern );
+  float knurlDirection = 1.0 - 2.0 * step( 2.5, knurlPattern );
+  float knurlTilt = 0.577350269 * knurlDiag * knurlDirection;
+  float knurlBase = knurlRidges * knurlTheta / 6.28318530718;
+  float knurlPhaseA = knurlBase + knurlTilt * vThreadCoord.z;
+  float knurlPhaseB = knurlBase - knurlTilt * vThreadCoord.z;
+  vec2 knurlDphaseA = knurlRidges * knurlDtheta / 6.28318530718 + knurlTilt * knurlDs;
+  vec2 knurlDphaseB = knurlRidges * knurlDtheta / 6.28318530718 - knurlTilt * knurlDs;
+  float knurlWidthA = abs( knurlDphaseA.x ) + abs( knurlDphaseA.y );
+  float knurlWidthB = abs( knurlDphaseB.x ) + abs( knurlDphaseB.y );
+  float knurlWidth = mix( knurlWidthA, max( knurlWidthA, knurlWidthB ), knurlDiamond );
+  float knurlVisible = 1.0 - smoothstep( 0.15, 0.35, knurlWidth );
+  knurlVisible *= step( 0.5, knurlPattern );
+  knurlVisible *= step( 0.0, vThreadCoord.w ) * smoothstep( 0.0, 0.2, vThreadCoord.z )
+    * smoothstep( 0.0, 0.2, vThreadCoord.w - vThreadCoord.z );
+  float knurlAxisLength = length( vThreadAxis );
+  knurlVisible *= step( 1e-3, knurlAxisLength );
+  vec3 knurlAxis = vThreadAxis / max( knurlAxisLength, 1e-3 );
+  float knurlWaveA = sin( 6.28318530718 * knurlPhaseA );
+  float knurlWaveB = sin( 6.28318530718 * knurlPhaseB );
+  float knurlWave = mix( knurlWaveA, 0.5 * ( knurlWaveA + knurlWaveB ), knurlDiamond );
+  vec3 knurlRadial = normal * faceDirection;
+  vec3 knurlTangent = cross( knurlAxis, knurlRadial );
+  knurlTangent = normalize( knurlTangent + vec3( 1e-4 ) );
+  vec3 knurlRidgeNormal = normalize( knurlTangent + knurlAxis * knurlTilt );
+  normal = normalize( normal + faceDirection * 0.5 * knurlVisible * knurlWave * knurlRidgeNormal );
+  diffuseColor.rgb *= 1.0 - 0.18 * knurlVisible * ( 0.5 - 0.5 * cos( 6.28318530718 * knurlPhaseA ) );
+`
+
 /**
- * The cosmetic-thread program: the body's own material with the tapped bores
- * shaded, so hover and selection colours, section clipping and transparency
- * keep working on the bore wall. Analysis modes replace it (they must show the
- * true surface), so it is installed only while no analysis mode is on.
+ * The surface-mark program: the body's own material with tapped bores shaded
+ * as threads and marked walls shaded with the knurl patterns, so hover and
+ * selection colours, section clipping and transparency keep working on the
+ * wall. Analysis modes replace it (they must show the true surface), so it is
+ * installed only while no analysis mode is on. The class keeps its thread name
+ * so existing callers and cache keys stay stable.
  */
 export class ThreadProgram implements PartAnalysisPatch {
   readonly name = 'thread-material'
@@ -269,19 +318,20 @@ export class ThreadProgram implements PartAnalysisPatch {
   customProgramCacheKey = (): string => 'thread'
 
   onBeforeCompile = (shader: WebGLProgramParametersWithUniforms): void => {
-    shader.vertexShader = 'attribute vec4 aThreadCoord;\nattribute vec3 aThreadAxis;\n'
-      + 'varying vec4 vThreadCoord;\nvarying vec3 vThreadAxis;\n' + shader.vertexShader
+    shader.vertexShader = 'attribute vec4 aThreadCoord;\nattribute vec3 aThreadAxis;\nattribute vec2 aMark;\n'
+      + 'varying vec4 vThreadCoord;\nvarying vec3 vThreadAxis;\nvarying vec2 vMark;\n' + shader.vertexShader
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
       // View space, the space `normal` lives in at normal_fragment_begin. The
       // axis is a direction along the surface, not a normal, so it takes the
       // model-view matrix (the normal matrix is only equal under uniform scale).
-      '#include <begin_vertex>\n  vThreadCoord = aThreadCoord;\n  vThreadAxis = mat3( modelViewMatrix ) * aThreadAxis;',
+      '#include <begin_vertex>\n  vThreadCoord = aThreadCoord;\n  vThreadAxis = mat3( modelViewMatrix ) * aThreadAxis;'
+      + '\n  vMark = aMark;',
     )
-    shader.fragmentShader = 'varying vec4 vThreadCoord;\nvarying vec3 vThreadAxis;\n' + shader.fragmentShader
+    shader.fragmentShader = 'varying vec4 vThreadCoord;\nvarying vec3 vThreadAxis;\nvarying vec2 vMark;\n' + shader.fragmentShader
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <normal_fragment_begin>',
-      `#include <normal_fragment_begin>\n${THREAD_GLSL}`,
+      `#include <normal_fragment_begin>\n${THREAD_GLSL}\n${KNURL_GLSL}`,
     )
   }
 }
@@ -438,8 +488,8 @@ export interface PartAnalysisParams {
   zebraStripes: number
   curvatureKind: CurvatureKind
   curvatureRange: [number, number]
-  // The geometry carries thread attributes (a tapped bore). Optional so a
-  // caller with none to shade need not say so.
+  // The geometry carries surface-mark attributes (a tapped bore or a knurl).
+  // Optional so a caller with none to shade need not say so.
   threaded?: boolean
   // The body's procedural surface finish; absent or null is smooth.
   finish?: PartFinish | null

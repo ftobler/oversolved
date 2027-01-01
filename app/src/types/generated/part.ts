@@ -553,10 +553,31 @@ pitch: number,
 name?: string, };
 
 /**
+ * The knurl pattern the tool makes: axial ridges, one diagonal hand, or the
+ * two crossing hands of a diamond knurl.
+ */
+export type KnurlPattern = "straight" | "diagonal_left" | "diagonal_right" | "diamond";
+
+/**
+ * A knurl's pattern, pitch and, only when the pattern and pitch do not say
+ * it, its name.
+ */
+export type KnurlSpec = { pattern: KnurlPattern,
+/**
+ * The pitch in millimetres, the ridge spacing a knurl tool is named by.
+ */
+pitch: number,
+/**
+ * A knurl's own name, replacing the DIN 82 text. Absent for a standard
+ * knurl whose text is derived from its pattern and pitch.
+ */
+name?: string, };
+
+/**
  * What a surface mark declares, tagged so a second mark type needs no format
  * change.
  */
-export type MarkSpec = { "type": "thread" } & ThreadSpec;
+export type MarkSpec = { "type": "thread" } & ThreadSpec | { "type": "knurl" } & KnurlSpec;
 
 export type HoleFeatureDef = {
 /**
@@ -626,7 +647,7 @@ length?: NumberOrExpr,
  */
 reverse?: boolean,
 /**
- * The mark itself, currently only a thread.
+ * The mark itself, a thread or a knurl.
  */
 mark: MarkSpec, };
 

@@ -79,7 +79,7 @@ fn tip_on(
     hint: [f64; 2],
 ) -> Option<[f64; 2]> {
     let hint = placement.sheet_to_model(hint);
-    // A thread line is drawn but is no curve of the projection.
+    // A thread or knurl representation is drawn but is no curve of the projection.
     let thread = match anchor.role {
         AnchorRole::Thread { part } => thread_curve(
             projection,
@@ -90,11 +90,25 @@ fn tip_on(
         ),
         _ => None,
     };
+    let knurl = match anchor.role {
+        AnchorRole::Knurl => {
+            super::knurl::knurl_curves(projection, placement, minted, anchor.instance.as_deref())
+        }
+        _ => Vec::new(),
+    };
     let curves = drawn_curves(anchor, minted, placement, projection)
         .into_iter()
-        .chain(&thread);
+        .chain(&thread)
+        .chain(&knurl);
     let tip = nearest_on_curves(curves, hint).or_else(|| {
-        let answer = anchor::lookup(projection, placement.frame, minted, anchor, placement.scale)?;
+        let answer = anchor::lookup(
+            projection,
+            placement.frame,
+            minted,
+            anchor,
+            placement.scale,
+            Some(placement),
+        )?;
         Some(analytic_tip(&anchor.role, &answer.geometry?, hint))
     })?;
     Some(placement.model_to_sheet(tip))
@@ -142,7 +156,8 @@ fn drawn_curves<'a>(
         | AnchorRole::Center
         | AnchorRole::Vertex
         | AnchorRole::Axis
-        | AnchorRole::Thread { .. } => Vec::new(),
+        | AnchorRole::Thread { .. }
+        | AnchorRole::Knurl => Vec::new(),
     }
 }
 

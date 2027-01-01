@@ -519,7 +519,12 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                     )),
                     None => {}
                 }
-                if note.text.is_empty() {
+                let follows_mark = note
+                    .leader
+                    .as_ref()
+                    .and_then(|leader| leader.anchor)
+                    .is_some_and(|anchor| anchor.role.is_mark());
+                if note.text == Some("") || (note.text.is_none() && !follows_mark) {
                     diagnostics.push(Diagnostic::new(
                         "empty-note-text",
                         format!("{label} has no text"),

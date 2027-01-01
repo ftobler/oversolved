@@ -14,6 +14,7 @@ import {
   ZEBRA_GLSL,
   ZEBRA_HIGHLIGHT_GLSL,
   THREAD_GLSL,
+  KNURL_GLSL,
   ThreadProgram,
   FinishProgram,
   analysisMaterialName,
@@ -301,6 +302,23 @@ describe('thread shading patch', () => {
     expect(THREAD_GLSL).toContain('dFdx')
     // A back face tilts its flanks the same way as the front.
     expect(THREAD_GLSL).toContain('faceDirection')
+  })
+
+  it('draws the knurl patterns from the same attributes at a whole ridge count', () => {
+    const shader = applyPatch(new ThreadProgram())
+    expect(shader.vertexShader).toContain('attribute vec2 aMark;')
+    expect(shader.fragmentShader.indexOf(KNURL_GLSL)).toBeGreaterThan(
+      shader.fragmentShader.indexOf('#include <normal_fragment_begin>'),
+    )
+    expect(KNURL_GLSL).toMatch(/^[A-Za-z0-9_ \t\n.+\-*/%<>[\](){}^|&~=!:;,?]*$/)
+    expect(KNURL_GLSL).not.toContain('//')
+    expect(KNURL_GLSL).not.toMatch(/\bif\s*\(/)
+    expect(KNURL_GLSL).toContain('dFdx')
+    expect(KNURL_GLSL).toContain('faceDirection')
+    expect(KNURL_GLSL).toContain('step( 1.5, knurlPattern )')
+    expect(KNURL_GLSL).toContain('step( 3.5, knurlPattern )')
+    expect(KNURL_GLSL).toContain('0.577350269')
+    expect(KNURL_GLSL).toContain('smoothstep( 0.15, 0.35, knurlWidth )')
   })
 
   it('compiles as its own program, distinct from plain, zebra and curvature', () => {

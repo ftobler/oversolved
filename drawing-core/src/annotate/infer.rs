@@ -72,7 +72,7 @@ pub fn infer_kind(
     text: [f64; 2],
 ) -> Option<InferredKind> {
     let resolve = |anchor: &Anchor| {
-        anchor::resolve(
+        anchor::resolve_with_placement(
             anchor,
             Some(projection),
             placement.frame,
@@ -80,6 +80,7 @@ pub fn infer_kind(
             source_doc_id,
             resolutions,
             placement.scale,
+            Some(placement),
         )
         .geometry
     };

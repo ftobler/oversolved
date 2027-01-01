@@ -14,8 +14,7 @@ use crate::render::PickTarget;
 use crate::resolutions::ResolutionStore;
 
 use super::anchor::{
-    edge_geometry, edge_on, edge_on_span, face_on, outline, project, resolve, AnchorClass,
-    AnchorGeometry,
+    edge_geometry, edge_on, edge_on_span, face_on, outline, project, AnchorClass, AnchorGeometry,
 };
 use super::cut_edge;
 use super::outline::offered;
@@ -60,7 +59,10 @@ pub fn anchor_at(
         cut_edge::in_front_of(pick, &picked, placement, projection, click).unwrap_or(picked);
     let line = geometry.as_ref().filter(|geometry| match geometry.class {
         AnchorClass::Line => {
-            matches!(anchor.role, AnchorRole::Whole | AnchorRole::Thread { .. })
+            matches!(
+                anchor.role,
+                AnchorRole::Whole | AnchorRole::Thread { .. } | AnchorRole::Knurl
+            )
         }
         AnchorClass::SectionEdge => !anchor.role.names_point(),
         // A straight outline is a line of the drawing like an edge.
@@ -93,7 +95,7 @@ pub fn marked_anchor(
     generation: &str,
     resolutions: &ResolutionStore,
 ) -> Option<AnchorAt> {
-    let mut geometry = resolve(
+    let mut geometry = super::anchor::resolve_with_placement(
         anchor,
         Some(projection),
         placement.frame,
@@ -101,6 +103,7 @@ pub fn marked_anchor(
         placement.source.doc_id.as_str(),
         resolutions,
         placement.scale,
+        Some(placement),
     )
     .geometry?;
     if anchor.role == AnchorRole::Center {
@@ -265,6 +268,24 @@ pub fn anchor_at_with_geometry(
                 Anchor {
                     r#ref: face.clone(),
                     role: AnchorRole::Thread { part: *part },
+                    instance: instance.clone(),
+                },
+                answer.geometry,
+            ))
+        }
+        PickTarget::Knurl { face, instance, .. } => {
+            let answer = super::knurl::knurl_anchor(
+                projection,
+                placement.frame,
+                face,
+                instance.as_deref(),
+                placement.scale,
+                Some(placement),
+            )?;
+            Some((
+                Anchor {
+                    r#ref: face.clone(),
+                    role: AnchorRole::Knurl,
                     instance: instance.clone(),
                 },
                 answer.geometry,

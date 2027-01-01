@@ -29,6 +29,9 @@ export interface NumberFieldDef extends BaseFieldDef {
   // accepts, a string is the reason the value is refused and what the user
   // sees. Use the shared rules in numberFieldValidate.ts.
   validate?: (v: number) => string | null
+  // Datalist entries offered beside a free number, such as the usual knurl
+  // pitches. The value stays free typed input.
+  suggestions?: readonly number[]
   // The same contract for a rule that reads the sibling fields (an array's
   // cells cap needs the other count); runs after `validate`.
   validateWith?: (v: number, data: SchemaData) => string | null

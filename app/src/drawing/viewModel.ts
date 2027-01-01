@@ -10,10 +10,10 @@ import type {
   DrawingMutation,
   ProjectedSide,
   ProjectionAngle,
+  NoteDef,
   SheetDef,
   SheetSize,
   Side,
-  TextDef,
 } from '@/types/generated/drawing'
 
 // The drawing-core context's portrait millimetre table. It is repeated here so
@@ -280,7 +280,7 @@ export function textItemsOf(doc: DrawingDoc): TextItemFeature[] {
 }
 
 /** The part a note and a text share: the attachment, the place and the words. */
-export function textItemDef(item: TextItemFeature): TextDef {
+export function textItemDef(item: TextItemFeature): Pick<NoteDef, 'attach' | 'at' | 'text'> {
   return item.kind === 'note' ? item.note : item.text
 }
 
@@ -321,6 +321,8 @@ export function anchorElementLabel(anchor: Anchor): string {
         return 'Vertex'
       case 'axis':
         return 'Centre line'
+      case 'knurl':
+        return 'Knurl'
       default:
         return 'Element'
     }

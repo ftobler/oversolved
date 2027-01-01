@@ -314,11 +314,11 @@ fn random_add_note(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
         id: explicit_or_minted(rng),
         attach: random_attach(doc, rng),
         at: [(rng.next_u32() % 200) as f64, (rng.next_u32() % 100) as f64],
-        text: if rng.next_u32() % 8 == 0 {
+        text: Some(if rng.next_u32() % 8 == 0 {
             String::new()
         } else {
             random_label(rng)
-        },
+        }),
         leader: random_leader(rng),
         leader_style: [
             None,

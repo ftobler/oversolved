@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 pub use derive::DerivePartDef;
 pub use hole::HoleFeatureDef;
-pub use mark::{MarkSpec, SurfaceMarkFeatureDef, ThreadSpec};
+pub use mark::{KnurlPattern, KnurlSpec, MarkSpec, SurfaceMarkFeatureDef, ThreadSpec};
 pub use patterns::{CircularPatternDef, CurvePatternDef, InstancePatternDef, LinearPatternDef};
 pub use sheet::{
     SheetBendFeatureDef, SheetEdgeFlangeFeatureDef, SheetMetalEndFeatureDef,

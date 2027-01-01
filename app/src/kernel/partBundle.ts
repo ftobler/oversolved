@@ -6,6 +6,7 @@
 
 import type {
   EdgeData, PartResult, PartStyleEntry, PartLook, FaceData, MateAnchorDescriptor, Mesh3D, LengthUnit, SketchData,
+  KnurlPattern,
 } from '../types/cad'
 import type { PartSolid } from './types3d'
 import { collectMarkSites, markedFaces, type ThreadSiteIndex } from './markSites'
@@ -119,16 +120,19 @@ export interface BundleSheet {
   k: number
 }
 
-/** One threaded wall face of a body: the face index (as `faceIdsPerTriangle`
+/** One marked wall face of a body: the face index (as `faceIdsPerTriangle`
  *  names it) and its run. Center, length and pitch share the bundle's length
  *  unit (millimetres once `scaleBundleToMillimetres` has run); the axis is a
- *  unit vector. */
+ *  unit vector. A knurl also carries its pattern and finished wall radius; a
+ *  thread leaves both absent. */
 export interface BundleThreadFace {
   face: number
   center: [number, number, number]
   axis: [number, number, number]
   length: number
   pitch: number
+  pattern?: KnurlPattern
+  wall?: number
 }
 
 export interface PartMesh {
@@ -733,12 +737,15 @@ function bundleThreadFaces(part: PartResult, sites: ThreadSiteIndex | null): Bun
   const out: BundleThreadFace[] = []
   perFace.forEach((site, face) => {
     if (site === null) return
+    const knurl = site.mark.type === 'knurl'
     out.push({
       face,
       center: [...site.center] as Vec3,
       axis: [...site.axis] as Vec3,
       length: site.length,
       pitch: site.pitch,
+      ...(knurl && site.mark.type === 'knurl' && { pattern: site.mark.pattern }),
+      ...(knurl && { wall: site.wall }),
     })
   })
   return out
@@ -803,6 +810,7 @@ export function scaleBundleToMillimetres(bundle: PartBundle, factor: number): Pa
       thread.center = scaleVec(thread.center, factor)
       thread.length *= factor
       thread.pitch *= factor
+      if (thread.wall !== undefined) thread.wall *= factor
     }
   }
   for (const anchor of Object.values(bundle.anchors)) {
