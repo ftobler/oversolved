@@ -15,7 +15,8 @@ import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
 import { stepBytesToShapeWithIdentity } from '../occ/stepIo'
 import { importedNameMaps } from '../occ/importLineage'
-import { registerSplitParts, splitSolids } from './partSplit'
+import { importedSolidOrder } from '../occ/importOrder'
+import { registerPreorderedSplitParts } from './partSplit'
 import { timePhase } from '../occ/phaseTimer'
 
 type Dict = Record<string, unknown>
@@ -66,32 +67,37 @@ export function solveImportStep(
   const { shape: read, faceStepIds, faceColors, solidColors, colorWarning } =
     stepBytesToShapeWithIdentity(oc, scope, bytes, scale)
   const shape = scope.track(read)
-  // The same sibling order `registerSplitParts` mints body ids in.
-  const solids = splitSolids(oc, scope, shape)
+  // The one imported-solid order: symbolic STEP identity (face entity-id tuple,
+  // then exact placement transform), never centroid rank. The same list feeds
+  // naming and body registration, so face UUID indices and body ids agree.
+  const solids = timePhase('import.split', () => importedSolidOrder(oc, scope, shape, faceStepIds))
 
   // Named from the STEP file's own entity ids. Without this every face of the
   // import shares one query string (`@<feature>@<body>`) and none of them is
   // individually selectable -- see occ/importLineage.ts. Computed on the whole
-  // shape; `registerSplitParts` narrows the maps per sibling. A repeated
-  // instance (one part placed twice) shares its entity ids, so the per-solid
-  // index from `splitSolids` -- the same order body ids are minted with -- is
-  // folded into the UUID path to keep the copies' `@u|` tokens disjoint.
+  // shape; `registerPreorderedSplitParts` narrows the maps per sibling. A
+  // repeated instance (one part placed twice) shares its entity ids, so the
+  // per-solid index from the imported-solid order -- the same order body ids
+  // are minted with -- is folded into the UUID path to keep the copies' `@u|`
+  // tokens disjoint.
   const names = timePhase('import.names', () =>
     importedNameMaps(oc, scope, shape, faceStepIds, featureId, solids))
 
   // A STEP file holding several parts arrives as one compound, so the import is
   // exactly the "a shape becomes bodies" case partSplit owns: one body per
   // solid, or one body carrying the whole shape when the file has no solid at
-  // all (surfaces/shells only).
-  const partIds = timePhase('import.split', () => registerSplitParts(oc, scope, table, partStore, shape, {
-    id: partId,
-    createdBy: featureId,
-    imported: true,
-    faceNames: names.faceNames,
-    edgeNames: names.edgeNames,
-    faceAncestry: names.faceAncestry,
-    edgeAncestry: names.edgeAncestry,
-  }))
+  // all (surfaces/shells only). The solids are already in STEP identity order,
+  // so registration must not re-run geometric split ordering.
+  const partIds = timePhase('import.split', () =>
+    registerPreorderedSplitParts(oc, scope, table, partStore, shape, solids, {
+      id: partId,
+      createdBy: featureId,
+      imported: true,
+      faceNames: names.faceNames,
+      edgeNames: names.edgeNames,
+      faceAncestry: names.faceAncestry,
+      edgeAncestry: names.edgeAncestry,
+    }))
   const notes = timePhase('import.colors', () =>
     applyImportColors(oc, scope, solids.length > 0 ? solids : [shape], partIds, faceColors, solidColors, partStore))
   return {

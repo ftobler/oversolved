@@ -15,12 +15,12 @@ import type { OccModule, OccShape } from '../occTypes'
 import { noProgress } from '../defaultArgs'
 import { stepBytesToShapeWithIdentity, stepShapeToBytes } from '../stepIo'
 import { importedNameMaps } from '../importLineage'
+import { importedSolidOrder } from '../importOrder'
 import { canonicalEdges, canonicalFaces, namesToArray } from '../partNames'
 import { SubShapeMap } from '../subshapeIdentity'
 import { FACE_UUID_PREFIX, EDGE_UUID_PREFIX } from '../../constructionName'
 import { makeBoxAt } from '../primitives'
 import { makeTranslationTrsf } from '../transforms'
-import { splitSolids } from '../../features/partSplit'
 
 const oc = await loadOcc()
 
@@ -156,10 +156,10 @@ describe.skipIf(!oc)('importedNameMaps (real OCC)', () => {
 
   it('keeps two placements of one part in disjoint UUID sets', () => {
     // A repeated instance shares its TShape, so both copies carry the same STEP
-    // entity ids. With the per-solid index from `splitSolids` folded into the
-    // path, each placement mints its OWN six face UUIDs -- without it the two
-    // placements collapsed onto the same six and the resolver's UUID tier
-    // threw "collision by construction" on every pick.
+    // entity ids. With the per-solid index from the imported-solid STEP identity
+    // order folded into the path, each placement mints its OWN six face UUIDs --
+    // without it the two placements collapsed onto the same six and the
+    // resolver's UUID tier threw "collision by construction" on every pick.
     const scope = new DisposeScope()
     try {
       const part = makeBoxAt(occ, scope, [0, 0, 0], 10, 10, 10)
@@ -175,7 +175,7 @@ describe.skipIf(!oc)('importedNameMaps (real OCC)', () => {
       const { shape, faceStepIds } = stepBytesToShapeWithIdentity(
         occ, scope, stepShapeToBytes(occ, scope, compound),
       )
-      const solids = splitSolids(occ, scope, shape)
+      const solids = importedSolidOrder(occ, scope, shape, faceStepIds)
       expect(solids.length).toBe(2)
 
       const maps = importedNameMaps(occ, scope, shape, faceStepIds, 'import1', solids)

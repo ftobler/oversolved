@@ -681,6 +681,10 @@ export interface OccLocation extends OccDisposable {
 /** A sub-shape (edge/vertex) we dedup by topological identity. */
 export interface OccSubShape extends OccDisposable {
   IsSame(other: OccDisposable): boolean
+  /** The shape's own placement (TopoDS_Shape::Location_1), composed by the
+   *  explorer walk. Imported solid identity reads it to break repeated-instance
+   *  ties without falling back to geometry. */
+  Location_1(): OccLocation
   /** The shape's orientation in its parent (FORWARD or REVERSED); every shape
    *  proxy in this build exposes it. */
   Orientation_1(): OccEnumValue
@@ -1590,6 +1594,10 @@ export interface OccTrsf extends OccDisposable {
   SetScale(center: OccPnt, factor: number): void
   SetMirror_3(ax2: OccDisposable): void
   Multiply(other: OccTrsf): void
+  /** One entry of the 3x4 matrix: 1-based row 1..3 and column 1..4 (column 4
+   *  is the translation). The imported-solid tie-break reads all twelve
+   *  exact values. */
+  Value(row: number, col: number): number
 }
 
 export interface OccTransformBuilder extends OccDisposable {
