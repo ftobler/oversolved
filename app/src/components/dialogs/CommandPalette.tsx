@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useCommandRegistry } from '@/contexts/CommandRegistryContext'
 import {
   filterPaletteEntries,
@@ -10,6 +10,10 @@ import {
 import { acquireModalEscape, hasOpenModal } from '@/utils/core/modalEscape'
 import type { CommandTableView } from '@/utils/core/commandSpec'
 import '@/components/dialogs/CommandPalette.css'
+
+// One palette owns the keyboard across co-mounted hosts: a second host must not
+// open even in the same event tick before the first host's modal claim mounts.
+let activePaletteHost: object | null = null
 
 export interface CommandPaletteProps {
   dialogAdapters?: PaletteDialogAdapters
@@ -78,18 +82,6 @@ function CommandPaletteOverlay({
     }
   }, [])
 
-  // Stand down every document-level Escape handler by claiming the modal lock
-  // above, and close the palette itself on Escape from any focused element.
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
-
   // A press outside the palette (the scrim included) closes it. Checking
   // containment on capture keeps a row press inside the panel from closing
   // before the row's click can pick it.
@@ -143,37 +135,48 @@ function CommandPaletteOverlay({
     setActiveIndex(firstEnabledIndex(nextVisible))
   }
 
-  const handleInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
-    switch (e.key) {
-      case 'ArrowDown':
-        e.preventDefault()
-        setActiveIndex(index => stepEnabled(visible, index, 1))
-        return
-      case 'ArrowUp':
-        e.preventDefault()
-        setActiveIndex(index => stepEnabled(visible, index, -1))
-        return
-      case 'Home':
-        e.preventDefault()
-        setActiveIndex(firstEnabledIndex(visible))
-        return
-      case 'End':
-        e.preventDefault()
-        setActiveIndex(lastEnabledIndex(visible))
-        return
-      case 'Enter': {
-        e.preventDefault()
-        const entry = activeIndex >= 0 ? visible[activeIndex] : undefined
-        if (entry !== undefined) pickEntry(entry)
-        return
+  // Handle Escape and every navigation key on the window while open, so the
+  // palette keeps working if a click on a disabled row or gap moves focus to
+  // the panel or body. The modal claim above stands document commands down.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      switch (e.key) {
+        case 'Escape':
+          e.preventDefault()
+          onClose()
+          return
+        case 'ArrowDown':
+          e.preventDefault()
+          setActiveIndex(index => stepEnabled(visible, index, 1))
+          return
+        case 'ArrowUp':
+          e.preventDefault()
+          setActiveIndex(index => stepEnabled(visible, index, -1))
+          return
+        case 'Home':
+          e.preventDefault()
+          setActiveIndex(firstEnabledIndex(visible))
+          return
+        case 'End':
+          e.preventDefault()
+          setActiveIndex(lastEnabledIndex(visible))
+          return
+        case 'Enter': {
+          e.preventDefault()
+          const entry = activeIndex >= 0 ? visible[activeIndex] : undefined
+          if (entry !== undefined) pickEntry(entry)
+          return
+        }
+        case 'Tab':
+          e.preventDefault()
+          return
+        default:
+          return
       }
-      case 'Tab':
-        e.preventDefault()
-        return
-      default:
-        return
     }
-  }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeIndex, onClose, pickEntry, visible])
 
   return (
     <div className="command-palette-overlay">
@@ -183,6 +186,11 @@ function CommandPaletteOverlay({
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
+        // Keep focus in the search field when a press lands on a row or gap;
+        // the input still sees its own mousedown for caret placement.
+        onMouseDown={e => {
+          if (e.target !== inputRef.current) e.preventDefault()
+        }}
       >
         <input
           ref={inputRef}
@@ -198,7 +206,6 @@ function CommandPaletteOverlay({
           autoComplete="off"
           value={query}
           onChange={e => handleQueryChange(e.target.value)}
-          onKeyDown={handleInputKeyDown}
         />
         <div
           id={listId}
@@ -262,24 +269,34 @@ export default function CommandPalette({ dialogAdapters }: CommandPaletteProps) 
   const [open, setOpen] = useState(false)
   const [entries, setEntries] = useState<readonly PaletteEntry[]>([])
   const openRef = useRef(false)
+  const hostTokenRef = useRef({})
 
   const openPalette = useCallback(() => {
-    if (openRef.current) return
+    if (openRef.current || activePaletteHost !== null) return
     const specs = registry.specs()
     const verdictById = new Map(specs.map(spec => [spec.id, registry.enabled(spec.id)]))
+    activePaletteHost = hostTokenRef.current
     openRef.current = true
     setEntries(paletteEntries(specs, verdictById, dialogAdapters ?? {}))
     setOpen(true)
   }, [dialogAdapters, registry])
 
   const closePalette = useCallback(() => {
+    if (activePaletteHost === hostTokenRef.current) activePaletteHost = null
     openRef.current = false
     setOpen(false)
+  }, [])
+
+  useEffect(() => () => {
+    if (activePaletteHost === hostTokenRef.current) activePaletteHost = null
+    openRef.current = false
   }, [])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (openRef.current) return
+      if (e.defaultPrevented) return
+      if (e.isComposing || e.key === 'Unidentified') return
       if (e.key !== ' ' || e.repeat) return
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
       if (hasOpenModal()) return

@@ -47,9 +47,10 @@ interface SetupOptions {
   extra?: ReactNode
 }
 
-function setup(
+function buildRegistry(
   specs: readonly ErasedCommandSpec<TestContext>[],
-  { verdicts = {}, execute: executeImpl, adapters = {}, extra }: SetupOptions = {},
+  verdicts: Record<string, true | string> = {},
+  executeImpl?: SetupOptions['execute'],
 ) {
   const execute = vi.fn(executeImpl ?? (() => okResult()))
   const enabled = vi.fn((id: CommandName) => verdicts[id] ?? true)
@@ -61,6 +62,14 @@ function setup(
     subscribe: () => () => {},
     revision: () => 0,
   } as unknown as CommandTableView
+  return { registry, execute, enabled }
+}
+
+function setup(
+  specs: readonly ErasedCommandSpec<TestContext>[],
+  { verdicts = {}, execute: executeImpl, adapters = {}, extra }: SetupOptions = {},
+) {
+  const { registry, execute, enabled } = buildRegistry(specs, verdicts, executeImpl)
   const result = render(
     <CommandRegistryProvider value={registry}>
       <div id="opener" data-testid="opener" tabIndex={0}>opener</div>
@@ -169,6 +178,47 @@ describe('CommandPalette opener', () => {
     fireEvent.keyDown(document.body, { key: ' ' })
     expect(screen.queryByRole('dialog')).toBeNull()
     release()
+  })
+
+  it('ignores IME composition, Unidentified keys and already-handled Space events', () => {
+    setup(defaultSpecs())
+    fireEvent.keyDown(document.body, { key: ' ', isComposing: true })
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.keyDown(document.body, { key: 'Unidentified' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    const event = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+    event.preventDefault()
+    fireEvent(document.body, event)
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.keyDown(document.body, { key: ' ' })
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('opens only one palette when two hosts are co-mounted', () => {
+    const first = buildRegistry([spec('undo', { label: 'First palette' })])
+    const second = buildRegistry([spec('redo', { label: 'Second palette' })])
+    render(
+      <>
+        <CommandRegistryProvider value={first.registry}>
+          <CommandPalette />
+        </CommandRegistryProvider>
+        <CommandRegistryProvider value={second.registry}>
+          <CommandPalette />
+        </CommandRegistryProvider>
+      </>,
+    )
+
+    fireEvent.keyDown(document.body, { key: ' ' })
+
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(screen.getByText('First palette')).toBeInTheDocument()
+    expect(screen.queryByText('Second palette')).toBeNull()
+
+    fireEvent.keyDown(document.body, { key: ' ' })
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
   })
 
   it('does not reset the query on another Space press while open', () => {
@@ -281,6 +331,44 @@ describe('CommandPalette search and navigation', () => {
     expect(fireKeyAndCheckDefault(input, 'Tab')).toBe(true)
     expect(fireKeyAndCheckDefault(input, 'Enter')).toBe(true)
   })
+
+  it('keeps navigation and Enter working after a disabled row or gap press moves focus away', () => {
+    const { execute } = setup([
+      spec('undo', { label: 'A' }),
+      spec('redo', { label: 'B' }),
+      spec('add_extrude', { label: 'C' }),
+    ], { verdicts: { redo: 'off' } })
+    const input = openWithSpace()
+    const disabled = screen.getByRole('option', { name: /B/ })
+    const panel = screen.getByRole('dialog')
+
+    const rowPress = createEvent.mouseDown(disabled)
+    fireEvent(disabled, rowPress)
+    expect(rowPress.defaultPrevented).toBe(true)
+    fireEvent.click(disabled)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    const gapPress = createEvent.mouseDown(panel)
+    fireEvent(panel, gapPress)
+    expect(gapPress.defaultPrevented).toBe(true)
+
+    input.blur()
+    expect(input).not.toHaveFocus()
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' })
+    expect(activeLabel()).toBe('C')
+    fireEvent.keyDown(document.body, { key: 'ArrowUp' })
+    expect(activeLabel()).toBe('A')
+    fireEvent.keyDown(document.body, { key: 'End' })
+    expect(activeLabel()).toBe('C')
+    fireEvent.keyDown(document.body, { key: 'Home' })
+    expect(activeLabel()).toBe('A')
+    const tabEvent = createEvent.keyDown(document.body, { key: 'Tab' })
+    fireEvent(document.body, tabEvent)
+    expect(tabEvent.defaultPrevented).toBe(true)
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    expect(execute).toHaveBeenCalledWith('undo')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
 })
 
 describe('CommandPalette execution and verdicts', () => {
@@ -384,6 +472,23 @@ describe('CommandPalette execution and verdicts', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
+  it('opens with an empty list when the registry has no entries', () => {
+    const { execute } = setup([])
+    const input = openWithSpace()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(input).toHaveFocus()
+    expect(input).not.toHaveAttribute('aria-activedescendant')
+    expect(screen.queryAllByRole('option')).toEqual([])
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(execute).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('snapshots verdicts once on open and refreshes them on the next open', () => {
     const verdicts: Record<string, true | string> = { undo: true }
     const { enabled } = setup(defaultSpecs(), { verdicts })
@@ -443,5 +548,40 @@ describe('CommandPalette closing and clicks', () => {
     fireEvent.click(row)
     expect(execute).toHaveBeenCalledWith('undo')
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('releases the modal claim and removes window listeners when unmounted while open', () => {
+    const addSpy = vi.spyOn(window, 'addEventListener')
+    const removeSpy = vi.spyOn(window, 'removeEventListener')
+    try {
+      const { unmount } = setup(defaultSpecs())
+      const input = openWithSpace()
+      expect(input).toHaveFocus()
+      expect(modalOwnsEscape()).toBe(true)
+
+      const addedKeyDown = addSpy.mock.calls
+        .filter(([type]) => type === 'keydown')
+        .map(([, listener]) => listener)
+      const addedMouseDown = addSpy.mock.calls
+        .filter(([type]) => type === 'mousedown')
+        .map(([, listener]) => listener)
+      expect(addedKeyDown.length).toBeGreaterThanOrEqual(2)
+      expect(addedMouseDown.length).toBeGreaterThanOrEqual(1)
+
+      unmount()
+
+      expect(modalOwnsEscape()).toBe(false)
+      const removedKeyDown = removeSpy.mock.calls
+        .filter(([type]) => type === 'keydown')
+        .map(([, listener]) => listener)
+      const removedMouseDown = removeSpy.mock.calls
+        .filter(([type]) => type === 'mousedown')
+        .map(([, listener]) => listener)
+      for (const listener of addedKeyDown) expect(removedKeyDown).toContain(listener)
+      for (const listener of addedMouseDown) expect(removedMouseDown).toContain(listener)
+    } finally {
+      addSpy.mockRestore()
+      removeSpy.mockRestore()
+    }
   })
 })

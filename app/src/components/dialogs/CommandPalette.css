@@ -124,5 +124,5 @@
 .command-palette-reason {
   margin-left: auto;
   flex: none;
-  color: var(--warn);
+  color: var(--text-2);
 }
