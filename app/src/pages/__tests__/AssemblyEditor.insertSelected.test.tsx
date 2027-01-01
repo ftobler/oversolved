@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   addStepPart: vi.fn(),
   addStepAssembly: vi.fn(),
   splitStepViaWorker: vi.fn(),
+  probeStepViaWorker: vi.fn(),
 }))
 
 vi.mock('@/workspace/stepPart', () => ({
@@ -49,6 +50,7 @@ vi.mock('@/kernel/worker/solverClient', () => ({
   buildBundleViaWorker: vi.fn(),
   exportAssemblyViaWorker: vi.fn(),
   splitStepViaWorker: h.splitStepViaWorker,
+  probeStepViaWorker: h.probeStepViaWorker,
 }))
 vi.mock('@/persistence/previewStore', () => ({
   getPreviewStore: () => ({ put: vi.fn(), get: vi.fn(), remove: vi.fn() }),
@@ -144,6 +146,7 @@ describe('AssemblyEditor insert selects what it placed', () => {
       { uuid: 'sub', name: 'Stand', kind: 'assembly', meta: { rev: 1 } },
     ]
     h.solveAssemblyViaWorker.mockResolvedValue({ payload: { transforms: {}, bodies: {} } })
+    h.probeStepViaWorker.mockResolvedValue({ solidCount: 1, leftovers: 0 })
     store().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
     store().resetTransientAssemblyState()
     store().selectPart(null)
@@ -219,7 +222,9 @@ describe('AssemblyEditor insert selects what it placed', () => {
   })
 
   it('selects a STEP imported as one part', async () => {
-    h.addStepPart.mockResolvedValue({ partId: 'step-part', fileId: 'step-file', name: 'Housing', reused: false })
+    h.addStepPart.mockResolvedValue({
+      partId: 'step-part', fileId: 'step-file', name: 'Housing', reused: false, partIds: ['body_1'],
+    })
     await renderLoaded()
     act(() => { store().selectPart('left') })
     await importStep('Add as one part')
@@ -234,8 +239,8 @@ describe('AssemblyEditor insert selects what it placed', () => {
     h.addStepAssembly.mockResolvedValue({
       assemblyId: 'asm-1',
       parts: [
-        { id: 'step-1', name: 'Housing_1', fileId: 'file-1' },
-        { id: 'step-2', name: 'Housing_2', fileId: 'file-2' },
+        { id: 'step-1', name: 'Housing_1', fileId: 'file-1', partIds: ['body_1'] },
+        { id: 'step-2', name: 'Housing_2', fileId: 'file-2', partIds: ['body_1'] },
       ],
       fileIds: ['file-1', 'file-2'],
     })

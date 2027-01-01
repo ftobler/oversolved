@@ -780,6 +780,12 @@ export default function AssemblyEditor({
         toast.reject(NO_PARTS_TO_PLACE)
         return
       }
+      if (refs.length === 1) {
+        // A single-part insert keeps the command path, so a registry refusal
+        // still reaches the rejection toast and selects through add_part.
+        runCommand('add_part', { docId, docRev, partId: refs[0].partId })
+        return
+      }
       insertParts(refs.map(ref => ({ docId, docRev, partId: ref.partId })))
     })()
   }, [picker, runCommand, knownKind, loadRefs, toast, docNames, insertParts])
@@ -923,16 +929,17 @@ export default function AssemblyEditor({
         partRefsOf: async docId => (await loadRefs(docId)).map(ref => ref.partId),
       })
       registerImportedParts(imported.parts)
-      const resolved = await Promise.all(imported.parts.map(async part => ({
-        docId: part.id,
-        partIds: part.partIds
-          ?? (await loadRefs(part.id).catch(() => [] as PartRef[])).map(ref => ref.partId),
-      })))
-      insertParts(resolved.flatMap(part => part.partIds.map(partId => ({
-        docId: part.docId,
-        docRev: 0,
-        partId,
-      }))))
+      // Build the batch without an unconditional await: the optimistic part ids
+      // must reach this tick's insert before the refreshed list can land.
+      const batch: AddPartInput[] = []
+      for (const part of imported.parts) {
+        const partIds = part.partIds
+          ?? (await loadRefs(part.id).catch(() => [] as PartRef[])).map(ref => ref.partId)
+        for (const partId of partIds) {
+          batch.push({ docId: part.id, docRev: 0, partId })
+        }
+      }
+      insertParts(batch)
     } catch (e) {
       toast.reject(errorMessage(e, 'Failed to import STEP'))
     }

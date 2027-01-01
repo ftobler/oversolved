@@ -37,6 +37,7 @@ const h = vi.hoisted(() => ({
   addStepPart: vi.fn(),
   addStepAssembly: vi.fn(),
   splitStepViaWorker: vi.fn(),
+  probeStepViaWorker: vi.fn(),
 }))
 
 // The import gesture's workspace write is the store's, covered by its own
@@ -88,6 +89,7 @@ vi.mock('@/kernel/worker/solverClient', () => ({
   buildBundleViaWorker: h.buildBundleViaWorker,
   exportAssemblyViaWorker: h.exportAssemblyViaWorker,
   splitStepViaWorker: h.splitStepViaWorker,
+  probeStepViaWorker: h.probeStepViaWorker,
 }))
 vi.mock('@/utils/core/downloadBlob', () => ({ downloadBlob: h.downloadBlob }))
 vi.mock('@/persistence/previewStore', () => ({
@@ -1533,7 +1535,10 @@ describe('AssemblyEditor (Stage 6b)', () => {
   }
 
   it('imports a STEP into the workspace and instances the new part', async () => {
-    h.addStepPart.mockResolvedValue({ partId: 'step-part', fileId: 'step-file', name: 'Bracket', reused: false })
+    h.probeStepViaWorker.mockResolvedValue({ solidCount: 1, leftovers: 0 })
+    h.addStepPart.mockResolvedValue({
+      partId: 'step-part', fileId: 'step-file', name: 'Bracket', reused: false, partIds: ['body_1'],
+    })
     await renderLoaded()
 
     const bytes = new Uint8Array([1, 2, 3])
@@ -1541,7 +1546,11 @@ describe('AssemblyEditor (Stage 6b)', () => {
     await tick()
 
     // The open workspace, not the document id, is where the pair lands.
-    expect(h.addStepPart).toHaveBeenCalledWith('asm-1', expect.any(Uint8Array), { fileName: 'bracket.step' })
+    expect(h.addStepPart).toHaveBeenCalledWith('asm-1', expect.any(Uint8Array), {
+      fileName: 'bracket.step',
+      solidCount: 1,
+      partRefsOf: expect.any(Function),
+    })
     const instances = useAssemblyStore.getState().instances
     expect(instances).toHaveLength(1)
     expect(instances[0]).toMatchObject({ doc_id: 'step-part', fixed: true })
@@ -1555,8 +1564,8 @@ describe('AssemblyEditor (Stage 6b)', () => {
     h.addStepAssembly.mockResolvedValue({
       assemblyId: 'asm-1',
       parts: [
-        { id: 'step-part-1', name: 'Bracket_1', fileId: 'step-file-1' },
-        { id: 'step-part-2', name: 'Bracket_2', fileId: 'step-file-2' },
+        { id: 'step-part-1', name: 'Bracket_1', fileId: 'step-file-1', partIds: ['body_1'] },
+        { id: 'step-part-2', name: 'Bracket_2', fileId: 'step-file-2', partIds: ['body_1'] },
       ],
       fileIds: ['step-file-1', 'step-file-2'],
     })
@@ -1574,6 +1583,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
       mode: 'assembly_split',
       solids: [new Uint8Array([1]), new Uint8Array([2])],
       intoAssembly: 'asm-1',
+      partRefsOf: expect.any(Function),
     })
     expect(useAssemblyStore.getState().instances.map(instance => instance.doc_id))
       .toEqual(['step-part-1', 'step-part-2'])
@@ -1581,11 +1591,15 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(fixedFlags()).toEqual([true, false])
   })
 
-  it('offers a STEP part imported while the assembly is open to the rebind picker', async () => {    h.loadContent = DANGLING_ASSEMBLY
+  it('offers a STEP part imported while the assembly is open to the rebind picker', async () => {
+    h.loadContent = DANGLING_ASSEMBLY
+    h.probeStepViaWorker.mockResolvedValue({ solidCount: 1, leftovers: 0 })
     // The workspace write the import performs is what a later list sees.
     h.addStepPart.mockImplementation(async () => {
       h.list = [...h.list, { uuid: 'step-part', name: 'Housing', kind: 'part', meta: { rev: 0 } }]
-      return { partId: 'step-part', fileId: 'step-file', name: 'Housing', reused: false }
+      return {
+        partId: 'step-part', fileId: 'step-file', name: 'Housing', reused: false, partIds: ['body_1'],
+      }
     })
     await renderLoaded()
 
