@@ -69,9 +69,9 @@ describe.skipIf(!oc)('cylinder length measurement (real OCC)', () => {
       const partResult = measureOne(partPrimitive(query, { body_1: part })!)
       expect(readout(partResult)).toEqual(['diameter 8.000 mm', 'length 10.000 mm'])
 
-      const body = toPartMesh(part)
+      const partMesh = toPartMesh(part)
       const bundlePrimitive = bundleEntityPrimitive(
-        { edges: body.edges, faces: body.faces }, 'face', index, query,
+        { edges: partMesh.edges, faces: partMesh.faces }, 'face', index, query,
       )
       expect(readout(measureOne(bundlePrimitive!))).toEqual(readout(partResult))
       expect(primitiveLength(bundlePrimitive)).toBeCloseTo(10, 9)
@@ -94,9 +94,9 @@ describe.skipIf(!oc)('cylinder length measurement (real OCC)', () => {
       expect(primitiveLength(partResult)).toBeCloseTo(SLANT_MAX_Z, 9)
       expect(primitiveLength(partResult)!).toBeLessThan(SLANT_HEIGHT)
 
-      const body = toPartMesh(part)
+      const partMesh = toPartMesh(part)
       const bundlePrimitive = bundleEntityPrimitive(
-        { edges: body.edges, faces: body.faces }, 'face', index, query,
+        { edges: partMesh.edges, faces: partMesh.faces }, 'face', index, query,
       )
       expect(primitiveLength(bundlePrimitive)).toBeCloseTo(SLANT_MAX_Z, 9)
       expect(primitiveLength(bundlePrimitive)!).toBeLessThan(SLANT_HEIGHT)
@@ -135,10 +135,10 @@ describe.skipIf(!oc)('cylinder length measurement (real OCC)', () => {
       expect(coarseLength).toBeCloseTo(SLANT_MAX_Z, 9)
       expect(Math.abs(coarseLength - fineLength)).toBeLessThan(1e-9)
 
-      const coarseBody = toPartMesh(coarsePart)
-      const fineBody = toPartMesh(finePart)
-      const coarseFact = coarseBody.faces![coarseIndex]
-      const fineFact = fineBody.faces![fineIndex]
+      const coarsePartMesh = toPartMesh(coarsePart)
+      const finePartMesh = toPartMesh(finePart)
+      const coarseFact = coarsePartMesh.faces![coarseIndex]
+      const fineFact = finePartMesh.faces![fineIndex]
       expect(Math.abs((coarseFact.axial_length ?? NaN) - (fineFact.axial_length ?? NaN)))
         .toBeLessThan(1e-9)
     } finally {
