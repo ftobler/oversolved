@@ -27,10 +27,12 @@ const solveBytes = loadSolver()
 
 const SK = 'ej5yKuzkrjyx1bIum42EJLki'
 const EX = 'UU4SAjHG0AQZAsU8C2j5JKjo'
+// Repicked: the crescent's centroid lies in the bore, so the old centroid token
+// read the bore as `_in`; the verified interior point is outside it (`_out`).
 const PROFILE =
-  `?2a,2a,2a,2a,9,19,1c,1b,1b;@${SK}/0IPnfibogdJZCeul@${SK}/0IPnfibogdJZCeul` +
+  `?2a,2a,2a,2a,9,19,1c,1b,1c;@${SK}/0IPnfibogdJZCeul@${SK}/0IPnfibogdJZCeul` +
   `@${SK}/43NO99KuPeLF1spx@${SK}/_yxEcYDVIUOLVgBHsurface:2@${SK}` +
-  `@cls_ar_0IPnfibogdJZCeul_out@cls_ar_43NO99KuPeLF1spx_in@cls_ar__yxEcYDVIUOLVgBH_in:flatface`
+  `@cls_ar_0IPnfibogdJZCeul_out@cls_ar_43NO99KuPeLF1spx_in@cls_ar__yxEcYDVIUOLVgBH_out:flatface`
 
 interface FaceInfo {
   surface_type?: string

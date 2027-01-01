@@ -10,7 +10,7 @@
 // Everything else (geometry, vertex ids, indices) is already final.
 
 import { makeAncestryQuery, emitWire, absolute, parseAncestry } from "./query"
-import { loopCentroid } from "./profileLoops"
+import { loopInteriorPoint, CENTROID_ARC_SAMPLES } from "./profileLoops"
 import { validateSketchArea } from "./profileDiagnostics"
 import type { TopologyBytes } from "@/wasm-kernel/wasmTypes"
 
@@ -75,11 +75,17 @@ interface StructuralTopology {
 
 // ─── line-division classifiers (TS-side) ───
 
-function lineSideTokens(surface: Record<string, unknown>): string[] {
+/** Side tokens for every line edge, or `null` when the loop has no verified
+ *  interior point to test against. `null` is distinct from `[]` (no line
+ *  edges): a surface that cannot be probed must make its whole group skip
+ *  rather than leave a group-mate separated alone. */
+function lineSideTokens(surface: Record<string, unknown>): string[] | null {
   const boundary = (surface["boundary"] as Record<string, unknown>[]) ?? []
-  const centroid = loopCentroid(boundary)
-  const cx = centroid[0]
-  const cy = centroid[1]
+  if (boundary.length === 0) return []
+  const probe = loopInteriorPoint(boundary, CENTROID_ARC_SAMPLES)
+  if (!probe) return null
+  const cx = probe[0]
+  const cy = probe[1]
   const tokens = new Set<string>()
   for (const e of boundary) {
     if (e["kind"] !== "line") continue
@@ -113,8 +119,13 @@ function attachLineDivisionClassifiers(surfaces: Record<string, unknown>[]): voi
   }
   for (const group of groups.values()) {
     if (group.length < 2) continue
-    for (const s of group) {
-      const tokens = lineSideTokens(s)
+    const groupTokens = group.map((s) => lineSideTokens(s))
+    // One unprobed member invalidates the whole group: attaching tokens to the
+    // others would separate them asymmetrically and later strand a bare pick.
+    if (groupTokens.some((tokens) => tokens === null)) continue
+    for (let i = 0; i < group.length; i++) {
+      const s = group[i]
+      const tokens = groupTokens[i] as string[]
       if (!tokens.length) continue
       s["classifiers"] = tokens
       const [ids, t] = parseAncestry(s["query"] as string)
@@ -197,15 +208,19 @@ function surfaceClassifierTokens(surface: Geom): string[] {
 
 /**
  * Which side of each boundary arc/circle/ellipse the region sits on: inside
- * (`in`) or outside (`out`) its supporting conic. Together with the line-side
+ * (`in`) or outside (`out`) its supporting conic, read at a verified interior
+ * point of the region's own loop (a concave area's centroid can sit in its
+ * notch or bore and invert the answer). Together with the line-side
  * classifiers this names areas that share their boundary curves (crossing
  * circles), by what differs between them, independently of their order or the
- * `surface:N` rank.
+ * `surface:N` rank. Returns `null` when no interior point verifies, so the
+ * caller skips the whole group.
  */
-function areaMembershipTokens(surface: Geom): string[] {
+function areaMembershipTokens(surface: Geom): string[] | null {
   const boundary = (surface["boundary"] as Geom[]) ?? []
   if (boundary.length === 0) return []
-  const centroid = loopCentroid(boundary)
+  const probe = loopInteriorPoint(boundary, CENTROID_ARC_SAMPLES)
+  if (!probe) return null
   const tokens = new Set<string>()
   for (const e of boundary) {
     const id = e["id"] as string | null | undefined
@@ -213,8 +228,8 @@ function areaMembershipTokens(surface: Geom): string[] {
     const kind = e["kind"]
     const center = e["center"]
     if (!Array.isArray(center)) continue
-    const dx = centroid[0] - Number(center[0])
-    const dy = centroid[1] - Number(center[1])
+    const dx = probe[0] - Number(center[0])
+    const dy = probe[1] - Number(center[1])
     if (kind === "arc" && typeof e["radius"] === "number") {
       const r = e["radius"] as number
       tokens.add(`cls_ar_${id}_${dx * dx + dy * dy <= r * r ? "in" : "out"}`)
@@ -245,7 +260,11 @@ function attachAreaMembershipClassifiers(surfaces: Geom[]): void {
   }
   for (const group of groups.values()) {
     if (group.length < 2) continue
-    const tokens = group.map((s) => areaMembershipTokens(s))
+    const groupTokens = group.map((s) => areaMembershipTokens(s))
+    // A `[]` token list would count as a distinct token set and let the probed
+    // group-mate mint alone; an unprobed member must skip the whole group.
+    if (groupTokens.some((tokens) => tokens === null)) continue
+    const tokens = groupTokens as string[][]
     if (new Set(tokens.map((t) => t.join(" "))).size < 2) continue
     for (let i = 0; i < group.length; i++) {
       const s = group[i]
