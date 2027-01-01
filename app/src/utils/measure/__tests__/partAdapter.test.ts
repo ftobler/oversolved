@@ -350,19 +350,27 @@ describe('bodyPrimitive: a circular planar face is a circle', () => {
 })
 
 describe('bodyPrimitive: a cylinder face states its axial extent', () => {
-  it('reads the length along the axis from the face mesh', () => {
-    const part = partOf({
+  function cylinderPart(face: FaceData, meshVertices: [number, number, number][]): PartResult {
+    const triangles: [number, number, number][] = meshVertices.length === 3 ? [[0, 1, 2]] : []
+    return partOf({
       mesh: {
-        vertices: [[4, 0, 0], [4, 0, 10], [0, 4, 5]],
-        faces: [[0, 1, 2]],
-        triangle_to_face: [0],
-        face_data: [{
-          centroid: [4, 0, 5], normal: [1, 0, 0], surface_type: 'cylinderface',
-          surface_frame: { axis: [0, 0, 1], origin: [0, 0, 0], radius: 4 },
-        }],
+        vertices: meshVertices,
+        faces: triangles,
+        triangle_to_face: triangles.map(() => 0),
+        face_data: [face],
         face_queries: ['?wall'],
       },
     })
+  }
+
+  const wallFace = (axial?: [number, number]): FaceData => ({
+    centroid: [4, 0, 5], normal: [1, 0, 0], surface_type: 'cylinderface',
+    surface_frame: { axis: [0, 0, 1], origin: [0, 0, 0], radius: 4 },
+    ...(axial && { axial_lo: axial[0], axial_hi: axial[1] }),
+  })
+
+  it('reads the length along the axis from the published B-rep range, not the mesh', () => {
+    const part = cylinderPart(wallFace([0, 10]), [[4, 0, 0], [4, 0, 8], [0, 4, 5]])
     const primitive = partPrimitive('?wall', partsOf(part))
     expect(primitive).toMatchObject({ type: 'cylinder', radius: 4, length: 10 })
     expect(measureOne(primitive!)).toEqual({
@@ -371,5 +379,33 @@ describe('bodyPrimitive: a cylinder face states its axial extent', () => {
       label: 'diameter',
       extra: [{ kind: 'length', value: 10, label: 'length' }],
     })
+  })
+
+  it('reports a slanted cut cylinder by its B-rep axial extent, below the full mesh height', () => {
+    // The mesh spans the full 10 height while the B-rep face stops at the
+    // slanted cut's highest point.
+    const part = cylinderPart(wallFace([0, 8.66]), [[4, 0, 0], [4, 0, 10], [0, 4, 5]])
+    const primitive = partPrimitive('?wall', partsOf(part))
+    expect(primitive).toMatchObject({ type: 'cylinder', radius: 4, length: 8.66 })
+    expect(measureOne(primitive!)).toMatchObject({
+      kind: 'diameter',
+      value: 8,
+      extra: [{ kind: 'length', value: 8.66, label: 'length' }],
+    })
+  })
+
+  it('states no length for a legacy result without axial_lo/axial_hi', () => {
+    const part = cylinderPart(wallFace(), [[4, 0, 0], [4, 0, 10], [0, 4, 5]])
+    const primitive = partPrimitive('?wall', partsOf(part))
+    expect(primitive).toMatchObject({ type: 'cylinder', radius: 4 })
+    expect(primitive).not.toHaveProperty('length')
+    expect(measureOne(primitive!)).toEqual({ kind: 'diameter', value: 8, label: 'diameter' })
+  })
+
+  it('reports a length for a zero-triangle sliver face', () => {
+    const part = cylinderPart(wallFace([0, 10]), [])
+    expect(part.mesh?.faces).toEqual([])
+    const primitive = partPrimitive('?wall', partsOf(part))
+    expect(primitive).toMatchObject({ type: 'cylinder', radius: 4, length: 10 })
   })
 })

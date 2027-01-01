@@ -235,6 +235,7 @@ function partWithHole(): PartResult {
         {
           centroid: [24, 5, 15], normal: [1, 0, 0], surface_type: 'cylinderface',
           surface_frame: { axis: [0, 1, 0], origin: [20, 0, 15], radius: 4 },
+          axial_lo: 0, axial_hi: 10,
         },
       ],
       face_queries: ['?f0', '?f1'],
@@ -267,5 +268,15 @@ describe('bundle adapter parity with the part adapter', () => {
       bundleEntityPrimitive(bundle, 'face', 1, 'f1')!,
     )
     expect(readoutLines(bundleReadout)).toEqual(readoutLines(partReadout))
+  })
+
+  it('reads the same single-pick cylinder diameter and length for the same face', () => {
+    const parts = { body_1: partWithHole() }
+    const bundle = bundleWithHole()
+    const partResult = measureOne(partPrimitive('?f1', parts)!)
+    if (partResult === null || isKernelAsk(partResult)) throw new Error('expected a readout')
+    const bundleResult = measureOne(bundleEntityPrimitive(bundle, 'face', 1, 'f1')!)
+    expect(readoutLines(bundleResult)).toEqual(formatReadouts(partResult))
+    expect(readoutLines(bundleResult)).toEqual(['diameter 8.000 mm', 'length 10.000 mm'])
   })
 })

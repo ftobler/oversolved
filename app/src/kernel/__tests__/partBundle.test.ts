@@ -1290,6 +1290,24 @@ describe('bundle face facts (BUNDLE_SCHEMA 6)', () => {
     expect(faces[3].axial_length).toBeUndefined()
   })
 
+  it('states no axial_length for a cylinder face without the B-rep range, never the mesh extent', () => {
+    const part: PartResult = {
+      id: 'body_x', created_by: 'ex1', modified_by: [],
+      mesh: {
+        vertices: [[4, 0, 0], [4, 0, 10], [0, 4, 5]],
+        faces: [[0, 1, 2]],
+        triangle_to_face: [0],
+        face_data: [{
+          centroid: [4, 0, 5], normal: [1, 0, 0], surface_type: 'cylinderface',
+          surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 4 },
+        }],
+        face_queries: ['?wall'],
+      },
+    }
+    const faces = toPartMesh(part).faces!
+    expect(faces[0].axial_length).toBeUndefined()
+  })
+
   it('scales positions and lengths by the unit factor and areas by its square', () => {
     const bundle = toPartBundle('doc', 'hash', { body_1: platePart() })
     const scaled = scaleBundleToMillimetres(bundle, 25.4)

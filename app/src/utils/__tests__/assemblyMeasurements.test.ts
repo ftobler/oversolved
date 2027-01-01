@@ -126,6 +126,12 @@ describe('computeAssemblyMeasurements: singles', () => {
       .toEqual(['diameter 8.000 mm', 'length 10.000 mm'])
   })
 
+  it('reads a slanted cylinder face by its B-rep axial extent, less than the full height', () => {
+    const ctx = ctxForShape('p1', factsOf([], [cylinderFace([0, 0, 0], [0, 0, 1], 4, 8.66)]))
+    expect(computeAssemblyMeasurements(new Set([key('p1', 'face', 0)]), ctx))
+      .toEqual(['diameter 8.000 mm', 'length 8.660 mm'])
+  })
+
   it('asks the kernel for a flat face area and a spline length', () => {
     const flat = ctxForShape('p1', factsOf([], [planeFace([0, 0, 0], [0, 0, 1])]))
     expect(computeAssemblyHud(new Set([key('p1', 'face', 0)]), flat).ask).toEqual({
@@ -342,13 +348,14 @@ function holeFaceData(origin: [number, number, number]): FaceData {
   return {
     centroid: origin, normal: [1, 0, 0], surface_type: 'cylinderface',
     surface_frame: { axis: [0, 0, 1], origin, radius: 4 },
+    axial_lo: 0, axial_hi: 10,
   }
 }
 
 function partReadout(part: PartResult, a: string, b?: string): string[] {
   const parts = { body_1: part }
   const result = b === undefined
-    ? null
+    ? measureOne(partPrimitive(a, parts)!)
     : measurePair(partPrimitive(a, parts)!, partPrimitive(b, parts)!)
   if (result === null || isKernelAsk(result)) throw new Error('expected a readout')
   return formatReadouts(result)
@@ -400,6 +407,19 @@ describe('computeAssemblyMeasurements: parity with the part adapter', () => {
       new Set([key('p1', 'face', 0), key('p2', 'face', 0)]),
       rotated,
     )).toEqual(partReadout(rotatedPart, '?holeA', '?holeB'))
+  })
+
+  it('reads a single cylinder face like the part editor', () => {
+    const part = partOf({
+      mesh: {
+        vertices: [], faces: [],
+        face_data: [holeFaceData([0, 0, 0])],
+        face_queries: ['?hole'],
+      },
+    })
+    const assembly = ctxForShape('p1', factsOf([], [cylinderFace([0, 0, 0], [0, 0, 1], 4)]))
+    expect(computeAssemblyMeasurements(new Set([key('p1', 'face', 0)]), assembly))
+      .toEqual(partReadout(part, '?hole'))
   })
 
   it('reads a circle edge single like the part editor', () => {
