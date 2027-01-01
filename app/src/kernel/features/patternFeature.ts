@@ -45,7 +45,7 @@ import { solveHole } from './hole'
 import { featureDisplayName, featureKindWord, featureRows, type NamingRow } from '@/utils/core/displayNames'
 import { extractErrorMessage, NeedsPickError, swallowUnlessTrap } from '../errors'
 import { stripRefSigil } from '@/utils/refSigil'
-import { solidCentroid, type Vec3 } from '../occ/primitives'
+import type { Vec3 } from '../occ/primitives'
 import { arrayInstancePath, mintCopyUuid } from '../constructionName'
 import { carryMarkSites, FoldedWalls, markedWalls, markResult, transformedPoint } from './markCarry'
 import type { ThreadDisplayData } from '@/types/cad'
@@ -520,8 +520,8 @@ function applyCopiesToTarget(
  * Build every source's own tool by re-solving it with its operation forced to
  * `new` into a throwaway body store. The scratch bodies are pushed into the
  * caller's list as they are registered, so a throw halfway through still
- * releases what was built. Shared with the instance pattern's centroid
- * fallback, which needs the first source's tool without repeating the solve.
+ * releases what was built. Shared by the pattern paths, which release the
+ * scratch bodies it registers.
  */
 function buildSourceTools(
   oc: OccModule,
@@ -614,45 +614,6 @@ function buildSourceTools(
     }
   }
   return tools
-}
-
-/**
- * The volume centroid of the first source's own tool, or null when the source
- * names no tool. The instance pattern's reference fallback reads it so its
- * copies are measured from the geometry the source actually adds or cuts, not
- * from the whole body that feature shaped.
- */
-export function firstSourceToolCentroid(
-  oc: OccModule,
-  scope: DisposeScope,
-  table: HandleTable,
-  feature: Dict,
-  sub: Dict,
-  globalRepo: Repository,
-  partStore: Record<string, PartSolid>,
-  featuresById: Record<string, Dict>,
-  solveContext: { variables: Record<string, number>; laterVariables: Record<string, number> },
-): Vec3 | null {
-  const featureId = (feature.id as string) ?? ''
-  const { sources } = resolveSources(
-    featureId,
-    sourceFeatureRefs(sub),
-    featuresById,
-    solveContext.variables,
-    solveContext.laterVariables,
-    'pattern',
-  )
-  if (sources.length === 0) return null
-  const scratchParts: PartSolid[] = []
-  try {
-    const tools = buildSourceTools(
-      oc, scope, table, [sources[0]], globalRepo, partStore, featuresById, solveContext, scratchParts, 'pattern',
-    )
-    if (tools.length === 0) return null
-    return solidCentroid(oc, scope, tools[0].shape)
-  } finally {
-    releaseScratch(table, scratchParts)
-  }
 }
 
 interface TargetPlan {
