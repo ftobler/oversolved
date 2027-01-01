@@ -744,23 +744,7 @@ export type DerivePartDef = {
 /**
  * The source part document id, a live workspace reference.
  */
-source: Ref,
-/**
- * Target picks, or absent/empty for one copy at the host origin.
- */
-targets?: Array<Ref>,
-/**
- * Whether a copy turns onto its target normal; absent means normal.
- */
-orientation?: InstanceOrientation,
-/**
- * Degrees about the target normal; absent means 0.
- */
-rotation?: NumberOrExpr,
-/**
- * Whether the target normal is reversed; absent means false.
- */
-flip?: boolean, };
+source: Ref, };
 
 /**
  * The rip targets a Convert stores.

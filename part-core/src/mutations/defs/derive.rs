@@ -1,48 +1,16 @@
-//! The derive part reducers: add, field setters, the target pick list and the
-//! source relink. The workspace-level derive rules (self, cycles, depth) run at
-//! the operation layer, which is the only place that holds the reference graph.
+//! The derive part reducers: add and the source relink. The workspace-level
+//! derive rules (self, cycles, depth) run at the operation layer, which is the
+//! only place that holds the reference graph.
 
 use serde_json::Value;
 
 use doc_core::refusal::Refusal;
 
-use super::{
-    kind_sub_mut, push_def, remove_ref_at, set_feature_field, set_sub_field, text, toggle_ref, Bag,
-};
-
-const DERIVE_FIELDS: [&str; 5] = ["source", "targets", "orientation", "rotation", "flip"];
-
-const DERIVE_SETTER_FIELDS: [&str; 4] = ["targets", "orientation", "rotation", "flip"];
+use super::{kind_sub_mut, push_def, text, Bag};
 
 pub(super) fn apply(doc: &mut Value, kind: &str, payload: &Bag) -> Result<(), Refusal> {
     match kind {
         "add_derive_part" => add_derive_part(doc, payload),
-        "set_derive_part_field" => {
-            let field = text(payload, "field");
-            if !DERIVE_SETTER_FIELDS.contains(&field) {
-                return Err(Refusal::refused(format!(
-                    "derive_part: field '{field}' is not settable; a derive is always new and never names an operation or target part"
-                )));
-            }
-            let Some(sub) = kind_sub_mut(doc, text(payload, "featureId"), "derive_part") else {
-                return Ok(());
-            };
-            set_sub_field(
-                Some(sub),
-                field,
-                payload.get("value"),
-                Some(&DERIVE_SETTER_FIELDS),
-            );
-            Ok(())
-        }
-        "add_derive_part_target" => {
-            toggle_ref(doc, payload, "derive_part", "targets", "targetQuery");
-            Ok(())
-        }
-        "remove_derive_part_target" => {
-            remove_ref_at(doc, payload, "derive_part", "targets");
-            Ok(())
-        }
         "set_derive_source" => set_derive_source(doc, payload),
         other => Err(Refusal::new(
             doc_core::refusal::RefusalCode::UnknownMutation,
@@ -61,18 +29,7 @@ fn add_derive_part(doc: &mut Value, payload: &Bag) -> Result<(), Refusal> {
         return Err(empty_source_refusal());
     }
     let mut def = Bag::new();
-    for field in DERIVE_FIELDS {
-        let Some(value) = payload.get(field) else {
-            continue;
-        };
-        if field == "source" {
-            def.insert("source".to_string(), Value::String(source.to_string()));
-        } else {
-            set_feature_field(&mut def, field, Some(value));
-        }
-    }
-    def.entry("source".to_string())
-        .or_insert_with(|| Value::String(source.to_string()));
+    def.insert("source".to_string(), Value::String(source.to_string()));
     push_def(doc, payload, "derive_part", "Derive part", def);
     Ok(())
 }

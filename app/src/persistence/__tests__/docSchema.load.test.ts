@@ -161,6 +161,42 @@ describe('golden documents load and migrate', () => {
     expect(features[1].variable.expression).toBe(5)
   })
 
+  it('strips a legacy empty derive targets list and its orientation fields', () => {
+    for (const derive of [
+      { source: 'src', targets: [], orientation: 'fixed', rotation: 90, flip: true },
+      { source: 'src', orientation: 'fixed', rotation: 90, flip: true },
+    ]) {
+      const result = loadPartDoc({
+        version: 10,
+        kind: 'part',
+        features: [{ id: 'dv1', kind: 'derive_part', derive_part: derive }],
+      })
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      const sub = (result.doc.features![0] as { derive_part: Record<string, unknown> }).derive_part
+      expect(sub).toEqual({ source: 'src' })
+      for (const key of ['targets', 'orientation', 'rotation', 'flip']) {
+        expect(sub, key).not.toHaveProperty(key)
+      }
+    }
+  })
+
+  it('refuses a legacy derive with non-empty targets naming locations and Instance Pattern', () => {
+    const result = loadPartDoc({
+      version: 10,
+      kind: 'part',
+      features: [{
+        id: 'dv1', kind: 'derive_part',
+        derive_part: { source: 'src', targets: ['@sk1'] },
+      }],
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.field).toBe('features[0].derive_part.targets')
+    expect(result.error.message).toContain('locations')
+    expect(result.error.message).toContain('Instance Pattern')
+  })
+
   it('keeps a stored Delete Part label instead of relabelling it', () => {
     // `Delete Part` was the default label new documents carried before the UI
     // said part. It is user text stored in the document, so the loader passes

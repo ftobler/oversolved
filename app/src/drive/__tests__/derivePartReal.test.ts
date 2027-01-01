@@ -53,7 +53,7 @@ function boxPart(_id: string, w: number, h: number, d: number, unit?: 'inch'): P
 }
 
 describe.skipIf(!ready)('derive part real', () => {
-  it('copies a source at the origin', async () => {
+  it('copies a source once at the origin with the same geometry', async () => {
     const source = boxPart('src', 10, 10, 5)
     const host = seedBuiltins({ version: 1, kind: 'part', features: [] } as unknown as PartDoc)
     const run = await runHeadless({
@@ -66,31 +66,57 @@ describe.skipIf(!ready)('derive part real', () => {
     expect(run.features).toEqual([])
     expect(run.bodies).toEqual(['body_dv1_origin_body_ex1'])
     const measured = await measureHeadless(run.doc!, { sources: new Map([['src', source]]) })
+    const sourceMeasured = await measureHeadless(source)
     expect(measured?.features).toEqual([])
     expect(measured!.measures.volume).toBeCloseTo(500, 4)
+    expect(measured!.measures.volume).toBeCloseTo(sourceMeasured!.measures.volume, 6)
+    expect(measured!.measures.area).toBeCloseTo(sourceMeasured!.measures.area, 6)
+    expect(measured!.measures.bbox).toEqual(sourceMeasured!.measures.bbox)
   }, 240_000)
 
-  it('copies a cutter as new bodies at three sketch points', async () => {
-    const source = boxPart('src', 4, 4, 20)
-    const host = seedBuiltins({
+  it('copies every source body once at the origin', async () => {
+    const source = seedBuiltins({
       version: 1, kind: 'part',
       features: [
-        rectSketch('sk_plate', 40, 20),
-        { id: 'ex_plate', kind: 'extrude', extrude: { sketch: '@sk_plate', distance: 5, direction: 'normal', operation: 'new' } },
-        { id: 'sk_pts', kind: 'sketch', plane: '@builtin_plane_front', entities: [{ id: 'p1', kind: 'point' }, { id: 'p2', kind: 'point' }, { id: 'p3', kind: 'point' }], initial: { p1: [5, 5], p2: [20, 10], p3: [35, 15] }, constraints: [] },
+        rectSketch('sk1', 4, 4),
+        { id: 'ex1', kind: 'extrude', extrude: { sketch: '@sk1', distance: 5, direction: 'normal', operation: 'new' } },
+        rectSketch('sk2', 2, 2, 20, 0),
+        { id: 'ex2', kind: 'extrude', extrude: { sketch: '@sk2', distance: 3, direction: 'normal', operation: 'new' } },
       ],
     } as unknown as PartDoc)
+    const host = seedBuiltins({ version: 1, kind: 'part', features: [] } as unknown as PartDoc)
     const run = await runHeadless({
       doc: host,
       sources: new Map([['src', source]]),
-      steps: [step({ type: 'add_derive_part', featureId: 'dv1', label: 'Copy', source: 'src', targets: ['@sk_pts'] })],
+      steps: [step({ type: 'add_derive_part', featureId: 'dv1', label: 'Copy', source: 'src' })],
     })
-    if (!run.ok) console.log('DEBUG', JSON.stringify({ steps: run.outcome.steps, features: run.features }, null, 2))
     expect(run.ok).toBe(true)
-    expect(run.features.filter(f => f.id === 'dv1')).toEqual([])
+    expect(run.features).toEqual([])
+    expect([...(run.bodies ?? [])].sort()).toEqual([
+      'body_dv1_origin_body_ex1', 'body_dv1_origin_body_ex2',
+    ])
     const measured = await measureHeadless(run.doc!, { sources: new Map([['src', source]]) })
-    expect(measured?.features.filter(f => f.id === 'dv1')).toEqual([])
-    expect(measured!.measures.volume).toBeCloseTo(4000 + 3 * 4 * 4 * 20, 4)
+    expect(measured?.features).toEqual([])
+    expect(measured!.measures.volume).toBeCloseTo(4 * 4 * 5 + 2 * 2 * 3, 4)
+  }, 240_000)
+
+  it('refuses retired placement fields on the derive add step', async () => {
+    const source = boxPart('src', 4, 4, 20)
+    const host = seedBuiltins({ version: 1, kind: 'part', features: [] } as unknown as PartDoc)
+    for (const field of [
+      { targets: ['@sk1'] },
+      { orientation: 'fixed' },
+      { rotation: 90 },
+      { flip: true },
+    ]) {
+      const run = await runHeadless({
+        doc: host,
+        sources: new Map([['src', source]]),
+        steps: [step({ type: 'add_derive_part', featureId: 'dv1', source: 'src', ...field })],
+      })
+      expect(run.ok).toBe(false)
+      expect(JSON.stringify(run.outcome)).toContain(Object.keys(field)[0])
+    }
   }, 240_000)
 })
 
@@ -207,8 +233,7 @@ describe.skipIf(!ready)('derive cache and prefix reuse real', () => {
       features: [
         rectSketch('sk1', 10, 10),
         { id: 'host_ex', kind: 'extrude', extrude: { sketch: '@sk1', distance: 2, direction: 'normal', operation: 'new' } },
-        { id: 'sk_pts', kind: 'sketch', plane: '@builtin_plane_front', entities: [{ id: 'p1', kind: 'point' }], initial: { p1: [20, 0] }, constraints: [] },
-        { id: 'dv1', kind: 'derive_part', label: 'Copy', derive_part: { source: 'src', targets: ['@sk_pts'] } },
+        { id: 'dv1', kind: 'derive_part', label: 'Copy', derive_part: { source: 'src' } },
       ],
     } as unknown as PartDoc)
     const payload = partSolvePayload(host, 'host-cache')
@@ -254,7 +279,6 @@ describe.skipIf(!ready)('derive part headless sources and replay', () => {
       features: [
         rectSketch('sk_plate', 40, 20),
         { id: 'ex_plate', kind: 'extrude', extrude: { sketch: '@sk_plate', distance: 5, direction: 'normal', operation: 'new' } },
-        { id: 'sk_pts', kind: 'sketch', plane: '@builtin_plane_front', entities: [{ id: 'p1', kind: 'point' }], initial: { p1: [20, 10] }, constraints: [] },
       ],
     } as unknown as PartDoc)
     const sources = new Map([['cutter', source]])
@@ -264,11 +288,11 @@ describe.skipIf(!ready)('derive part headless sources and replay', () => {
       doc: host,
       sources,
       journal,
-      steps: [step({ type: 'add_derive_part', featureId: 'dv1', label: 'Copy', source: 'cutter', targets: ['@sk_pts'] })],
+      steps: [step({ type: 'add_derive_part', featureId: 'dv1', label: 'Copy', source: 'cutter' })],
     })
     expect(run.ok).toBe(true)
     expect(run.features.find(f => f.id === 'dv1')).toBeUndefined()
-    expect(run.bodies).toEqual(['body_ex_plate', 'body_dv1_p1_body_ex1'])
+    expect(run.bodies).toEqual(['body_ex_plate', 'body_dv1_origin_body_ex1'])
     const measured = await measureHeadless(run.doc!, { sources })
     expect(measured?.features.find(f => f.id === 'dv1')).toBeUndefined()
     expect(measured!.measures.volume).toBeCloseTo(4000 + 4 * 4 * 20, 4)
@@ -315,125 +339,66 @@ describe.skipIf(!ready)('derive part placement and naming real', () => {
     }
   }
 
-  it('a pick on the cap of one copy is red once that copy is gone', async () => {
-    const points = (ids: string[]): Record<string, unknown> => ({
-      id: 'skPts', kind: 'sketch', plane: '@builtin_plane_front', constraints: [],
-      entities: ids.map((id) => ({ id, kind: 'point' })),
-      initial: Object.fromEntries(ids.map((id) => [id, [20 * Number(id.slice(1)), 0]])),
+  function bboxOf(r: BuildResponse, id: string): number[] {
+    const verts = (h.part(r, id).vertices as number[][] | undefined) ?? []
+    expect(verts.length).toBeGreaterThan(0)
+    const min = [Infinity, Infinity, Infinity]
+    const max = [-Infinity, -Infinity, -Infinity]
+    for (const v of verts) {
+      for (let i = 0; i < 3; i++) {
+        min[i] = Math.min(min[i], v[i])
+        max[i] = Math.max(max[i], v[i])
+      }
+    }
+    return [...min, ...max].map((n) => {
+      const rounded = Math.round(n * 1e6) / 1e6
+      return rounded === 0 ? 0 : rounded
     })
-    const host = (ids: string[], ...after: Record<string, unknown>[]): Record<string, unknown> => ({
+  }
+
+  it('derives a two-body source once, then Instance Pattern places copies at sketch points', async () => {
+    const source = {
       version: 1, kind: 'part',
       features: [
-        points(ids),
-        { id: 'dv1', kind: 'derive_part', label: 'Copy', derive_part: { source: 'src', targets: ['@skPts'] } },
-        ...after,
+        rectSketch('sk1', 4, 6, 0, 0),
+        { id: 'ex1', kind: 'extrude', extrude: { sketch: '@sk1', distance: 2, direction: 'normal', operation: 'new' } },
+        rectSketch('sk2', 2, 2, 20, 0),
+        { id: 'ex2', kind: 'extrude', extrude: { sketch: '@sk2', distance: 2, direction: 'normal', operation: 'new' } },
       ],
-    })
-    const before = await derivedRun(sourceBox(4, 6, 2), host(['p0', 'p1', 'p2']))
-    const mesh = h.part(before, 'body_dv1_p2_body_ex1').mesh as {
-      face_data: { normal: number[] }[]; face_queries: string[]
     }
-    const pick = mesh.face_queries[mesh.face_data.findIndex((f) => f.normal[2] > 0.999)]
-    const use = [
-      { id: 'pl1', kind: 'plane', definition: { mode: 'on_face', face: pick } },
-      { id: 'sh1', kind: 'shell', shell: { faces: [pick], thickness: 0.5 } },
-    ]
-    const kept = await derivedRun(sourceBox(4, 6, 2), host(['p1', 'p2'], ...use))
-    expect(['pl1', 'sh1'].map((id) => h.res(kept, id).status)).toEqual(['ok', 'ok'])
-    const gone = await derivedRun(sourceBox(4, 6, 2), host(['p0', 'p1'], ...use))
-    expect(['pl1', 'sh1'].map((id) => h.res(gone, id).status)).toEqual(['exception', 'exception'])
-  }, 240_000)
-
-  it('places three copies on a tilted plane, aligning the normal, rotating 90 and translating fixed', async () => {
-    const source = sourceBox(4, 6, 2)
-    const hostFeatures = (extra: Record<string, unknown>) => [
-      { id: 'plTilt', kind: 'plane', definition: { mode: 'origin_rotation', origin: [10, 0, 0], rotation_axis: 'x', rotation_angle: 30 } },
-      {
-        id: 'skPts', kind: 'sketch', plane: '@plTilt',
-        entities: [{ id: 'p0', kind: 'point' }, { id: 'p1', kind: 'point' }, { id: 'p2', kind: 'point' }],
-        initial: { p0: [0, 0], p1: [20, 0], p2: [0, 20] }, constraints: [],
-      },
-      { id: 'dv1', kind: 'derive_part', label: 'Copy', derive_part: { source: 'src', targets: ['@skPts'], ...extra } },
-    ]
-    const normal = await derivedRun(source, { version: 1, kind: 'part', features: hostFeatures({}) })
-    expect(h.res(normal, 'dv1').status, JSON.stringify(h.res(normal, 'dv1'))).toBe('ok')
-    expect(h.res(normal, 'dv1').target_count).toBe(3)
-    const ids = ['p0', 'p1', 'p2'].map(key => `body_dv1_${key}_body_ex1`)
-    for (const id of ids) expect(partStore(normal, 'dv1')[id]).toBeDefined()
-
-    const plane = h.res(normal, 'plTilt').plane as {
-      origin: number[]; x_axis: number[]; y_axis: number[]; normal: number[]
-    }
-    const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-    const spans = (r: BuildResponse, id: string, origin: number[], bx: number[], by: number[], bn: number[]) => {
-      const verts = (h.part(r, id).vertices as number[][] | undefined) ?? []
-      expect(verts.length).toBeGreaterThan(0)
-      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minN = Infinity, maxN = -Infinity
-      let minWx = Infinity, maxWx = -Infinity, minWy = Infinity, maxWy = -Infinity, minWz = Infinity, maxWz = -Infinity
-      for (const v of verts) {
-        const rel = [v[0] - origin[0], v[1] - origin[1], v[2] - origin[2]]
-        const x = dot(rel, bx), y = dot(rel, by), n = dot(rel, bn)
-        minX = Math.min(minX, x); maxX = Math.max(maxX, x)
-        minY = Math.min(minY, y); maxY = Math.max(maxY, y)
-        minN = Math.min(minN, n); maxN = Math.max(maxN, n)
-        minWx = Math.min(minWx, v[0]); maxWx = Math.max(maxWx, v[0])
-        minWy = Math.min(minWy, v[1]); maxWy = Math.max(maxWy, v[1])
-        minWz = Math.min(minWz, v[2]); maxWz = Math.max(maxWz, v[2])
-      }
-      return {
-        x: maxX - minX, y: maxY - minY, n: maxN - minN,
-        wx: maxWx - minWx, wy: maxWy - minWy, wz: maxWz - minWz,
-      }
-    }
-    // p0 sits at the plane origin [10, 0, 0].
-    const p0 = [10, 0, 0]
-    const normalSpans = spans(normal, ids[0], p0, plane.x_axis, plane.y_axis, plane.normal)
-    expect(normalSpans.x).toBeCloseTo(4, 2)
-    expect(normalSpans.y).toBeCloseTo(6, 2)
-    expect(normalSpans.n).toBeCloseTo(2, 2)
-    expect(normalSpans.wz).toBeGreaterThan(4)
-
-    const rotated = await derivedRun(source, {
-      version: 1, kind: 'part', features: hostFeatures({ rotation: 90 }),
-    })
-    expect(h.res(rotated, 'dv1').status).toBe('ok')
-    const rotatedSpans = spans(rotated, ids[0], p0, plane.x_axis, plane.y_axis, plane.normal)
-    expect(rotatedSpans.x).toBeCloseTo(6, 2)
-    expect(rotatedSpans.y).toBeCloseTo(4, 2)
-    expect(rotatedSpans.n).toBeCloseTo(2, 2)
-
-    const fixed = await derivedRun(source, {
-      version: 1, kind: 'part', features: hostFeatures({ orientation: 'fixed' }),
-    })
-    expect(h.res(fixed, 'dv1').status).toBe('ok')
-    const fixedSpans = spans(fixed, ids[0], p0, plane.x_axis, plane.y_axis, plane.normal)
-    expect(fixedSpans.wx).toBeCloseTo(4, 2)
-    expect(fixedSpans.wy).toBeCloseTo(6, 2)
-    expect(fixedSpans.wz).toBeCloseTo(2, 2)
-  })
-
-  it('keeps the second copy faces when the first location is deleted', async () => {
-    const source = sourceBox(4, 6, 2)
-    const host = (points: string[]) => ({
+    const host = {
       version: 1, kind: 'part',
       features: [
         {
           id: 'skPts', kind: 'sketch', plane: '@builtin_plane_front',
-          entities: points.map(id => ({ id, kind: 'point' })),
-          initial: Object.fromEntries(points.map((id, i) => [id, [i * 10, 0]])), constraints: [],
+          entities: [{ id: 'p0', kind: 'point' }, { id: 'p1', kind: 'point' }, { id: 'p2', kind: 'point' }],
+          initial: { p0: [0, 0], p1: [50, 0], p2: [0, 50] }, constraints: [],
         },
-        { id: 'dv1', kind: 'derive_part', label: 'Copy', derive_part: { source: 'src', targets: ['@skPts'] } },
+        { id: 'dv1', kind: 'derive_part', label: 'Copy', derive_part: { source: 'src' } },
+        {
+          id: 'ip1', kind: 'instance_pattern',
+          instance_pattern: {
+            subject: 'body', source_body: '@body_dv1_origin_body_ex1', operation: 'new',
+            targets: ['@skPts'], reference: 'entity:skPts:p0',
+          },
+        },
       ],
-    })
-    const before = await derivedRun(source, host(['p0', 'p1', 'p2']))
-    expect(h.res(before, 'dv1').status).toBe('ok')
-    const secondBefore = [...(partStore(before, 'dv1').body_dv1_p2_body_ex1.face_uuids ?? [])]
-    const after = await derivedRun(source, host(['p1', 'p2']))
-    expect(h.res(after, 'dv1').status).toBe('ok')
-    const secondAfter = [...(partStore(after, 'dv1').body_dv1_p2_body_ex1.face_uuids ?? [])]
-    expect(secondAfter).toEqual(secondBefore)
-    expect(secondAfter.some(uuid => uuid !== null)).toBe(true)
-  })
+    }
+    const built = await derivedRun(source, host)
+    expect(h.res(built, 'dv1').status, JSON.stringify(h.res(built, 'dv1'))).toBe('ok')
+    expect(h.res(built, 'ip1').status, JSON.stringify(h.res(built, 'ip1'))).toBe('ok')
+    expect(Object.keys(partStore(built, 'ip1')).sort()).toEqual([
+      'body_dv1_origin_body_ex1', 'body_dv1_origin_body_ex2', 'body_ip1', 'body_ip1_1',
+    ])
+    // The two derived bodies stay at the origin, one per source body.
+    expect(bboxOf(built, 'body_dv1_origin_body_ex1')).toEqual([0, 0, 0, 4, 6, 2])
+    expect(bboxOf(built, 'body_dv1_origin_body_ex2')).toEqual([20, 0, 0, 22, 2, 2])
+    // p0 is the reference slot (no copy); p1 and p2 carry the two copies.
+    expect(bboxOf(built, 'body_ip1')).toEqual([50, 0, 0, 54, 6, 2])
+    expect(bboxOf(built, 'body_ip1_1')).toEqual([0, 50, 0, 4, 56, 2])
+    expect(partStore(built, 'dv1')['body_dv1_origin_body_ex1'].face_uuids)
+      .toEqual(partStore(built, 'ip1')['body_dv1_origin_body_ex1'].face_uuids)
+  }, 240_000)
 
   it('keeps a host sketch on a derived face and a fillet on a derived edge across a source edit', async () => {
     const hostBase = {

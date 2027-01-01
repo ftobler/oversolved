@@ -1511,21 +1511,9 @@ export const SHEET_METAL_END_SCHEMA: FeatureEditorSchema = {
 export const DERIVE_PART_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_derive_part',
   subKey: 'derive_part',
-  defaults: {
-    source: '', targets: [], orientation: 'normal', rotation: 0, flip: false,
-  },
-  normalize: (raw) => ({ ...raw, targets: normalizeRefList(raw.targets) }),
+  defaults: { source: '' },
   fields: [
     { type: 'source', key: 'source', label: 'Source' },
-    { type: 'pick', key: 'targets', label: 'Locations', multi: true,
-      addMutationType: 'add_derive_part_target', addValueKey: 'targetQuery',
-      removeMutationType: 'remove_derive_part_target', transform: stripSelectionWrapper,
-      emptyText: 'at the origin',
-      hint: 'Pick points or a sketch; empty copies at the origin.' },
-    { type: 'select', key: 'orientation', label: 'Orientation', default: 'normal',
-      options: [{ value: 'normal', label: 'Normal' }, { value: 'fixed', label: 'Fixed' }] },
-    { type: 'number', key: 'rotation', label: 'Rotation', default: 0, quantity: 'angle', validate: finite },
-    { type: 'checkbox', key: 'flip', label: 'Flip normal', default: false },
   ],
 }
 

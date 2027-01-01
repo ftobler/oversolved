@@ -49,7 +49,6 @@ const GUARDED = [
   'set_circular_pattern_field',
   'set_curve_pattern_field',
   'set_instance_pattern_field',
-  'set_derive_part_field',
   'set_hole_field',
   'set_surface_mark_field',
   'set_transform_field',
@@ -91,7 +90,6 @@ const GUARDED = [
   'remove_pattern_source',
   'remove_curve_pattern_path',
   'remove_instance_pattern_target',
-  'remove_derive_part_target',
   'remove_mirror_source',
 ]
 

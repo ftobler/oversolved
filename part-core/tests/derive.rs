@@ -25,13 +25,7 @@ fn full_and_minimal_derive_rows_load_and_serialise_without_nulls() {
         "version": 10, "kind": "part",
         "features": [{
             "id": "dv1", "kind": "derive_part", "label": "Cutter", "visible": true, "suppressed": false,
-            "derive_part": {
-                "source": "cutter-part",
-                "targets": ["@sk1", "?v1"],
-                "orientation": "fixed",
-                "rotation": 90.0,
-                "flip": true
-            }
+            "derive_part": { "source": "cutter-part" }
         }]
     });
     load(full.clone(), DocKind::Part).expect("full derive row loads");
@@ -62,14 +56,13 @@ fn a_stray_derive_field_is_refused_by_name() {
 }
 
 #[test]
-fn add_derive_part_stores_its_fields_and_defaults_flat() {
+fn add_derive_part_accepts_only_source_and_meta() {
     let mut doc = empty();
     let added = apply(
         &mut doc,
         json!({
             "type": "add_derive_part", "featureId": "dv1", "label": "Cutter",
-            "source": "cutter-part", "targets": ["@sk1"], "orientation": "normal", "rotation": 45,
-            "flip": false
+            "source": "cutter-part"
         }),
     )
     .unwrap();
@@ -77,10 +70,7 @@ fn add_derive_part_stores_its_fields_and_defaults_flat() {
         added["features"][0],
         json!({
             "id": "dv1", "kind": "derive_part", "label": "Cutter",
-            "derive_part": {
-                "source": "cutter-part", "targets": ["@sk1"], "orientation": "normal",
-                "rotation": 45, "flip": false
-            }
+            "derive_part": { "source": "cutter-part" }
         })
     );
     let parsed = parse_mutation(
@@ -91,6 +81,46 @@ fn add_derive_part_stores_its_fields_and_defaults_flat() {
     )
     .unwrap();
     assert!(!parsed.idempotent());
+}
+
+#[test]
+fn retired_derive_fields_and_mutations_are_refused_by_name() {
+    for (field, value) in [
+        ("operation", json!("subtract")),
+        ("target_body", json!("@body_ex1")),
+        ("targets", json!(["@sk1"])),
+        ("orientation", json!("normal")),
+        ("rotation", json!(45)),
+        ("flip", json!(false)),
+    ] {
+        let mut mutation = json!({
+            "type": "add_derive_part", "featureId": "dv1", "source": "src"
+        });
+        mutation
+            .as_object_mut()
+            .unwrap()
+            .insert(field.to_string(), value);
+        let error = parse_mutation(&mutation.to_string())
+            .expect_err("the add no longer takes the retired field");
+        assert!(error.contains(field), "{error} should name {field}");
+    }
+    for (mutation, name) in [
+        (
+            json!({ "type": "set_derive_part_field", "featureId": "dv1", "field": "rotation", "value": 90 }),
+            "set_derive_part_field",
+        ),
+        (
+            json!({ "type": "add_derive_part_target", "featureId": "dv1", "targetQuery": "?v1" }),
+            "add_derive_part_target",
+        ),
+        (
+            json!({ "type": "remove_derive_part_target", "featureId": "dv1", "index": 0 }),
+            "remove_derive_part_target",
+        ),
+    ] {
+        let error = parse_mutation(&mutation.to_string()).expect_err("the mutation is retired");
+        assert!(error.contains(name), "{error} should name {name}");
+    }
 }
 
 #[test]
@@ -106,24 +136,6 @@ fn derive_refusals_name_the_source() {
         empty_source.contains("a derive needs a source part"),
         "{empty_source}"
     );
-    // The typed AddDerivePart drops operation and target_body, so carrying
-    // either inline refuses by name at parse.
-    let inline_operation = parse_mutation(
-        &json!({
-            "type": "add_derive_part", "featureId": "dv1", "source": "src", "operation": "subtract"
-        })
-        .to_string(),
-    )
-    .expect_err("operation is no longer an add field");
-    assert!(inline_operation.contains("operation"), "{inline_operation}");
-    let inline_target = parse_mutation(
-        &json!({
-            "type": "add_derive_part", "featureId": "dv1", "source": "src", "target_body": "@body_ex1"
-        })
-        .to_string(),
-    )
-    .expect_err("target_body is no longer an add field");
-    assert!(inline_target.contains("target_body"), "{inline_target}");
     let relink_empty = apply_err(
         &doc,
         json!({
@@ -137,78 +149,15 @@ fn derive_refusals_name_the_source() {
 }
 
 #[test]
-fn derive_setters_targets_and_relink_update_only_what_they_name() {
+fn relink_updates_only_the_source() {
     let mut doc = empty();
     apply(
         &mut doc,
         json!({
-            "type": "add_derive_part", "featureId": "dv1", "label": "Copy", "source": "src",
-            "targets": ["@sk1"], "orientation": "normal", "rotation": 0, "flip": false
+            "type": "add_derive_part", "featureId": "dv1", "label": "Copy", "source": "src"
         }),
     )
     .unwrap();
-
-    for (field, value) in [
-        ("orientation", json!("fixed")),
-        ("rotation", json!(90)),
-        ("flip", json!(true)),
-        ("targets", json!(["@sk2", "?v1"])),
-    ] {
-        apply(
-            &mut doc,
-            json!({
-                "type": "set_derive_part_field", "featureId": "dv1", "field": field, "value": value
-            }),
-        )
-        .unwrap();
-        assert!(parse_mutation(
-            &json!({
-                "type": "set_derive_part_field", "featureId": "dv1", "field": field, "value": value
-            })
-            .to_string()
-        )
-        .unwrap()
-        .idempotent());
-    }
-    let after = apply(
-        &mut doc,
-        json!({
-            "type": "add_derive_part_target", "featureId": "dv1", "targetQuery": "?v2"
-        }),
-    )
-    .unwrap();
-    assert_eq!(
-        after["features"][0]["derive_part"]["targets"],
-        json!(["@sk2", "?v1", "?v2"])
-    );
-    assert!(!parse_mutation(
-        &json!({
-            "type": "add_derive_part_target", "featureId": "dv1", "targetQuery": "?v2"
-        })
-        .to_string()
-    )
-    .unwrap()
-    .idempotent());
-    let removed = apply(
-        &mut doc,
-        json!({
-            "type": "remove_derive_part_target", "featureId": "dv1", "index": 1
-        }),
-    )
-    .unwrap();
-    assert_eq!(
-        removed["features"][0]["derive_part"]["targets"],
-        json!(["@sk2", "?v2"])
-    );
-    assert!(parse_mutation(
-        &json!({
-            "type": "remove_derive_part_target", "featureId": "dv1", "index": 0
-        })
-        .to_string()
-    )
-    .unwrap()
-    .idempotent());
-
     let relinked = apply(
         &mut doc,
         json!({
@@ -217,13 +166,8 @@ fn derive_setters_targets_and_relink_update_only_what_they_name() {
     )
     .unwrap();
     assert_eq!(
-        relinked["features"][0]["derive_part"]["source"],
-        json!("src-2")
-    );
-    // Relink keeps every location.
-    assert_eq!(
-        relinked["features"][0]["derive_part"]["targets"],
-        json!(["@sk2", "?v2"])
+        relinked["features"][0]["derive_part"],
+        json!({ "source": "src-2" })
     );
     assert!(!parse_mutation(
         &json!({
@@ -233,33 +177,6 @@ fn derive_setters_targets_and_relink_update_only_what_they_name() {
     )
     .unwrap()
     .idempotent());
-
-    // The ordinary setter refuses source, operation, target_body and any
-    // other unaccepted name; relink is the only writer of source.
-    for field in ["source", "operation", "target_body", "bogus"] {
-        let error = apply_err(
-            &doc,
-            json!({
-                "type": "set_derive_part_field", "featureId": "dv1", "field": field, "value": "x"
-            }),
-        );
-        assert!(error.contains(field), "{error} should name {field}");
-    }
-    let after: Value = serde_json::from_str(&doc).unwrap();
-    assert_eq!(
-        after["features"][0]["derive_part"]["source"],
-        json!("src-2")
-    );
-    assert_eq!(
-        after["features"][0]["derive_part"]["targets"],
-        json!(["@sk2", "?v2"])
-    );
-    assert!(after["features"][0]["derive_part"]
-        .get("operation")
-        .is_none());
-    assert!(after["features"][0]["derive_part"]
-        .get("target_body")
-        .is_none());
 }
 
 #[test]
@@ -292,6 +209,59 @@ fn legacy_new_derive_loads_with_operation_and_target_body_stripped() {
 }
 
 #[test]
+fn legacy_empty_or_absent_targets_and_orientation_fields_are_stripped() {
+    for derive in [
+        json!({
+            "source": "src", "targets": [], "orientation": "fixed",
+            "rotation": 90, "flip": true
+        }),
+        json!({
+            "source": "src", "orientation": "fixed", "rotation": 90, "flip": true
+        }),
+        json!({
+            "source": "src", "operation": "new", "target_body": "@body_ex1",
+            "targets": [], "orientation": "normal", "rotation": "angle", "flip": false
+        }),
+    ] {
+        let loaded = load(
+            json!({
+                "version": 10, "kind": "part",
+                "features": [{ "id": "dv1", "kind": "derive_part", "derive_part": derive }]
+            }),
+            DocKind::Part,
+        )
+        .expect("a geometry-neutral legacy derive loads");
+        let sub = loaded.doc["features"][0]["derive_part"]
+            .as_object()
+            .expect("the derive sub-dict survives");
+        assert_eq!(Value::Object(sub.clone()), json!({ "source": "src" }));
+        for key in ["targets", "orientation", "rotation", "flip"] {
+            assert!(!sub.contains_key(key), "{key} was not stripped: {sub:?}");
+        }
+    }
+}
+
+#[test]
+fn legacy_derive_with_non_empty_targets_is_refused_naming_locations_and_instance_pattern() {
+    for targets in [json!(["@sk1"]), json!(["@sk1", "?v1"])] {
+        let error = load(
+            json!({
+                "version": 10, "kind": "part",
+                "features": [{ "id": "dv1", "kind": "derive_part",
+                    "derive_part": { "source": "src", "targets": targets } }]
+            }),
+            DocKind::Part,
+        )
+        .expect_err("a derive with target locations is refused");
+        assert_eq!(error.field, "features[0].derive_part.targets");
+        assert!(
+            error.message.contains("location") && error.message.contains("Instance Pattern"),
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
 fn legacy_non_new_derive_is_refused_naming_the_old_operation() {
     for operation in ["add", "subtract", "intersect"] {
         let error = load(
@@ -312,17 +282,20 @@ fn legacy_non_new_derive_is_refused_naming_the_old_operation() {
 }
 
 #[test]
-fn a_typed_derive_row_with_operation_or_target_body_fails_to_parse() {
-    for key in ["operation", "target_body"] {
+fn a_typed_derive_row_with_any_retired_field_fails_to_parse() {
+    for (key, value) in [
+        ("operation", json!("new")),
+        ("target_body", json!("@body_ex1")),
+        ("targets", json!(["@sk1"])),
+        ("orientation", json!("normal")),
+        ("rotation", json!(90)),
+        ("flip", json!(false)),
+    ] {
         let mut derive = json!({ "source": "src" });
-        derive.as_object_mut().unwrap().insert(
-            key.to_string(),
-            if key == "operation" {
-                json!("new")
-            } else {
-                json!("@body_ex1")
-            },
-        );
+        derive
+            .as_object_mut()
+            .unwrap()
+            .insert(key.to_string(), value);
         let error = serde_json::from_value::<PartDoc>(json!({
             "version": 10, "kind": "part",
             "features": [{ "id": "dv1", "kind": "derive_part", "derive_part": derive }]

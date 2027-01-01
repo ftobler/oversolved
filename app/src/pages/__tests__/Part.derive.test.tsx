@@ -28,7 +28,6 @@ features:
     label: Copy
     derive_part:
       source: part-src
-      targets: ['@sk1']
 `
 
 const entries: EntryMeta[] = [
@@ -120,7 +119,7 @@ describe('Part derive flow', () => {
     await waitFor(() => expect(usePartEditorStore.getState().undoStack).toHaveLength(1))
   }, 20_000)
 
-  it('relinks an existing derive from its card and keeps its locations as one undo entry', async () => {
+  it('relinks an existing derive from its Source-only card as one undo entry', async () => {
     partDocStoreMock({ content: DERIVE_DOC })
     renderPart()
     await screen.findByText("derive part 'Copy'", { selector: '.feature-name' })
@@ -129,6 +128,8 @@ describe('Part derive flow', () => {
     fireEvent.click(screen.getByTitle('Edit derive part'))
     await waitFor(() => expect(document.querySelector('.feature-edit-panel')).not.toBeNull())
     expect(await screen.findByText('Bracket', { selector: '.derive-source-name' })).toBeInTheDocument()
+    const labels = [...document.querySelectorAll('.feature-field-label')].map(node => node.textContent)
+    expect(labels).toEqual(['Source'])
 
     fireEvent.click(screen.getByRole('button', { name: 'Relink' }))
     expect(await screen.findByText('Other')).toBeInTheDocument()
@@ -142,7 +143,7 @@ describe('Part derive flow', () => {
     })
     expect(await screen.findByText('Other', { selector: '.derive-source-name' })).toBeInTheDocument()
     const feature = usePartEditorStore.getState().features.find(f => f.id === 'dv1')!
-    expect(feature.kind === 'derive_part' && feature.derive_part.targets).toEqual(['@sk1'])
+    expect(feature.kind === 'derive_part' && feature.derive_part).toEqual({ source: 'part-other' })
 
     const undoBefore = usePartEditorStore.getState().undoStack.length
     fireEvent.click(document.querySelector('.feature-edit-panel .feature-ok-btn')!)

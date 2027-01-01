@@ -234,10 +234,10 @@ describe('value rules cover the catalog', () => {
     ['add_derive_part', { type: 'add_derive_part', featureId: 'dv1', source: '' }],
     ['add_derive_part', { type: 'add_derive_part', featureId: 'dv1', source: 'src', operation: 'subtract' }],
     ['add_derive_part', { type: 'add_derive_part', featureId: 'dv1', source: 'src', target_body: '@body_ex1' }],
-    ['set_derive_part_field', { type: 'set_derive_part_field', featureId: 'dv1', field: 'operation', value: 'subtract' }],
-    ['set_derive_part_field', { type: 'set_derive_part_field', featureId: 'dv1', field: 'target_body', value: '@body_ex1' }],
-    ['add_derive_part_target', { type: 'add_derive_part_target', featureId: 'dv1', targetQuery: 5 }],
-    ['remove_derive_part_target', { type: 'remove_derive_part_target', featureId: 'dv1', index: -1 }],
+    ['add_derive_part', { type: 'add_derive_part', featureId: 'dv1', source: 'src', targets: ['@sk1'] }],
+    ['add_derive_part', { type: 'add_derive_part', featureId: 'dv1', source: 'src', orientation: 'fixed' }],
+    ['add_derive_part', { type: 'add_derive_part', featureId: 'dv1', source: 'src', rotation: 90 }],
+    ['add_derive_part', { type: 'add_derive_part', featureId: 'dv1', source: 'src', flip: true }],
     ['set_derive_source', { type: 'set_derive_source', featureId: 'dv1', source: '  ' }],
     ['add_delete_body', { type: 'add_delete_body', featureId: 'db1', bodies: [''] }],
     ['add_delete_body_ref', { type: 'add_delete_body_ref', featureId: 'db1', bodyQuery: '' }],
@@ -300,6 +300,22 @@ describe('value rules cover the catalog', () => {
     expect(['invalid-mutation', 'unknown-target']).toContain(error.code)
     expect(error.message.length).toBeGreaterThan(20)
     expect(error.message).not.toBe(`mutation type "${type}" is invalid`)
+  })
+
+  it('refuses retired derive placement fields through the value rule', () => {
+    const ctx = { doc: null, fieldSchema: () => null }
+    for (const [field, value] of [
+      ['targets', ['@sk1']],
+      ['orientation', 'fixed'],
+      ['rotation', 90],
+      ['flip', true],
+    ] as const) {
+      const violation = mutationValueViolation('add_derive_part', {
+        type: 'add_derive_part', featureId: 'dv1', source: 'src', [field]: value,
+      }, ctx)
+      expect(violation?.message, field).toContain(field)
+      expect(violation?.message, field).toContain('Instance Pattern')
+    }
   })
 
   it('accepts null and each valid tagged finish', () => {

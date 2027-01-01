@@ -49,6 +49,13 @@ describe('feature quick docs', () => {
     expect(missing).toEqual([])
   })
 
+  it('points the derive quick doc at Instance Pattern for placement', () => {
+    const prose = JSON.stringify(QUICK_DOCS.derive_part)
+    expect(prose).toContain('origin')
+    expect(prose).toContain('Instance Pattern')
+    expect(prose).not.toMatch(/Orientation|Rotation|Flip normal|Locations/)
+  })
+
   it('keeps the wrap setup prose in the quick doc', () => {
     expect(QUICK_DOCS.wrap.steps).toContain(
       'Project a circular edge of the target as a point (its centre is on the axis) and dimension the footprint to it.',
