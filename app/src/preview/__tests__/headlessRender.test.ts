@@ -85,15 +85,32 @@ function fakeRenderers() {
   return { createRenderer, renderers }
 }
 
-function fakeHdr(env: THREE.Texture = new THREE.Texture()) {
+interface FakePmrem extends HeadlessPmrem {
+  fromEquirectangular: ReturnType<typeof vi.fn>
+  dispose: ReturnType<typeof vi.fn>
+}
+
+interface FakeTarget {
+  texture: THREE.Texture
+  dispose: ReturnType<typeof vi.fn>
+}
+
+function fakeHdr() {
   const source = new THREE.Texture()
-  const disposeSource = vi.spyOn(source, 'dispose')
-  const fromEquirectangular = vi.fn(() => ({ texture: env }))
-  const disposePmrem = vi.fn()
-  const pmrem: HeadlessPmrem = { fromEquirectangular, dispose: disposePmrem }
-  const createPmrem = vi.fn(() => pmrem)
   const loadHdr = vi.fn(async () => source)
-  return { env, source, disposeSource, fromEquirectangular, disposePmrem, createPmrem, loadHdr }
+  const targets: FakeTarget[] = []
+  const pmrems: FakePmrem[] = []
+  const createPmrem = vi.fn((_renderer: THREE.WebGLRenderer): HeadlessPmrem => {
+    const target: FakeTarget = { texture: new THREE.Texture(), dispose: vi.fn() }
+    const pmrem: FakePmrem = {
+      fromEquirectangular: vi.fn(() => target),
+      dispose: vi.fn(),
+    }
+    targets.push(target)
+    pmrems.push(pmrem)
+    return pmrem
+  })
+  return { source, loadHdr, createPmrem, targets, pmrems }
 }
 
 function optionsWithHdr(): { options: HeadlessRenderOptions; hdr: ReturnType<typeof fakeHdr>; fake: ReturnType<typeof fakeRenderers> } {
@@ -302,28 +319,81 @@ describe('headlessRender', () => {
     expect(h.capture).toHaveBeenCalledTimes(1)
   })
 
-  it('loads the HDR through PMREM once and shares the cached environment', async () => {
+  it('loads the HDR once and runs PMREM per renderer, disposing each target with its renderer', async () => {
     const { options, hdr, fake } = optionsWithHdr()
     const result = await renderHeadlessBodies([boxBody()], options)
     expect(result).toBe('data:image/png;base64,AAAA')
     expect(hdr.loadHdr).toHaveBeenCalledWith(ENV_HDR_URL)
+    expect(hdr.createPmrem).toHaveBeenCalledTimes(1)
     expect(hdr.createPmrem).toHaveBeenCalledWith(fake.renderers[0])
-    expect(hdr.fromEquirectangular).toHaveBeenCalledWith(hdr.source)
-    expect(hdr.disposeSource).toHaveBeenCalled()
-    expect(hdr.disposePmrem).toHaveBeenCalled()
+    expect(hdr.pmrems[0].fromEquirectangular).toHaveBeenCalledWith(hdr.source)
+    expect(hdr.pmrems[0].dispose).toHaveBeenCalled()
+    expect(hdr.targets[0].dispose).toHaveBeenCalled()
+    expect(hdr.targets[0].dispose.mock.invocationCallOrder[0])
+      .toBeLessThan(fake.renderers[0].dispose.mock.invocationCallOrder[0])
 
-    const scene = capturedScene()
-    expect(scene.environment).toBe(hdr.env)
-    expect(scene.environmentIntensity).toBe(ENV_INTENSITY)
+    const firstScene = capturedScene()
+    expect(firstScene.environment).toBe(hdr.targets[0].texture)
+    expect(firstScene.environmentIntensity).toBe(ENV_INTENSITY)
     const euler = new THREE.Euler().setFromQuaternion(capturedCamera().quaternion, 'YXZ')
-    expect(scene.environmentRotation.x).toBeCloseTo(euler.x, 12)
-    expect(scene.environmentRotation.y).toBeCloseTo(euler.y, 12)
-    expect(scene.environmentRotation.z).toBeCloseTo(euler.z, 12)
+    expect(firstScene.environmentRotation.x).toBeCloseTo(euler.x, 12)
+    expect(firstScene.environmentRotation.y).toBeCloseTo(euler.y, 12)
+    expect(firstScene.environmentRotation.z).toBeCloseTo(euler.z, 12)
 
     await renderHeadlessBodies([boxBody()], options)
     expect(hdr.loadHdr).toHaveBeenCalledTimes(1)
-    expect(hdr.createPmrem).toHaveBeenCalledTimes(1)
-    expect(capturedScene().environment).toBe(hdr.env)
+    expect(hdr.createPmrem).toHaveBeenCalledTimes(2)
+    expect(hdr.createPmrem).toHaveBeenLastCalledWith(fake.renderers[1])
+    expect(hdr.pmrems[1].fromEquirectangular).toHaveBeenCalledWith(hdr.source)
+    expect(hdr.pmrems[1].dispose).toHaveBeenCalled()
+    expect(hdr.targets[1].dispose).toHaveBeenCalled()
+    const secondScene = capturedScene()
+    expect(secondScene.environment).toBe(hdr.targets[1].texture)
+    expect(secondScene.environment).not.toBe(firstScene.environment)
+    expect(secondScene.environment).not.toBeNull()
+  })
+
+  it('keeps the capture result when cleanup throws', async () => {
+    const source = new THREE.Texture()
+    const target = {
+      texture: new THREE.Texture(),
+      dispose: vi.fn(() => { throw new Error('target dispose failed') }),
+    }
+    const pmrem: HeadlessPmrem = {
+      fromEquirectangular: vi.fn(() => target),
+      dispose: vi.fn(() => { throw new Error('pmrem dispose failed') }),
+    }
+    const fake = fakeRenderers()
+    const createRenderer = vi.fn((canvas: HTMLCanvasElement) => {
+      const renderer = fake.createRenderer(canvas) as unknown as FakeRenderer
+      renderer.dispose.mockImplementation(() => { throw new Error('renderer dispose failed') })
+      renderer.forceContextLoss.mockImplementation(() => { throw new Error('context loss failed') })
+      return renderer as unknown as THREE.WebGLRenderer
+    })
+    h.capture.mockImplementationOnce(async (_gl, scene) => {
+      (scene as THREE.Scene).traverse((object: THREE.Object3D) => {
+        const drawable = object as Partial<THREE.Mesh>
+        if (drawable.geometry) {
+          drawable.geometry.dispose = vi.fn(() => { throw new Error('geometry dispose failed') })
+        }
+        if (drawable.material) {
+          const material = drawable.material as THREE.Material
+          material.dispose = vi.fn(() => { throw new Error('material dispose failed') })
+        }
+      })
+      return 'data:image/png;base64,AAAA'
+    })
+
+    const result = await renderHeadlessBodies([boxBody()], {
+      createRenderer,
+      loadHdr: vi.fn(async () => source),
+      createPmrem: () => pmrem,
+    })
+
+    expect(result).toBe('data:image/png;base64,AAAA')
+    expect(target.dispose).toHaveBeenCalled()
+    expect(fake.renderers[0].dispose).toHaveBeenCalled()
+    expect(fake.renderers[0].forceContextLoss).toHaveBeenCalled()
   })
 
   it('falls back to directional and ambient lights when the HDR load fails', async () => {

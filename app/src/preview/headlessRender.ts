@@ -11,11 +11,13 @@ import { buildCurveSegments } from '@/utils/edgeSampling'
 import type { PartLook, PartResult } from '@/types/cad'
 import type { EdgeCurve } from '@/kernel/partBundle'
 
-// Render-only thumbnail scene with no React, no R3F and no editor stores. It
+// Render-only thumbnail scene with no React, no R3F and no mounted editor. It
 // builds one offscreen WebGLRenderer, draws flat solved bodies in their own
 // look with B-rep edges, frames them through the same home-direction fit the
 // editor's thumbnail capture uses, and reuses captureThumbnail for the quarter
-// sized draw and MAX_SIZE cap.
+// sized draw and MAX_SIZE cap. captureThumbnail toggles the section and AO
+// capture flags around the draw; those are its only editor-state touches and
+// are harmless with no scene component mounted.
 
 export interface HeadlessBody {
   vertices: Float32Array
@@ -26,8 +28,13 @@ export interface HeadlessBody {
   look?: PartLook
 }
 
+export interface HeadlessEnvironmentTarget {
+  texture: THREE.Texture
+  dispose(): void
+}
+
 export interface HeadlessPmrem {
-  fromEquirectangular(texture: THREE.Texture): { texture: THREE.Texture }
+  fromEquirectangular(texture: THREE.Texture): HeadlessEnvironmentTarget
   dispose(): void
 }
 
@@ -42,15 +49,16 @@ const HEIGHT = 768
 
 const _euler = new THREE.Euler()
 
-// The PMREM result is a plain render target texture, not a renderer-owned
-// program, so one module-level copy can be shared by every headless capture
-// instead of re-fetching and re-converting the 1.5 MB HDR per tile. A failed
-// load clears the slot so a later capture can retry.
-let environmentCache: Promise<THREE.Texture> | null = null
+// The loaded HDR source can be shared across captures, but the PMREM output is
+// a render target texture bound to the renderer that converted it. Each
+// capture therefore converts the cached source on its own renderer and owns a
+// fresh target, disposed with that renderer. A failed load clears the slot so a
+// later capture can retry.
+let hdrSourceCache: Promise<THREE.Texture> | null = null
 
-/** Test seam: drop the module-level environment cache so a fake loader runs. */
+/** Test seam: drop the module-level HDR source cache so a fake loader runs. */
 export function resetHeadlessEnvironmentCacheForTest(): void {
-  environmentCache = null
+  hdrSourceCache = null
 }
 
 function defaultCreateRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
@@ -70,25 +78,12 @@ function defaultCreatePmrem(renderer: THREE.WebGLRenderer): HeadlessPmrem {
   return new THREE.PMREMGenerator(renderer)
 }
 
-function cachedEnvironment(
-  renderer: THREE.WebGLRenderer,
-  loadHdr: (url: string) => Promise<THREE.Texture>,
-  createPmrem: (renderer: THREE.WebGLRenderer) => HeadlessPmrem,
-): Promise<THREE.Texture> {
-  if (environmentCache !== null) return environmentCache
-  const pending = (async () => {
-    const source = await loadHdr(ENV_HDR_URL)
-    const pmrem = createPmrem(renderer)
-    try {
-      return pmrem.fromEquirectangular(source).texture
-    } finally {
-      source.dispose()
-      pmrem.dispose()
-    }
-  })()
-  environmentCache = pending
+function cachedHdrSource(loadHdr: (url: string) => Promise<THREE.Texture>): Promise<THREE.Texture> {
+  if (hdrSourceCache !== null) return hdrSourceCache
+  const pending = Promise.resolve().then(() => loadHdr(ENV_HDR_URL))
+  hdrSourceCache = pending
   pending.catch(() => {
-    if (environmentCache === pending) environmentCache = null
+    if (hdrSourceCache === pending) hdrSourceCache = null
   })
   return pending
 }
@@ -134,6 +129,7 @@ export async function renderHeadlessBodies(
 
   let canvas: HTMLCanvasElement | null = null
   let renderer: THREE.WebGLRenderer | null = null
+  let environmentTarget: HeadlessEnvironmentTarget | null = null
   try {
     for (const body of renderable) {
       const geometry = buildPartSurfaceGeometry({ vertices: body.vertices, faces: body.indices })
@@ -174,8 +170,14 @@ export async function renderHeadlessBodies(
     if (!fitToHome(camera, null, fitPartsOf(renderable), null)) return null
 
     canvas = document.createElement('canvas')
+    // Keep the scratch canvas out of layout and hide it while it is attached.
+    canvas.style.position = 'fixed'
+    canvas.style.top = '-10000px'
+    canvas.style.left = '-10000px'
     canvas.style.width = '1px'
     canvas.style.height = '1px'
+    canvas.style.visibility = 'hidden'
+    canvas.style.pointerEvents = 'none'
     document.body.appendChild(canvas)
     renderer = createRenderer(canvas)
     renderer.setPixelRatio(1)
@@ -185,11 +187,23 @@ export async function renderHeadlessBodies(
     renderer.toneMappingExposure = 1
     renderer.outputColorSpace = THREE.SRGBColorSpace
 
+    let pmrem: HeadlessPmrem | null = null
     try {
-      scene.environment = await cachedEnvironment(renderer, loadHdr, createPmrem)
+      const source = await cachedHdrSource(loadHdr)
+      pmrem = createPmrem(renderer)
+      environmentTarget = pmrem.fromEquirectangular(source)
+      scene.environment = environmentTarget.texture
       scene.environmentIntensity = ENV_INTENSITY
     } catch {
       addFallbackLights(scene)
+    } finally {
+      if (pmrem !== null) {
+        try {
+          pmrem.dispose()
+        } catch {
+          // A failed PMREM cleanup must not mask the capture or its fallback.
+        }
+      }
     }
 
     // Match EnvLight's rotation rule so the environment sits in the same
@@ -197,16 +211,47 @@ export async function renderHeadlessBodies(
     _euler.setFromQuaternion(camera.quaternion, 'YXZ')
     scene.environmentRotation.set(_euler.x, _euler.y, _euler.z)
 
-    return await captureThumbnail(renderer, scene, camera)
+    return await captureThumbnail(renderer, scene, camera, { updateStyle: false })
   } catch {
     return null
   } finally {
-    for (const geometry of geometries) geometry.dispose()
-    for (const material of materials) material.dispose()
-    if (renderer !== null) {
-      renderer.dispose()
-      renderer.forceContextLoss()
+    for (const geometry of geometries) {
+      try {
+        geometry.dispose()
+      } catch {
+        // Cleanup must keep the promise contract even if a driver throws.
+      }
     }
-    canvas?.remove()
+    for (const material of materials) {
+      try {
+        material.dispose()
+      } catch {
+        // As above.
+      }
+    }
+    if (environmentTarget !== null) {
+      try {
+        environmentTarget.dispose()
+      } catch {
+        // As above.
+      }
+    }
+    if (renderer !== null) {
+      try {
+        renderer.dispose()
+      } catch {
+        // As above.
+      }
+      try {
+        renderer.forceContextLoss()
+      } catch {
+        // As above.
+      }
+    }
+    try {
+      canvas?.remove()
+    } catch {
+      // As above.
+    }
   }
 }

@@ -160,6 +160,17 @@ describe('captureThumbnail', () => {
     expect(render.mock.invocationCallOrder[1]).toBeGreaterThan(setSize.mock.invocationCallOrder[1])
   })
 
+  it('passes updateStyle false to both resizes when asked to leave the canvas style alone', async () => {
+    stubImage(320, 200)
+    stubCanvas()
+    const { gl, setSize } = makeFakeGl()
+
+    await captureThumbnail(gl, {} as THREE.Scene, {} as THREE.Camera, { updateStyle: false })
+
+    expect(setSize).toHaveBeenNthCalledWith(1, 200, 150, false)
+    expect(setSize).toHaveBeenLastCalledWith(800, 600, false)
+  })
+
   it('captures without the section and restores the live clipping state', async () => {
     stubImage(320, 200)
     stubCanvas()

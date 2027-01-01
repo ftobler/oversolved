@@ -174,7 +174,7 @@ export function useAssemblySolve(
   const [solveToken, setSolveToken] = useState(0)
 
   useEffect(() => {
-    setRelayHandlers({
+    const relayToken = setRelayHandlers({
       partDocContent: async (doc_id) => {
         // The workspace session is the only resolver: a doc_id that is not a
         // live document entry in this workspace refuses by name instead of
@@ -248,7 +248,7 @@ export function useAssemblySolve(
     // worker's relay requests no-op instead of being serviced by this (now
     // dead) component's handlers.
     return () => {
-      clearRelayHandlers()
+      clearRelayHandlers(relayToken)
       useSolverStore.getState().setOnCancelSolve(null)
     }
   }, [])
