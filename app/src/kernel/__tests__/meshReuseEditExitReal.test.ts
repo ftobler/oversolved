@@ -33,7 +33,6 @@ import { setSketchSolver, resetSketchSolver } from '../features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { firstMeshDifference } from '../builderMeshReuse'
 import { DisposeScope } from '../occ/disposeScope'
-import { representativePoints } from '../occ/moveFaceSurfaces'
 import { resolveHeadlessDerivedSources } from '@/drive/headlessDerive'
 import { partSolvePayload } from '@/drive/solveWriteBack'
 import { resetDerivedSourceCache } from '../derivedSourceCache'
@@ -353,7 +352,11 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse across an edit exit (real OCC + 
       ))
       for (; exp.More(); exp.Next()) {
         const face = scope.track(occ.TopoDS.Face_1(exp.Current()))
-        expect(representativePoints(occ, scope, face).length).toBeGreaterThan(0)
+        // Leave a finer triangulation on the face, as a solver sampling mesh
+        // would, then check the render still matches a clean copy.
+        scope.track(new occ.BRepMesh_IncrementalMesh_2(face, 0.01, false, 0.3, false))
+        const tri = scope.track(occ.BRep_Tool.Triangulation(face, scope.track(new occ.TopLoc_Location_1()), 0))
+        expect(tri.IsNull()).toBe(false)
       }
     } finally {
       scope.dispose()

@@ -20,7 +20,6 @@ import { readFaceFacts } from '../faceFacts'
 import { copyShape, makeScaleTrsf } from '../transforms'
 import { transformCopyWithMapping } from '../transformLineage'
 import { solidToMesh } from '../tessellation'
-import { representativePoints } from '../moveFaceSurfaces'
 import { firstMeshDifference } from '../../builderMeshReuse'
 import type { OccModule, OccShape } from '../occTypes'
 
@@ -141,7 +140,11 @@ describe.skipIf(!oc)('copy sites preserve geometry and render tessellation (real
       ))
       for (; exp.More(); exp.Next()) {
         const face = scope.track(occ2.TopoDS.Face_1(exp.Current()))
-        expect(representativePoints(occ2, scope, face).length).toBeGreaterThan(0)
+        // Leave a finer triangulation on the face, as a solver sampling mesh
+        // would, then check the render still matches a clean copy.
+        scope.track(new occ2.BRepMesh_IncrementalMesh_2(face, 0.01, false, 0.3, false))
+        const tri = scope.track(occ2.BRep_Tool.Triangulation(face, scope.track(new occ2.TopLoc_Location_1()), 0))
+        expect(tri.IsNull()).toBe(false)
       }
       const polluted = solidToMesh(occ2, table, handle) as unknown as Record<string, unknown>
 
