@@ -53,6 +53,7 @@ describe('BUNDLE_BUILD_FINGERPRINT drift guard', () => {
     // fingerprint, so a deploy that forgot one of the two still misses.
     expect(buildBundleFingerprint(BUNDLE_SCHEMA + 1, BUNDLE_BUILD_ID)).not.toBe(BUNDLE_BUILD_FINGERPRINT)
     expect(buildBundleFingerprint(BUNDLE_SCHEMA, BUNDLE_BUILD_ID + 1)).not.toBe(BUNDLE_BUILD_FINGERPRINT)
+    expect(BUNDLE_BUILD_ID).toBe(9)
   })
 })
 
@@ -180,7 +181,7 @@ describe('toEdgeCurve', () => {
     expect(curve.endpoints[1][2]).toBeCloseTo(30)
   })
 
-  it('converts a spline edge', () => {
+  it('converts a spline edge, falling back to the polyline middle when midpoint is absent', () => {
     const pts: [number, number, number][] = [
       [0, 0, 0],
       [1, 2, 0],
@@ -199,6 +200,19 @@ describe('toEdgeCurve', () => {
     expect(curve.radius).toBeUndefined()
     expect(curve.endpoints[0]).toEqual([0, 0, 0])
     expect(curve.endpoints[1]).toEqual([4, 1, 0])
+  })
+
+  it('uses the exact published midpoint of a spline edge, not the polyline middle', () => {
+    const ed: EdgeData = {
+      kind: 'spline',
+      points: [[0, 0, 0], [1, 2, 0], [2, 3, 0], [4, 1, 0]],
+      midpoint: [7, 8, 9],
+    }
+    const curve = toEdgeCurve(ed, 'spline-mid')
+    expect(curve.kind).toBe('b-spline')
+    expect(curve.point).toEqual([7, 8, 9])
+    expect(curve.endpoints).toEqual([[0, 0, 0], [4, 1, 0]])
+    expect(curve.points).toHaveLength(4)
   })
 })
 
@@ -700,28 +714,39 @@ describe('extractBodyAnchors', () => {
   })
 
   it('emits face anchors for flatface, cylinderface, coneface, sphereface, torusface', () => {
-    // Curved kinds carry a surface_frame (Stage A); flatface has none because
-    // the normal already IS its axis.
-    const types: [string, string, [number, number, number] | null][] = [
-      ['flatface', 'plane', null],
-      ['cylinderface', 'cylinder', [1, 0, 0]],
-      ['coneface', 'cone', [1, 0, 0]],
-      ['sphereface', 'sphere', [0, 0, 1]],
-      ['torusface', 'torus', [1, 0, 0]],
+    // Curved kinds carry a surface_frame (Stage A) and, for axial kinds, the
+    // B-rep axial range; flatface has neither because the normal already IS its
+    // axis.
+    const types: [string, string, [number, number, number] | null, [number, number] | null][] = [
+      ['flatface', 'plane', null, null],
+      ['cylinderface', 'cylinder', [1, 0, 0], [1, 5]],
+      ['coneface', 'cone', [1, 0, 0], [-2, 4]],
+      ['sphereface', 'sphere', [0, 0, 1], null],
+      ['torusface', 'torus', [1, 0, 0], [0, 2]],
     ]
     const fqs: string[] = []
     const fds: FaceData[] = []
     for (let i = 0; i < types.length; i++) {
-      const [st, , axis] = types[i]
+      const [st, , axis, axial] = types[i]
       fqs.push(makeQuery([`@u|f:0,0,${i}|0,0,1`, `@${EX_FEATURE}`], st))
       fds.push({
         centroid: [0, 0, i], normal: [0, 0, 1], area: 1, surface_type: st,
         surface_frame: axis ? { axis, origin: [5, 5, i] } : undefined,
+        ...(axial && { axial_lo: axial[0], axial_hi: axial[1] }),
       })
     }
     const part: PartResult = {
       id: 'b1', created_by: EX_FEATURE, modified_by: [],
-      mesh: { vertices: [], faces: [], face_queries: fqs, face_data: fds },
+      // A mesh sits at the cylinder's frame origin, far from the published
+      // axial midpoint: the anchor must read axial_lo/axial_hi, never these
+      // triangles.
+      mesh: {
+        vertices: [[5, 5, 1], [5, 6, 1], [6, 5, 1]],
+        faces: [[0, 1, 2]],
+        triangle_to_face: [1],
+        face_queries: fqs,
+        face_data: fds,
+      },
     }
     const { anchors } = extractPartAnchors(part, mintFactory())
     const vals = Object.values(anchors)
@@ -733,16 +758,44 @@ describe('extractBodyAnchors', () => {
       expect(a.created_by).toBe(EX_FEATURE)
     }
     // The plane anchor keeps the centroid/normal; the curved anchors take
-    // their point/axis from surface_frame, not from centroid/normal.
+    // their point/axis from surface_frame and the published midpoint.
     const plane = vals.find((a) => a.kind === 'plane')!
     expect(plane.point).toEqual([0, 0, 0])
     expect(plane.axis).toEqual([0, 0, 1])
     const cylinder = vals.find((a) => a.kind === 'cylinder')!
-    expect(cylinder.point).toEqual([5, 5, 1])
+    expect(cylinder.point).toEqual([8, 5, 1])
     expect(cylinder.axis).toEqual([1, 0, 0])
+    const cone = vals.find((a) => a.kind === 'cone')!
+    expect(cone.point).toEqual([6, 5, 2])
     const sphere = vals.find((a) => a.kind === 'sphere')!
     expect(sphere.point).toEqual([5, 5, 3])
     expect(sphere.axis).toEqual([0, 0, 1])
+    const torus = vals.find((a) => a.kind === 'torus')!
+    expect(torus.point).toEqual([6, 5, 4])
+  })
+
+  it('emits no anchor for an axial face without axial_lo/axial_hi (no frame-origin fallback)', () => {
+    const sts = ['cylinderface', 'coneface', 'torusface']
+    const parts: PartResult[] = sts.map((st, i) => ({
+      id: `b${i}`, created_by: EX_FEATURE, modified_by: [],
+      mesh: {
+        vertices: [], faces: [],
+        face_queries: [makeQuery([`@u|f:${st}`, `@${EX_FEATURE}`], st)],
+        face_data: [{
+          centroid: [0, 0, i], normal: [0, 0, 1], area: 1, surface_type: st,
+          surface_frame: { axis: [0, 0, 1], origin: [0, 0, 5], radius: 4 },
+        }],
+      },
+    }))
+    for (const part of parts) {
+      const { anchors, entityAnchors } = extractPartAnchors(part, mintFactory())
+      expect(Object.keys(anchors)).toHaveLength(0)
+      expect(entityAnchors.faces).toEqual([[]])
+    }
+    // A half-published range is equally unusable and must not be guessed.
+    const half = structuredClone(parts[0])
+    half.mesh!.face_data![0].axial_lo = 0
+    expect(Object.keys(extractPartAnchors(half, mintFactory()).anchors)).toHaveLength(0)
   })
 
   it('emits no anchor for a curved face with no surface_frame (fail-safe, not fail-wrong)', () => {
@@ -1145,8 +1198,9 @@ describe('anchorByDescriptor', () => {
 
 describe('bundle face facts (BUNDLE_SCHEMA 6)', () => {
   // A flat top face and a cylindrical wall, with one line and one circle edge
-  // forming their boundary walk. The mesh vertices put the cylinder's extent
-  // along Z at 0..10, which is the axial length its single readout states.
+  // forming their boundary walk. The published B-rep range puts the cylinder's
+  // extent along Z at 0..10; the mesh vertices deliberately span only 0..8 so a
+  // mesh-derived length would read 8.
   function platePart(): PartResult {
     return {
       id: 'body_1',
@@ -1155,7 +1209,7 @@ describe('bundle face facts (BUNDLE_SCHEMA 6)', () => {
       mesh: {
         vertices: [
           [0, 0, 0], [10, 0, 0], [0, 10, 0],
-          [4, 0, 0], [4, 0, 10], [4, 10, 5],
+          [4, 0, 0], [4, 0, 8], [4, 10, 5],
         ],
         faces: [[0, 1, 2], [3, 4, 5]],
         triangle_to_face: [0, 1],
@@ -1164,6 +1218,7 @@ describe('bundle face facts (BUNDLE_SCHEMA 6)', () => {
           {
             centroid: [4, 0, 5], normal: [1, 0, 0], surface_type: 'cylinderface',
             surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 4 },
+            axial_lo: 0, axial_hi: 10,
           },
         ] as FaceData[],
         face_queries: ['?f0', '?f1'],
@@ -1200,7 +1255,42 @@ describe('bundle face facts (BUNDLE_SCHEMA 6)', () => {
     expect(bundle.bodies[0].faces).toHaveLength(2)
   })
 
-  it('scales positions and lengths by the unit factor', () => {
+  it('states axial_length only for a cylinder face carrying axial_lo/axial_hi', () => {
+    const part: PartResult = {
+      id: 'body_x', created_by: 'ex1', modified_by: [],
+      mesh: {
+        vertices: [], faces: [],
+        face_data: [
+          {
+            centroid: [0, 0, 0], normal: [0, 0, 1], surface_type: 'cylinderface',
+            surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 4 },
+          },
+          {
+            centroid: [0, 0, 0], normal: [0, 0, 1], surface_type: 'cylinderface',
+            surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 4 },
+            axial_lo: 2, axial_hi: 9,
+          },
+          {
+            centroid: [0, 0, 0], normal: [0, 0, 1], surface_type: 'coneface',
+            surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 4, semi_angle: 0.3 },
+            axial_lo: 0, axial_hi: 6,
+          },
+          {
+            centroid: [0, 0, 0], normal: [0, 0, 1], surface_type: 'torusface',
+            surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 10, minor_radius: 3 },
+            axial_lo: -3, axial_hi: 3,
+          },
+        ],
+      },
+    }
+    const faces = toPartMesh(part).faces!
+    expect(faces[0].axial_length).toBeUndefined()
+    expect(faces[1].axial_length).toBeCloseTo(7, 9)
+    expect(faces[2].axial_length).toBeUndefined()
+    expect(faces[3].axial_length).toBeUndefined()
+  })
+
+  it('scales positions and lengths by the unit factor and areas by its square', () => {
     const bundle = toPartBundle('doc', 'hash', { body_1: platePart() })
     const scaled = scaleBundleToMillimetres(bundle, 25.4)
     const wall = scaled.bodies[0].faces![1]

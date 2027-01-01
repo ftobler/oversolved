@@ -329,6 +329,12 @@ export interface FaceData {
     semi_angle?: number
     minor_radius?: number
   }
+  // Axial extent of a cylinder/cone/torus face along `surface_frame.axis`,
+  // relative to `surface_frame.origin`, read from the B-rep face's own V range.
+  // Absent on planes, spheres, freeform faces and on the metadata pass; an
+  // axial anchor needs these and does not fall back to the frame origin.
+  axial_lo?: number
+  axial_hi?: number
 }
 
 export interface Mesh3D {
@@ -386,6 +392,11 @@ export interface EdgeDataCircleArc extends EdgeDataBase {
 export interface EdgeDataSpline extends EdgeDataBase {
   kind: 'spline'
   points: [number, number, number][]
+  // The exact B-rep parameter-midpoint point. Published alongside `points`
+  // because the render mesh replaces the display polyline but must not move
+  // the representative point; absent on older results, where the middle sample
+  // is the legacy fallback.
+  midpoint?: [number, number, number]
 }
 
 export interface EdgeDataEllipse extends EdgeDataBase {

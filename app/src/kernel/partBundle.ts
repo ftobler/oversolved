@@ -5,7 +5,7 @@
 // in IndexedDb keyed by (doc_id, content_hash); a miss triggers a cold rebuild.
 
 import type {
-  EdgeData, PartResult, PartStyleEntry, PartLook, FaceData, MateAnchorDescriptor, Mesh3D, LengthUnit, SketchData,
+  EdgeData, PartResult, PartStyleEntry, PartLook, FaceData, MateAnchorDescriptor, LengthUnit, SketchData,
   KnurlPattern,
 } from '../types/cad'
 import type { PartSolid } from './types3d'
@@ -90,8 +90,8 @@ export interface EntityAnchorIndex {
  *
  * `face_edges` is the boundary walk as indices into the body's `edges`, so a
  * split circle can be merged and a disc or ring recognised on the bundle side
- * as well. `axial_length` is a cylinder face's own extent along its frame axis,
- * measured at build time because the adapter no longer carries the mesh.
+ * as well. `axial_length` is a cylinder face's own B-rep extent along its frame
+ * axis, carried on the face's `axial_lo`/`axial_hi` facts.
  */
 export interface BundleFaceFact {
   surface_type?: string
@@ -250,7 +250,11 @@ export const BUNDLE_SCHEMA = 13
 // 8: face_data.area is the exact B-rep area from BRepGProp, not the render
 // triangle sum. A bundle built before carries chorded areas that can classify a
 // disc or ring face differently in the assembly measurement.
-export const BUNDLE_BUILD_ID = 8
+// 9: curved-face anchors take their axial midpoint from the face's published
+// B-rep V range instead of scanning mesh triangles, and a face without that
+// range emits no anchor rather than falling back to the surface frame origin.
+// A bundle built before can sit pinned at a tessellation-dependent point.
+export const BUNDLE_BUILD_ID = 9
 
 // Deterministic fingerprint of the code that produced a bundle. Stamped on the
 // cached record and compared at the cache's single call site (bundleCacheGet):
@@ -441,7 +445,7 @@ export function toEdgeCurve(ed: EdgeData, edgeQuery: string): EdgeCurve {
       const midIdx = Math.floor(pts.length / 2)
       return {
         id, kind: 'b-spline',
-        point: pts[midIdx],
+        point: ed.midpoint ?? pts[midIdx],
         endpoints: [pts[0], pts[pts.length - 1]],
         points: pts,
       }
@@ -480,64 +484,6 @@ function toUint32(arr: number[]): Uint32Array {
 }
 
 /**
- * Each face's axial extent along its own analytic axis, for the cylinder faces
- * a single-pick readout states a length for. One pass over the body's triangles
- * serves every face, the same shape `faceAxialMidpoints` uses for the anchors;
- * a face with no frame or no triangle is simply absent, which reads as "no
- * length stated" rather than a made-up zero.
- */
-function faceAxialLengths(partResult: PartResult, fds: FaceData[]): Map<number, number> {
-  const out = new Map<number, number>()
-  const wanted = new Set<number>()
-  const origins: Vec3[] = []
-  const axes: Vec3[] = []
-  for (let i = 0; i < fds.length; i++) {
-    if (fds[i].surface_type !== 'cylinderface') continue
-    const frame = fds[i].surface_frame
-    if (!frame) continue
-    const axis = normalize(frame.axis)
-    if (axis[0] === 0 && axis[1] === 0 && axis[2] === 0) continue
-    wanted.add(i)
-    origins[i] = frame.origin
-    axes[i] = axis
-  }
-  if (wanted.size === 0) return out
-
-  const mesh = partResult.mesh
-  const triangles = mesh?.faces
-  const triangleToFace = mesh?.triangle_to_face
-  const vertices = mesh?.vertices
-  if (!triangles || !triangleToFace || !vertices) return out
-  const isFlat = triangles instanceof Uint32Array
-  const cornerIndex = (tri: number, k: number): number =>
-    isFlat ? (triangles as Uint32Array)[tri * 3 + k] : (triangles as [number, number, number][])[tri][k]
-  const triCount = isFlat ? (triangles as Uint32Array).length / 3 : triangles.length
-
-  const spans = new Map<number, { lo: number; hi: number }>()
-  for (let tri = 0; tri < triCount; tri++) {
-    const face = triangleToFace[tri]
-    if (!wanted.has(face)) continue
-    const origin = origins[face]
-    const axis = axes[face]
-    for (let k = 0; k < 3; k++) {
-      const v = vertexAt(vertices, cornerIndex(tri, k))
-      const t = (v[0] - origin[0]) * axis[0] + (v[1] - origin[1]) * axis[1] + (v[2] - origin[2]) * axis[2]
-      const span = spans.get(face)
-      if (!span) spans.set(face, { lo: t, hi: t })
-      else {
-        if (t < span.lo) span.lo = t
-        if (t > span.hi) span.hi = t
-      }
-    }
-  }
-  for (const [face, span] of spans) {
-    const length = span.hi - span.lo
-    if (Number.isFinite(length) && length > 0) out.set(face, length)
-  }
-  return out
-}
-
-/**
  * The face facts the assembly measurement reads, aligned with `face_data` so a
  * render face index names its own fact. The boundary walks are translated from
  * ancestry queries to edge indices here, where both query arrays are still in
@@ -550,7 +496,6 @@ function toFaceFacts(partResult: PartResult, fds: FaceData[]): BundleFaceFact[] 
     if (query) edgeIndex.set(query, index)
   })
   const walks = partResult.mesh?.face_edge_queries
-  const lengths = faceAxialLengths(partResult, fds)
   return fds.map((fd, index) => {
     const fact: BundleFaceFact = {
       centroid: [...fd.centroid] as Vec3,
@@ -574,8 +519,12 @@ function toFaceFacts(partResult: PartResult, fds: FaceData[]): BundleFaceFact[] 
       // would let a face whose boundary the bundle cannot fully name look round.
       if (mapped.every((edge): edge is number => edge !== undefined)) fact.face_edges = mapped
     }
-    const length = lengths.get(index)
-    if (length !== undefined) fact.axial_length = length
+    // Only a cylinder face's readout states a length; cone and torus have no
+    // axial_length reader. A face without the published B-rep range states none.
+    if (fd.surface_type === 'cylinderface' && fd.axial_lo !== undefined && fd.axial_hi !== undefined) {
+      const length = fd.axial_hi - fd.axial_lo
+      if (Number.isFinite(length) && length > 0) fact.axial_length = length
+    }
     return fact
   })
 }
@@ -945,81 +894,12 @@ function edgeAnchorPoint(ed: EdgeData): Vec3 {
 
 /**
  * The anchor kinds whose point is one representative point of an AXIS rather
- * than the face's whole identity. They are the kinds whose extent is measured
- * axially at build time (`faceAxialMidpoints`) and the kinds descriptor
- * matching measures against the axis line. A sphere is absent on purpose: its
- * centre IS its identity, and its axis is a placeholder.
+ * than the face's whole identity. They are the kinds whose axial extent is
+ * published on `FaceData` from the B-rep, and the kinds descriptor matching
+ * measures against the axis line. A sphere is absent on purpose: its centre IS
+ * its identity, and its axis is a placeholder.
  */
 const AXIAL_ANCHOR_KINDS: ReadonlySet<string> = new Set(['cylinder', 'cone', 'torus'])
-
-/** One mesh vertex, in typed-array or tuple-array shape. */
-function vertexAt(verts: Mesh3D['vertices'], i: number): Vec3 {
-  return verts instanceof Float32Array ? [verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2]] : verts[i]
-}
-
-/**
- * For every cylinder/cone/torus face, the axial parameter t such that
- * `origin + t * normalize(axis)` is the MIDPOINT of that face's own extent.
- *
- * `surface_frame.origin` is wherever OCC built the surface: the extrude's start
- * plane, the cut tool's start, the cone's construction point. That is an end of
- * the face or outside the face entirely, and a mate welds whatever point it is
- * handed, so the anchor has to be the middle of the face it names. The extent
- * comes from the body's own tessellation: one pass over the triangles serves
- * every face, where a per-face scan would be quadratic.
- *
- * A face whose extent cannot be measured (no mesh, no triangle-to-face map, a
- * sliver that tessellated to nothing) gets no entry, and its anchor falls back
- * to the frame origin -- the old anchor, which is at least on the axis.
- */
-function faceAxialMidpoints(partResult: PartResult, fds: FaceData[]): Map<number, number> {
-  const out = new Map<number, number>()
-  const wanted = new Set<number>()
-  const origins: Vec3[] = []
-  const axes: Vec3[] = []
-  for (let i = 0; i < fds.length; i++) {
-    const fd = fds[i]
-    const kind = faceTypeToAnchorKind(fd.surface_type)
-    if (!kind || !AXIAL_ANCHOR_KINDS.has(kind)) continue
-    const frame = fd.surface_frame
-    if (!frame) continue
-    wanted.add(i)
-    origins[i] = frame.origin
-    axes[i] = normalize(frame.axis)
-  }
-  if (wanted.size === 0) return out
-
-  const mesh = partResult.mesh
-  const triangles = mesh?.faces
-  const triangleToFace = mesh?.triangle_to_face
-  const vertices = mesh?.vertices
-  if (!triangles || !triangleToFace || !vertices) return out
-  const isFlat = triangles instanceof Uint32Array
-  const cornerIndex = (tri: number, k: number): number =>
-    isFlat ? (triangles as Uint32Array)[tri * 3 + k] : (triangles as [number, number, number][])[tri][k]
-  const triCount = isFlat ? (triangles as Uint32Array).length / 3 : triangles.length
-
-  const spans = new Map<number, { lo: number; hi: number }>()
-  for (let tri = 0; tri < triCount; tri++) {
-    const face = triangleToFace[tri]
-    if (!wanted.has(face)) continue
-    const origin = origins[face]
-    const axis = axes[face]
-    for (let k = 0; k < 3; k++) {
-      const v = vertexAt(vertices, cornerIndex(tri, k))
-      const t = (v[0] - origin[0]) * axis[0] + (v[1] - origin[1]) * axis[1] + (v[2] - origin[2]) * axis[2]
-      const span = spans.get(face)
-      if (!span) {
-        spans.set(face, { lo: t, hi: t })
-      } else {
-        if (t < span.lo) span.lo = t
-        if (t > span.hi) span.hi = t
-      }
-    }
-  }
-  for (const [face, span] of spans) out.set(face, (span.lo + span.hi) / 2)
-  return out
-}
 
 /**
  * A face anchor's point + axis. A plane's axis IS its normal (unchanged). A
@@ -1029,19 +909,22 @@ function faceAxialMidpoints(partResult: PartResult, fds: FaceData[]): Map<number
  * before this field existed, or an unreadable surface class) means no anchor:
  * fail-safe over fail-wrong.
  *
- * For an axial kind the point is the midpoint of the face's own extent along
- * that axis (`axialMid`), not the frame origin: two mated features then meet in
- * the middle of their faces instead of at one end. An unmeasurable extent keeps
- * the frame origin, so the failure mode is the old anchor, never a stray point.
+ * For an axial kind the point is the midpoint of the face's own B-rep axial
+ * range along that axis, not the frame origin: two mated features then meet in
+ * the middle of their faces instead of at one end. A face without the published
+ * range gets no anchor at all -- never a frame-origin guess.
  */
 function faceAnchorPointAxis(
-  kind: AnchorKind, fd: FaceData, axialMid?: number,
+  kind: AnchorKind, fd: FaceData,
 ): { point: Vec3; axis: Vec3 } | null {
   if (kind === 'plane') return { point: fd.centroid, axis: fd.normal }
   const frame = fd.surface_frame
   if (!frame) return null
   if (kind === 'sphere') return { point: frame.origin, axis: [0, 0, 1] }
-  if (axialMid === undefined) return { point: frame.origin, axis: frame.axis }
+  const lo = fd.axial_lo
+  const hi = fd.axial_hi
+  if (lo === undefined || hi === undefined) return null
+  const axialMid = (lo + hi) / 2
   const n = normalize(frame.axis)
   return {
     point: [
@@ -1123,8 +1006,6 @@ export function extractPartAnchors(
   const fqs = partResult.mesh?.face_queries
   const fds = partResult.mesh?.face_data
   if (fds) {
-    // Measured once per body: one pass over its triangles, not one per face.
-    const axialMids = faceAxialMidpoints(partResult, fds)
     for (let i = 0; i < fds.length; i++) {
       entityAnchors.faces.push([])
       const fd = fds[i]
@@ -1133,7 +1014,7 @@ export function extractPartAnchors(
       if (!desc) continue
       const kind = faceTypeToAnchorKind(fd?.surface_type)
       if (!kind) continue
-      const pa = faceAnchorPointAxis(kind, fd, axialMids.get(i))
+      const pa = faceAnchorPointAxis(kind, fd)
       if (!pa) continue
       emit(entityAnchors.faces, {
         kind,

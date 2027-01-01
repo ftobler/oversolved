@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { assembleMesh, compareEdgeSortKeys, type RawFaceGeom } from '../tessellation'
+import { assembleMesh, compareEdgeSortKeys, edgeRepresentativePoint, type RawFaceGeom } from '../tessellation'
+import type { EdgeData } from '@/types/cad'
 import type { Vec3 } from '../primitives'
 
 // A planar quad face as two triangles, with per-face 0-based indices.
@@ -141,6 +142,44 @@ describe('assembleMesh', () => {
     const slot = mesh.face_data.findIndex((fd) => fd.centroid[0] === 9)
     expect(mesh.face_data[slot].area).toBe(0.125)
     expect(mesh.triangle_to_face).not.toContain(slot)
+  })
+
+  it('carries axial_lo/axial_hi into face_data when present and omits them otherwise', () => {
+    const curved: RawFaceGeom = {
+      vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+      triangles: [[0, 1, 2]],
+      centroid: [0, 0, 0],
+      normal: [1, 0, 0],
+      surfaceType: 'cylinderface',
+      surfaceFrame: { axis: [0, 0, 1], origin: [0, 0, 2], radius: 1 },
+      axial_lo: 1,
+      axial_hi: 5,
+    }
+    const flat = quad([5, 5, 5], [0, 0, 1], [
+      [5, 5, 5], [5, 6, 5], [5, 6, 6], [5, 5, 6],
+    ])
+    const mesh = assembleMesh([curved, flat])
+    const curvedData = mesh.face_data.find(fd => fd.surface_type === 'cylinderface')!
+    expect(curvedData).toMatchObject({ axial_lo: 1, axial_hi: 5 })
+    const flatData = mesh.face_data.find(fd => fd.surface_type === 'flatface')!
+    expect(flatData).not.toHaveProperty('axial_lo')
+    expect(flatData).not.toHaveProperty('axial_hi')
+  })
+})
+
+describe('edgeRepresentativePoint', () => {
+  const spline = (midpoint?: Vec3): EdgeData => ({
+    kind: 'spline',
+    points: [[0, 0, 0], [1, 2, 0], [2, 3, 0], [4, 1, 0]],
+    ...(midpoint && { midpoint }),
+  })
+
+  it('prefers the published spline midpoint over the polyline middle', () => {
+    expect(edgeRepresentativePoint(spline([7, 8, 9]))).toEqual([7, 8, 9])
+  })
+
+  it('falls back to the polyline middle for a legacy spline without midpoint', () => {
+    expect(edgeRepresentativePoint(spline())).toEqual([2, 3, 0])
   })
 })
 
