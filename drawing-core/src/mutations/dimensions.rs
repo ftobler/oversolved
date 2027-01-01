@@ -120,7 +120,13 @@ pub(crate) fn unit_along(vector: [f64; 3]) -> Option<[f64; 3]> {
     if !length.is_finite() || length <= 1e-12 {
         return None;
     }
-    let clean = |component: f64| if component == 0.0 { 0.0 } else { component / length };
+    let clean = |component: f64| {
+        if component == 0.0 {
+            0.0
+        } else {
+            component / length
+        }
+    };
     Some([clean(vector[0]), clean(vector[1]), clean(vector[2])])
 }
 
