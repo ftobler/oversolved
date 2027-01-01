@@ -408,6 +408,32 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
     expect(warning.match(/same point as an earlier target/g)).toHaveLength(1)
   })
 
+  it('dedupes a whole-sketch point with its own point-entity vertex and legacy ref', () => {
+    for (const pointRef of ['@skPts/p1/xy', '@skPts/p1']) {
+      const r = h.run(pointPatternDoc({ targets: ['@skPts', pointRef] }))
+      const result = h.res(r, 'ip1')
+      expect(result.status, pointRef).toBe('ok')
+      expect(result.target_count, pointRef).toBe(4)
+      expect(Object.keys(store(r, 'ip1')).sort()).toEqual([
+        'body_ex1', 'body_ip1', 'body_ip1_1', 'body_ip1_2',
+      ])
+      expect(String(result.solver_warning), pointRef).toContain('is the same point as an earlier target')
+    }
+  })
+
+  it('accepts a legacy two-part point entity as a target and a $sketch row', () => {
+    const legacy = h.run(pointPatternDoc({ targets: ['@skPts/p1'] }))
+    expect(h.res(legacy, 'ip1').status, String(h.res(legacy, 'ip1').exception)).toBe('ok')
+    expect(boxOf(legacy, 'ip1', 'body_ip1')).toEqual([20, 0, 0, 24, 4, 5])
+
+    const sigil = h.run(pointPatternDoc({ targets: ['$skPts'] }))
+    expect(h.res(sigil, 'ip1').status, String(h.res(sigil, 'ip1').exception)).toBe('ok')
+    expect(h.res(sigil, 'ip1').target_count).toBe(4)
+    expect(Object.keys(store(sigil, 'ip1')).sort()).toEqual([
+      'body_ex1', 'body_ip1', 'body_ip1_1', 'body_ip1_2',
+    ])
+  })
+
   it('makes a flat sketch-points pattern identical under normal and fixed', () => {
     const normal = h.run(pointPatternDoc({ orientation: 'normal' }))
     const fixed = h.run(pointPatternDoc({ orientation: 'fixed' }))

@@ -73,15 +73,15 @@ vi.mock('@/components/Viewport/SceneController', () => ({
 const VERTEX_QUERY = '?1;@body_body1@u|v1:vertex'
 const ipFeature = { id: 'ip1', kind: 'instance_pattern', instance_pattern: { targets: [] } } as unknown as Feature
 
-function body(): Record<string, PartResult> {
+function body(vertex: [number, number, number] = [5, 0, 0], query = VERTEX_QUERY): Record<string, PartResult> {
   return {
     body1: {
       id: 'body1',
       created_by: 'ex1',
       modified_by: [],
-      mesh: { vertices: [[5, 0, 0]], faces: [], face_data: [], face_queries: [] },
-      vertices: [[5, 0, 0]],
-      vertex_queries: [VERTEX_QUERY],
+      mesh: { vertices: [vertex], faces: [], face_data: [], face_queries: [] },
+      vertices: [vertex],
+      vertex_queries: [query],
     } as unknown as PartResult,
   }
 }
@@ -142,5 +142,31 @@ describe('part viewport instance pattern checkerballs', () => {
 
     fireEvent.pointerDown(root, { button: 0, clientX: 50, clientY: 50, pointerId: 2, isPrimary: true })
     expect(useSketchEditorStore.getState().normalSelection.has('@builtin_origin')).toBe(true)
+  })
+
+  it('cycles a coincident orb cluster so the origin is reachable beside a vertex at the origin', () => {
+    const originVertex = '?1;@body_body1@u|v0:vertex'
+    usePartEditorStore.setState({ parts: body([0, 0, 0], originVertex) })
+    useSketchEditorStore.setState({
+      activePickField: { featureId: 'ip1', field: 'targets', multi: true },
+    })
+    const { container } = render(<Viewport />)
+    const root = container.firstElementChild!
+    fireEvent.pointerDown(root, { button: 0, clientX: 50, clientY: 50, pointerId: 1, isPrimary: true })
+    expect(useSketchEditorStore.getState().normalSelection.has(originVertex)).toBe(true)
+    fireEvent.pointerDown(root, { button: 0, clientX: 50, clientY: 50, pointerId: 2, isPrimary: true })
+    expect(useSketchEditorStore.getState().normalSelection.has('@builtin_origin')).toBe(true)
+  })
+
+  it('ignores a non-primary pointer press on an orb', () => {
+    useSketchEditorStore.setState({
+      activePickField: { featureId: 'ip1', field: 'targets', multi: true },
+    })
+    const { container } = render(<Viewport />)
+    const root = container.firstElementChild!
+    fireEvent.pointerDown(root, {
+      button: 0, clientX: 75, clientY: 50, pointerId: 9, isPrimary: false,
+    })
+    expect(useSketchEditorStore.getState().normalSelection.size).toBe(0)
   })
 })

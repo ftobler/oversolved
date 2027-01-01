@@ -43,6 +43,8 @@ import {
   instanceSolidNotPointRefusal,
   instanceWholeSketchRefusal,
   parseInstanceSketchVertex,
+  parseLegacySketchPointRef,
+  type InstanceSketchVertexPick,
 } from './pointRefs'
 import { vertexPoint } from '@/utils/geometry/offsetProfile'
 import { featureRows } from '@/utils/core/displayNames'
@@ -98,9 +100,7 @@ function isSingleSketchEntityRef(ctx: PickTargetContext, ref: string): boolean {
   return parts.length === 2 && ctx.featuresById[parts[0]]?.kind === 'sketch'
 }
 
-function sketchVertexTarget(ctx: PickTargetContext, ref: string): PickTarget | null {
-  const named = parseInstanceSketchVertex(ref)
-  if (named === null) return null
+function sketchVertexTarget(ctx: PickTargetContext, named: InstanceSketchVertexPick): PickTarget | null {
   const sketch = ctx.featuresById[named.sketchId]
   if (sketch === undefined || sketch.kind !== 'sketch') return null
   const problem = instanceSketchVertexProblem(
@@ -129,14 +129,19 @@ function sketchVertexTarget(ctx: PickTargetContext, ref: string): PickTarget | n
   const plane = solved ?? resolveSketchPlane(sketch.plane as string | undefined, ctx.globalRepo, {
     frameRule: sketch.frame_rule === 'legacy' ? 'legacy' : 'world-up',
   }) as PlaneLike
+  // A point entity's `xy` vertex is the same site the whole-sketch expansion
+  // produces, so it shares that identity and dedupes against the sketch row.
+  const identity = entity.kind === 'point' && named.sub === 'xy'
+    ? `${named.sketchId}:${named.entityId}`
+    : `${named.sketchId}:${named.entityId}:${named.sub}`
   return {
     key: `${named.entityId}:${named.sub}`,
     label: `${named.entityId}:${named.sub}`,
     point: sketchToWorld2d(xy, plane) as Vec3,
     normal: unit(plane.normal),
-    // The full identity keeps two vertices of one entity, and a point entity
-    // and one of its vertices, from colliding in dedupe or naming.
-    identity: `${named.sketchId}:${named.entityId}:${named.sub}`,
+    // A non-point vertex keeps its full identity so two vertices of one entity
+    // never collide; a point entity shares the whole-sketch point identity.
+    identity,
   }
 }
 
@@ -295,7 +300,18 @@ export function resolvePickTarget(
   }
   const vertexPick = parseInstanceSketchVertex(ref)
   if (vertexPick !== null && (ref.startsWith('vertex:') || ctx.featuresById[vertexPick.sketchId]?.kind === 'sketch')) {
-    return sketchVertexTarget(ctx, ref)
+    return sketchVertexTarget(ctx, vertexPick)
+  }
+  const legacyPoint = parseLegacySketchPointRef(ref)
+  if (legacyPoint !== null) {
+    const sketch = ctx.featuresById[legacyPoint.sketchId]
+    if (sketch?.kind === 'sketch') {
+      const entities = (sketch.entities as Dict[] | undefined) ?? []
+      const entity = entities.find((row) => row.id === legacyPoint.entityId)
+      if (entity?.kind === 'point') {
+        return sketchVertexTarget(ctx, { ...legacyPoint, sub: 'xy' })
+      }
+    }
   }
   if (isSingleSketchEntityRef(ctx, ref)) {
     throw new Error(`instance_pattern: ${instanceNotPointRefusal(role, ref, ctx.featuresById)}`)

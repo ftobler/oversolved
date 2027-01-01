@@ -9,6 +9,7 @@ import { INSTANCE_PATTERN_SCHEMA, PATTERN_SOURCE_FIELDS } from '@/components/edi
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import type { PartFeature } from '@/types/cad'
 import type { PickFieldDef } from '@/components/editors/widgets/fieldTypes'
+import { makeAncestryQuery } from '@/kernel/query'
 
 const FEATURES: PartFeature[] = [
   { id: 'ex1', kind: 'extrude', label: 'Extrude 1', extrude: { sketch: [], distance: 1 } },
@@ -128,10 +129,10 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
   })
 
   it('shows a stored sketch row as its label and a sketch point as its entity', () => {
-    renderEditor(makeFeature({ targets: ['@sk1', 'entity:sk1:p1'] }))
+    renderEditor(makeFeature({ targets: ['@sk1', '@sk1/p1/xy'] }))
     const chip = pointsChip()
     const chips = [...chip.querySelectorAll('.feature-pick-chip-item-text')].map((n) => n.textContent)
-    expect(chips).toEqual(['Sketch 1', 'Entity of Sketch 1'])
+    expect(chips).toEqual(['Sketch 1', "point 1 of sketch 'Sketch 1'"])
   })
 
   it('accepts the four point ref kinds and refuses non-points at the pick rule', () => {
@@ -147,9 +148,24 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
     expect(points.validatePick!('?9,5;@body_ex1@u|v1:face', FEATURES)).toContain('is a face, not a point')
     expect(points.validatePick!('entity:sk1:p1', FEATURES)).toContain('is not a point')
     expect(points.validatePick!('vertex:sk1:p3:xy', FEATURES)).toContain('construction geometry')
+    expect(points.validatePick!('@sk1/p1', FEATURES)).toBeNull()
+    expect(points.validatePick!('@sk1/l1', FEATURES)).toContain('is not a point')
+    expect(points.validatePick!('$sk1', FEATURES)).toBeNull()
+    expect(reference.validatePick!('$sk1', FEATURES)).toContain('is a whole sketch')
     expect(reference.validatePick!('@sk1', FEATURES)).toContain('is a whole sketch')
     expect(reference.validatePick!('@sk1', FEATURES)).toContain('pick one of its points')
     expect(reference.validatePick!('@builtin_origin', FEATURES)).toBeNull()
+  })
+
+  it('accepts a body query that carries sketch lineage ancestry tokens', () => {
+    const points = INSTANCE_PATTERN_SCHEMA.fields.find((f) => f.key === 'targets') as PickFieldDef
+    const query = makeAncestryQuery(
+      ['@u|e_1', '@ex1', '@body_ex1', '@sk1/FTWh'],
+      'straightedge',
+    )
+    expect(points.validatePick!(query, FEATURES)).toBeNull()
+    const sketchArea = makeAncestryQuery(['@sk1'], 'flatface')
+    expect(points.validatePick!(sketchArea, FEATURES)).toContain('is not a point')
   })
 
   it('toasts a non-point pick instead of storing it', () => {

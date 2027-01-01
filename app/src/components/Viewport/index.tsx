@@ -29,7 +29,7 @@ import { useEditReferences } from '@/components/editors/useEditReferences'
 import CheckerballOrbs from '@/components/Viewport/CheckerballOrbs'
 import { instancePatternSites } from '@/components/Viewport/instancePatternSites'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
-import { ANCHOR_GIZMO_PX, orbAtCursor } from '@/utils/anchorGizmos'
+import { ANCHOR_GIZMO_PX, orbsAtCursor } from '@/utils/anchorGizmos'
 import { hiddenSelectedBuiltinPlanes } from '@/utils/featureVisibility'
 import SceneController from '@/components/Viewport/SceneController'
 import FrameFit from '@/components/Viewport/FrameFit'
@@ -212,6 +212,9 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   const partSelectedColor = usePartSelectionColor()
   const [hoveredOrbKey, setHoveredOrbKey] = useState<string | null>(null)
   const orbClickRef = useRef(false)
+  // Repeated clicks at one coincident orb cluster cycle through its sites, so
+  // the origin stays reachable beside a body vertex at the same point.
+  const orbCycleRef = useRef<{ keys: string; index: number } | null>(null)
   // A hidden built-in plane shows while selected, in the selected look, and
   // goes when deselected. This stays out of `visibleFeatures` (which drives the
   // tree eye, Hide/Show and the document write); the selection subscription
@@ -728,6 +731,11 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     return instancePatternSites(items, { showFaces: shading, showEdges: edges })
   }, [instancePatternPicking, partLayer, pickPartItems, partItems, shading, edges])
 
+  const orbViews = useMemo(
+    () => orbSites.map(site => ({ ...site, aimed: editReferences.has(site.ref) })),
+    [orbSites, editReferences],
+  )
+
   useEffect(() => {
     if (!instancePatternPicking) setHoveredOrbKey(null)
   }, [instancePatternPicking])
@@ -814,11 +822,16 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // nor reaches the ID buffer's click resolver, and the trailing click is
   // swallowed for the same reason.
   const handleOrbPointerDownCapture = useCallback((e: React.PointerEvent) => {
-    if (orbSites.length === 0 || e.button !== 0) return
+    if (orbSites.length === 0 || e.button !== 0 || e.isPrimary === false) return
     if (e.target instanceof Element && e.target.closest('.viewport-hud')) return
     const css = cssCursorFromPointer(e)
-    const orb = css ? orbAtCursor(orbSites, toScreen, css, ANCHOR_GIZMO_PX) : null
-    if (!orb) return
+    const hits = css ? orbsAtCursor(orbSites, toScreen, css, ANCHOR_GIZMO_PX) : []
+    if (hits.length === 0) return
+    const keys = hits.map(hit => hit.key).join('\n')
+    const previous = orbCycleRef.current
+    const index = previous?.keys === keys ? (previous.index + 1) % hits.length : 0
+    orbCycleRef.current = { keys, index }
+    const orb = hits[index]!
     e.preventDefault()
     e.stopPropagation()
     orbClickRef.current = true
@@ -842,9 +855,21 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     // primary gesture's click tracker (utils/clickGesture guards on it).
     clickGesture.current.move(e.pointerId, e.clientX, e.clientY)
     if (orbSites.length > 0) {
-      const css = cssCursorFromPointer(e)
-      const orb = css ? orbAtCursor(orbSites, toScreen, css, ANCHOR_GIZMO_PX) : null
-      setHoveredOrbKey(prev => prev === (orb?.key ?? null) ? prev : (orb?.key ?? null))
+      if (e.buttons !== 0) {
+        setHoveredOrbKey(prev => prev === null ? prev : null)
+      } else {
+        const css = cssCursorFromPointer(e)
+        const hits = css ? orbsAtCursor(orbSites, toScreen, css, ANCHOR_GIZMO_PX) : []
+        if (hits.length === 0) {
+          setHoveredOrbKey(prev => prev === null ? prev : null)
+        } else {
+          const keys = hits.map(hit => hit.key).join('\n')
+          const previous = orbCycleRef.current
+          const index = previous?.keys === keys ? previous.index % hits.length : 0
+          const orb = hits[index]!
+          setHoveredOrbKey(prev => prev === orb.key ? prev : orb.key)
+        }
+      }
     }
     // The box just opened: from here on the gesture belongs to the band, and
     // capture is what delivers its release even if it lands off-pane.
@@ -1125,7 +1150,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
             Reference field is armed, over the same bodies the ID buffer makes
             pickable. */}
         {orbSites.length > 0 && (
-          <CheckerballOrbs orbs={orbSites} hoveredKey={hoveredOrbKey} selectedColor={partSelectedColor} />
+          <CheckerballOrbs orbs={orbViews} hoveredKey={hoveredOrbKey} selectedColor={partSelectedColor} />
         )}
 
         {/* Red where two bodies claim the same cut face. Follows Shading, like

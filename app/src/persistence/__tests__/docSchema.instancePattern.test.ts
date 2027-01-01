@@ -34,22 +34,22 @@ describe('the instance pattern document row', () => {
   it('loads the full target list, a sketch row among the picks', () => {
     const feature = loaded({
       subject: 'body', source_body: '@body_ex1', operation: 'add',
-      targets: ['@sk1', 'entity:sk1:p'], reference: '@builtin_plane_top',
+      targets: ['@sk1', '@sk1/p/xy'], reference: '@builtin_origin',
       orientation: 'fixed', reverse_normal: true, skip: [2, 3],
     })
     expect(feature.id).toBe('ip1')
     expect(feature.kind).toBe('instance_pattern')
     expect(feature.instance_pattern).toEqual({
       subject: 'body', source_body: '@body_ex1', operation: 'add',
-      targets: ['@sk1', 'entity:sk1:p'], reference: '@builtin_plane_top',
+      targets: ['@sk1', '@sk1/p/xy'], reference: '@builtin_origin',
       orientation: 'fixed', reverse_normal: true, skip: [2, 3],
     })
   })
 
   it('loads the picked form', () => {
-    expect(loaded({ targets: ['?@ex1:flatface', 'entity:sk1:p'] })).toMatchObject({
+    expect(loaded({ targets: ['?4,4;@ex1@u|f:flatface', '@sk1/p/xy'] })).toMatchObject({
       kind: 'instance_pattern',
-      instance_pattern: { targets: ['?@ex1:flatface', 'entity:sk1:p'] },
+      instance_pattern: { targets: ['?4,4;@ex1@u|f:flatface', '@sk1/p/xy'] },
     })
   })
 

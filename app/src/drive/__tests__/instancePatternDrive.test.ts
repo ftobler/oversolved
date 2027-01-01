@@ -17,6 +17,8 @@ import { mutationHandlers } from '@/hooks/mutationDispatch'
 
 const makeDoc = (): PartDoc => ({ features: [] })
 const patternOf = (doc: PartDoc, index = 0) => featureAt(doc, index, 'instance_pattern').instance_pattern
+const FACE_QUERY = '?4,4;@ex1@u|f:flatface'
+const CYLINDER_QUERY = '?4,4;@ex1@u|c:cylinderface'
 
 function refusal(raw: Record<string, unknown>): string {
   const result = validateMutation(raw, { doc: emptyDriveDoc() })
@@ -43,8 +45,8 @@ describe('applyAddInstancePattern', () => {
 
   it('stores the target list an inline add names', () => {
     const doc = makeDoc()
-    applyAddInstancePattern(doc, 'ip1', 'Run', { targets: ['?@ex1:flatface'], orientation: 'fixed' })
-    expect(patternOf(doc)).toMatchObject({ targets: ['?@ex1:flatface'], orientation: 'fixed' })
+    applyAddInstancePattern(doc, 'ip1', 'Run', { targets: [FACE_QUERY], orientation: 'fixed' })
+    expect(patternOf(doc)).toMatchObject({ targets: [FACE_QUERY], orientation: 'fixed' })
     expect(doc.features![0].label).toBe('Run')
   })
 
@@ -57,8 +59,8 @@ describe('applyAddInstancePattern', () => {
 
   it('merges both forms sketch first, the one list they mean', () => {
     const doc = makeDoc()
-    applyAddInstancePattern(doc, 'ip1', undefined, { sketch: '@sk1', targets: ['entity:sk1:p1'] })
-    expect(patternOf(doc).targets).toEqual(['@sk1', 'entity:sk1:p1'])
+    applyAddInstancePattern(doc, 'ip1', undefined, { sketch: '@sk1', targets: ['@sk1/p1/xy'] })
+    expect(patternOf(doc).targets).toEqual(['@sk1', '@sk1/p1/xy'])
     expect(patternOf(doc)).not.toHaveProperty('sketch')
   })
 
@@ -91,28 +93,28 @@ describe('instance pattern field appliers', () => {
 
   it('toggles and removes a target ref', () => {
     const doc = makeDoc()
-    applyAddInstancePattern(doc, 'ip1', undefined, { targets: ['?@ex1:flatface'] })
-    applyAddInstancePatternTarget(doc, 'ip1', '?@ex1:cylinderface')
-    expect(patternOf(doc).targets).toEqual(['?@ex1:flatface', '?@ex1:cylinderface'])
-    applyAddInstancePatternTarget(doc, 'ip1', '?@ex1:cylinderface')
-    expect(patternOf(doc).targets).toEqual(['?@ex1:flatface'])
+    applyAddInstancePattern(doc, 'ip1', undefined, { targets: [FACE_QUERY] })
+    applyAddInstancePatternTarget(doc, 'ip1', CYLINDER_QUERY)
+    expect(patternOf(doc).targets).toEqual([FACE_QUERY, CYLINDER_QUERY])
+    applyAddInstancePatternTarget(doc, 'ip1', CYLINDER_QUERY)
+    expect(patternOf(doc).targets).toEqual([FACE_QUERY])
     applyRemoveInstancePatternTarget(doc, 'ip1', 0)
     expect(patternOf(doc).targets).toEqual([])
   })
 
   it('rewrites a retired sketch setter into the leading target', () => {
     const doc = makeDoc()
-    applyAddInstancePattern(doc, 'ip1', undefined, { targets: ['?@ex1:flatface'] })
+    applyAddInstancePattern(doc, 'ip1', undefined, { targets: [FACE_QUERY] })
     applySetInstancePatternField(doc, 'ip1', 'sketch', '@sk1')
     expect(patternOf(doc)).not.toHaveProperty('sketch')
-    expect(patternOf(doc).targets).toEqual(['@sk1', '?@ex1:flatface'])
+    expect(patternOf(doc).targets).toEqual(['@sk1', FACE_QUERY])
     // A repeat is byte-identical: the alias always lands on the one list.
     applySetInstancePatternField(doc, 'ip1', 'sketch', '@sk1')
-    expect(patternOf(doc).targets).toEqual(['@sk1', '?@ex1:flatface'])
+    expect(patternOf(doc).targets).toEqual(['@sk1', FACE_QUERY])
     // A clear writes no sketch; it cannot take the row back out of the list.
     // Removing a row is the chip's own remove mutation.
     applySetInstancePatternField(doc, 'ip1', 'sketch', '')
-    expect(patternOf(doc).targets).toEqual(['@sk1', '?@ex1:flatface'])
+    expect(patternOf(doc).targets).toEqual(['@sk1', FACE_QUERY])
   })
 
   it('names the retired sketch alias in the step reply', () => {
@@ -165,7 +167,7 @@ describe('the instance pattern mutation catalog', () => {
   it('accepts a full add payload', () => {
     const raw = {
       type: 'add_instance_pattern', featureId: 'ip1', subject: 'body',
-      source_body: '@body_ex1', targets: ['@sk1'], reference: '@builtin_plane_top',
+      source_body: '@body_ex1', targets: ['@sk1'], reference: '@builtin_origin',
       orientation: 'normal', reverse_normal: true, skip: [2, 3],
     }
     expect(validateMutation(raw, { doc: emptyDriveDoc() })).toMatchObject({ ok: true })
@@ -186,7 +188,7 @@ describe('the instance pattern mutation catalog', () => {
 describe('instance pattern boundary refusals', () => {
   it('accepts both forms: they merge into the one list', () => {
     expect(validateMutation({
-      type: 'add_instance_pattern', featureId: 'ip1', sketch: '@sk1', targets: ['?@ex1:flatface'],
+      type: 'add_instance_pattern', featureId: 'ip1', sketch: '@sk1', targets: [FACE_QUERY],
     }, { doc: emptyDriveDoc() })).toMatchObject({ ok: true })
   })
 
@@ -207,7 +209,7 @@ describe('instance pattern boundary refusals', () => {
   it('takes a sketch setter beside a stored target list', () => {
     const doc = emptyDriveDoc()
     mutationHandlers.add_instance_pattern(doc, {
-      type: 'add_instance_pattern', featureId: 'ip1', targets: ['?@ex1:flatface'],
+      type: 'add_instance_pattern', featureId: 'ip1', targets: [FACE_QUERY],
     })
     expect(validateMutation(
       { type: 'set_instance_pattern_field', featureId: 'ip1', field: 'sketch', value: '@sk1' },

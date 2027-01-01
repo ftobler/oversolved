@@ -197,31 +197,39 @@ export const ANCHOR_BALL_PX = 8
  *  apart. */
 export const ANCHOR_GIZMO_PX = ANCHOR_BALL_PX + 6
 
+/** Every drawn orb under the cursor, nearest first; a tie keeps the earlier
+ *  gizmo, the candidate order a hidden orb behind another at the same location
+ *  is reached in. Repeated clicks at one cluster cycle this list. */
+export function orbsAtCursor<T extends { key: string; point: Vec3 }>(
+  gizmos: readonly T[],
+  toScreen: (point: Vec3) => readonly [number, number] | null,
+  cursor: { x: number; y: number },
+  radiusPx: number,
+): T[] {
+  const limit = radiusPx * radiusPx
+  const hits: { gizmo: T; dist: number; order: number }[] = []
+  gizmos.forEach((gizmo, order) => {
+    const screen = toScreen(gizmo.point)
+    if (!screen) return
+    const dx = screen[0] - cursor.x
+    const dy = screen[1] - cursor.y
+    const dist = dx * dx + dy * dy
+    if (!Number.isFinite(dist) || dist > limit) return
+    hits.push({ gizmo, dist, order })
+  })
+  hits.sort((a, b) => a.dist - b.dist || a.order - b.order)
+  return hits.map((hit) => hit.gizmo)
+}
+
 /** The screen point of a drawn orb under the cursor, if any. Nearest wins and
- *  a tie keeps the earlier gizmo, which is the candidate order a hidden orb
- *  behind another at the same location is reached in. */
+ *  a tie keeps the earlier gizmo. */
 export function orbAtCursor<T extends { key: string; point: Vec3 }>(
   gizmos: readonly T[],
   toScreen: (point: Vec3) => readonly [number, number] | null,
   cursor: { x: number; y: number },
   radiusPx: number,
 ): T | null {
-  let best: T | null = null
-  let bestDist = radiusPx * radiusPx
-  const limit = bestDist
-  for (const gizmo of gizmos) {
-    const screen = toScreen(gizmo.point)
-    if (!screen) continue
-    const dx = screen[0] - cursor.x
-    const dy = screen[1] - cursor.y
-    const dist = dx * dx + dy * dy
-    if (!Number.isFinite(dist) || dist > limit) continue
-    if (best === null || dist < bestDist) {
-      best = gizmo
-      bestDist = dist
-    }
-  }
-  return best
+  return orbsAtCursor(gizmos, toScreen, cursor, radiusPx)[0] ?? null
 }
 
 /**
