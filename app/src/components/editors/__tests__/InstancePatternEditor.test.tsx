@@ -3,6 +3,8 @@
 // that expands to its points, and a picked vertex joins the same list.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, fireEvent, act, cleanup, screen } from '@testing-library/react'
+import { ToastProvider } from '@/contexts/ToastContext'
+import { makeAncestryQuery } from '@/kernel/query'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import { INSTANCE_PATTERN_SCHEMA, PATTERN_SOURCE_FIELDS } from '@/components/editors/featureEditorSchemas'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
@@ -15,6 +17,7 @@ const FEATURES: PartFeature[] = [
     id: 'sk1', kind: 'sketch', label: 'Sketch 1',
     entities: [
       { id: 'p1', kind: 'point' },
+      { id: 'l1', kind: 'line' },
       { id: 'c1', kind: 'circle' },
       { id: 'p2', kind: 'point' },
       { id: 'p3', kind: 'point', construction: true },
