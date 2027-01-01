@@ -22,8 +22,15 @@ function arc(center: V3, radius: number, axis: V3, xAxis: V3, from: number, to: 
   return { kind: 'arc', center, radius, axis, x_axis: xAxis, angle_start: from, angle_end: to }
 }
 
-function spline(points: V3[]): EdgeData {
-  return { kind: 'spline', points }
+function spline(
+  points: V3[],
+  fields: {
+    midpoint?: V3
+    midTangent?: V3
+    bounds?: { min: V3; max: V3 }
+  } = {},
+): EdgeData {
+  return { kind: 'spline', points, ...fields }
 }
 
 function ellipse(center: V3, a: number, b: number, axis: V3, xAxis: V3, from: number, to: number): EdgeData {
@@ -228,19 +235,38 @@ describe('selectByPredicate: edge tangent semantics', () => {
     expect(queriesOf({ kind: 'edge', where: { parallel: [0, 1, 0] } }, parts)).toEqual(['q_line'])
   })
 
-  it('tests a spline tangent at its middle sample, not its end chord', () => {
-    // The middle sample's central difference is (1, 0, 1); first-to-last is
-    // (1, 0, 2), so the old chord reading would miss the real tangent.
+  it('tests a spline tangent from its published midTangent, not its points', () => {
+    // The polyline's middle sample tangent is (0, 0, 1); the published B-rep
+    // mid-curve tangent is (1, 0, 1). The predicate must read midTangent.
     const parts = {
       body_ex1: partResult(
         'body_ex1',
-        [spline([[0, 0, 0], [0, 0, 1], [1, 0, 1], [1, 0, 2]]), line([0, 0, 0], [0, 5, 0])],
+        [
+          spline(
+            [[0, 0, 0], [0, 0, 1], [0, 0, 2], [0, 0, 3]],
+            { midpoint: [0, 0, 1.5], midTangent: [1, 0, 1], bounds: { min: [0, 0, 0], max: [0, 0, 3] } },
+          ),
+          line([0, 0, 0], [0, 5, 0]),
+        ],
         ['q_spline', 'q_line'],
         [], [], [],
       ),
     }
     expect(queriesOf({ kind: 'edge', where: { parallel: [1, 0, 1] } }, parts)).toEqual(['q_spline'])
-    expect(() => queriesOf({ kind: 'edge', where: { parallel: [1, 0, 2] } }, parts)).toThrow(SelectorError)
+    expect(queriesOf({ kind: 'edge', where: { perpendicular: [0, 1, 0] } }, parts)).toEqual(['q_spline'])
+    expect(() => queriesOf({ kind: 'edge', where: { parallel: [0, 0, 1] } }, parts)).toThrow(SelectorError)
+  })
+
+  it('refuses a spline whose midTangent is absent rather than reading its points', () => {
+    const parts = {
+      body_ex1: partResult(
+        'body_ex1',
+        [spline([[0, 0, 0], [0, 0, 1], [1, 0, 1], [1, 0, 2]], { midpoint: [1, 0, 1] })],
+        ['q_spline'],
+        [], [], [],
+      ),
+    }
+    expect(() => queriesOf({ kind: 'edge', where: { parallel: [1, 0, 1] } }, parts)).toThrow(SelectorError)
   })
 })
 

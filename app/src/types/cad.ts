@@ -331,6 +331,12 @@ export interface FaceData {
   // axial anchor needs these and does not fall back to the frame origin.
   axial_lo?: number
   axial_hi?: number
+  // Exact world bounds from the B-rep: the union of every boundary wire edge
+  // plus the analytic sphere/torus interior extremes. Absent on the metadata
+  // pass, on unmodelled surfaces and on a face whose bounds could not be
+  // proven; select's `within` predicate refuses rather than falling back to
+  // the render mesh.
+  bounds?: { min: [number, number, number]; max: [number, number, number] }
 }
 
 export interface Mesh3D {
@@ -393,6 +399,14 @@ export interface EdgeDataSpline extends EdgeDataBase {
   // the representative point; absent on older results, where the middle sample
   // is the legacy fallback.
   midpoint?: [number, number, number]
+  // The exact B-rep mid-curve tangent, a unit vector in the edge's
+  // start-to-end direction. Published on both the render and metadata passes;
+  // absent when the curve span or central difference degenerates.
+  midTangent?: [number, number, number]
+  // Exact world bounds of the edge from the B-rep curve evaluation, padded by
+  // the spline tolerance. Absent when the adaptive subdivision hit its depth
+  // cap; select's `bboxOf` then refuses rather than reading the polyline.
+  bounds?: { min: [number, number, number]; max: [number, number, number] }
 }
 
 export interface EdgeDataEllipse extends EdgeDataBase {

@@ -16,6 +16,7 @@
 import type { DisposeScope } from './disposeScope'
 import type { SurfaceType } from '@/kernel/faceTypes'
 import type {
+  OccCurveAdaptor,
   OccCylinderBuilder,
   OccModule,
   OccShape,
@@ -33,6 +34,7 @@ import type { EdgeData } from '@/types/cad'
 import { swallowUnlessTrap } from '../errors'
 import { surfaceAreaOf, surfaceCentroidOf, volumeCentroidOf } from './volume'
 import { MESH_PURPOSE_NONE, noProgress } from './defaultArgs'
+import { adaptiveCurveBounds, type SplineBoundsLimits } from './curveBounds'
 import { timePhase } from './phaseTimer'
 
 // Re-exported so the topological-identity indexes keep their primitives.ts home
@@ -1013,11 +1015,49 @@ const CIRCLE_TOL = 1e-4
 // round() is unnecessary because the values compared are well-separated.
 export const round6 = (x: number): number => Math.round(x * 1e6) / 1e6
 
-/** Mirror of `edge_to_geom_dict`: (geometry, deterministic sort key) for an edge. */
+const MID_TANGENT_MIN_LENGTH = 1e-12
+
+/**
+ * The spline's tangent at its parameter midpoint, a unit vector in the
+ * edge's start-to-end direction. Central difference with a span-scaled step:
+ * h = min(max(|span| * 1e-4, 1e-9), |span| / 2), so both samples stay inside
+ * the edge even for a reversed parameter range (u1 < u0). The difference is
+ * oriented along start to end separately from the increasing-u step. A zero
+ * span or an almost-cancelling difference returns null.
+ */
+function splineMidTangent(
+  ad: OccCurveAdaptor,
+  u0: number,
+  u1: number,
+): Vec3 | null {
+  const span = u1 - u0
+  const absSpan = Math.abs(span)
+  if (!(absSpan > 0)) return null
+  const h = Math.min(Math.max(absSpan * 1e-4, 1e-9), absSpan / 2)
+  const um = (u0 + u1) / 2
+  const before = ad.Value(um - h)
+  const after = ad.Value(um + h)
+  const sign = span >= 0 ? 1 : -1
+  const d: Vec3 = [
+    (after.X() - before.X()) * sign,
+    (after.Y() - before.Y()) * sign,
+    (after.Z() - before.Z()) * sign,
+  ]
+  before.delete()
+  after.delete()
+  const len = Math.hypot(d[0], d[1], d[2])
+  if (len < MID_TANGENT_MIN_LENGTH) return null
+  return [d[0] / len, d[1] / len, d[2] / len]
+}
+
+/** Mirror of `edge_to_geom_dict`: (geometry, deterministic sort key) for an edge.
+ *  The optional spline limits exist for the depth-cap pin; production callers
+ *  take the adaptive helper's defaults. */
 export function edgeToGeom(
   oc: OccModule,
   scope: DisposeScope,
   edge: OccShape,
+  splineLimits?: SplineBoundsLimits,
 ): { ed: EdgeData; sortKey: EdgeSortKey } {
   const ad = scope.track(new oc.BRepAdaptor_Curve_2(edge))
   const t = ad.GetType().value
@@ -1110,8 +1150,16 @@ export function edgeToGeom(
   const midP = ad.Value((u0 + u1) / 2)
   const midpoint: Vec3 = [midP.X(), midP.Y(), midP.Z()]
   midP.delete()
+  const midTangent = splineMidTangent(ad, u0, u1)
+  const bounds = adaptiveCurveBounds(ad, u0, u1, splineLimits)
   return {
-    ed: { kind: 'spline', points, midpoint },
+    ed: {
+      kind: 'spline',
+      points,
+      midpoint,
+      ...(midTangent !== null ? { midTangent } : {}),
+      ...(bounds !== null ? { bounds } : {}),
+    },
     sortKey: [1, 'spline', round6(midpoint[0]), round6(midpoint[1]), round6(midpoint[2]), 0, 0, 0],
   }
 }
@@ -1162,6 +1210,11 @@ export function readSolidEdges(
     raw.forEach((r, i) => {
       const meshed = polylines[i]
       if (meshed === null || r.ed.kind !== 'spline') return
+      // The mesher polyline replaces `points` for the edge overlay only. Select
+      // predicates read the published exact midpoint/midTangent/bounds, and the
+      // anchors mate-anchor-axial-brep changes read axial_lo/axial_hi, so no
+      // predicate or anchor may read `points`; geometry hashes still read it
+      // until drop-geometry-hashes.
       r.ed.points = orientLikeSample(meshed, r.ed.points)
     })
   }

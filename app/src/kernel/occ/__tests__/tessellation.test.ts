@@ -145,6 +145,26 @@ describe('assembleMesh', () => {
     expect(flatData).not.toHaveProperty('axial_lo')
     expect(flatData).not.toHaveProperty('axial_hi')
   })
+
+  it('carries bounds into face_data when present and omits them otherwise', () => {
+    const withBounds: RawFaceGeom = {
+      vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+      triangles: [[0, 1, 2]],
+      centroid: [0, 0, 0],
+      normal: [1, 0, 0],
+      surfaceType: 'cylinderface',
+      surfaceFrame: { axis: [0, 0, 1], origin: [0, 0, 2], radius: 1 },
+      bounds: { min: [-1, -2, -3], max: [4, 5, 6] },
+    }
+    const withoutBounds = quad([5, 5, 5], [0, 0, 1], [
+      [5, 5, 5], [5, 6, 5], [5, 6, 6], [5, 5, 6],
+    ])
+    const mesh = assembleMesh([withBounds, withoutBounds])
+    const curvedData = mesh.face_data.find(fd => fd.surface_type === 'cylinderface')!
+    expect(curvedData.bounds).toEqual({ min: [-1, -2, -3], max: [4, 5, 6] })
+    const flatData = mesh.face_data.find(fd => fd.surface_type === 'flatface')!
+    expect(flatData).not.toHaveProperty('bounds')
+  })
 })
 
 describe('edgeRepresentativePoint', () => {
