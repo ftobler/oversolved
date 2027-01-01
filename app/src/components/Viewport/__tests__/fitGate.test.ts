@@ -25,4 +25,26 @@ describe('fitGate', () => {
     expect(fitGate({ force: true, editingSketch: true, solveApplied: 0 })).toBe('attempt')
     expect(fitGate({ force: true, editingSketch: false, solveApplied: 0 })).toBe('attempt')
   })
+
+  it('applies the assembly-passed facts (no sketch edit, assembly marker)', () => {
+    const assemblySolved = { force: false, editingSketch: false, solveApplied: 1, hasParts: true, hasPartBounds: true }
+    expect(fitGate({ ...assemblySolved, solveApplied: 0 })).toBe('hold')
+    expect(fitGate(assemblySolved)).toBe('attempt')
+  })
+
+  it('holds a part record whose entries have no vertex bounds yet', () => {
+    expect(fitGate({ ...solved, hasParts: true, hasPartBounds: false })).toBe('hold')
+    expect(fitGate({ ...solved, hasParts: true, hasPartBounds: true })).toBe('attempt')
+  })
+
+  it('keeps an empty assembly from auto-fitting planes unless forced', () => {
+    expect(fitGate({ ...solved, hasParts: false, emptyPartsFits: false })).toBe('hold')
+    expect(fitGate({ ...solved, hasParts: false, emptyPartsFits: true })).toBe('attempt')
+    expect(fitGate({ ...solved, force: true, hasParts: false, emptyPartsFits: false })).toBe('attempt')
+  })
+
+  it('holds an assembly load fit while a part gesture owns the scene, unless forced', () => {
+    expect(fitGate({ ...solved, hasParts: true, hasPartBounds: true, manipulating: true })).toBe('hold')
+    expect(fitGate({ ...solved, force: true, hasParts: true, hasPartBounds: true, manipulating: true })).toBe('attempt')
+  })
 })

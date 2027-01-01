@@ -4,11 +4,12 @@ import { editorState } from '@/stores/editorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
+import { useAssemblyStore } from '@/stores/assemblyStore'
 
-// The part viewport draws on demand, so a store write that reaches the scene
-// has to ask for a frame. These cases pin the "which stores" half of that
-// policy against the real stores; the wiring into R3F is pinned in
-// Viewport.demandFrameloop.test.tsx.
+// The viewports draw on demand, so a store write that reaches the scene has to
+// ask for a frame. These cases pin the "which stores" half of that policy
+// against the real stores; the wiring into R3F is pinned in
+// Viewport.demandFrameloop.test.tsx and AssemblyViewport.demandFrameloop.test.tsx.
 
 describe('subscribeSceneInvalidation', () => {
   let unsubscribe: (() => void) | null = null
@@ -25,12 +26,14 @@ describe('subscribeSceneInvalidation', () => {
     usePartEditorStore.setState({ isRebuilding: true })
     editorState.getState().setHover('@ex1', null)
     useViewOptionsStore.getState().setBrightness(1.4)
+    useAssemblyStore.getState().setHoveredEntity('a')
 
-    expect(invalidate).toHaveBeenCalledTimes(3)
+    expect(invalidate).toHaveBeenCalledTimes(4)
 
     usePartEditorStore.setState({ isRebuilding: false })
     editorState.getState().setHover(null, null)
     useViewOptionsStore.getState().setBrightness(1)
+    useAssemblyStore.getState().setHoveredEntity(null)
   })
 
   it('requests a frame for a viewer option that only changes a material', () => {
@@ -68,10 +71,12 @@ describe('subscribeSceneInvalidation', () => {
 
     usePartEditorStore.setState({ isRebuilding: true })
     editorState.getState().setHover('@ex1', null)
+    useAssemblyStore.getState().setHoveredEntity('a')
 
     expect(invalidate).not.toHaveBeenCalled()
 
     usePartEditorStore.setState({ isRebuilding: false })
     editorState.getState().setHover(null, null)
+    useAssemblyStore.getState().setHoveredEntity(null)
   })
 })

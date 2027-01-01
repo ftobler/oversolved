@@ -3,8 +3,10 @@ import { act, render } from '@testing-library/react'
 import * as THREE from 'three'
 import { MsaaRender } from '@/components/Viewport/MsaaRender'
 import { MsaaPresenter, presentFrame } from '@/components/Viewport/msaaPresenter'
+import { getModelBoundingBoxExtent } from '@/components/Viewport/viewportPlaneSizing'
 import { useSectionStore } from '@/stores/sectionStore'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 
 // MsaaRender's contract with R3F: it claims the frame with a positive useFrame
 // priority (which is what stops R3F's own gl.render), draws through a presenter
@@ -22,6 +24,11 @@ vi.mock('@react-three/fiber', () => ({
   useFrame: (cb: typeof h.frame, priority?: number) => { h.frame = cb; h.priority = priority },
   useThree: (selector: (s: Record<string, unknown>) => unknown) => selector({ gl: h.gl, invalidate: h.invalidate }),
 }))
+vi.mock('@/components/Viewport/viewportPlaneSizing', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/Viewport/viewportPlaneSizing')>()
+  return { ...actual, getModelBoundingBoxExtent: vi.fn(actual.getModelBoundingBoxExtent) }
+})
+const extentSpy = vi.mocked(getModelBoundingBoxExtent)
 
 const scene = new THREE.Scene()
 const camera = new THREE.OrthographicCamera()
@@ -31,9 +38,11 @@ beforeEach(() => {
   h.priority = undefined
   h.invalidate.mockClear()
   h.gl = { render: vi.fn() }
+  extentSpy.mockClear()
   // The gates read shared stores; a test that flips one must not leak it.
-  useViewOptionsStore.setState({ ambient_occlusion: false })
+  useViewOptionsStore.setState({ ambient_occlusion: false, shading: true, zebra: false, curvature: false })
   useSectionStore.setState({ enabled: false, resolved: false, capturing: false })
+  usePartEditorStore.setState({ parts: {} })
 })
 
 describe('MsaaRender', () => {
@@ -70,6 +79,17 @@ describe('MsaaRender', () => {
     disposeSpy.mockRestore()
   })
 
+  it('registers the assembly presenter for one-off presentFrame draws too', () => {
+    const renderSpy = vi.spyOn(MsaaPresenter.prototype, 'render').mockImplementation(() => {})
+    const gl = h.gl as THREE.WebGLRenderer
+    const view = render(<MsaaRender kind="assembly" />)
+
+    presentFrame(gl, scene, camera)
+    expect(renderSpy).toHaveBeenCalledOnce()
+    view.unmount()
+    renderSpy.mockRestore()
+  })
+
   it('gates AO on the resolved section, the same flag the body material reads', () => {
     // The present gate and the Part3D gate must agree: while the section is
     // enabled but its plane has not resolved, the body does not sample AO, so
@@ -92,5 +112,89 @@ describe('MsaaRender', () => {
 
     view.unmount()
     spy.mockRestore()
+  })
+
+  it('keeps AO off and reads no part geometry for the extent in assembly mode', () => {
+    const spy = vi.spyOn(MsaaPresenter.prototype, 'render').mockImplementation(() => {})
+    useViewOptionsStore.setState({ ambient_occlusion: true, shading: true, zebra: true, curvature: true })
+    useSectionStore.setState({ enabled: false, resolved: true, capturing: false })
+    usePartEditorStore.setState({
+      parts: {
+        body1: {
+          id: 'body1',
+          created_by: 'p1',
+          modified_by: [],
+          mesh: { vertices: new Float32Array([0, 0, 0, 5, 0, 0, 0, 5, 0]), faces: new Uint32Array([0, 1, 2]) },
+        } as never,
+      },
+    })
+    extentSpy.mockClear()
+    const view = render(<MsaaRender kind="assembly" />)
+
+    expect(extentSpy).not.toHaveBeenCalled()
+    h.frame!({ gl: h.gl, scene, camera })
+    const presenter = spy.mock.instances[0] as unknown as MsaaPresenter
+    expect(presenter.aoEnabled).toBe(false)
+    expect(presenter.aoActive).toBe(false)
+    // The placeholder extent is not the part editor's measured radius.
+    expect(presenter.modelExtent).toBe(0)
+
+    view.unmount()
+    spy.mockRestore()
+  })
+
+  it('keeps AO resolution and extent measurement in part mode', () => {
+    const spy = vi.spyOn(MsaaPresenter.prototype, 'render').mockImplementation(() => {})
+    useViewOptionsStore.setState({ ambient_occlusion: true, shading: true, zebra: false, curvature: false })
+    useSectionStore.setState({ enabled: true, resolved: false, capturing: false })
+    const parts = {
+      body1: {
+        id: 'body1',
+        created_by: 'p1',
+        modified_by: [],
+        mesh: { vertices: new Float32Array([0, 0, 0, 5, 0, 0, 0, 5, 0]), faces: new Uint32Array([0, 1, 2]) },
+      } as never,
+    }
+    usePartEditorStore.setState({ parts })
+    extentSpy.mockClear()
+    const view = render(<MsaaRender />)
+
+    expect(extentSpy).toHaveBeenCalledWith(parts)
+    h.frame!({ gl: h.gl, scene, camera })
+    const presenter = spy.mock.instances[0] as unknown as MsaaPresenter
+    expect(presenter.aoEnabled).toBe(true)
+    expect(presenter.aoActive).toBe(true)
+    expect(presenter.modelExtent).toBeGreaterThan(0)
+
+    view.unmount()
+    spy.mockRestore()
+  })
+
+  it('applies the presenter stencil on section toggles and after a rebuilt presenter', () => {
+    const stencilSpy = vi.spyOn(MsaaPresenter.prototype, 'setStencil')
+    const presented: MsaaPresenter[] = []
+    const renderSpy = vi.spyOn(MsaaPresenter.prototype, 'render').mockImplementation(function (this: MsaaPresenter) {
+      presented.push(this)
+    })
+    useSectionStore.setState({ enabled: true, resolved: true, capturing: false })
+    const view = render(<MsaaRender kind="assembly" />)
+
+    expect(stencilSpy).toHaveBeenLastCalledWith(true)
+    act(() => { useSectionStore.setState({ enabled: false }) })
+    expect(stencilSpy).toHaveBeenLastCalledWith(false)
+    act(() => { useSectionStore.setState({ enabled: true }) })
+    expect(stencilSpy).toHaveBeenLastCalledWith(true)
+
+    // A rebuilt presenter (StrictMode, a new renderer) starts without a
+    // stencil; the effect must re-apply the boolean to the fresh one.
+    h.gl = { render: vi.fn() }
+    view.rerender(<MsaaRender kind="assembly" />)
+    h.frame!({ gl: h.gl, scene, camera })
+    expect(presented).toHaveLength(1)
+    expect(presented[0].hasStencil()).toBe(true)
+
+    view.unmount()
+    stencilSpy.mockRestore()
+    renderSpy.mockRestore()
   })
 })

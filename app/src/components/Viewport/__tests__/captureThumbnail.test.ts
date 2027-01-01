@@ -42,7 +42,7 @@ describe('captureThumbnail', () => {
 
     await expect(captureThumbnail(gl, scene, camera)).rejects.toThrow(renderError)
 
-    expect(render).toHaveBeenCalled()
+    expect(render).toHaveBeenCalledTimes(1)
     // Downsized to a quarter for the capture, then restored to the original
     // size the on-screen Viewport was actually using.
     expect(setSize).toHaveBeenNthCalledWith(1, 200, 150)
@@ -332,6 +332,50 @@ describe('captureThumbnail', () => {
     } as unknown as THREE.WebGLRenderer
     return { gl, calls }
   }
+
+  it('uses the registered presenter for the capture and full-size redraw of an assembly-sized scene', async () => {
+    stubImage(320, 200)
+    stubCanvas()
+    const { gl, calls } = makePresenterGl()
+    const presenter = new MsaaPresenter()
+    attachPresenter(gl, presenter)
+    const scene = new THREE.Scene()
+    scene.background = new THREE.Color('#0b0b0b')
+
+    await captureThumbnail(gl, scene, new THREE.OrthographicCamera())
+
+    // Two presenter frames: the quarter-size capture into the presenter target
+    // then its output pass to the canvas, and the same pair at full size after
+    // the resize restore. The assembly's own background is off for the draw.
+    expect(calls).toHaveLength(4)
+    expect(calls[0].target).toBeInstanceOf(THREE.WebGLRenderTarget)
+    expect(calls[0].width).toBe(200)
+    expect(calls[1].target).toBeNull()
+    expect(calls[2].target).toBeInstanceOf(THREE.WebGLRenderTarget)
+    expect(calls[2].width).toBe(800)
+    expect(calls[3].target).toBeNull()
+    expect(scene.background).toBeInstanceOf(THREE.Color)
+
+    detachPresenter(gl, presenter)
+    presenter.dispose()
+  })
+
+  it('makes no second presenter draw when the capture render throws', async () => {
+    stubImage(320, 200)
+    stubCanvas()
+    const { gl, calls } = makePresenterGl()
+    const presenter = new MsaaPresenter()
+    attachPresenter(gl, presenter)
+    const render = gl.render as unknown as ReturnType<typeof vi.fn>
+    render.mockImplementationOnce(() => { throw new Error('WebGL context lost') })
+
+    await expect(captureThumbnail(gl, new THREE.Scene(), new THREE.OrthographicCamera()))
+      .rejects.toThrow('WebGL context lost')
+    expect(calls).toHaveLength(0)
+
+    detachPresenter(gl, presenter)
+    presenter.dispose()
+  })
 
   it('runs no AO stage for the capture frame and restores the flag', async () => {
     stubImage(320, 200)

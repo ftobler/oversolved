@@ -18,7 +18,7 @@ describe('assemblyStore', () => {
   beforeEach(() => {
     useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
     useAssemblyStore.getState().selectPart(null)
-    useAssemblyStore.setState({ solveStatus: null })
+    useAssemblyStore.setState({ solveStatus: null, solveApplied: 0 })
     // Everything from the two calls above down is store-owned, so setSnapshot
     // does not reset it; clear explicitly to keep the tests isolated.
     useAssemblyStore.getState().clearSelection()
@@ -435,6 +435,62 @@ describe('assemblyStore', () => {
       getState().openContextMenu([1, 2], { kind: 'part', handle: 'P' })
       getState().resetTransientAssemblyState()
       expect(getState().contextMenu).toBeNull()
+    })
+  })
+
+  describe('applied solve marker', () => {
+    const EMPTY_SOLVE = {
+      transforms: {}, parts: {}, edgeCurves: {}, entityMateRefs: {},
+      localAnchors: {}, pickGeometry: [], solveStatus: null,
+    }
+    const solvedPart = {
+      'p1:part_0': { id: 'p1:part_0', created_by: 'p1', modified_by: [], mesh: { vertices: new Float32Array([0, 0, 0, 1, 1, 1]) } },
+    }
+
+    it('setSolveResult increments solveApplied in the same update that writes parts', () => {
+      const { getState } = useAssemblyStore
+      const listener = vi.fn()
+      const unsubscribe = useAssemblyStore.subscribe(listener)
+      getState().setSolveResult({ ...EMPTY_SOLVE, parts: solvedPart as never })
+      unsubscribe()
+
+      expect(listener).toHaveBeenCalledTimes(1)
+      const [next, prev] = listener.mock.calls[0]
+      expect(prev.solveApplied).toBe(0)
+      expect(next.solveApplied).toBe(1)
+      expect(next.parts).toBe(solvedPart as never)
+      expect(getState().solveApplied).toBe(1)
+    })
+
+    it('setDragSolveResult leaves the applied marker unchanged', () => {
+      const { getState } = useAssemblyStore
+      getState().setSolveResult(EMPTY_SOLVE)
+      getState().setDragSolveResult({ ...EMPTY_SOLVE, parts: solvedPart as never })
+      expect(getState().solveApplied).toBe(1)
+    })
+
+    it('the undo/redo interaction reset keeps the applied marker', () => {
+      const { getState } = useAssemblyStore
+      getState().setSolveResult({ ...EMPTY_SOLVE, parts: solvedPart as never })
+      getState().selectPart('p1')
+      getState().resetTransientInteractionState()
+
+      expect(getState().subject).toBeNull()
+      expect(getState().solveApplied).toBe(1)
+    })
+
+    it('a snapshot merge cannot clobber the marker and a document reset clears it', () => {
+      const { getState } = useAssemblyStore
+      useAssemblyStore.setState({ solveApplied: 3 })
+      getState().setSnapshot({ ...DEFAULT_ASSEMBLY_EDITOR_DATA, solveApplied: 0 })
+      expect(getState().solveApplied).toBe(3)
+
+      // A fresh document starts at zero, and a live drag tick before its first
+      // full solve does not arm anything.
+      getState().resetTransientAssemblyState()
+      expect(getState().solveApplied).toBe(0)
+      getState().setDragSolveResult({ ...EMPTY_SOLVE, parts: solvedPart as never })
+      expect(getState().solveApplied).toBe(0)
     })
   })
 

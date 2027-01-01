@@ -21,14 +21,19 @@ import { GizmoFrame } from '@/components/misc/GizmoCorner'
 import '@/components/Viewport/ViewportHud.css'
 import type { GizmoRequest, Hit, Pv } from '@/components/misc/CubeGizmo.utils'
 import SceneController from '@/components/Viewport/SceneController'
+import FrameFit from '@/components/Viewport/FrameFit'
+import { fitGate } from '@/components/Viewport/fitGate'
+import { RenderOnChange, RenderOnce } from '@/components/Viewport/RenderOnChange'
+import { MsaaRender } from '@/components/Viewport/MsaaRender'
 import { useSceneExposure } from '@/components/Viewport/SceneExposure'
 import { useShaderProbe } from '@/components/Viewport/shaderProbe'
 import { VIEWPORT_BACKGROUND_CSS } from '@/components/Viewport/viewportColor'
+import { VIEWPORT_CANVAS_GL } from '@/components/Viewport/viewportRenderProfile'
 import ShaderWarmup from '@/components/Viewport/ShaderWarmup'
 import EnvLight, { ENV_INTENSITY } from '@/components/Viewport/EnvLight'
 import { ENV_HDR_URL } from '@/components/Viewport/envMap'
 import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
-import { fitToContent, shouldAutoFit } from '@/components/Viewport/cameraController'
+import { fitToContent, hasPartFitBounds, traceCamera } from '@/components/Viewport/cameraController'
 import type { TurntableControls } from '@/components/Viewport/turntable'
 import AnchorGizmos from '@/components/Viewport/assembly/AnchorGizmos'
 import AssemblyPartMesh from '@/components/Viewport/assembly/AssemblyPartMesh'
@@ -89,6 +94,7 @@ import { HoverScheduler } from '@/picking/HoverScheduler'
 import { createPointerClaims } from '@/viewport/pointerClaim'
 import { screenShiftToRay, type Ray } from '@/utils/gizmoMath'
 import { rotateVector, type Vec3 } from '@/utils/transform3d'
+import type { PartResult } from '@/types/cad'
 
 // Everything an assembly can resolve from one pixel: a part's B-rep entities,
 // the assembly's own frame, the triad handle and the section's arrow and rings.
@@ -120,14 +126,9 @@ const EMPTY_ENTITIES: ReadonlySet<string> = new Set()
 const pointerOf = (e: { pointerId: number; button: number }): PointerRef => ({ id: e.pointerId, button: e.button })
 
 const CANVAS_STYLE = { width: '100%', height: '100%', background: VIEWPORT_BACKGROUND_CSS }
-// Stable identity: new `args` would make R3F rebuild the colour on every render.
-const SCENE_BACKGROUND: [string] = [VIEWPORT_BACKGROUND_CSS]
-// `alpha` is stated rather than inherited, for the same reason as the part
-// viewport: the thumbnail's empty-frame check depends on a transparent clear,
-// which captureThumbnail gets by taking the scene background off for its draw.
-// The stencil is for the section cap (this canvas renders directly, so the
-// attachment must be on the default framebuffer). It is cheap when unused.
-const CANVAS_GL = { antialias: true, logarithmicDepthBuffer: true, alpha: true, stencil: true }
+// The shared canvas profile: MsaaRender draws the scene into its own target
+// and hands this canvas a resolved image, as in the part viewport.
+const CANVAS_GL = VIEWPORT_CANVAS_GL
 // `isolation: isolate` makes this div a stacking context, penning anything drei
 // portals next to the canvas inside the viewport. The assembly scene draws its
 // overlays in-canvas (Text/Billboard) and mounts no `<Html>` today, so this is
@@ -148,6 +149,9 @@ export interface AssemblyViewportHandle {
   // this instead of a fixed tick, which could photograph the default camera
   // before the fit landed.
   whenFramed: (onFramed: () => void) => void
+  // Disarm any pending load fit; undo/redo call this before they swap the
+  // document so a deferred or retried fit never moves the camera.
+  cancelPendingFit: () => void
   cancelGesture: () => void
   // The view cube's Home: the editor's view_home command reaches the fit here.
   homeView: () => void
@@ -188,6 +192,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const flatSheets = useAssemblyStore(s => s.sheets ?? {})
   const instances = useAssemblyStore(s => s.instances)
   const transforms = useAssemblyStore(s => s.transforms)
+  // The applied-solve marker: the retry key for a load fit armed before the
+  // first solved assembly has been published (see the fit intent below).
+  const solveApplied = useAssemblyStore(s => s.solveApplied)
   const manipulation = useAssemblyStore(s => s.manipulation)
   const settlingOffsets = useAssemblyStore(s => s.settlingOffsets)
   const gizmoDrag = useAssemblyStore(s => s.gizmoDrag)
@@ -233,6 +240,26 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const controlsRef = useRef<TurntableControls | null>(null)
   const glRef = useRef<THREE.WebGLRenderer | null>(null)
   const sceneRef = useRef<THREE.Scene | null>(null)
+  // The Canvas's own invalidate, published by RenderOnChange. The viewport
+  // draws on demand, so camera moves outside React (fit/Home, alignment, the
+  // gizmo's snap) and uniform-only writes have to ask for their frame here.
+  const invalidateRef = useRef<(() => void) | null>(null)
+  // The load fit is armed by this viewport's mount, one viewport per document;
+  // undo/redo resets interactions without touching the marker and never
+  // re-arms it.
+  // The latest solve publication as this render received it: the part record
+  // and its applied-solve marker, which the store writes in one update. Pairing
+  // them means the fit can never read a marker whose bodies have not been
+  // delivered to the viewport yet.
+  const publishedRef = useRef<{ parts: Record<string, PartResult>; solveApplied: number }>({
+    parts: {},
+    solveApplied: 0,
+  })
+  // Written during render so the stable fit callbacks read the pair this render
+  // emitted; a discarded concurrent render can only leave a pair the store
+  // really published, and the next commit replaces it.
+  // eslint-disable-next-line react-hooks/refs -- mirror the latest publication into a ref for use inside the stable fit callbacks
+  publishedRef.current = { parts, solveApplied }
   const raycaster = useMemo(() => new THREE.Raycaster(), [])
   // The screen-to-NDC vector is rewritten on every pointer move; one instance
   // keeps the drag loop from allocating a Vector2 per frame.
@@ -273,9 +300,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const [sceneTick, setSceneTick] = useState(0)
   const onSceneReady = useCallback(() => setSceneTick(t => t + 1), [])
 
-  // The same global brightness as the part editor. No invalidate ref here: this
-  // canvas draws continuously, so the write is enough.
-  useSceneExposure(glRef, undefined, sceneTick)
+  // The same global brightness as the part editor, on the same demand canvas:
+  // the exposure is a renderer uniform outside React, so ask for a frame.
+  useSceneExposure(glRef, invalidateRef, sceneTick)
 
   const createdLiveRef = useRef(false)
   const onCreated = useCallback((state: { gl: THREE.WebGLRenderer; scene: THREE.Scene }) => {
@@ -294,12 +321,27 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // pane compiled the program. sceneTick is the renderer-readiness signal.
   useShaderProbe(glRef, sceneTick, 'assembly')
 
-  // Frame the assembly once, when its first geometry lands. `fittedRef` doubles
-  // as the abandon latch: see shouldAutoFit for why a grab has to retire a fit
-  // that never got its chance rather than merely postpone it. `framedRef` is
-  // the truthful half: a retired fit leaves it false, so a late `whenFramed`
-  // does not mistake "the fit was abandoned" for "the assembly is framed".
-  const fittedRef = useRef(false)
+  // Frame the assembly once its first solved bodies land. The pending intent
+  // is armed for the document's load, retried inside the frame before the
+  // presenter draws (FrameFit), and held by fitGate until the applied solve is
+  // published with usable body bounds and nobody is dragging. A grab or an
+  // explicit camera gesture retires it rather than postponing it: a fit
+  // abandoned mid-gesture must not reframe the camera out from under the user.
+  // `framedRef` is the truthful half: a retired fit leaves it false, so a late
+  // `whenFramed` does not mistake "the fit was abandoned" for "the assembly is
+  // framed".
+  const fitPendingRef = useRef(true)
+  // What armed the pending fit. A Home press made before the camera is live
+  // must still be forced when the frame retries it, not downgraded to a load
+  // fit held by the gate.
+  const fitKindRef = useRef<'auto' | 'force'>('auto')
+  // An explicit camera gesture during this document's load owns the view: a
+  // load fit armed later is skipped, and the first-solve thumbnail goes with
+  // it (a view captured from a drag is not a preview of the document).
+  const userCameraMovesRef = useRef(0)
+  // A retired or abandoned load fit leaves framed false but must not let a
+  // late whenFramed waiter photograph the default camera.
+  const fitRetiredRef = useRef(false)
   const framedRef = useRef(false)
   // The first-solve preview's waiter for that fit, if the editor asked for one
   // before the geometry or the camera was live.
@@ -474,46 +516,144 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     return gizmoFrame(selectedPartHandle, groups, drawnPoses, transforms, instances)
   }, [aiming, selectedPartHandle, selectedFreeDof, groups, drawnPoses, transforms, instances])
 
-  useEffect(() => {
-    if (!manipulating) return
-    fittedRef.current = true
-    // A grab retires the pending fit, so no thumbnail should be captured from
-    // the drag view it leaves behind.
-    frameWaiterRef.current = null
-  }, [manipulating])
-  useEffect(() => {
-    if (!shouldAutoFit(fittedRef.current, Object.keys(parts).length, manipulating)) return
+  const tryFit = useCallback((force = false, inFrame = false) => {
+    if (!fitPendingRef.current) return
+    const published = publishedRef.current
+    const hasParts = Object.keys(published.parts).length > 0
+    const hasPartBounds = hasPartFitBounds(published.parts)
+    const decision = fitGate({
+      force,
+      editingSketch: false,
+      solveApplied: published.solveApplied,
+      hasParts,
+      hasPartBounds,
+      // The assembly keeps its rule that an empty assembly never auto-fits the
+      // reference planes; Home is the intentional forced plane fit.
+      emptyPartsFits: false,
+      manipulating: useAssemblyStore.getState().manipulation !== null,
+    })
+    if (decision === 'hold') {
+      const reason = published.solveApplied < 1
+        ? 'no applied solve yet'
+        : !hasPartBounds
+          ? 'parts have no vertex bounds yet'
+          : 'part manipulation'
+      traceCamera('fit:hold', reason)
+      return
+    }
     const camera = cameraRef.current as THREE.OrthographicCamera | null
     if (!camera) return
-    if (fitToContent(camera, controlsRef.current, parts, sceneRef.current)) {
-      fittedRef.current = true
-      framedRef.current = true
-      const framed = frameWaiterRef.current
-      frameWaiterRef.current = null
-      framed?.()
+    if (!fitToContent(camera, controlsRef.current, published.parts, sceneRef.current)) return
+    if (!hasPartBounds) {
+      // A forced Home that ran before the camera was live framed only the
+      // scene fallback. Keep the load fit armed for the parts still arriving.
+      if (!inFrame) invalidateRef.current?.()
+      fitKindRef.current = 'auto'
+      return
     }
-  }, [parts, manipulating, sceneTick])
+    fitPendingRef.current = false
+    framedRef.current = true
+    // The fit frame draws the fitted camera itself. Anywhere else the move is
+    // outside React, so it has to ask for that frame.
+    if (!inFrame) invalidateRef.current?.()
+    traceCamera('fit:done')
+    const framed = frameWaiterRef.current
+    frameWaiterRef.current = null
+    framed?.()
+  }, [])
+
+  // The held fit runs inside the frame, before the presenter draws: the frame
+  // that first contains the solved bodies then paints with the fitted camera.
+  // The kind is carried, so a Home press made before the camera was live is
+  // still forced here.
+  const fitBeforeDraw = useCallback(() => {
+    tryFit(fitKindRef.current === 'force', true)
+  }, [tryFit])
+
+  // Ask for that retry frame as the fit's prerequisites change: the solved
+  // bodies and their marker are published, or the Canvas-owned camera becomes
+  // live (sceneTick). Store writes invalidate on their own, but the sceneTick
+  // render does not, and this is also what turns a fit armed after the last
+  // frame into one that is attempted.
+  useEffect(() => {
+    if (fitPendingRef.current) invalidateRef.current?.()
+  }, [parts, solveApplied, sceneTick])
+
+  useEffect(() => {
+    if (!manipulating) return
+    // A grab retires the pending fit, so no thumbnail should be captured from
+    // the drag view it leaves behind.
+    fitPendingRef.current = false
+    if (!framedRef.current) fitRetiredRef.current = true
+    frameWaiterRef.current = null
+  }, [manipulating])
+
+  const cancelPendingFit = useCallback(() => {
+    if (fitPendingRef.current) traceCamera('fit:cancel')
+    fitPendingRef.current = false
+    if (!framedRef.current) fitRetiredRef.current = true
+    // A retreated fit must not hand a stale thumbnail a frame from a later,
+    // unrelated fit.
+    frameWaiterRef.current = null
+  }, [])
+
+  // Any explicit camera intent owns the view from here on. A load fit already
+  // pending is dropped, and one armed later is skipped, so a gesture made while
+  // a slow assembly solved is never undone when its parts land.
+  const noteUserCameraMove = useCallback(() => {
+    userCameraMovesRef.current += 1
+    cancelPendingFit()
+  }, [cancelPendingFit])
 
   // The Home button: frame the parts in the current view direction, on demand,
   // in either direction (zooming in as readily as out). Camera-only, so it
-  // records no edit. The assembly canvas draws every frame, so the moved camera
-  // is presented on the next one without asking for it.
+  // records no edit. It is synchronous when the camera is live; the fit's
+  // camera move is outside React, so it asks the demand canvas for its frame.
   const homeFit = useCallback(() => {
+    // An explicit Home press outranks a gesture made during the load and
+    // restarts the gesture record with the new framing.
+    userCameraMovesRef.current = 0
+    const published = publishedRef.current
+    const hasPartBounds = hasPartFitBounds(published.parts)
     const camera = cameraRef.current as THREE.OrthographicCamera | null
-    if (!camera) return
-    const hasParts = Object.keys(parts).length > 0
-    if (!fitToContent(camera, controlsRef.current, parts, sceneRef.current)) return
-    // Only a press that framed real parts retires a load fit still waiting for
-    // its turn. Framing the fallback plane quads on an assembly whose parts are
-    // still loading must leave that fit armed: the parts arriving later are the
-    // ones it has to frame, and Home has already moved the camera away.
-    if (!hasParts) return
-    fittedRef.current = true
+    if (!camera) {
+      // A press before the Canvas camera is live stays pending as a forced fit,
+      // so the frame retry frames rather than being held by the load gate.
+      fitPendingRef.current = true
+      fitKindRef.current = 'force'
+      fitRetiredRef.current = false
+      invalidateRef.current?.()
+      return
+    }
+    if (!fitToContent(camera, controlsRef.current, published.parts, sceneRef.current)) {
+      if (!hasPartBounds) {
+        // Nothing measurable yet: keep the load fit armed for arriving parts.
+        fitPendingRef.current = true
+        fitKindRef.current = 'auto'
+        fitRetiredRef.current = false
+      }
+      return
+    }
+    invalidateRef.current?.()
+    if (!hasPartBounds) {
+      // Framed the fallback reference planes on an empty assembly (or bodies
+      // whose vertices have not arrived yet). Leave the load fit armed: the
+      // arriving parts are the ones it has to frame, and the waiter still waits.
+      fitPendingRef.current = true
+      fitKindRef.current = 'auto'
+      fitRetiredRef.current = false
+      return
+    }
+    // A press that framed real parts retires any load fit still waiting for its
+    // turn and fires the waiter.
+    fitPendingRef.current = false
+    fitKindRef.current = 'auto'
+    fitRetiredRef.current = false
     framedRef.current = true
     const framed = frameWaiterRef.current
     frameWaiterRef.current = null
     framed?.()
-  }, [parts])
+  }, [])
 
   // A drag continues while the pointer is outside the pane, so the move/up
   // listeners live on the wrapper (which captures the pointer), not on the
@@ -563,13 +703,22 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     [groups, transforms, instances],
   )
 
+  // One stable callback for every component that asks the demand Canvas for a
+  // frame while acting through refs (the orientation cube's hover and snap, a
+  // section cap's uniform write).
+  const requestRender = useCallback(() => invalidateRef.current?.(), [])
+
   // Below the callbacks the handle hands to the editor.
   useImperativeHandle(ref, () => ({
     captureScreenshotForSaving: () => captureThumbnail(glRef.current, sceneRef.current, cameraRef.current),
     whenFramed: (onFramed: () => void) => {
+      // A user gesture during the load owns the view; a thumbnail captured from
+      // it would not be a preview of the document.
+      if (userCameraMovesRef.current > 0) return
       if (framedRef.current) onFramed()
-      else if (!fittedRef.current) frameWaiterRef.current = onFramed
+      else if (!fitRetiredRef.current) frameWaiterRef.current = onFramed
     },
+    cancelPendingFit,
     // The same teardown the Escape and unmount effects run: adapter.cancel()
     // clears the pointer machine and the store's manipulation and gizmoDrag, so
     // a drag abandoned from outside the viewport cannot linger as a live gesture.
@@ -582,7 +731,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     homeView: homeFit,
     partsCentre,
     shiftToCursor,
-  }), [adapter, pointerClaims, homeFit, partsCentre, shiftToCursor])
+  }), [adapter, pointerClaims, cancelPendingFit, homeFit, partsCentre, shiftToCursor])
 
   // The ID buffer is read in drawing-buffer pixels; the pointer speaks CSS.
   //
@@ -1140,9 +1289,17 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
         camera={INITIAL_CAMERA}
         style={CANVAS_STYLE}
         gl={CANVAS_GL}
+        // Demand, not the R3F default "always": the scene draws when something
+        // that feeds it changed (RenderOnChange, the reconciler's own instance
+        // invalidations, the camera paths), never once per display refresh. The
+        // presenter hands the browser a single-sampled resolved image.
+        frameloop="demand"
         onCreated={onCreated}
         onPointerMissed={onPointerMissed}
       >
+        <RenderOnChange invalidateRef={invalidateRef} />
+        <MsaaRender kind="assembly" />
+
         <SceneController
           key="scene-ctrl"
           gizmoCanvasRef={canvasRef}
@@ -1154,16 +1311,17 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
           orbitEnabled={!manipulating}
           pointerClaims={pointerClaims}
           onReady={onSceneReady}
+          onUserCameraMove={noteUserCameraMove}
         />
+
+        {/* The load-time fit runs here, at the start of a frame and before the
+            presenter draws, so the first frame with the solved bodies is
+            already framed. */}
+        <FrameFit onFrame={fitBeforeDraw} />
 
         <IdPickingDriver onReady={onPipelineReady} />
         <AssemblyPickLayers parts={pickableGeometry} showFaces={shading} showEdges={edges} />
         {collisionDebug && <IdDebugOverlay />}
-
-        {/* The colour the canvas div already shows, but in the scene: three
-            draws what a glass part looks through into its own buffer, and
-            clears that to half transparent white unless the scene is opaque. */}
-        <color attach="background" args={SCENE_BACKGROUND} />
 
         <Suspense fallback={null}>
           <Environment files={ENV_HDR_URL} background={false} environmentIntensity={ENV_INTENSITY} />
@@ -1174,6 +1332,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
             cameraRef={cameraRef}
             ready={sceneTick}
           />
+          {/* The env map lands after the first painted frame and touches no
+              R3F instance, so on demand it asks for its own frame. */}
+          <RenderOnce />
         </Suspense>
         <EnvLight />
 
@@ -1201,7 +1362,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
         ))}
 
         {/* Red where two bodies claim the same cut face, as in the part editor. */}
-        {shading && <SectionOverlapCap />}
+        {shading && <SectionOverlapCap invalidate={requestRender} />}
 
         {/* Hover draws in both modes: aiming writes the entity its anchor orbs
             came from, so the face or edge under the cursor still lights up. The
@@ -1263,6 +1424,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
             hoverRef={hoverRef}
             snapRef={snapRef}
             cameraRef={cameraRef}
+            onRequestRender={requestRender}
           />
         </GizmoFrame>
       </div>

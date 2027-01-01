@@ -186,7 +186,7 @@ export function useAssemblyUndoRedo(
     const moved = direction === 'undo' ? assemblyHistory.undo() : assemblyHistory.redo()
     if (!moved) return
     useUnsavedChangesStore.getState().setDirty(true)
-    useAssemblyStore.getState().resetTransientAssemblyState()
+    useAssemblyStore.getState().resetTransientInteractionState()
     publishCurrent()
     // The store still holds the post-drag solved scene, so the viewport would
     // render the dragged pose until this solve re-bakes the restored doc.

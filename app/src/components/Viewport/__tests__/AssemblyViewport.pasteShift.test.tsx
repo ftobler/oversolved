@@ -11,6 +11,7 @@ import AssemblyViewport, { type AssemblyViewportHandle } from '../AssemblyViewpo
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
+import { seedSolvedAssemblyParts } from '@/testing/assemblySolve'
 
 // One world unit per CSS pixel: the canvas is 800 x 600 with the world origin
 // in its middle, seen from +Z.
@@ -24,6 +25,17 @@ vi.mock('@react-three/fiber', () => ({
       onCreated?.({ gl: { domElement, localClippingEnabled: false }, scene: new THREE.Scene() })
     }, [onCreated])
     return children
+  },
+  useFrame: () => {},
+  useThree: (selector?: (state: Record<string, unknown>) => unknown) => {
+    const state = {
+      camera: testCamera,
+      gl: { domElement, localClippingEnabled: false },
+      scene: new THREE.Scene(),
+      invalidate: () => {},
+      size: { width: 800, height: 600 },
+    }
+    return selector ? selector(state) : state
   },
 }))
 vi.mock('@react-three/drei', () => ({ Environment: () => null }))
@@ -151,13 +163,13 @@ describe('AssemblyViewport partsCentre', () => {
         ],
         transforms: { p1: IDENTITY_TRANSFORM, p2: at },
         settlingOffsets: { p1: { ...IDENTITY_TRANSFORM, tz: 6 } },
-        parts: {
-          'p1:body_0': {
-            id: 'p1:body_0', created_by: 'p1', modified_by: [],
-            mesh: { vertices: new Float32Array([0, 0, 0, 20, 10, 4]), faces: new Uint32Array() },
-          },
-        },
       })
+      seedSolvedAssemblyParts({
+        'p1:body_0': {
+          id: 'p1:body_0', created_by: 'p1', modified_by: [],
+          mesh: { vertices: new Float32Array([0, 0, 0, 20, 10, 4]), faces: new Uint32Array() },
+        },
+      } as never)
     })
     expect(viewportRef.current!.partsCentre(['p1'])).toEqual([10, 5, 8])
     expect(viewportRef.current!.partsCentre(['p1', 'p2'])).toEqual([50, 5, 5])

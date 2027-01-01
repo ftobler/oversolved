@@ -1,7 +1,9 @@
 // The Home control in the assembly viewport: a press on the view cube's Home
 // corner re-frames the parts in the current view direction, through the
 // view_home command the `f` key also runs. Camera-only: no document change, no
-// undo entry.
+// undo entry. The load fit itself runs in a frame before the presenter draws
+// (AssemblyViewport.fitHold.test.tsx pins that ordering); these cases drive
+// that frame where a test starts from an already-solved assembly.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRef, useEffect } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
@@ -11,6 +13,8 @@ import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assembl
 import { dispatchKey } from '@/hooks/commandRegistry'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { installHomeCommand } from './homeCommand'
+import { seedSolvedAssemblyParts } from '@/testing/assemblySolve'
+import type { PartResult } from '@/types/cad'
 
 // One camera and one scene for the module's life, published the way the Canvas
 // and SceneController publish them.
@@ -18,23 +22,37 @@ const testCamera = new THREE.OrthographicCamera(-400, 400, 300, -300, -1000, 100
 const testScene = new THREE.Scene()
 const domElement = document.createElement('canvas')
 
+const h = vi.hoisted(() => ({
+  frameCallbacks: [] as Array<{ callback: (state?: unknown) => void; priority: number; seq: number }>,
+  frameSeq: 0,
+}))
+const frameState = {
+  camera: testCamera,
+  gl: { domElement, localClippingEnabled: false },
+  scene: testScene,
+  invalidate: () => {},
+  size: { width: 800, height: 600 },
+}
+
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children, onCreated }: { children: React.ReactNode; onCreated?: (s: unknown) => void }) => {
     useEffect(() => {
-      onCreated?.({ gl: { domElement, localClippingEnabled: false }, scene: testScene })
+      onCreated?.({ gl: frameState.gl, scene: testScene })
     }, [onCreated])
     return <div data-testid="canvas">{children}</div>
   },
-  useFrame: () => {},
+  useFrame: (callback: (state?: unknown) => void, priority = 0) => {
+    useEffect(() => {
+      const entry = { callback, priority, seq: h.frameSeq++ }
+      h.frameCallbacks.push(entry)
+      return () => {
+        const index = h.frameCallbacks.indexOf(entry)
+        if (index >= 0) h.frameCallbacks.splice(index, 1)
+      }
+    }, [callback, priority])
+  },
   useThree: (selector?: (state: Record<string, unknown>) => unknown) => {
-    const state = {
-      camera: testCamera,
-      gl: { domElement },
-      scene: testScene,
-      invalidate: () => {},
-      size: { width: 0, height: 0 },
-    }
-    return selector ? selector(state) : state
+    return selector ? selector(frameState) : frameState
   },
 }))
 
@@ -44,6 +62,8 @@ vi.mock('@react-three/drei', () => ({
   Text: () => null,
   Environment: () => null,
 }))
+vi.mock('@/components/Viewport/MsaaRender', () => ({ MsaaRender: () => null }))
+vi.mock('@/components/Viewport/ShaderWarmup', () => ({ default: () => null }))
 
 vi.mock('@/components/Viewport/SceneController', () => ({
   default: function SceneControllerProbe(props: { cameraRef: { current: THREE.Camera | null } }) {
@@ -67,23 +87,30 @@ vi.mock('@/components/Viewport/assembly/RollGuideGizmo', () => ({ default: () =>
 vi.mock('@/components/Viewport/assembly/TriadGizmo', () => ({ default: () => null }))
 
 // A cube of vertices around `centre`, so a fit has real bounds to measure.
-function partsAround(centre: [number, number, number], size: number): Record<string, unknown> {
+function partsAround(centre: [number, number, number], size: number): Record<string, PartResult> {
   const [x, y, z] = centre
   const s = size
   return {
     body1: {
       id: 'body1',
+      created_by: 'p1',
+      modified_by: [],
       mesh: {
         vertices: new Float32Array([
           x, y, z, x + s, y, z, x + s, y + s, z, x, y + s, z,
           x, y, z + s, x + s, y, z + s, x + s, y + s, z + s, x, y + s, z + s,
         ]),
-        faces: [],
-        face_data: [],
-        face_queries: [],
+        faces: new Uint32Array([0, 1, 2]),
       },
-    },
+    } as unknown as PartResult,
   }
+}
+
+function drawFrame(): void {
+  const ordered = [...h.frameCallbacks].sort((a, b) => a.priority - b.priority || a.seq - b.seq)
+  act(() => {
+    for (const { callback } of ordered) callback(frameState)
+  })
 }
 
 // The only fixed-world-size geometry an empty assembly frames: the built-in
@@ -122,15 +149,19 @@ beforeEach(() => {
   testCamera.zoom = 1
   testCamera.updateProjectionMatrix()
   testCamera.updateMatrixWorld()
+  h.frameCallbacks.length = 0
+  h.frameSeq = 0
   useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
+  useAssemblyStore.getState().resetTransientAssemblyState()
   useAssemblyStore.setState({ pickGeometryPose: {}, entitySelection: new Set() } as never)
 })
 
 describe('AssemblyViewport Home control', () => {
   it('re-frames the parts after the load fit and the user has moved the camera', () => {
-    useAssemblyStore.setState({ parts: partsAround([0, 0, 0], 10) } as never)
+    seedSolvedAssemblyParts(partsAround([0, 0, 0], 10))
     const ref = viewportRef
     render(<AssemblyViewport ref={ref} />)
+    drawFrame()
     // The load fit landed, so anything Home changes from here is the press.
     const fittedZoom = testCamera.zoom
     expect(fittedZoom).not.toBe(1)
@@ -151,9 +182,10 @@ describe('AssemblyViewport Home control', () => {
   })
 
   it('zooms out to fit a camera that was zoomed in too far', () => {
-    useAssemblyStore.setState({ parts: partsAround([0, 0, 0], 10) } as never)
+    seedSolvedAssemblyParts(partsAround([0, 0, 0], 10))
     const ref = viewportRef
     render(<AssemblyViewport ref={ref} />)
+    drawFrame()
     expect(testCamera.zoom).not.toBe(1)
 
     testCamera.position.set(5, 5, 1000)
@@ -172,6 +204,7 @@ describe('AssemblyViewport Home control', () => {
     addPlaneToScene()
     const ref = viewportRef
     render(<AssemblyViewport ref={ref} />)
+    drawFrame()
     moveCameraAway()
 
     fireEvent.click(screen.getByRole('button', { name: 'Home' }))
@@ -181,9 +214,8 @@ describe('AssemblyViewport Home control', () => {
     const homeZoom = testCamera.zoom
     expect(homeZoom).toBeGreaterThan(1)
 
-    act(() => {
-      useAssemblyStore.setState({ parts: partsAround([0, 0, 0], 10) } as never)
-    })
+    act(() => { seedSolvedAssemblyParts(partsAround([0, 0, 0], 10)) })
+    drawFrame()
 
     // The press framed planes, not parts, so the first-geometry fit must still
     // be waiting: the arriving part has to be framed, not left where Home put
@@ -194,8 +226,9 @@ describe('AssemblyViewport Home control', () => {
 
   it('retires the load fit once it has framed the parts itself', () => {
     const ref = viewportRef
-    useAssemblyStore.setState({ parts: partsAround([0, 0, 0], 10) } as never)
+    seedSolvedAssemblyParts(partsAround([0, 0, 0], 10))
     render(<AssemblyViewport ref={ref} />)
+    drawFrame()
     expect(testCamera.zoom).not.toBe(1)
 
     moveCameraAway()
@@ -206,16 +239,18 @@ describe('AssemblyViewport Home control', () => {
     act(() => {
       // A later solve replaces the body map with different bounds; the latch a
       // part framing press set must keep that from re-framing the camera.
-      useAssemblyStore.setState({ parts: partsAround([200, 0, 0], 40) } as never)
+      useAssemblyStore.setState({ parts: partsAround([200, 0, 0], 40) })
     })
+    drawFrame()
 
     expect(testCamera.zoom).toBeCloseTo(homeZoom)
   })
 
   it('frames on the f key exactly as a Home press does, and not while typing in an input', () => {
-    useAssemblyStore.setState({ parts: partsAround([0, 0, 0], 10) } as never)
+    seedSolvedAssemblyParts(partsAround([0, 0, 0], 10))
     useEditorModeStore.getState().setActiveEditor('assembly')
     render(<AssemblyViewport ref={viewportRef} />)
+    drawFrame()
 
     moveCameraAway()
     fireEvent.click(screen.getByRole('button', { name: 'Home' }))

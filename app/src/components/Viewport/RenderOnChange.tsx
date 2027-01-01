@@ -11,10 +11,10 @@ interface RenderOnChangeProps {
 }
 
 /**
- * The part viewport's demand-mode heartbeat, mounted inside the Canvas. It owns
- * the one rule the policy module documents: while the viewport is idle no frame
- * is drawn, and every store write asks for the next one. The ref it publishes
- * is what the host page's imperative camera paths use.
+ * The shared demand-mode heartbeat, mounted inside both viewports' Canvases. It
+ * owns the one rule the policy module documents: while the viewport is idle no
+ * frame is drawn, and every store write asks for the next one. The ref it
+ * publishes is what the host page's imperative camera and uniform paths use.
  */
 export function RenderOnChange({ invalidateRef }: RenderOnChangeProps) {
   const invalidate = useThree(state => state.invalidate)

@@ -14,6 +14,7 @@ import { fitToContent } from '@/components/Viewport/cameraController'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import { DEFAULT_ASSEMBLY_EDITOR_DATA, useAssemblyStore } from '@/stores/assemblyStore'
+import { seedSolvedAssemblyParts } from '@/testing/assemblySolve'
 import type { Feature, PartResult } from '@/types/cad'
 
 // One camera and one scene for the module's life, published the way the Canvas
@@ -273,7 +274,7 @@ describe('GizmoCornerButton in the assembly viewport', () => {
   beforeEach(() => { useEditorModeStore.getState().setActiveEditor('assembly') })
 
   it('calls the fit once per Home click', () => {
-    useAssemblyStore.setState({ parts: partWithVertices() } as never)
+    seedSolvedAssemblyParts(partWithVertices())
     render(<AssemblyViewport ref={assemblyRef} />)
     const home = screen.getByRole('button', { name: 'Home' })
     moveCameraAway(1, [2000, -1500, 900])
@@ -288,7 +289,7 @@ describe('GizmoCornerButton in the assembly viewport', () => {
   })
 
   it('shares the corner style and toggles View options', () => {
-    useAssemblyStore.setState({ parts: partWithVertices() } as never)
+    seedSolvedAssemblyParts(partWithVertices())
     render(<AssemblyViewport viewOptions={<ViewOptionsButton allowAmbientOcclusion={false} />} />)
     const home = screen.getByRole('button', { name: 'Home' })
     const eye = screen.getByRole('button', { name: 'View options' })

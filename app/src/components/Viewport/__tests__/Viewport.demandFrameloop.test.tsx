@@ -4,6 +4,7 @@ import { createRef } from 'react'
 import type * as THREE from 'three'
 import Viewport, { type ViewportHandle } from '@/components/Viewport'
 import { RenderOnce } from '@/components/Viewport/RenderOnChange'
+import { VIEWPORT_CANVAS_GL } from '@/components/Viewport/viewportRenderProfile'
 import { editorState } from '@/stores/editorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 
@@ -86,6 +87,7 @@ vi.mock('../../dialogs/ContextMenuDialog', () => ({ default: () => null, __esMod
 // camera math (cameraController.test.ts owns that).
 vi.mock('@/components/Viewport/cameraController', () => ({
   fitToContent: vi.fn(() => true),
+  hasPartFitBounds: vi.fn(() => true),
   alignToFrame: vi.fn(),
   alignToFace: vi.fn(),
   traceCamera: vi.fn(),
@@ -143,6 +145,7 @@ describe('Viewport demand rendering', () => {
     // shimmered fine lines on some GPU/compositor paths; MsaaRender resolves
     // into its own target instead (msaaPresenter.test.ts pins that path).
     mountViewport()
+    expect(h.canvasProps?.gl).toEqual(VIEWPORT_CANVAS_GL)
     expect((h.canvasProps?.gl as { antialias?: boolean }).antialias).toBe(false)
   })
 

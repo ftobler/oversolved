@@ -367,7 +367,7 @@ describe('presentFrame', () => {
     detachPresenter(gl, presenter)
   })
 
-  it('renders directly for a renderer without one (the assembly viewport)', () => {
+  it('renders directly for a renderer without a presenter', () => {
     const { gl, calls } = makeFakeGl()
 
     presentFrame(gl, scene, camera)

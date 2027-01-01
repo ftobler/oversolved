@@ -4,11 +4,29 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render } from '@testing-library/react'
 
+const h = vi.hoisted(() => ({ msaaKind: null as string | null }))
 const MockDot = vi.fn((_props: Record<string, unknown>) => null)
 const MockPlaneSurface = vi.fn((_props: Record<string, unknown>) => null)
 
+vi.mock('@/components/Viewport/MsaaRender', () => ({
+  MsaaRender: ({ kind }: { kind?: string }) => {
+    h.msaaKind = kind ?? 'part'
+    return null
+  },
+}))
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children }: { children: unknown }) => children as React.ReactNode,
+  useFrame: () => {},
+  useThree: (selector?: (state: Record<string, unknown>) => unknown) => {
+    const state = {
+      camera: {},
+      gl: { domElement: document.createElement('canvas') },
+      scene: {},
+      invalidate: () => {},
+      size: { width: 0, height: 0 },
+    }
+    return selector ? selector(state) : state
+  },
 }))
 vi.mock('@react-three/drei', () => ({ Environment: () => null }))
 vi.mock('@/picking/IdPickingDriver', () => ({ default: () => null }))
@@ -33,12 +51,12 @@ vi.mock('@/components/Viewport/PlaneVisual', () => ({
 }))
 
 import AssemblyViewport from '../AssemblyViewport'
-import { VIEWPORT_BACKGROUND_CSS } from '../viewportColor'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
 import { ASSEMBLY_BUILTIN_DEFAULTS } from '@/utils/assemblyBuiltins'
 import { COLOR_INACTIVE } from '@/components/Geometry3D/constants'
 
 beforeEach(() => {
+  h.msaaKind = null
   MockDot.mockClear()
   MockPlaneSurface.mockClear()
   const store = useAssemblyStore.getState()
@@ -49,12 +67,13 @@ beforeEach(() => {
 })
 
 describe('AssemblyViewport background', () => {
-  it('gives the scene the opaque viewport background', () => {
-    // Without one, three clears the buffer a glass part looks through to half
-    // transparent white, and the glass draws as a pale haze.
+  it('leaves the opaque background clear to the shared presenter', () => {
+    // The presenter clears its opaque beauty target to the viewport colour for
+    // both editors; a scene background would override that clear and diverge
+    // from the part viewport.
     const { container } = render(<AssemblyViewport />)
-    const background = container.querySelector('color[attach="background"]')
-    expect(background?.getAttribute('args')).toBe(VIEWPORT_BACKGROUND_CSS)
+    expect(container.querySelector('color[attach="background"]')).toBeNull()
+    expect(h.msaaKind).toBe('assembly')
   })
 })
 

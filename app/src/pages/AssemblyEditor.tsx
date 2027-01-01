@@ -156,6 +156,17 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     handleRedo,
   } = useAssemblyUndoRedo(docRef, setDoc, requestSolve)
 
+  // Undo/redo must never move the camera: disarm any pending load fit before
+  // the document swap and its re-solve, matching the part editor's rule.
+  const handleUndoNoFit = useCallback(() => {
+    viewportRef.current?.cancelPendingFit?.()
+    handleUndo()
+  }, [handleUndo])
+  const handleRedoNoFit = useCallback(() => {
+    viewportRef.current?.cancelPendingFit?.()
+    handleRedo()
+  }, [handleRedo])
+
   // The view options are the assembly document's own `view` block: publish the
   // projection and route each row through the one-shot mutation funnel so it is
   // undoable and saved with the assembly.
@@ -957,8 +968,8 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   const commandContext = useMemo<AssemblyCommandContext>(() => ({
     editor: 'assembly',
     runOperation,
-    undo: handleUndo,
-    redo: handleRedo,
+    undo: handleUndoNoFit,
+    redo: handleRedoNoFit,
     deleteSelected: handleDeleteSelected,
     cancelEdit: handleCancelEdit,
     homeView: () => viewportRef.current?.homeView(),  // camera-only; intentional no-op when the viewport is absent
@@ -974,7 +985,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     undoDepth: () => useAssemblyStore.getState().undoStack.length,
     redoDepth: () => useAssemblyStore.getState().redoStack.length,
   }), [
-    runOperation, handleUndo, handleRedo, handleDeleteSelected, handleCancelEdit,
+    runOperation, handleUndoNoFit, handleRedoNoFit, handleDeleteSelected, handleCancelEdit,
     openPicker, insertPart, openExport, closeOpenEditor, handleMateInserted,
     handleDeleteSubject, manipulationLive, cancelManipulation,
   ])

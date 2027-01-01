@@ -9,6 +9,7 @@ import { render, act } from '@testing-library/react'
 import * as THREE from 'three'
 import { GIZMO_HANDLE_LAYER_NAME } from '@/picking'
 import { applyAssemblyWire } from '@/testing/assemblyWireApply'
+import { seedSolvedAssemblyParts } from '@/testing/assemblySolve'
 
 const h = vi.hoisted(() => {
   const domElement = document.createElement('canvas')
@@ -34,13 +35,16 @@ vi.mock('@react-three/fiber', () => ({
     }, [onCreated])
     return children as React.ReactNode
   },
-  useThree: () => ({
-    camera: h.camera,
-    gl: h.gl,
-    scene: h.scene,
-    invalidate: h.invalidate,
-    size: { width: 800, height: 600 },
-  }),
+  useThree: (selector?: (state: Record<string, unknown>) => unknown) => {
+    const state = {
+      camera: h.camera,
+      gl: h.gl,
+      scene: h.scene,
+      invalidate: h.invalidate,
+      size: { width: 800, height: 600 },
+    }
+    return selector ? selector(state) : state
+  },
   useFrame: () => {},
 }))
 vi.mock('@react-three/drei', () => ({ Environment: () => null }))
@@ -115,8 +119,8 @@ function seedAssembly(): void {
     doc,
     instances: [{ handle: 'p1', doc_id: 'doc-p1', doc_rev: 1, transform: { ...IDENTITY_TRANSFORM } }],
     transforms: { p1: { ...IDENTITY_TRANSFORM } },
-    parts: { 'p1:body_0': { id: 'p1:body_0', created_by: 'p1', modified_by: [], mesh: {} } } as never,
   })
+  seedSolvedAssemblyParts({ 'p1:body_0': { id: 'p1:body_0', created_by: 'p1', modified_by: [], mesh: {} } } as never)
   useAssemblyStore.setState({ manipulation: null, gizmoDrag: null, subject: null })
   useAssemblyStore.getState().selectPart('p1')
 }

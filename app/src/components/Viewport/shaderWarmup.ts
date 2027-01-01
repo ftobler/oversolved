@@ -7,9 +7,10 @@
 //
 // - The program cache key depends on renderer state, not just the material.
 //   With a render target bound three takes NoToneMapping and a linear output
-//   space; the part viewport draws its scene through MsaaPresenter, which
-//   binds a target first, so its programs must be compiled with one bound.
-//   The assembly draws straight to the canvas and compiles with null.
+//   space; both viewports draw their scene through MsaaPresenter, which binds
+//   a target first, so both compile their scene programs with one bound. The
+//   ID layers always draw into the pick target, and the presenter's output
+//   pass is the one quad that draws to the canvas.
 // - `compile()` never sets the shared clipping state, so it cannot warm a
 //   clipped (section) variant. That stage draws into a throwaway 1x1 target
 //   with `localClippingEnabled` on instead.
@@ -106,7 +107,8 @@ export interface WarmupSet {
   materials: THREE.Material[]
   passes?: WarmupPass[]
   // The ID layers always draw into the pick target, whichever viewport warms
-  // them, so their programs are target-bound even in the assembly.
+  // them, so their programs are target-bound regardless of the presenter's
+  // own scene target.
   targetBound?: boolean
   dispose?: () => void
 }
@@ -357,7 +359,8 @@ function addOutputPass(b: WarmupBuilder): void {
   // A separate read target: drawing the pass into the target it samples would
   // be a framebuffer feedback loop, and its pixels are irrelevant here.
   const readTarget = new THREE.WebGLRenderTarget(1, 1)
-  b.hold(output.material)
+  // The pass scene holds the material alive, and OutputPass.dispose releases
+  // it; holding it here too would dispose it twice on unmount.
   b.cleanup(() => {
     output.dispose()
     readTarget.dispose()
@@ -425,6 +428,8 @@ function addAssemblyLoad(b: WarmupBuilder): void {
   // Anchor balls render as soon as a mate chip is armed or an open mate editor
   // has committed refs, so warm their live material with the assembly load.
   b.mesh(b.hold(buildAnchorBallMaterial()))
+  // The shared presenter ends every frame with its output pass.
+  addOutputPass(b)
 }
 
 function addAnalysisMaterials(b: WarmupBuilder, kind: WarmupKind): void {
@@ -518,7 +523,7 @@ export function buildWarmupSet(kind: WarmupKind, stage: WarmupStage): WarmupSet 
       break
   }
   // The hover stage's ID layers always draw into the pick target, even in the
-  // assembly, whose beauty pass compiles against the canvas.
+  // assembly, whose beauty pass now compiles against the presenter target too.
   return b.build(stage === 'hover')
 }
 

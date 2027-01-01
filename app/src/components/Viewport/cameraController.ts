@@ -362,22 +362,25 @@ export function alignToFace(
   snapView(camera, controls, new THREE.Vector3(nx, ny, nz), 100, new THREE.Vector3(...faceCenter))
 }
 
-// Auto-fit is a document-load intent, not a running behaviour: it stays armed
-// and retries as geometry populates (bounds and the frustum are not ready on the
-// first attempt), then latches once it succeeds. The retry has to be keyed on
-// something that changes as geometry arrives, and in the assembly that is the
-// `bodies` record -- which a live drag tick also replaces wholesale, every tick
-// (assemblyStore.setDragSolveResult merges into a fresh object). A fit still
-// armed when the user grabs a part would therefore fire mid-gesture and reframe
-// the camera out from under the part being dragged. Once anything has been
-// grabbed the framing is the user's; the pending fit is abandoned, not deferred.
-export function shouldAutoFit(fitted: boolean, partCount: number, manipulating: boolean): boolean {
-  return !fitted && partCount > 0 && !manipulating
+// Whether any published body has finite vertex bounds fitToContent can measure.
+// A part record with entries but missing or non-finite vertices is not a body
+// fit: the scene fallback would frame the reference planes instead, so the load
+// gate holds until real bounds arrive.
+export function hasPartFitBounds(parts: Record<string, PartResult> | null | undefined): boolean {
+  if (!parts) return false
+  for (const part of Object.values(parts)) {
+    const verts = part.mesh?.vertices
+    if (verts && computeVertexBounds(verts)) return true
+  }
+  return false
 }
 
 // Frame all body geometry (or, failing that, all scene meshes) so it fits the
 // viewport. Returns false when there is nothing finite to fit yet (geometry not
-// arrived), so the caller can retry. Camera-only; never mutates app state.
+// arrived), so the caller can retry. Body bounds are used whenever any body has
+// finite vertices; only an empty or still-meshless part set falls back to the
+// fitBounds scene meshes (reference planes). Camera-only; never mutates app
+// state.
 export function fitToContent(
   camera: THREE.OrthographicCamera,
   controls: Controls,
