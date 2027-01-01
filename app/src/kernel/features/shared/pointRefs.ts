@@ -235,21 +235,9 @@ export function instancePointPickRefusal(
       return instanceNotPointRefusal(role, selectionId)
     }
   }
-<<<<<<< HEAD
   const featuresById: Record<string, PointRefRow> = features === undefined
     ? {}
     : Object.fromEntries(features.map((feature) => [feature.id, feature as PointRefRow]))
-=======
-  const featuresById: Record<string, Dict> = {}
-  for (const feature of features ?? []) {
-    featuresById[feature.id] = {
-      id: feature.id,
-      kind: feature.kind,
-      label: feature.label,
-      ...('entities' in feature ? { entities: feature.entities } : {}),
-    }
-  }
->>>>>>> origin/feature/transform-translation-kind
   const featureList = features ?? []
 
   if (ref === '@builtin_origin') return null
