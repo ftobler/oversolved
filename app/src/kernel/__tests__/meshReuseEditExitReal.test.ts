@@ -26,11 +26,21 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { loadOcc } from '../occ/loadOcc'
-import { solveLocally, measureSolveFeatures, setSolveLocalsForTest } from '../solveLocally'
+import {
+  solveLocally, measureSolveFeatures, setSolveLocalsForTest, lastBuildStateForTest, persistentTableForTest,
+} from '../solveLocally'
 import { setSketchSolver, resetSketchSolver } from '../features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { firstMeshDifference } from '../builderMeshReuse'
+import { DisposeScope } from '../occ/disposeScope'
+import { representativePoints } from '../occ/moveFaceSurfaces'
+import { resolveHeadlessDerivedSources } from '@/drive/headlessDerive'
+import { partSolvePayload } from '@/drive/solveWriteBack'
+import { resetDerivedSourceCache } from '../derivedSourceCache'
 import type { BuildResponse } from '../builder'
+import type { PartDoc } from '@/types/cad'
+import type { PartSolid } from '../types3d'
+import type { OccModule, OccShape } from '../occ/occTypes'
 
 const oc = await loadOcc()
 const solveBytes = loadSolver()
@@ -82,6 +92,45 @@ const extrude = (id: string, sketchId: string, distance: number, operation: stri
   id, kind: 'extrude', label: 'Extrude',
   extrude: { sketch: '$' + sketchId, distance, direction: 'normal', operation },
 })
+
+const DERIVED_BODY = 'body_dv1_origin_body_src_ex'
+
+function cylinderSource(r: number, h: number): PartDoc {
+  return {
+    version: 1, kind: 'part',
+    features: [
+      {
+        id: 'src_sk', kind: 'sketch', label: 'Circle', plane: '@builtin_plane_front',
+        entities: [{ id: 'c1', kind: 'circle' }],
+        initial: { c1: [0, 0, r] },
+        constraints: [{ id: 'd1', kind: 'diameter', target: { entity: 'c1' }, value: r * 2 }],
+      },
+      extrude('src_ex', 'src_sk', h, 'new'),
+    ],
+  } as unknown as PartDoc
+}
+
+// A host part with a derive at the origin and a trailing feature to edit, so
+// the pick boundary sits on the checkpoint holding the derived body.
+const deriveHost = (tailDistance: number): Feature[] => [
+  rectSketch('sk1', 0, 0, 20, 20),
+  extrude('ex1', 'sk1', BASE_Z, 'new'),
+  { id: 'dv1', kind: 'derive_part', label: 'Copy', derive_part: { source: 'src' } },
+  rectSketch('sk2', 30, 0, 4, 4),
+  extrude('ex2', 'sk2', tailDistance, 'new'),
+]
+
+async function solveDerived(
+  features: Feature[], source: PartDoc, docId: string,
+  options: Parameters<typeof solveLocally>[1] = {},
+): Promise<BuildResponse> {
+  const doc = { version: 1, kind: 'part', features } as unknown as PartDoc
+  const payload = partSolvePayload(doc, docId)
+  const lookup = await resolveHeadlessDerivedSources(payload, docId, new Map([['src', source]]), undefined)
+  const r = await solveLocally(payload, { derivedSources: lookup, ...options })
+  if (!r) throw new Error('OCC unavailable')
+  return r
+}
 
 // The document the chain is driven with. The boss's sketch sits before the box
 // because the authored order is what the rollback test needs: the edited feature
@@ -252,5 +301,107 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse across an edit exit (real OCC + 
     expect(rolled.bodies.body_ex1).not.toBe(pickWorld.body_ex1)
     expect(firstMeshDifference(rolled.bodies.body_ex1, cold.bodies.body_ex1)).toBeNull()
     expect(bboxOf(rolled, 'body_ex1')[5]).toBeCloseTo(BASE_Z, 2)
+  }, 180_000)
+
+  it('reuses a derived body at the origin across solves, a pick boundary and a tail edit', async () => {
+    resetDerivedSourceCache({ dispose: true })
+    const source = cylinderSource(5, 5)
+    const docId = 'derive-reuse-host'
+    const r0 = await solveDerived(deriveHost(40), source, docId, { bypassCache: true, verifyMeshReuse: true })
+    expect(status(r0, 'dv1')).toBe('ok')
+    expect(r0.bodies[DERIVED_BODY]).toBeTruthy()
+
+    const r1 = await solveDerived(deriveHost(40), source, docId, { verifyMeshReuse: true })
+    expect(r1.bodies[DERIVED_BODY]).toBe(r0.bodies[DERIVED_BODY])
+
+    const r2 = await solveDerived(deriveHost(40), source, docId, {
+      pickBoundary: 4, rollbackPosition: 5, verifyMeshReuse: true,
+    })
+    const pick = r2.pick_bodies as Record<string, unknown>
+    expect(pick[DERIVED_BODY]).toBe(r2.bodies[DERIVED_BODY])
+
+    // A tail edit leaves the derived body untouched and reuses its mesh.
+    const r3 = await solveDerived(deriveHost(45), source, docId, { verifyMeshReuse: true })
+    expect(r3.bodies[DERIVED_BODY]).toBe(r0.bodies[DERIVED_BODY])
+    expect(r3.bodies.body_ex2).not.toBe(r0.bodies.body_ex2)
+
+    const cold = await solveDerived(deriveHost(45), source, `${docId}-cold`, { bypassCache: true })
+    expect(firstMeshDifference(r2.bodies[DERIVED_BODY], cold.bodies[DERIVED_BODY])).toBeNull()
+    expect(firstMeshDifference(r3.bodies[DERIVED_BODY], cold.bodies[DERIVED_BODY])).toBeNull()
+  }, 180_000)
+
+  it('ignores a finer solver triangulation left on a derived body\'s pick checkpoint', async () => {
+    resetDerivedSourceCache({ dispose: true })
+    const source = cylinderSource(5, 5)
+    const docId = 'derive-reuse-fine-mesh'
+    const r0 = await solveDerived(deriveHost(40), source, docId, { bypassCache: true, verifyMeshReuse: true })
+    expect(status(r0, 'dv1')).toBe('ok')
+
+    // A solver sampling mesh (for example representativePoints in
+    // defeatureWedge) left a finer triangulation on the derived body's retained
+    // checkpoint shape. A clean derive no longer leaves one and copy drift is
+    // zero, so the triangulation leak is the reproduced mismatch mechanism.
+    const checkpoint = lastBuildStateForTest()!.checkpoints.sk2
+    const body = checkpoint.body_store_snapshot[DERIVED_BODY] as PartSolid
+    const table = persistentTableForTest()!
+    const shape = table.get<OccShape>(body.shape!)
+    const occ = oc as OccModule
+    const scope = new DisposeScope()
+    try {
+      const exp = scope.track(new occ.TopExp_Explorer_2(
+        shape, occ.TopAbs_ShapeEnum.TopAbs_FACE, occ.TopAbs_ShapeEnum.TopAbs_SHAPE,
+      ))
+      for (; exp.More(); exp.Next()) {
+        const face = scope.track(occ.TopoDS.Face_1(exp.Current()))
+        expect(representativePoints(occ, scope, face).length).toBeGreaterThan(0)
+      }
+    } finally {
+      scope.dispose()
+    }
+
+    const r1 = await solveDerived(deriveHost(40), source, docId, {
+      pickBoundary: 4, rollbackPosition: 5, verifyMeshReuse: true,
+    })
+    const pick = r1.pick_bodies as Record<string, unknown>
+    expect(pick[DERIVED_BODY]).toBe(r1.bodies[DERIVED_BODY])
+    const cold = await solveDerived(deriveHost(40), source, `${docId}-cold`, { bypassCache: true })
+    expect(firstMeshDifference(r1.bodies[DERIVED_BODY], cold.bodies[DERIVED_BODY])).toBeNull()
+  }, 180_000)
+
+  it('re-tessellates a derived body when its source changes and follows the new geometry', async () => {
+    resetDerivedSourceCache({ dispose: true })
+    const docId = 'derive-reuse-source-edit'
+    const r0 = await solveDerived(deriveHost(40), cylinderSource(5, 5), docId, {
+      bypassCache: true, verifyMeshReuse: true,
+    })
+    const r1 = await solveDerived(deriveHost(40), cylinderSource(8, 5), docId, { verifyMeshReuse: true })
+    expect(status(r1, 'dv1')).toBe('ok')
+    // The source closure key change dirtied the derive: new shape, new mesh.
+    expect(r1.bodies[DERIVED_BODY]).not.toBe(r0.bodies[DERIVED_BODY])
+    expect(r1.bodies.body_ex1).toBe(r0.bodies.body_ex1)
+    const cold = await solveDerived(deriveHost(40), cylinderSource(8, 5), `${docId}-cold`, {
+      bypassCache: true,
+    })
+    expect(firstMeshDifference(r1.bodies[DERIVED_BODY], cold.bodies[DERIVED_BODY])).toBeNull()
+    const mesh = (r1.bodies[DERIVED_BODY] as { mesh: { vertices: number[][] } }).mesh
+    const maxX = Math.max(...mesh.vertices.map((v) => v[0]))
+    expect(maxX).toBeCloseTo(8, 2)
+  }, 180_000)
+
+  it('keeps a derived body stable when the source cache is evicted and rebuilt', async () => {
+    resetDerivedSourceCache({ dispose: true })
+    const source = cylinderSource(5, 5)
+    const r0 = await solveDerived(deriveHost(40), source, 'derive-cache-a', {
+      bypassCache: true, verifyMeshReuse: true,
+    })
+    resetDerivedSourceCache({ dispose: true })
+    const r1 = await solveDerived(deriveHost(40), source, 'derive-cache-b', {
+      bypassCache: true, verifyMeshReuse: true,
+    })
+    expect(status(r1, 'dv1')).toBe('ok')
+    expect(firstMeshDifference(r1.bodies[DERIVED_BODY], r0.bodies[DERIVED_BODY])).toBeNull()
+    const r2 = await solveDerived(deriveHost(40), source, 'derive-cache-b', { verifyMeshReuse: true })
+    expect(r2.bodies[DERIVED_BODY]).toBe(r1.bodies[DERIVED_BODY])
+    expect(firstMeshDifference(r2.bodies[DERIVED_BODY], r0.bodies[DERIVED_BODY])).toBeNull()
   }, 180_000)
 })

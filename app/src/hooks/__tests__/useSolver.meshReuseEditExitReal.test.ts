@@ -136,6 +136,9 @@ describe.skipIf(!oc || !solveBytes)('useSolver mesh reuse across an edit exit (r
     resetSketchSolver()
     setSketchSolver(solveBytes)
     setSolveLocalsForTest(async () => oc)
+    // This suite proves reuse across the editor chain, so it opts the dev
+    // solve's parity oracle on (the editor leaves it off by default).
+    vi.stubEnv('VITE_VERIFY_MESH_REUSE', '1')
     // The worker: the payload and the options `reSolve` hands the WorkerActor,
     // forwarded to the production headless solve, which keeps the last state.
     solveViaWorkerMock.mockImplementation(async (
@@ -154,6 +157,7 @@ describe.skipIf(!oc || !solveBytes)('useSolver mesh reuse across an edit exit (r
   })
 
   afterAll(() => {
+    vi.unstubAllEnvs()
     setSolveLocalsForTest(null)
     resetSketchSolver()
   })

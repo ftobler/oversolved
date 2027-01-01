@@ -327,6 +327,14 @@ export function solidToMesh(
   const solid = table.get(handle)
   const scope = new DisposeScope()
   try {
+    // Render tessellation is a function of the B-rep and the deflection only.
+    // BRepMesh_IncrementalMesh keeps an existing triangulation that is finer
+    // than the request, so a solver sampling mesh (for example representativePoints
+    // in defeatureWedge) left on a face would survive here and make the body
+    // render differently from a copied body whose copyShape/transform copy
+    // dropped the mesh. That breaks the provenance mesh-reuse proof, so
+    // discard any prior triangulation before meshing.
+    oc.BRepTools.Clean(solid)
     const raw = readShapeFaces(oc, scope, solid, deflection, angularDeflection, opts.faceFacts)
     assertAligned(canonicalCount(raw), opts.faceUuids, `${opts.partId ?? 'solid'} faces`)
     const { mesh, sorted } = assembleMeshKeeping(raw)
