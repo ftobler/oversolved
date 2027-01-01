@@ -5,7 +5,8 @@
 // solve is a fake here (the assembly suite owns mate solving); the projection
 // and identity are the real OCC kernel.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { assemblyPoses, type AssemblyPoseSource } from '@/drawing/assemblyPoses'
 import { parseDocumentSpec } from '@/workspace/docRefs'
 import { projectViews } from '../projectViews'
@@ -16,7 +17,6 @@ import { sha256Hex } from '@/kernel/sha256'
 import type { AssemblyDoc, AssemblyFeature, Transform3D } from '@/types/cad'
 import type { CompositeSolvePayload } from '@/kernel/assemblyComposite'
 
-const describeReal = oc && solveBytes ? describe : describe.skip
 
 const IDENTITY = makeTransform([0, 0, 0], [0, 0, 0, 1])
 const SHIFT = makeTransform([30, 0, 0], [0, 0, 0, 1])
@@ -72,7 +72,7 @@ function payload(transforms: Record<string, Transform3D>, leaves: CompositeSolve
   return { transforms, bodies: {}, localAnchors: {}, leaves }
 }
 
-describeReal('a rigid sub-assembly in a drawing (real OCC)', () => {
+describeReal('a rigid sub-assembly in a drawing (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

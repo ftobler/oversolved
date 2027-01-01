@@ -3,7 +3,8 @@
 // The border line of a local cut on paper, against real OCC: drawn once, on its
 // straight sides in any unit, and round the right parts of an assembly.
 
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { yieldToEventLoop } from '@/testing/yieldToEventLoop'
 import { makeTransform } from '@/utils/transform3d'
 import { projectViews } from '../projectViews'
@@ -49,9 +50,8 @@ function lengthAlong(points: readonly P[]): number {
   }, 0)
 }
 
-const ready = Boolean(oc && solveBytes)
 
-describe.skipIf(!ready)('the border of a local cut', () => {
+describeReal('the border of a local cut', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => installProjectionKernel())
   afterEach(() => yieldToEventLoop())
 

@@ -5,7 +5,8 @@
 // ids, so its dimensions carry over and read the copy; an unrelated part has
 // none of them, so the dimensions stay drawn as last measured, in error.
 
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { stringify as stringifyYaml } from 'yaml'
@@ -24,7 +25,6 @@ import { OCC_PIN_TAG } from '../occPin'
 import { resetProjectionCacheConnection } from '../projectionCache'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 /** The 40 x 30 plate with its hole, or a copy of it at another width. */
 function plate(width: number): string {
@@ -114,7 +114,7 @@ async function dimensionedDrawing() {
   return { session, replaceWith, rows, drawn }
 }
 
-describeReal('replacing the part of a dimensioned view (real OCC + doc-wasm)', () => {
+describeReal('replacing the part of a dimensioned view (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

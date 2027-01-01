@@ -5,7 +5,8 @@
 // pieces are judged in `tubeOutline.ts`. The polygonal line removal has no such
 // fault, which makes it the measure here: both must draw the same visible lines.
 
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { yieldToEventLoop } from '@/testing/yieldToEventLoop'
 import { HLR_BREAK, HLR_VISIBLE, type LocalCutFrame, type ViewFrame } from '../types'
 import type { DvpSegment } from '../dvpCodec'
@@ -80,7 +81,7 @@ async function expectAsPolygonal(
  *  straight outline that touches it above and below. */
 const onSeam = ([x, y]: P) => Math.abs(Math.hypot(x - 5, y) - 2) < 0.02 && Math.abs(x - 5) > 0.7
 
-describe.skipIf(!oc || !solveBytes)('a torus seam that is the outline (real OCC)', () => {
+describeReal('a torus seam that is the outline (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => installProjectionKernel())
   afterEach(() => yieldToEventLoop())
 

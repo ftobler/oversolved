@@ -12,7 +12,8 @@
 // right and iso views the same joins are interior tangents (no face edge-on)
 // and must stay pure tangents.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { projectViews } from '../projectViews'
 import { decodeDvp, type DvpProjection, type DvpSegment } from '../dvpCodec'
 import { HLR_OUTLINE, HLR_SEWN, HLR_SMOOTH, HLR_VISIBLE, type ViewFrame } from '../types'
@@ -68,7 +69,7 @@ function promoted(projection: DvpProjection): DvpSegment[] {
     segment.sourceKind === 0 && (segment.cls & HLR_SMOOTH) !== 0 && (segment.cls & HLR_OUTLINE) !== 0)
 }
 
-describe.skipIf(!oc || !solveBytes)('tangent edges on the outline (real OCC)', () => {
+describeReal('tangent edges on the outline (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

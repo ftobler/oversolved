@@ -5,7 +5,8 @@
 // `hidden-approximated` note. The circular array is the corpus case where the
 // exact path throws a C++ exception; a silent fallback is forbidden.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { projectViews } from '../projectViews'
@@ -14,7 +15,7 @@ import { FOUR_VIEWS, installProjectionKernel, oc, solveBytes } from './projectTe
 
 const CORPUS = fileURLToPath(new URL('../../../wasm-kernel/regression-baseline.json', import.meta.url))
 
-describe.skipIf(!oc || !solveBytes)('exact falls back to poly, with a note (real OCC)', () => {
+describeReal('exact falls back to poly, with a note (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

@@ -4,7 +4,8 @@
 // is gone, and one thin wavy line closes the section where it ran through
 // material. All views look from the right: x is -z of the part, y is y.
 
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { yieldToEventLoop } from '@/testing/yieldToEventLoop'
 import { makeTransform } from '@/utils/transform3d'
 import { projectViews } from '../projectViews'
@@ -111,9 +112,8 @@ function bed(): Record<string, unknown> {
   }
 }
 
-const ready = Boolean(oc && solveBytes)
 
-describe.skipIf(!ready)('a section with ends', () => {
+describeReal('a section with ends', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => installProjectionKernel())
   afterEach(() => yieldToEventLoop())
 

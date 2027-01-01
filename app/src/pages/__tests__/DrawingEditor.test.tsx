@@ -23,7 +23,7 @@ import { bumpWorkspaceStoreRevision } from '@/workspace/storeEvents'
 import type { ProjectionJob, ProjectionProjector } from '@/drawing/projectionHost'
 import type { WorkspaceSession } from '@/workspace/session'
 import { sha256Hex } from '@/kernel/sha256'
-import { decodeDvp } from '@/kernel/drawing/dvpCodec'
+import { decodeDvp, encodeDvp } from '@/kernel/drawing/dvpCodec'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
@@ -262,6 +262,83 @@ function drawingYamlWithParentChildAndSheetNote(): string {
     type: 'add_note', id: 'n1', attach: { sheet: '@s1' },
     at: [60, 30], text: 'NOTE',
     leader: { at: [0, 0] },
+  })
+  const text = saveDrawingYaml(session.handle)
+  session.dispose()
+  return text
+}
+
+interface FramedProjection {
+  bytes: Uint8Array
+  queries: string[]
+  querySet: Set<string>
+}
+
+// Give one fixture its own body id and query namespace, so a projection of
+// the wrong frame is visible in the rendered picks and its anchors only
+// resolve against its own DVP.
+function framedFixture(bytes: Uint8Array, body: string): FramedProjection {
+  const decoded = decodeDvp(bytes)
+  const rename = (query: string): string => query.replaceAll('body_ex1', body)
+  const renamed = {
+    ...decoded,
+    bodies: decoded.bodies.map(row => ({ ...row, id: body })),
+    edges: decoded.edges.map(row => ({ ...row, query: rename(row.query) })),
+    vertices: decoded.vertices.map(row => ({ ...row, query: rename(row.query) })),
+    faces: decoded.faces.map(row => ({ ...row, query: rename(row.query) })),
+  }
+  const queries = renamed.edges.map(row => row.query)
+  return { bytes: encodeDvp(renamed), queries, querySet: new Set(queries) }
+}
+
+function twoFrameProjector(front: FramedProjection, top: FramedProjection): ProjectionProjector {
+  return async (job: ProjectionJob) => {
+    const projections = job.frames.map((frame) => {
+      if (frame.dir[2] === -1) return new Uint8Array(front.bytes)
+      if (frame.dir[1] === -1) return new Uint8Array(top.bytes)
+      throw new Error(`unexpected frame ${JSON.stringify(frame)}`)
+    })
+    return {
+      projections,
+      resolutions: job.anchors.map((anchor) => {
+        const known = front.querySet.has(anchor.query) || top.querySet.has(anchor.query)
+        return {
+          ...(anchor.instance !== undefined && { instance: anchor.instance }),
+          query: anchor.query,
+          status: known ? 'resolved' as const : 'unresolved' as const,
+          ...(known ? { minted: anchor.query } : {}),
+        }
+      }),
+      notes: [],
+    }
+  }
+}
+
+function drawingYamlWithTwoFrames(front: FramedProjection, top: FramedProjection): string {
+  const opened = newDrawingSession({ seed: 1 })
+  if (!opened.ok) throw new Error(opened.message)
+  const session = opened.session
+  session.execute({
+    type: 'add_base_view', id: 'v1', sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'front' }, at: [120, 150],
+  })
+  session.execute({
+    type: 'add_base_view', id: 'v2', sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'top' }, at: [300, 150],
+  })
+  session.execute({
+    type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear', along: 'view_y',
+    a: { ref: front.queries[1]!, role: 'mid' },
+    b: { ref: front.queries[9]!, role: 'mid' },
+    text_at: [0, -20],
+  })
+  session.execute({
+    type: 'add_dimension', id: 'd2', view: '@v2', kind: 'linear', along: 'view_y',
+    a: { ref: top.queries[1]!, role: 'mid' },
+    b: { ref: top.queries[2]!, role: 'mid' },
+    text_at: [0, -20],
   })
   const text = saveDrawingYaml(session.handle)
   session.dispose()
@@ -822,6 +899,82 @@ describe('drawing editor page', () => {
 
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(dashed()).toBe(0))
+  })
+
+  it('keeps each frame geometry and anchors on its own view through a switch and a delete', async () => {
+    const front = framedFixture(fixture, 'body_front')
+    const top = framedFixture(topFixture, 'body_top')
+    backend.content = drawingYamlWithTwoFrames(front, top)
+    const { container } = renderEditor(undefined, twoFrameProjector(front, top))
+    await screen.findByText('Base view 1')
+    const groupEdges = (id: string) => [...container.querySelectorAll<SVGElement>(
+      `.drawing-visible [data-group="view:${id}"] [data-pick^="e:"]`,
+    )]
+    const edgePicks = (id: string) => groupEdges(id).map(edge => edge.getAttribute('data-pick') ?? '')
+    const dimensionText = (view: string) =>
+      container.querySelector(`.drawing-visible [data-group="dimensions:${view}"] text`)?.textContent ?? ''
+    await waitFor(() => {
+      expect(groupEdges('v1').length).toBeGreaterThan(0)
+      expect(groupEdges('v2').length).toBeGreaterThan(0)
+    })
+    const assertOwnFrames = () => {
+      expect(edgePicks('v1').length).toBeGreaterThan(0)
+      expect(edgePicks('v1').every(pick => pick.includes('body_front'))).toBe(true)
+      expect(edgePicks('v2').length).toBeGreaterThan(0)
+      expect(edgePicks('v2').every(pick => pick.includes('body_top'))).toBe(true)
+      expect(dimensionText('v1')).toBe('30')
+      expect(dimensionText('v2')).toBe('10')
+      const rows = anchorStub.opened!.handle.dimensions()
+      expect(rows.find(row => row.id === 'd1')).toMatchObject({ status: 'ok', value: 30 })
+      expect(rows.find(row => row.id === 'd2')).toMatchObject({ status: 'ok', value: 10 })
+    }
+    await waitFor(() => {
+      expect(dimensionText('v1')).toBe('30')
+      expect(dimensionText('v2')).toBe('10')
+    })
+    assertOwnFrames()
+
+    // Switching one view's hidden lines reprojects it without borrowing the
+    // other frame's bytes or resolution table.
+    fireEvent.doubleClick(screen.getByText('Base view 2'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    fireEvent.click(within(panel).getByRole('switch', { name: 'Hidden lines' }))
+    await waitFor(() => expect(
+      container.querySelectorAll('[data-group="view:v2"] [stroke-dasharray]').length,
+    ).toBeGreaterThan(0))
+    await waitFor(assertOwnFrames)
+    fireEvent.click(within(panel).getByTitle('OK'))
+    await waitFor(() => expect(container.querySelector('.drawing-edit-panel')).toBeNull())
+
+    // Deleting the top view leaves the front view's geometry and anchors.
+    fireEvent.click(screen.getByLabelText('Base view 2 options'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    const deleteTop = (await screen.findByText('Delete with dependents')).closest('.dialog-component') as HTMLElement
+    fireEvent.click(within(deleteTop).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(container.querySelector('[data-group="view:v2"]')).toBeNull())
+    expect(edgePicks('v1').every(pick => pick.includes('body_front'))).toBe(true)
+    expect(dimensionText('v1')).toBe('30')
+    expect(anchorStub.opened!.handle.dimensions().find(row => row.id === 'd1'))
+      .toMatchObject({ status: 'ok', value: 30 })
+
+    // Undo restores the second view with its own frame, then deleting the
+    // first view leaves the second's geometry and anchors untouched too.
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(container.querySelector('[data-group="view:v2"]')).not.toBeNull())
+    fireEvent.click(screen.getByLabelText('Base view 1 options'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    const deleteFront = (await screen.findByText('Delete with dependents')).closest('.dialog-component') as HTMLElement
+    fireEvent.click(within(deleteFront).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(container.querySelector('[data-group="view:v1"]')).toBeNull())
+    expect(edgePicks('v2').length).toBeGreaterThan(0)
+    expect(edgePicks('v2').every(pick => pick.includes('body_top'))).toBe(true)
+    expect(dimensionText('v2')).toBe('10')
+    expect(anchorStub.opened!.handle.dimensions().find(row => row.id === 'd2'))
+      .toMatchObject({ status: 'ok', value: 10 })
   })
 
   it('runs the p, n, t and c shortcuts: a projected ghost, the Note, Text and Centre mark tools', async () => {

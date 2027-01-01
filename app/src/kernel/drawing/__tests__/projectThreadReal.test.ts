@@ -5,7 +5,8 @@
 // drawing where the run starts, its axis and both radii. HLR itself draws only
 // the bore, so this table is the whole source of the thread representation.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { projectViews } from '../projectViews'
 import { decodeDvp, type DvpProjection } from '../dvpCodec'
 import {
@@ -37,7 +38,7 @@ async function cylinderQuery(spec: Record<string, unknown>, radius: number): Pro
   return query
 }
 
-describe.skipIf(!oc || !solveBytes)('cosmetic thread rows in the projection (real OCC)', () => {
+describeReal('cosmetic thread rows in the projection (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

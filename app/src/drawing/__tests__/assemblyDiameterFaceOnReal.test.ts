@@ -4,7 +4,8 @@
 // mate-solved pose is a tiny angle off face on. The rim looks face on, the
 // tool arms a diameter, and the derive must measure it.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { sha256Hex } from '@/kernel/sha256'
@@ -25,7 +26,6 @@ import type { DrawingAnchorResult } from '@/drawing/engine'
 import { makeTransform, quatFromAxisAngle, quatMultiply } from '@/utils/transform3d'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 const PLATE_LOADED = loadPartDoc(plateWithHole(10))
 if (!PLATE_LOADED.ok) throw new Error(PLATE_LOADED.error.message)
@@ -112,7 +112,7 @@ class Workspace {
   }
 }
 
-describeReal('assembly diameter on a nearly face-on rim (real OCC + doc-wasm)', () => {
+describeReal('assembly diameter on a nearly face-on rim (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

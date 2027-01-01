@@ -6,7 +6,8 @@
 // The `Through`/`At` associativity of the request is pinned in Rust
 // (`render::tests`), where the projection tables are plain data.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -283,7 +284,7 @@ class MemoryWorkspace {
   }
 }
 
-describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
+describeReal('section view (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     if (docWasm) installDrawingWasm(docWasm)
     installProjectionKernel()

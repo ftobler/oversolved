@@ -7,7 +7,8 @@
 // front view is lines and full circles, which the importer reads back without a
 // lossy conversion.
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { installDrawingWasm } from '@/drawing/engine'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import {
@@ -23,7 +24,6 @@ import { parseDxfProfile } from '@/utils/dxfImport'
 import { createHeadlessDrawing, memoryProjectionCache } from '@/drive/headlessDrawing'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 function boxHolePart(): PartDoc {
   const loaded = loadPartDoc(plateWithHole(10), { name: 'box-hole' })
@@ -31,7 +31,7 @@ function boxHolePart(): PartDoc {
   return loaded.doc
 }
 
-describeReal('drawing DXF round trip (real OCC + doc-wasm)', () => {
+describeReal('drawing DXF round trip (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

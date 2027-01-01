@@ -4,14 +4,14 @@
 // one HLR scene, so the nearer box hides the farther one and the shared face is
 // not drawn twice. Every body row keeps the instance path its handle names.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { projectViews } from '../projectViews'
 import { decodeDvp, type DvpProjection } from '../dvpCodec'
 import { boxDoc, FRAMES, installProjectionKernel, oc, solveBytes } from './projectTestUtils'
 import { makeTransform } from '@/utils/transform3d'
 import type { AssemblyProjectionPart } from '../types'
 
-const describeReal = oc && solveBytes ? describe : describe.skip
 
 function box(spec: Record<string, unknown>, id: string): Record<string, unknown> {
   return { ...spec, id }
@@ -37,7 +37,7 @@ function linePoints(segment: DvpProjection['segments'][number]): [number, number
   return [[p[0], p[1]], [p[2], p[3]]]
 }
 
-describeReal('an assembly view (real OCC)', () => {
+describeReal('an assembly view (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

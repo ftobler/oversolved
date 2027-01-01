@@ -6,7 +6,8 @@
 // compared byte for byte with step 5's A3 golden. Then the part's hole diameter
 // is edited and exactly one source job must run and change the SVG.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { readFileSync } from 'node:fs'
@@ -30,7 +31,6 @@ const golden = readFileSync(
   'utf8',
 )
 
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 class MemoryWorkspace {
   text: string
@@ -92,7 +92,7 @@ function projected(id: string, parent: string, from: string, offset: number) {
   return { type: 'add_projected_view', id, parent: `@${parent}`, from, offset }
 }
 
-describeReal('drawing editor end to end (real OCC + doc-wasm)', () => {
+describeReal('drawing editor end to end (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

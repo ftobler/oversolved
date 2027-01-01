@@ -7,7 +7,8 @@
 // hole removes its rim; those queries resolve unresolved, and nothing else
 // changes.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { projectViews } from '../projectViews'
 import { decodeDvp, type DvpEdge, type DvpProjection } from '../dvpCodec'
 import type { AnchorResolution } from '../types'
@@ -46,7 +47,7 @@ function xyValues(edge: DvpEdge): number[] {
   }
 }
 
-describe.skipIf(!oc || !solveBytes)('projection identity across an edit (real OCC)', () => {
+describeReal('projection identity across an edit (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

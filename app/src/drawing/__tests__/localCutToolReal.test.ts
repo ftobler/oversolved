@@ -4,7 +4,8 @@
 // answers a view's thickness, and a typed cut depth stays the same distance
 // behind the front when the part grows towards the viewer.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { sha256Hex } from '@/kernel/sha256'
@@ -21,7 +22,6 @@ import { installProjectionKernel, oc, solveBytes } from '@/kernel/drawing/__test
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 const VIEW_AT: [number, number] = [140, 180]
 
@@ -87,7 +87,7 @@ function run(session: DrawingSession, mutation: unknown): void {
   if (!result.ok) throw new Error(result.message)
 }
 
-describeReal('the local cut tool (real OCC + doc-wasm)', () => {
+describeReal('the local cut tool (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

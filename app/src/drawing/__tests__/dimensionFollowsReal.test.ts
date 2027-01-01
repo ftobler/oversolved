@@ -5,7 +5,8 @@
 // the diameter value while the stored anchor refs stay put. Suppressing the
 // hole turns only that dimension red; unsuppressing it brings it back.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { stringify as stringifyYaml } from 'yaml'
@@ -23,7 +24,6 @@ import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import type { Anchor } from '@/types/generated/drawing'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 class MemoryWorkspace {
   text: string
@@ -91,7 +91,7 @@ function rectangleSketchAnchor(anchors: Anchor[]): Anchor {
   return anchor
 }
 
-describeReal('a dimension follows its part (real OCC + doc-wasm)', () => {
+describeReal('a dimension follows its part (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

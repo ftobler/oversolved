@@ -4,7 +4,8 @@
 // boolean splits it there and in other places the part knows nothing of: the
 // outline outside the border must stay, and no line may appear that is none.
 
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { yieldToEventLoop } from '@/testing/yieldToEventLoop'
 import { decodeDvp } from '../dvpCodec'
 import { projectViews } from '../projectViews'
@@ -43,9 +44,8 @@ function expectSameOutside(cut: Picture, whole: Picture, from: P, to: P): void {
   }
 }
 
-const ready = Boolean(oc && solveBytes)
 
-describe.skipIf(!ready)('a local cut of a round part', () => {
+describeReal('a local cut of a round part', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => installProjectionKernel())
   afterEach(() => yieldToEventLoop())
 

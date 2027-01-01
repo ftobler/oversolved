@@ -5,7 +5,8 @@
 // it follows a shell thickness edit, because a `SectionEdge` names the source
 // face and reads that face's cut curve from the region table.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { stringify as stringifyYaml } from 'yaml'
@@ -29,7 +30,6 @@ import {
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 function shellSpec(thickness: number): Record<string, unknown> {
   return {
@@ -113,7 +113,7 @@ function partText(thickness: number): string {
   return stringifyYaml({ kind: 'part', features: spec.features })
 }
 
-describeReal('section anchors (real OCC + doc-wasm)', () => {
+describeReal('section anchors (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

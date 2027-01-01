@@ -5,7 +5,8 @@
 // each anchor's instance, seedAnchors stores it, and the preview transaction
 // resolves the value, including from a cold reopened session.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { sha256Hex } from '@/kernel/sha256'
@@ -27,7 +28,6 @@ import type { Anchor } from '@/types/generated/drawing'
 import { saveDrawingYaml } from '@/drawing/persist'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 const PART_LOADED = loadPartDoc(boxDoc(20, 20, 20))
 if (!PART_LOADED.ok) throw new Error(PART_LOADED.error.message)
@@ -153,7 +153,7 @@ function leftAndRight(rows: PickRow[]): { left: PickRow; right: PickRow } {
   return { left, right }
 }
 
-describeReal('assembly dimension through the editor pick path (real OCC + doc-wasm)', () => {
+describeReal('assembly dimension through the editor pick path (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()

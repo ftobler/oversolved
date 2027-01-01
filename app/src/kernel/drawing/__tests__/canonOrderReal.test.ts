@@ -9,7 +9,8 @@
 // Six generated fixtures plus ten corpus documents. A mismatch is a bug in
 // `sourceTables.ts`, never a reason to index by position.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { DisposeScope } from '../../occ/disposeScope'
@@ -147,7 +148,7 @@ interface StoreEntry {
   shape: unknown
 }
 
-describe.skipIf(!oc || !solveBytes)('canonical source order (real OCC)', () => {
+describeReal('canonical source order (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   const h = new SharedHarness(oc!)
 
   beforeAll(() => {

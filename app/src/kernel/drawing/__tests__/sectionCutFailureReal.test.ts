@@ -5,7 +5,8 @@
  * is known that breaks it reliably.
  */
 
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, expect, it, vi } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { makeTransform } from '@/utils/transform3d'
 import { decodeDvp } from '../dvpCodec'
 import { projectViews } from '../projectViews'
@@ -25,7 +26,7 @@ vi.mock('../../occ/booleans', async (importOriginal) => {
 
 const CUT_AT_X_25: ViewFrame = { ...FRAMES.right, section: { origin: [25, 0, 0], normal: [1, 0, 0] } }
 
-describe.skipIf(!oc || !solveBytes)('section cut failure (real OCC)', () => {
+describeReal('section cut failure (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

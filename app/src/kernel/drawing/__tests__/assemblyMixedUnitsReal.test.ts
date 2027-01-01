@@ -4,16 +4,16 @@
 // the inch B-rep is scaled at placement and both project at the same physical
 // size.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { projectViews } from '../projectViews'
 import { decodeDvp } from '../dvpCodec'
 import { boxDoc, FRAMES, installProjectionKernel, oc, solveBytes } from './projectTestUtils'
 import { makeTransform } from '@/utils/transform3d'
 import type { AssemblyProjectionPart } from '../types'
 
-const describeReal = oc && solveBytes ? describe : describe.skip
 
-describeReal('an assembly of mixed units (real OCC)', () => {
+describeReal('an assembly of mixed units (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

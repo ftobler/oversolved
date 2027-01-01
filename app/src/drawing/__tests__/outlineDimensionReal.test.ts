@@ -5,7 +5,8 @@
 // rounded end as one line that is no edge of the part: a half cylinder has a
 // single silhouette.
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { stringify as stringifyYaml } from 'yaml'
@@ -30,7 +31,6 @@ import { dimensionPickOf, inferDrawingDimension, type DrawingDimensionPick } fro
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 
 const docWasm = loadDocWasmNode()
-const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 const HALF = 20
 const RADIUS = 10
@@ -228,7 +228,7 @@ function dimension(
   return row
 }
 
-describeReal('dimensions on drawn outlines (real OCC + doc-wasm)', () => {
+describeReal('dimensions on drawn outlines (real OCC + doc-wasm)', { deps: { oc, solver: solveBytes, docWasm } }, () => {
   beforeAll(() => {
     installDrawingWasm(docWasm)
     installProjectionKernel()
