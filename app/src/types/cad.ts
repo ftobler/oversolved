@@ -308,6 +308,10 @@ export interface SurfaceMarkReportData {
 export interface FaceData {
   centroid: [number, number, number]
   normal: [number, number, number]
+  // Exact B-rep face area from BRepGProp, present only on the render pass's
+  // face_data (solidToMesh); absent on the mesh-free metadata pass and on
+  // meshes built without area (STL, flat pattern). Consumers must treat
+  // absence as unknown, never as zero.
   area?: number
   surface_type?: string  // eg 'flatface' / 'cylinderface' / 'coneface' / ...
   // Additive (multi-part-assembly-postfix Stage A): a curved face's analytic

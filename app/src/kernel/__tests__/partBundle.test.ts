@@ -1160,7 +1160,7 @@ describe('bundle face facts (BUNDLE_SCHEMA 6)', () => {
         faces: [[0, 1, 2], [3, 4, 5]],
         triangle_to_face: [0, 1],
         face_data: [
-          { centroid: [0, 0, 0], normal: [0, 0, 1], surface_type: 'flatface', area: 100 },
+          { centroid: [0, 0, 0], normal: [0, 0, 1], surface_type: 'flatface' },
           {
             centroid: [4, 0, 5], normal: [1, 0, 0], surface_type: 'cylinderface',
             surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 4 },
@@ -1184,8 +1184,9 @@ describe('bundle face facts (BUNDLE_SCHEMA 6)', () => {
     const mesh = toPartMesh(platePart())
     expect(mesh.faces).toHaveLength(2)
     expect(mesh.faces![0]).toMatchObject({
-      surface_type: 'flatface', centroid: [0, 0, 0], normal: [0, 0, 1], area: 100, face_edges: [0],
+      surface_type: 'flatface', centroid: [0, 0, 0], normal: [0, 0, 1], face_edges: [0],
     })
+    expect(mesh.faces![0].area).toBeUndefined()
     expect(mesh.faces![1]).toMatchObject({
       surface_type: 'cylinderface',
       frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 4 },
@@ -1199,7 +1200,7 @@ describe('bundle face facts (BUNDLE_SCHEMA 6)', () => {
     expect(bundle.bodies[0].faces).toHaveLength(2)
   })
 
-  it('scales positions and lengths by the unit factor and areas by its square', () => {
+  it('scales positions and lengths by the unit factor', () => {
     const bundle = toPartBundle('doc', 'hash', { body_1: platePart() })
     const scaled = scaleBundleToMillimetres(bundle, 25.4)
     const wall = scaled.bodies[0].faces![1]
@@ -1207,7 +1208,6 @@ describe('bundle face facts (BUNDLE_SCHEMA 6)', () => {
     expect(wall.frame!.origin).toEqual([0, 0, 0])
     expect(wall.frame!.radius).toBeCloseTo(4 * 25.4, 9)
     expect(wall.axial_length).toBeCloseTo(10 * 25.4, 9)
-    expect(scaled.bodies[0].faces![0].area).toBeCloseTo(100 * 25.4 * 25.4, 6)
     // The walk is indices, not geometry: scaling must leave it alone.
     expect(wall.face_edges).toEqual([1])
   })

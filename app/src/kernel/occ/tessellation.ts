@@ -15,13 +15,14 @@ import {
   readSolidVertices,
   SubShapeDedup,
   SubShapeIndexMap,
+  faceArea,
   tessellateFace,
   type EdgeSortKey,
   type SurfaceFrame,
   type SurfaceType,
   type Vec3,
 } from './primitives'
-import { triangleArea, faceSortKey, compareFaceSortKeys, type FaceSortItem } from './shapes'
+import { faceSortKey, compareFaceSortKeys, type FaceSortItem } from './shapes'
 import { geometryClassifiers } from '../geomHash'
 import { assertAligned, canonicalEdges, canonicalFaces, canonicalIndex, canonicalVertices } from './partNames'
 import { elementCreator, namedElementCreator, type NewIndexSets } from './modifierAttribution'
@@ -40,7 +41,10 @@ import { readFaceFacts, assertFactCount, factAt, factNormal, type FaceFact } fro
 export interface FaceDatum {
   centroid: Vec3
   normal: Vec3
-  area: number
+  // The exact B-rep face area (BRepGProp), present only on the render pass.
+  // Absent on the mesh-free metadata pass and on meshes built with
+  // `computeArea: false`; consumers must treat absence as unknown, never zero.
+  area?: number
   surface_type: SurfaceType
   classifiers?: string[]
   // Additive: the curved-surface rotation
@@ -89,6 +93,10 @@ export interface RawFaceGeom {
   normal: Vec3
   surfaceType: SurfaceType
   surfaceFrame: SurfaceFrame | null
+  // Exact B-rep face area from `faceArea`, present iff `readShapeFaces` ran
+  // with `computeArea: true`. Absent when the caller never reads area (STL,
+  // flat pattern); consumers must treat absence as unknown, never zero.
+  area?: number
   // Cylinder axis direction; set for cylinderface only (circular-array axis picks).
   axis?: Vec3
   // The face's position in the shape's canonical order (occ/partNames.ts),
@@ -120,6 +128,15 @@ function canonicalCount(raw: readonly { canon?: number }[]): number {
   return n
 }
 
+export interface ReadShapeFacesOptions {
+  // A fact table already read off this same solid, when the caller has one.
+  known?: readonly FaceFact[]
+  // Compute each face's exact B-rep area with one `faceArea` GProp read. True
+  // by default for the render mesh; STL and the flat pattern pass false because
+  // they never read area and must not pay a GProp pass per face.
+  computeArea?: boolean
+}
+
 /** Mirror of `_sort_shape_faces`: tessellate + classify every face (unsorted). */
 export function readShapeFaces(
   oc: OccModule,
@@ -127,12 +144,13 @@ export function readShapeFaces(
   solid: OccShape,
   deflection: number,
   angularDeflection: number,
-  known?: readonly FaceFact[],
+  options: ReadShapeFacesOptions = {},
 ): RawFaceGeom[] {
   const E = oc.TopAbs_ShapeEnum
   // One bulk read for every face's facts, in the explorer order the loop
   // below walks (faceFacts.ts), unless the caller already holds it.
-  const facts = known ?? timePhase('mesh.faceFacts', () => readFaceFacts(oc, solid))
+  const facts = options.known ?? timePhase('mesh.faceFacts', () => readFaceFacts(oc, solid))
+  const computeArea = options.computeArea ?? true
   const exp = scope.track(new oc.TopExp_Explorer_2(solid, E.TopAbs_FACE, E.TopAbs_SHAPE))
   const raw: RawFaceGeom[] = []
   const canonOf = canonicalCounter()
@@ -151,6 +169,7 @@ export function readShapeFaces(
       normal: factNormal(fact),
       surfaceType: fact.surfaceType,
       surfaceFrame: fact.surfaceFrame,
+      ...(computeArea && { area: timePhase('mesh.faceArea', () => faceArea(oc, scope, face)) }),
       // A degenerate cylinder axis is null; fold to undefined so the optional
       // field stays absent instead of carrying a null.
       axis: fact.cylinderAxis ?? undefined,
@@ -161,10 +180,7 @@ export function readShapeFaces(
   return raw
 }
 
-/**
- * Mirror of `_append_face_triangles`: append one face's triangles to the
- * accumulators, returning the face's area.
- */
+/** Mirror of `_append_face_triangles`: append one face's triangles to the accumulators. */
 function appendFaceTriangles(
   allVertices: Vec3[],
   allFaces: [number, number, number][],
@@ -172,19 +188,16 @@ function appendFaceTriangles(
   faceIdx: number,
   verts: Vec3[],
   tris: [number, number, number][],
-): number {
+): void {
   const offset = allVertices.length
-  let area = 0
   for (const v of verts) allVertices.push(v)
   for (const tri of tris) {
     const i0 = offset + tri[0]
     const i1 = offset + tri[1]
     const i2 = offset + tri[2]
     allFaces.push([i0, i1, i2])
-    area += triangleArea(allVertices[i0], allVertices[i1], allVertices[i2])
     triangleToFace.push(faceIdx)
   }
-  return area
 }
 
 /**
@@ -218,7 +231,7 @@ function assembleMeshKeeping(rawFaces: RawFaceGeom[]): { mesh: TessMesh; sorted:
   // registered one, and picks, `face_queries[i]` and the registrar would name
   // different faces by the same index.
   sorted.forEach((rf, faceIdx) => {
-    const area = appendFaceTriangles(
+    appendFaceTriangles(
       vertices,
       faces,
       triangleToFace,
@@ -229,7 +242,7 @@ function assembleMeshKeeping(rawFaces: RawFaceGeom[]): { mesh: TessMesh; sorted:
     faceData.push({
       centroid: rf.centroid,
       normal: rf.normal,
-      area,
+      area: rf.area,
       surface_type: rf.surfaceType,
       surface_frame: rf.surfaceFrame ?? undefined,
       axis: rf.axis,
@@ -327,7 +340,7 @@ export function solidToMesh(
   const solid = table.get(handle)
   const scope = new DisposeScope()
   try {
-    const raw = readShapeFaces(oc, scope, solid, deflection, angularDeflection, opts.faceFacts)
+    const raw = readShapeFaces(oc, scope, solid, deflection, angularDeflection, { known: opts.faceFacts })
     assertAligned(canonicalCount(raw), opts.faceUuids, `${opts.partId ?? 'solid'} faces`)
     const { mesh, sorted } = assembleMeshKeeping(raw)
     const { center, half } = partFrame(oc, scope, solid)
@@ -365,10 +378,11 @@ export function solidToMesh(
 
 // Spatial classifier + ancestry query for one face, given the body frame and
 // the face's construction UUID. The single source of truth for both the render
-// mesh (which adds triangles/area) and `readShapeFaceMetadata` (which does
-// not), so identification is computed identically whether or not the face was
-// triangulated. `creator` is the face's attributed feature (`faceCreators`),
-// the same one the registrar records, so the query's ancestral net matches it.
+// mesh (which adds triangles and exact GProp area) and
+// `readShapeFaceMetadata` (which adds neither), so identification is computed
+// identically whether or not the face was triangulated. `creator` is the
+// face's attributed feature (`faceCreators`), the same one the registrar
+// records, so the query's ancestral net matches it.
 function classifyFace(
   faceIdx: number,
   centroid: Vec3,
@@ -404,8 +418,9 @@ function classifyFace(
  * `(normal, centroid)` order the render mesh uses, with NO `tessellateFace`.
  * This is the "eyes only" half -- the builder registers B-rep face ancestry from
  * this in the feature loop, so the expensive triangulation happens once,
- * post-loop, for rendering only. `face_data.area` is 0 here (area needs the
- * triangles); registration never reads it.
+ * post-loop, for rendering only. `face_data.area` is absent here: the exact
+ * B-rep area is a GProp read the render pass computes, and registration never
+ * reads area. Consumers must treat absence as unknown, never zero.
  *
  * INVARIANT (guarded by faceMetadataReal.test): the face count here must equal
  * `solidToMesh().face_data.length`, index for index. Both walk the same faces
@@ -439,7 +454,6 @@ export function readShapeFaceMetadata(
     face_data.push({
       centroid: row.centroid,
       normal: row.normal,
-      area: 0,
       surface_type: row.surfaceType,
       classifiers,
       surface_frame: row.fact.surfaceFrame ?? undefined,

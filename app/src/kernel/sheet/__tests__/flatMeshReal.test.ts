@@ -9,7 +9,7 @@
 // The U fixture is used for the pick: its curved bend faces sort after the flat
 // ones, so the render order differs from the canonical order on this body.
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { loadOcc, occInstalled } from '@/kernel/occ/loadOcc'
 import { DisposeScope } from '@/kernel/occ/disposeScope'
 import { HandleTable } from '@/kernel/occ/handleTable'
@@ -128,10 +128,17 @@ describe.skipIf(!oc || !solveBytes)('the flat mesh and its folded pick path (rea
         edgeUuids, partId: 'body1', createdBy: 'ex1',
       })
       const solid = buildFlatSolid(oc!, scope, { sheet: state, foldedShape: shape })
-      const flat = buildFlatMesh(oc!, scope, solid, state, {
-        face_uuids: foldedMesh.face_uuids,
-        edge_uuids: foldedEdges.edge_uuids,
-      })
+      const gprop = vi.spyOn(oc!.BRepGProp, 'SurfaceProperties_1')
+      let flat
+      try {
+        flat = buildFlatMesh(oc!, scope, solid, state, {
+          face_uuids: foldedMesh.face_uuids,
+          edge_uuids: foldedEdges.edge_uuids,
+        })
+        expect(gprop.mock.calls.length, 'the flat mesh never reads a GProp area').toBe(0)
+      } finally {
+        gprop.mockRestore()
+      }
 
       // A panel A face whose canonical position differs from its render position:
       // the U's curved faces sort after the flat ones, which is what makes the

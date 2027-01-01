@@ -18,11 +18,15 @@ import {
 
 export const TWO_PI = Math.PI * 2
 
-// A planar face counts as a disc or a ring when its tessellated area is within
-// this fraction of the analytic value. The area on `face_data` is summed from
-// triangles, so it sits slightly inside a curved boundary; Möbius accepts the
-// same 2 percent for the same reason.
-const CIRCULAR_FACE_AREA_TOLERANCE = 0.02
+// A planar face counts as a disc or a ring when its area is within this
+// fraction of the analytic value. `face_data.area` is now the exact B-rep area
+// (a BRepGProp read, not a triangle sum), so this can be 2000x tighter than the
+// old 2 percent triangle-sum tolerance; the empirical disc/ring error measured
+// 4.3e-16 and is pinned in occ/__tests__/faceAreaReal.test.ts. It is a relative
+// tolerance, not
+// OCC_CONFUSION: that is a linear kernel epsilon and as a relative area bound
+// would be tighter than the GProp default rule can guarantee.
+const CIRCULAR_FACE_AREA_TOLERANCE = 1e-5
 
 /**
  * The kernel's linear contract scaled by the radius: two arcs of one circle

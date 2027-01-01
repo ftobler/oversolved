@@ -541,7 +541,7 @@ export function shapeToStlBytes(
   angularDeflection = 0.1,
 ): Uint8Array {
   scope.track(new oc.BRepMesh_IncrementalMesh_2(shape, deflection, false, angularDeflection, false))
-  const raw = readShapeFaces(oc, scope, shape, deflection, angularDeflection)
+  const raw = readShapeFaces(oc, scope, shape, deflection, angularDeflection, { computeArea: false })
   const mesh = assembleMesh(raw)
 
   const vertices = new Float32Array(mesh.vertices.length * 3)

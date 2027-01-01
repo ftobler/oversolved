@@ -313,6 +313,27 @@ describe('bodyPrimitive: a circular planar face is a circle', () => {
     expect(partPrimitive('?disc', partsOf(slot))?.type).toBe('plane')
   })
 
+  it('accepts a disc area within 5e-6 relative and rejects one at 2e-5', () => {
+    const expected = Math.PI * 16
+    for (const direction of [-1, 1]) {
+      const near = flatFacePart(
+        [circleEdge([0, 0, 0], 4)], ['?c0'], expected * (1 + direction * 5e-6),
+      )
+      expect(partPrimitive('?disc', partsOf(near))).toMatchObject({ type: 'circle', radius: 4 })
+      const far = flatFacePart(
+        [circleEdge([0, 0, 0], 4)], ['?c0'], expected * (1 + direction * 2e-5),
+      )
+      expect(partPrimitive('?disc', partsOf(far))?.type).toBe('plane')
+    }
+    // The same relative bounds hold for a ring face (outer 6, inner 2).
+    const ringExpected = Math.PI * (36 - 4)
+    const rings = [circleEdge([0, 0, 0], 6), circleEdge([0, 0, 0], 2)]
+    const ringNear = flatFacePart(rings, ['?outer', '?inner'], ringExpected * (1 + 5e-6))
+    expect(partPrimitive('?disc', partsOf(ringNear))).toMatchObject({ type: 'circle', radius: 6 })
+    const ringFar = flatFacePart(rings, ['?outer', '?inner'], ringExpected * (1 + 2e-5))
+    expect(partPrimitive('?disc', partsOf(ringFar))?.type).toBe('plane')
+  })
+
   it('keeps a face without an area a plane rather than guessing from its boundary', () => {
     const old = partOf({
       edges: [circleEdge([0, 0, 0], 4)],

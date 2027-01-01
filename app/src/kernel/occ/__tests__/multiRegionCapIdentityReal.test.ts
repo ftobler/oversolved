@@ -33,7 +33,7 @@ const solveBytes = loadSolver()
 
 type Feature = Record<string, unknown>
 type Mesh = {
-  face_data: Array<{ centroid: number[]; normal: number[]; surface_type: string; area: number }>
+  face_data: Array<{ centroid: number[]; normal: number[]; surface_type: string; area?: number }>
   face_queries: string[]
   face_uuids: (string | null)[]
 }
