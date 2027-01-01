@@ -22,6 +22,8 @@ const ASSEMBLY_FIXED_COMMAND_NAMES = [
   'view_home',
   'export_assembly',
   'insert_part_instance',
+  'array_parts_linear',
+  'array_parts_circular',
   'add_part',
   'duplicate_part',
   'align_part',
@@ -52,8 +54,9 @@ export const ASSEMBLY_COMMAND_NAMES: readonly AssemblyCommandName[] = [
 /**
  * Which assembly operation each mutating command resolves to. UI-only commands
  * (undo/redo/delete_selected/delete_part/delete_mate/cancel_edit/view_home/
- * export/insert_part_instance) are absent: they either touch no document, open a picker
- * before the operation runs, or route through the store's one delete action.
+ * export/insert_part_instance/array_parts_linear/array_parts_circular) are
+ * absent: they either touch no document, open a picker or dialog before the
+ * operation runs, or route through the store's one delete action.
  * This is the map the coverage test reads, so a new operation without a command
  * fails to be reachable.
  */
@@ -102,6 +105,8 @@ export interface AssemblyCommandContext extends CommandContext {
   // no viewport (headless) has nothing to frame and does nothing.
   homeView: () => void
   openInsertPart: () => void
+  // Open the linear or circular array dialog for the selected part rows.
+  openPartArray: (mode: 'linear' | 'circular') => void
   // Run add_part and select the new instance, where there is a selection. It
   // throws the operation's own refusal.
   insertPart: (part: AddPartInput) => void
@@ -295,6 +300,26 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
     undoable: false,
     run: ctx => {
       ctx.openInsertPart()
+      return okResult()
+    },
+  }),
+  spec({
+    id: 'array_parts_linear',
+    label: 'Linear array',
+    params: noParams(),
+    undoable: false,
+    run: ctx => {
+      ctx.openPartArray('linear')
+      return okResult()
+    },
+  }),
+  spec({
+    id: 'array_parts_circular',
+    label: 'Circular array',
+    params: noParams(),
+    undoable: false,
+    run: ctx => {
+      ctx.openPartArray('circular')
       return okResult()
     },
   }),

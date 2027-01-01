@@ -46,6 +46,7 @@ export function assemblyContext(overrides: Partial<AssemblyCommandContext> = {})
     cancelEdit: () => {},
     homeView: () => {},
     openInsertPart: () => {},
+    openPartArray: () => {},
     // Through the assembled context, so an overridden runOperation sees it.
     insertPart: part => { context.runOperation('add_part', part) },
     openExport: () => {},

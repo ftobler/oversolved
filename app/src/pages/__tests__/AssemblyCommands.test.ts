@@ -30,6 +30,7 @@ function deps() {
   const cancelManipulation = vi.fn()
   const undo = vi.fn()
   const cancelEdit = vi.fn()
+  const openPartArray = vi.fn()
   const context = assemblyContext({
     runOperation: runOperation as unknown as AssemblyCommandContext['runOperation'],
     deleteSubject,
@@ -37,10 +38,14 @@ function deps() {
     cancelManipulation,
     undo,
     cancelEdit,
+    openPartArray,
   })
   const registry = new Registry<AssemblyCommandContext>(() => context)
   for (const spec of ASSEMBLY_COMMAND_SPECS) registry.register(spec)
-  return { context, registry, runOperation, deleteSubject, manipulationLive, cancelManipulation, undo, cancelEdit }
+  return {
+    context, registry, runOperation, deleteSubject, manipulationLive, cancelManipulation,
+    undo, cancelEdit, openPartArray,
+  }
 }
 
 function execute(name: AssemblyCommandName, registry: CommandRegistry<AssemblyCommandContext>) {
@@ -52,6 +57,17 @@ describe('ASSEMBLY_COMMAND_SPECS', () => {
     const ids = ASSEMBLY_COMMAND_SPECS.map(s => s.id)
     expect(ids).toEqual([...ASSEMBLY_COMMAND_NAMES])
     expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('carries both array commands as UI-only names in order, outside the operation map', () => {
+    expect(ASSEMBLY_COMMAND_NAMES).toContain('array_parts_linear')
+    expect(ASSEMBLY_COMMAND_NAMES).toContain('array_parts_circular')
+    expect(ASSEMBLY_COMMAND_NAMES.indexOf('array_parts_linear'))
+      .toBe(ASSEMBLY_COMMAND_NAMES.indexOf('insert_part_instance') + 1)
+    expect(ASSEMBLY_COMMAND_NAMES.indexOf('array_parts_circular'))
+      .toBe(ASSEMBLY_COMMAND_NAMES.indexOf('array_parts_linear') + 1)
+    expect(ASSEMBLY_OPERATION_BY_COMMAND).not.toHaveProperty('array_parts_linear')
+    expect(ASSEMBLY_OPERATION_BY_COMMAND).not.toHaveProperty('array_parts_circular')
   })
 
   it('every spec carries a label, an enabled predicate and a params schema', () => {
@@ -99,9 +115,9 @@ describe('assembly operation coverage', () => {
     // clear_mate_ref is the mate chip's Remove, reached from the editor's
     // onClearRef callback rather than from a command.
     invoked.add('clear_mate_ref')
-    // add_parts is the split STEP import's batch: the Import STEP gesture calls
-    // the page's insert path directly (one undo entry for one part per solid),
-    // so no command reaches it.
+    // add_parts is the split STEP import's and the array confirm's batch: both
+    // call the page's insert path directly (one undo entry for the batch), so
+    // no command reaches it.
     invoked.add('add_parts')
     // paste_parts is the native paste handler's (useAssemblyClipboard), which
     // the keyboard registry never dispatches.
@@ -109,6 +125,14 @@ describe('assembly operation coverage', () => {
     for (const id of Object.keys(ASSEMBLY_OPERATIONS) as AssemblyOperationId[]) {
       expect(invoked.has(id), `operation "${id}" is not wired to any command`).toBe(true)
     }
+  })
+
+  it('opens the array dialog in the mode each array command names', () => {
+    const d = deps()
+    expect(execute('array_parts_linear', d.registry)).toEqual({ ok: true, createdIds: [] })
+    expect(execute('array_parts_circular', d.registry)).toEqual({ ok: true, createdIds: [] })
+    expect(d.openPartArray.mock.calls).toEqual([['linear'], ['circular']])
+    expect(d.runOperation).not.toHaveBeenCalled()
   })
 
   it('each mutating command runs the operation the map names', () => {

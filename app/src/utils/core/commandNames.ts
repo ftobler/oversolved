@@ -86,6 +86,8 @@ export const COMMAND_NAMES = [
   // Assembly editor. Mate insertion is insert_mate_<MateKind>.
   'export_assembly',
   'insert_part_instance',
+  'array_parts_linear',
+  'array_parts_circular',
   'add_part',
   'duplicate_part',
   'align_part',

@@ -1,0 +1,23 @@
+/* The dialog reuses the shared field primitives and the shared dialog shell;
+   only the property-row layout and the validation line are its own. */
+.assembly-array-dialog .feature-field-row {
+  display: flex;
+  align-items: center;
+  gap: var(--feature-field-row-gap);
+  min-height: var(--h-sm);
+}
+
+.assembly-array-dialog .feature-field-tabs--value {
+  flex: 1;
+  margin: 0;
+}
+
+.assembly-array-message {
+  margin: 0;
+  font: var(--text-small);
+  color: var(--text-2);
+}
+
+.assembly-array-message--error {
+  color: var(--error-text);
+}
