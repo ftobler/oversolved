@@ -75,8 +75,9 @@ export function probeStepSolids(
   bytes: Uint8Array,
   scale = 1.0,
 ): StepProbeResult {
-  const shape = scope.track(stepBytesToShape(oc, scope, bytes, scale))
-  const solids = splitSolids(oc, scope, shape)
+  const read = stepBytesToShapeWithIdentity(oc, scope, bytes, scale)
+  const shape = scope.track(read.shape)
+  const solids = importedSolidOrder(oc, scope, shape, read.faceStepIds)
   return { solidCount: solids.length, leftovers: countLeftovers(oc, scope, shape) }
 }
 
