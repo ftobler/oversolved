@@ -112,12 +112,16 @@ fn resolve_along(doc: &DrawingDoc, view: &str, along: AlongInput) -> Result<[f64
 const ALONG_KINDS: &str = "only a linear dimension or a one-anchor diameter takes `along`";
 
 /// A direction scaled to unit length, or `None` for a zero or non-finite one.
+/// Zero components are stored as `+0.0`: a frame axis computed through a
+/// cross product carries `-0.0`, which serializes differently from the `0.0`
+/// the loader re-derives, so a saved document would not reopen byte-for-byte.
 pub(crate) fn unit_along(vector: [f64; 3]) -> Option<[f64; 3]> {
     let length = (vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]).sqrt();
     if !length.is_finite() || length <= 1e-12 {
         return None;
     }
-    Some([vector[0] / length, vector[1] / length, vector[2] / length])
+    let clean = |component: f64| if component == 0.0 { 0.0 } else { component / length };
+    Some([clean(vector[0]), clean(vector[1]), clean(vector[2])])
 }
 
 /// An angle's two rays scaled to unit length, or `None` when either is no
