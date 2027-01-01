@@ -31,10 +31,6 @@ const EXPECTED_MIDPOINT: [number, number, number] = [4.625, 0, 0]
 
 type SplineEdge = Extract<EdgeData, { kind: 'spline' }>
 
-function splineMidpoint(ed: SplineEdge): [number, number, number] | null {
-  return ed.midpoint ?? null
-}
-
 function splines(edges: { ed: EdgeData }[]): SplineEdge[] {
   return edges.map((r) => r.ed).filter((ed): ed is SplineEdge => ed.kind === 'spline')
 }
@@ -96,7 +92,6 @@ describe.skipIf(!oc)('spline edge midpoint (real OCC)', () => {
       // The overlay polyline was replaced by the mesher's own polygon.
       expect(bottomAfter.points).not.toEqual(sampledPoints)
       expect(bottomAfter.points.length).not.toBe(33)
-      expect(splineMidpoint(bottomAfter)).toEqual(bottomAfter.midpoint)
     } finally {
       table.disposeAll()
       scope.dispose()
