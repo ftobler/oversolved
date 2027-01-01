@@ -127,7 +127,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern delete_original through th
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_ex1', operation: 'new',
-            targets: ['@skPts'], reference: 'entity:skRef:p0', ...extra,
+            targets: ['@skPts'], reference: '@skRef/p0/xy', ...extra,
           },
         },
       ],
@@ -187,7 +187,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern delete_original through th
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_ex1', operation: 'add',
-            targets: ['@skPts'], reference: 'entity:skRef:p0', ...extra,
+            targets: ['@skPts'], reference: '@skRef/p0/xy', ...extra,
           },
         },
       ],
@@ -217,7 +217,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern delete_original through th
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'feature', source_features: ['@exCut'],
-            targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed', ...extra,
+            targets: ['@skPts'], reference: '@skRef/p0/xy', orientation: 'fixed', ...extra,
           },
         },
       ],
