@@ -32,11 +32,12 @@ export type DriveMateOffset = number | { x?: number; y?: number; z?: number }
  * drift.
  */
 export type AssemblyWireMutation =
-  | { type: 'add_part'; handle: string; part: string; position?: Vec3Tuple; rotation?: Vec3Tuple; fixed?: boolean }
+  | { type: 'add_part'; handle: string; part: string; partId?: string; position?: Vec3Tuple; rotation?: Vec3Tuple; fixed?: boolean }
   | {
     type: 'add_part_pattern'
     handlePrefix: string
     part: string
+    partId?: string
     kind: MateKind
     ref_a: DriveMateRef
     ref_b: DrivePatternRefB
@@ -63,7 +64,7 @@ export type AssemblyWireMutation =
   | { type: 'delete_part'; handle: string }
   | { type: 'set_part_position'; handle: string; position: Vec3Tuple }
   | { type: 'set_part_rotation'; handle: string; rotation: Vec3Tuple }
-  | { type: 'set_part_doc'; handle: string; part: string }
+  | { type: 'set_part_doc'; handle: string; part: string; partId?: string }
   | { type: 'set_part_fixed'; handle: string; fixed: boolean; bake?: boolean }
   | { type: 'set_part_visible'; handle: string; visible: boolean }
   | { type: 'set_builtin_visible'; id: string; visible: boolean }
@@ -253,6 +254,7 @@ export const ASSEMBLY_MUTATION_CATALOG = {
     fields: {
       handle: str('The instance handle, unique in this assembly and never "__assembly".'),
       part: str('The bound part or assembly doc_id, for example rail_400.'),
+      partId: optStr('The part (body id) inside a multi-part document to place. A single-part document fills its one part id when omitted; a multi-part document without partId lists its available ids. Refused on an assembly target.'),
       position: optVec3(POSITION_NOTE),
       rotation: optVec3(ROTATION_NOTE),
       fixed: optBool(),
@@ -262,7 +264,7 @@ export const ASSEMBLY_MUTATION_CATALOG = {
     summary: 'Import a STEP file as a part document and place an instance of it, as one undo step.',
     note: '`file` names an id in the run call\'s `files` map. The session synthesizes the part document that '
       + 'owns the imported body (the built-in references plus one import_step feature), binds it under the derived id `step_<file id>` '
-      + 'and places the instance; the step result\'s `part` carries {docId, name, fileId}. Importing the same file '
+      + 'and places one instance per part it holds: the plain `handle` for one part, `<handle>_1..n` for several, each carrying its part_id; the step result\'s `part` carries {docId, name, fileId, partIds} and `handles`/`partIds` list the placements. Importing the same file '
       + 'again under another handle reuses that one part document (and the name the first import gave it), which '
       + 'is how two copies of one imported body share a bundle. A derived binding that already names a part which does '
       + 'not import this file is refused rather than replaced. '
@@ -299,6 +301,7 @@ export const ASSEMBLY_MUTATION_CATALOG = {
     fields: {
       handlePrefix: str('Prefix of every instance handle, followed by the copy index: nut -> nut0, nut1, ...'),
       part: str('The bound part doc_id every copy instantiates.'),
+      partId: optStr('The part (body id) inside a multi-part document to instantiate. A single-part document fills its one part id when omitted.'),
       kind: str(`One of ${MATE_KINDS.join(', ')}; the mate kind of every copy.`),
       ref_a: ref('The pattern side: {part: <instance handle>, selector: <a select selector matching every hole>}. Only the selector form is accepted.'),
       ref_b: {
@@ -351,6 +354,7 @@ export const ASSEMBLY_MUTATION_CATALOG = {
     fields: {
       handle: str('The instance to rebind.'),
       part: str('The bound part doc_id the instance should point at.'),
+      partId: optStr('The part (body id) inside the bound part document. A single-part document fills its one part id when omitted, a multi-part document without partId lists its available ids, and an assembly target clears it.'),
     },
   },
   set_part_fixed: {
@@ -765,6 +769,7 @@ function mateLimitPairProblem(kind: string, min: unknown, max: unknown): string 
 // feed one builder without a loose record.
 export interface PartPlacementFields {
   handle: string
+  partId?: unknown
   position?: unknown
   rotation?: unknown
   fixed?: unknown
@@ -780,6 +785,7 @@ export function addPartInput(raw: PartPlacementFields, part: string): AssemblyOp
   return {
     docId: part,
     docRev: 0,
+    ...(raw.partId !== undefined && { partId: raw.partId as string }),
     handle,
     featureId: `inst_${handle}`,
     transform: transformFrom(position, rotation),
@@ -870,11 +876,13 @@ function validateValues(
       if (idProblem !== null) return fail('invalid-mutation', idProblem)
       const partProblem = boundProblem(ctx, raw.part as string)
       if (partProblem !== null) return fail('unknown-target', partProblem)
+      if (raw.partId === '') return fail('invalid-mutation', 'partId must be a non-empty part id')
       return {
         ok: true,
         operation: 'add_part',
         input: addPartInput({
           handle,
+          partId: raw.partId,
           position: raw.position,
           rotation: raw.rotation,
           fixed: raw.fixed,
@@ -917,6 +925,7 @@ function validateValues(
       }
       const partProblem = boundProblem(ctx, raw.part as string)
       if (partProblem !== null) return fail('unknown-target', partProblem)
+      if (raw.partId === '') return fail('invalid-mutation', 'partId must be a non-empty part id')
       const kind = raw.kind as string
       if (!(MATE_KINDS as readonly string[]).includes(kind)) {
         return fail('invalid-mutation', `kind ${json(kind)} is not a mate kind; use one of ${MATE_KINDS.join(', ')}`)
@@ -992,9 +1001,18 @@ function validateValues(
       if (type === 'delete_part') return { ok: true, operation, input: handle }
       if (type === 'set_part_doc') {
         if (raw.part === '') return fail('invalid-mutation', 'part must be a non-empty doc_id')
+        if (raw.partId === '') return fail('invalid-mutation', 'partId must be a non-empty part id')
         const partProblem = boundProblem(ctx, raw.part as string)
         if (partProblem !== null) return fail('unknown-target', partProblem)
-        return { ok: true, operation, input: { handle, docId: raw.part as string } }
+        return {
+          ok: true,
+          operation,
+          input: {
+            handle,
+            docId: raw.part as string,
+            ...(raw.partId !== undefined && { partId: raw.partId as string }),
+          },
+        }
       }
       if (type === 'set_part_visible') {
         return { ok: true, operation, input: { handle, visible: raw.visible as boolean } }

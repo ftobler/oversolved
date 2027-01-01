@@ -78,7 +78,7 @@ const VALID_DOCS: AssemblyDoc[] = [
     { id: 'AssemblyOrigin', kind: 'origin' },
     { id: 'AssemblyTop', kind: 'plane', visible: false, definition: { mode: 'offset', plane: 'AssemblyFront', offset: 10 } },
     { id: 'inst_left', kind: 'part_instance', instance: {
-      handle: 'left', doc_id: 'rail_400', doc_rev: 0, transform: TRANSFORM, visible: true, fixed: true,
+      handle: 'left', doc_id: 'rail_400', part_id: 'body_ex1', doc_rev: 0, transform: TRANSFORM, visible: true, fixed: true,
     } },
     { id: 'm1', kind: 'mate', mate: {
       kind: 'fixed',

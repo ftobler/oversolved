@@ -150,6 +150,10 @@
         "doc_id": {
           "type": "string"
         },
+        "part_id": {
+          "description": "One body inside the bound part document. Absent is the legacy\nwhole-document binding, never written by a new placement.",
+          "type": "string"
+        },
         "doc_rev": {
           "description": "The part's rev at placement, kept as provenance only.",
           "type": "integer",

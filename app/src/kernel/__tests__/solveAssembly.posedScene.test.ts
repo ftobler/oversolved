@@ -158,18 +158,25 @@ describe('solveAssembly', () => {
     partDocs.set('doc-a', { kind: 'part', features: [] })
     const base = makeBundle('doc-a', '1')
     const look = { color: '#808080', metalness: 1, transparency: 0.5 }
-    await bundleCachePut({ ...base, bodies: [{ ...base.bodies[0], look }, base.bodies[0]] })
+    await bundleCachePut({
+      ...base,
+      bodies: [
+        { ...base.bodies[0], partId: 'body_1', look },
+        { ...base.bodies[0], partId: 'body_2' },
+      ],
+      partAnchors: { body_1: ['a1', 'a2'], body_2: [] },
+    })
 
     const parts = [
-      { handle: 'p1', doc_id: 'doc-a', transform: translationTransform(100, 0, 0) },
-      { handle: 'p2', doc_id: 'doc-a', transform: identityTransform() },
+      { handle: 'p1', doc_id: 'doc-a', part_id: 'body_1', transform: translationTransform(100, 0, 0) },
+      { handle: 'p2', doc_id: 'doc-a', part_id: 'body_2', transform: identityTransform() },
     ]
     const result = await solveAssembly(parts, { 'doc-a': '1' }, [], relay, makeEchoSolver())
 
-    for (const handle of ['p1', 'p2']) {
-      expect(result.bodies[handle][0].look).toEqual(look)
-      expect(result.bodies[handle][1]).not.toHaveProperty('look')
-    }
+    expect(result.bodies['p1'][0].look).toEqual(look)
+    expect(result.bodies['p2'][0]).not.toHaveProperty('look')
+    expect(result.bodies['p1']).toHaveLength(1)
+    expect(result.bodies['p2']).toHaveLength(1)
   })
 
   it('carries the bundle face facts into the solved pose, points moved and directions only rotated', async () => {

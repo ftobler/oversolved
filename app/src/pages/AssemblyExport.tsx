@@ -10,7 +10,8 @@ import { getFileRegistry } from '@/persistence/fileRegistry'
 import { resolveFilesSessionFirst } from '@/persistence/fileRegistry/resolve'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { downloadBlob } from '@/utils/core/downloadBlob'
-import { MISSING_PART_LABEL } from '@/utils/instanceLabel'
+import { instanceLabel, MISSING_PART_LABEL, type PartRefsByDoc } from '@/utils/instanceLabel'
+import { partInstances } from '@/utils/assemblyMutations'
 import { swapExtension } from '@/utils/core/exportFileName'
 import {
   buildExportPartsFromLeaves,
@@ -38,6 +39,8 @@ interface AssemblyExportProps {
   // Part doc id -> display name, so the parts list names an instance the way the
   // tree does rather than by its raw doc id.
   docNames?: Record<string, string>
+  // Part manifests, so multi-part labels and missing parts read like the tree.
+  partRefs?: PartRefsByDoc
 }
 
 /**
@@ -51,7 +54,7 @@ interface AssemblyExportProps {
  * can become one consolidated file or a zip with an entry per part.
  */
 const AssemblyExport = forwardRef<AssemblyExportHandle, AssemblyExportProps>(
-  function AssemblyExport({ doc, docName, docNames = {} }, ref) {
+  function AssemblyExport({ doc, docName, docNames = {}, partRefs }, ref) {
     const toast = useToast()
     const [isOpen, setIsOpen] = useState(false)
     const subject = useAssemblyStore(s => s.subject)
@@ -59,9 +62,12 @@ const AssemblyExport = forwardRef<AssemblyExportHandle, AssemblyExportProps>(
     useImperativeHandle(ref, () => ({ openExport: () => setIsOpen(true) }))
 
     const instances = doc ? exportableInstances(doc) : []
+    const allInstances = doc ? partInstances(doc) : []
     const exportParts: ExportPart[] = instances.map(inst => ({
       id: inst.handle,
-      name: docNames[inst.doc_id] || MISSING_PART_LABEL,
+      name: instanceLabel(allInstances, docNames, inst.handle, partRefs)
+        ?? docNames[inst.doc_id]
+        ?? MISSING_PART_LABEL,
     }))
     const selectedPartIds = useMemo(
       () => subject?.kind === 'part' ? [subject.handle] : [],

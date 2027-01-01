@@ -56,6 +56,7 @@ async function loadLeafSpecs(leaves: readonly LeafPickTarget[]) {
   const instances: PartInstance[] = leaves.map((leaf) => ({
     handle: leaf.handle,
     doc_id: leaf.doc_id,
+    ...(leaf.part_id !== undefined && { part_id: leaf.part_id }),
     doc_rev: 0,
     transform: leaf.transform,
   }))
@@ -97,10 +98,11 @@ export function useAssemblyKernelMeasure(
   const leafIdentities = useMemo(() => {
     const out: Record<string, CompositeLeafIdentity> = {}
     for (const [id, part] of Object.entries(parts as Record<string, PartResult>)) {
-      if (part.leaf_path === undefined && part.leaf_body === undefined) continue
+      if (part.leaf_path === undefined && part.leaf_body === undefined && part.leaf_part_id === undefined) continue
       out[id] = {
         ...(part.leaf_path !== undefined && { leafPath: part.leaf_path }),
         ...(part.leaf_body !== undefined && { leafBody: part.leaf_body }),
+        ...(part.leaf_part_id !== undefined && { leafPartId: part.leaf_part_id }),
       }
     }
     return out
@@ -124,7 +126,7 @@ export function useAssemblyKernelMeasure(
         ask.op,
         picksKey(plan.picks),
         plan.parts.map((leaf) => `${leaf.handle}@${poseKey(leaf.transform)}`).join(';'),
-        plan.parts.map((leaf) => leaf.doc_id).join(','),
+        plan.parts.map((leaf) => `${leaf.doc_id}:${leaf.part_id ?? ''}`).join(','),
         String(workspaceStoreRevision()),
       ].join('|')
 
@@ -149,7 +151,9 @@ export function useAssemblyKernelMeasure(
           ? await resolveFilesSessionFirst(session, getFileRegistry(), fileIds)
           : undefined
         const reply = await measureAssemblyViaWorker(
-          placed.map(({ handle, spec, transform }) => ({ handle, spec, transform })),
+          placed.map(({ handle, spec, transform, partId }) => ({
+            handle, spec, transform, ...(partId !== undefined && { partId }),
+          })),
           ask.op,
           plan.picks,
           files,

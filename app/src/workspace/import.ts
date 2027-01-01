@@ -72,6 +72,9 @@ export interface ImportResult {
   step?: {
     assemblyId: string
     partIds: string[]
+    // How many part instances the assembly received: a B1 document's parts
+    // each become one row, a B2 split one per solid.
+    partInstances: number
     fileIds: string[]
     leftovers: number
   }

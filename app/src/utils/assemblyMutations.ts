@@ -138,6 +138,7 @@ export interface AppendInstanceOptions {
   featureId?: string
   transform?: Transform3D
   fixed?: boolean
+  partId?: string
 }
 
 // Append a part instance for the picked part at its current rev. The instance
@@ -156,6 +157,7 @@ export function appendPartInstance(
     transform: options.transform ? { ...options.transform } : { ...IDENTITY_TRANSFORM },
     visible: true,
   }
+  if (options.partId !== undefined) instance.part_id = options.partId
   if (options.fixed !== undefined) instance.fixed = options.fixed
   const feature: AssemblyFeature = {
     id: options.featureId ?? mintFeatureId(),
@@ -189,6 +191,7 @@ export function duplicateInstance(
     transform: { ...source.transform },
     visible: source.visible ?? true,
   }
+  if (source.part_id !== undefined) instance.part_id = source.part_id
   const feature: AssemblyFeature = {
     id: options.featureId ?? mintFeatureId(),
     kind: 'part_instance',
@@ -410,8 +413,19 @@ export function setInstanceRotation(doc: AssemblyDoc, handle: string, euler: Eul
 // so it resets. Mates name the instance by handle, so their ref rows are left
 // untouched: the solve re-resolves each anchor against the new part and reports
 // a mate stale when it cannot (fail-safe over fail-wrong).
-export function setInstancePartDoc(doc: AssemblyDoc, handle: string, docId: string): AssemblyDoc {
-  return updateInstance(doc, handle, inst => ({ ...inst, doc_id: docId, doc_rev: 0 }))
+export function setInstancePartDoc(
+  doc: AssemblyDoc,
+  handle: string,
+  docId: string,
+  partId?: string,
+): AssemblyDoc {
+  return updateInstance(doc, handle, inst => {
+    const next: PartInstance = { ...inst, doc_id: docId, doc_rev: 0 }
+    // Absent clears the reference, matching the reducer.
+    if (partId !== undefined) next.part_id = partId
+    else delete next.part_id
+    return next
+  })
 }
 
 /** A transform's orientation as the editor's degree triple. */
@@ -548,6 +562,7 @@ export function appendMate(
 export interface PastedInstance {
   docId: string
   docRev: number
+  partId?: string
   handle?: string
   featureId?: string
   transform?: Transform3D
@@ -576,6 +591,7 @@ export function pasteParts(
       throw new Error(`The pasted feature id ${part.featureId} is already in the assembly`)
     }
     next = appendPartInstance(next, part.docId, part.docRev, {
+      ...(part.partId !== undefined && { partId: part.partId }),
       ...(part.handle !== undefined && { handle: part.handle }),
       ...(part.featureId !== undefined && { featureId: part.featureId }),
       ...(part.transform !== undefined && { transform: part.transform }),

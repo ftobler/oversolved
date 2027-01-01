@@ -373,6 +373,9 @@ function projectFrame(
         : solids.filter((_, bodyIndex) => {
           const table = tables[bodyIndex]
           if (table === undefined) return false
+          // For an assembly source `table.bodyId` is the compound
+          // `<instance path>/<body id>` that `placedPayload` gives each body;
+          // `table.instancePath` still matches the bare instance path.
           if (frame.bodies !== undefined && !frame.bodies.includes(table.bodyId)) return false
           if (frame.instances !== undefined && (table.instancePath === null || !frame.instances.includes(table.instancePath))) {
             return false
@@ -855,6 +858,8 @@ function placedPayload(
   if (payload === undefined) {
     throw new Error(`projection: body ${placed.partId} of ${placed.handle} has no render payload, so it cannot be projected with identity`)
   }
+  // The compound id is what `frame.bodies` filters compare against; the body
+  // part is the placed part's own body id inside its document.
   return { ...payload, id: `${placed.handle}/${placed.partId}` }
 }
 
@@ -892,7 +897,12 @@ export async function projectViews(
         built.oc,
         built.scope,
         built.table,
-        assembly.parts.map(part => ({ handle: part.path, spec: part.spec, transform: part.transform })),
+        assembly.parts.map(part => ({
+          handle: part.path,
+          spec: part.spec,
+          transform: part.transform,
+          ...(part.partId !== undefined && { partId: part.partId }),
+        })),
         files,
       )
       const tables: BodySourceTable[] = []
@@ -922,7 +932,16 @@ export async function projectViews(
         ))
         solids.push(part.shape)
         parts.push({ name: instance?.label, precision: part.precision ?? null })
-        const bodies = part.response.bodies as Record<string, BodySourcePayload>
+        // Only the placed part's own body is addressable on this instance:
+        // anchors on a sibling part of the same document must not resolve.
+        const allBodies = part.response.bodies as Record<string, BodySourcePayload>
+        const placedPart = instance?.partId
+        if (placedPart !== undefined && allBodies[placedPart] === undefined) {
+          throw new Error(`projection: part ${placedPart} of ${part.handle} is not in its build`)
+        }
+        const bodies = placedPart === undefined
+          ? allBodies
+          : { [placedPart]: allBodies[placedPart] } as Record<string, BodySourcePayload>
         sources.set(part.handle, {
           repo: repoFromSnapshot(finalRepoSnapshot(part.response._build_state)),
           bodies,

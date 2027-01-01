@@ -21,6 +21,9 @@ export interface ViewFrame {
   dir: Vec3
   x_dir: Vec3
   // The bodies or assembly instance paths this view shows, when filtered.
+  // For an assembly, a body id is the compound `<instance path>/<body id>`
+  // the projection's placed payload writes; an instance path matches the
+  // placed table's `instancePath`.
   bodies?: readonly string[]
   instances?: readonly string[]
   algo?: 'exact' | 'poly'
@@ -98,6 +101,8 @@ export interface AssemblyProjectionPart {
   path: string
   // The name a reader knows the instance by, for a note about its body.
   label?: string
+  // The part (body id) inside the spec's document this leaf projects.
+  partId?: string
   spec: import('../builder').BuildSpec
   transform: import('../../types/cad').Transform3D
 }

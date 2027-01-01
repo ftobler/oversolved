@@ -645,3 +645,188 @@ fn paste_parts_whitelists_its_wire_keys() {
             .unwrap_err();
     assert!(error.contains("matez"), "{error}");
 }
+
+#[test]
+fn add_part_stores_and_whitelists_part_id() {
+    let mut document = empty();
+    apply(
+        &mut document,
+        json!({
+            "type": "add_part",
+            "docId": "part-a",
+            "docRev": 3,
+            "partId": "body_a",
+            "handle": "a",
+            "featureId": "fa"
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        json(&document)["features"][0]["instance"]["part_id"],
+        json!("body_a")
+    );
+    // The wire whitelist accepts partId and still refuses a typo.
+    parse_mutation(
+        &json!({ "type": "add_part", "docId": "d", "docRev": 1, "partId": "body_a" }).to_string(),
+    )
+    .unwrap();
+    let error = parse_mutation(
+        &json!({ "type": "add_part", "docId": "d", "docRev": 1, "partIdd": "body_a" }).to_string(),
+    )
+    .unwrap_err();
+    assert!(error.contains("partIdd"), "{error}");
+
+    // The batch twin carries part_id through its AddPartInput entries.
+    let mut batched = empty();
+    apply(
+        &mut batched,
+        json!({
+            "type": "add_parts",
+            "parts": [
+                { "docId": "part-a", "docRev": 1, "partId": "body_a", "handle": "a" },
+                { "docId": "part-a", "docRev": 1, "partId": "body_b", "handle": "b" }
+            ]
+        }),
+    )
+    .unwrap();
+    let features = json(&batched)["features"].clone();
+    assert_eq!(features[0]["instance"]["part_id"], json!("body_a"));
+    assert_eq!(features[1]["instance"]["part_id"], json!("body_b"));
+}
+
+#[test]
+fn duplicate_part_copies_the_part_id() {
+    let mut document = doc(json!({
+        "version": 12,
+        "kind": "assembly",
+        "features": [{
+            "id": "f1", "kind": "part_instance",
+            "instance": {
+                "handle": "p1", "doc_id": "d", "part_id": "body_1", "doc_rev": 1,
+                "transform": { "tx": 0.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 }
+            }
+        }]
+    }));
+    apply(
+        &mut document,
+        json!({
+            "type": "duplicate_part",
+            "handle": "p1",
+            "newHandle": "p2",
+            "featureId": "f2"
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        json(&document)["features"][1]["instance"]["part_id"],
+        json!("body_1")
+    );
+}
+
+#[test]
+fn set_part_doc_sets_replaces_and_clears_part_id() {
+    let mut document = doc(json!({
+        "version": 12,
+        "kind": "assembly",
+        "features": [{
+            "id": "f1", "kind": "part_instance",
+            "instance": {
+                "handle": "p1", "doc_id": "old", "part_id": "body_old", "doc_rev": 4,
+                "transform": { "tx": 0.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 }
+            }
+        }]
+    }));
+    // Replace with another part of the same document.
+    apply(
+        &mut document,
+        json!({ "type": "set_part_doc", "handle": "p1", "docId": "old", "partId": "body_new" }),
+    )
+    .unwrap();
+    let instance = json(&document)["features"][0]["instance"].clone();
+    assert_eq!(instance["part_id"], json!("body_new"));
+    assert_eq!(instance["doc_rev"], json!(0));
+    // Absent partId clears the reference (used when rebinding to an assembly).
+    apply(
+        &mut document,
+        json!({ "type": "set_part_doc", "handle": "p1", "docId": "asm" }),
+    )
+    .unwrap();
+    let instance = json(&document)["features"][0]["instance"].clone();
+    assert_eq!(instance["doc_id"], json!("asm"));
+    assert!(instance.get("part_id").is_none());
+    // Old payloads without partId still parse, and partId is whitelisted.
+    parse_mutation(
+        &json!({ "type": "set_part_doc", "handle": "p1", "docId": "asm", "partId": "b" })
+            .to_string(),
+    )
+    .unwrap();
+    let error = parse_mutation(
+        &json!({ "type": "set_part_doc", "handle": "p1", "docId": "asm", "partIdd": "b" })
+            .to_string(),
+    )
+    .unwrap_err();
+    assert!(error.contains("partIdd"), "{error}");
+}
+
+#[test]
+fn set_part_doc_same_doc_part_is_a_noop_only_with_zero_rev() {
+    let base = doc(json!({
+        "version": 12,
+        "kind": "assembly",
+        "features": [{
+            "id": "f1", "kind": "part_instance",
+            "instance": {
+                "handle": "p1", "doc_id": "d", "part_id": "body_1", "doc_rev": 0,
+                "transform": { "tx": 0.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 }
+            }
+        }]
+    }));
+    let mutation: AssemblyMutation = serde_json::from_value(
+        json!({ "type": "set_part_doc", "handle": "p1", "docId": "d", "partId": "body_1" }),
+    )
+    .unwrap();
+    let mut zero = doc_core::Session::<AssemblyDoc, AssemblyMutation>::new(base, (), 7);
+    zero.execute(&mutation).unwrap();
+    assert!(
+        zero.undo_labels().is_empty(),
+        "a zero-rev identical write is a no-op"
+    );
+
+    let nonzero = doc(json!({
+        "version": 12,
+        "kind": "assembly",
+        "features": [{
+            "id": "f1", "kind": "part_instance",
+            "instance": {
+                "handle": "p1", "doc_id": "d", "part_id": "body_1", "doc_rev": 4,
+                "transform": { "tx": 0.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 }
+            }
+        }]
+    }));
+    let mut session = doc_core::Session::<AssemblyDoc, AssemblyMutation>::new(nonzero, (), 7);
+    session.execute(&mutation).unwrap();
+    assert_eq!(session.undo_labels(), ["Replace part"]);
+    assert_eq!(
+        json(session.doc())["features"][0]["instance"]["doc_rev"],
+        json!(0)
+    );
+}
+
+#[test]
+fn paste_parts_preserves_part_id() {
+    let mut document = two_parts();
+    apply(
+        &mut document,
+        json!({
+            "type": "paste_parts",
+            "parts": [
+                { "docId": "d", "docRev": 1, "partId": "body_a", "handle": "q1", "featureId": "fq1" }
+            ]
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        json(&document)["features"][2]["instance"]["part_id"],
+        json!("body_a")
+    );
+}

@@ -61,6 +61,7 @@ describe('addStepPart', () => {
 
     expect(again).toEqual({
       partId: first.partId, fileId: first.fileId, name: 'bracket', reused: true,
+      partIds: first.partIds,
     })
     expect(await store.listEntries(workspace)).toHaveLength(before.length)
   })

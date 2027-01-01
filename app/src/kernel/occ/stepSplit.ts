@@ -57,6 +57,27 @@ export function splitStepSolids(
   return { solids, leftovers: countLeftovers(oc, scope, shape) }
 }
 
+export interface StepProbeResult {
+  solidCount: number
+  leftovers: number
+}
+
+/**
+ * Parse `bytes` and count its material solids without serialising each solid.
+ * The B1 import needs the body count before it writes the part document, so it
+ * runs for every assembly mode, not only the split.
+ */
+export function probeStepSolids(
+  oc: OccModule,
+  scope: DisposeScope,
+  bytes: Uint8Array,
+  scale = 1.0,
+): StepProbeResult {
+  const shape = scope.track(stepBytesToShape(oc, scope, bytes, scale))
+  const solids = splitSolids(oc, scope, shape)
+  return { solidCount: solids.length, leftovers: countLeftovers(oc, scope, shape) }
+}
+
 // Shells that hold no solid, plus faces that belong to no shell at all. Two
 // walks rather than a full face census: the explorer's ToAvoid argument keeps
 // each walk out of the shapes the other counts, so nothing is counted twice.

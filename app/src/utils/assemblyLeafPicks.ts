@@ -16,6 +16,7 @@ import { composeTransforms, relativeTransform } from '@/utils/transform3d'
 export interface LeafPickTarget {
   handle: string
   doc_id: string
+  part_id?: string
   transform: Transform3D
 }
 
@@ -23,6 +24,7 @@ export interface LeafPickTarget {
 export interface CompositeLeafIdentity {
   leafPath?: string
   leafBody?: number
+  leafPartId?: string
 }
 
 export interface LeafPickContext {
@@ -109,6 +111,7 @@ export function resolveLeafPick(
     const direct: ResolvedLeafPick = {
       handle: pick.handle,
       doc_id: leaf.doc_id,
+      ...(leaf.part_id !== undefined && { part_id: leaf.part_id }),
       transform: delta === null
         ? (ctx.transforms[pick.handle] ?? leaf.transform)
         : composeTransforms(delta, leaf.transform),
@@ -126,7 +129,12 @@ export function resolveLeafPick(
       if (leaf.visible === false) continue
       const handle = leafHandle(pick.handle, leaf)
       handles.push(handle)
-      leaves.push({ handle, doc_id: leaf.doc_id, transform: leafTransform(pick.handle, leaf, ctx) })
+      leaves.push({
+        handle,
+        doc_id: leaf.doc_id,
+        ...(leaf.part_id !== undefined && { part_id: leaf.part_id }),
+        transform: leafTransform(pick.handle, leaf, ctx),
+      })
     }
     if (handles.length === 0) return null
     return { kind: 'group', handles, leaves }
@@ -140,6 +148,7 @@ export function resolveLeafPick(
   return {
     handle: `${pick.handle}/${identity.leafPath}`,
     doc_id: leaf.doc_id,
+    ...(leaf.part_id !== undefined && { part_id: leaf.part_id }),
     transform: leafTransform(pick.handle, leaf, ctx),
     partIndex: identity.leafBody,
     kind: pick.kind,
@@ -150,7 +159,12 @@ export function resolveLeafPick(
 /** The leaf parts one resolved pick's Worker build needs. */
 export function leafTargetsOf(resolved: LeafPickResolution): LeafPickTarget[] {
   if (resolved.kind === 'group') return resolved.leaves
-  return [{ handle: resolved.handle, doc_id: resolved.doc_id, transform: resolved.transform }]
+  return [{
+    handle: resolved.handle,
+    doc_id: resolved.doc_id,
+    ...(resolved.part_id !== undefined && { part_id: resolved.part_id }),
+    transform: resolved.transform,
+  }]
 }
 
 /** The Worker protocol pick for one resolved pick. */

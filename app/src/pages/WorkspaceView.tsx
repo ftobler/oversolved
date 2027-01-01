@@ -340,7 +340,7 @@ export default function WorkspaceView() {
       if (!workspaceId) return
       const result = await importPickedFile(chosen, { into: workspaceId, stepMode })
       if (result.step === undefined) return
-      const parts = result.step.partIds.length
+      const parts = result.step.partInstances
       const leftover = result.step.leftovers > 0
         ? ` ${result.step.leftovers} surface ${result.step.leftovers === 1 ? 'shape was' : 'shapes were'}`
           + ' left out; only a one-part import keeps them.'

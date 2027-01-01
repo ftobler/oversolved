@@ -35,11 +35,14 @@ function bundle(docId: string): InjectedBundle {
     content_hash: 'h',
     schema: BUNDLE_SCHEMA,
     bodies: [{
+      partId: 'body_ex1',
       mesh: { vertices: new Float32Array(0), indices: new Uint32Array(0), faceIdsPerTriangle: new Uint32Array(0) },
       edges: [],
       entityAnchors: { faces: [['face']], edges: [], vertices: [] },
     }],
     anchors: { face: { kind: 'plane', point: [0, 0, 0], axis: [0, 0, 1], geom_hash: '@u|face', created_by: 'ex1' } },
+    partAnchors: { body_ex1: ['face'] },
+    frameAnchors: [],
   }
   return { bundle: part, bodies: { body_ex1: PART } }
 }
@@ -105,7 +108,9 @@ describe('add_step_part', () => {
     expect(Object.keys(run.boundParts())).toEqual(['step_f1'])
     expect(run.history.undoLength()).toBe(2)
     // The second step names the binding it found, not a request default.
-    expect((outcome.steps[1] as ScriptStepOutcome).part).toEqual({ docId: 'step_f1', name: 'Double', fileId: 'f1' })
+    expect((outcome.steps[1] as ScriptStepOutcome).part).toEqual({
+      docId: 'step_f1', name: 'Double', fileId: 'f1', partIds: ['body_ex1'],
+    })
   })
 
   it('leaves the bound part behind when the instance is undone', async () => {

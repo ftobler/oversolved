@@ -7,7 +7,7 @@ import { replaceDocumentLabel } from '@/utils/replaceDocumentItem'
 
 export type AssemblyPartPickerMode =
   | { kind: 'insert' }
-  | { kind: 'rebind'; handle: string; currentDocId: string }
+  | { kind: 'rebind'; handle: string; currentDocId: string; currentPartId?: string }
 
 const INSERT_MODE: AssemblyPartPickerMode = { kind: 'insert' }
 

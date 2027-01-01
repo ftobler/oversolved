@@ -1,7 +1,7 @@
 import { importBag, readZipBag, stemOf, type ImportBag, type ImportResult } from './import'
 import { addStepAssembly, STEP_NO_SOLIDS } from './stepPart'
 import { getWorkspaceStore, type WorkspaceStore } from './store'
-import { splitStepViaWorker, type StepSplitReply } from '@/kernel/worker/solverClient'
+import { probeStepViaWorker, splitStepViaWorker, type StepSplitReply } from '@/kernel/worker/solverClient'
 import {
   importsIntoAssembly, isStepFileName, needsSolidSplit, type StepImportMode,
 } from './stepImportMode'
@@ -56,15 +56,30 @@ async function importStepAssembly(
   into: string | undefined,
   store: WorkspaceStore,
 ): Promise<ImportResult> {
+  // B2 splits the file into per-solid bytes; B1 needs the solid count so the
+  // fresh part document's body ids are known before it is written. Both use the
+  // kernel: a missing worker refuses by name rather than falling back to mode A.
   const split = needsSolidSplit(mode) ? await splitStepForImport(bytes) : null
   if (split !== null && split.solids.length === 0) throw new Error(STEP_NO_SOLIDS)
+  let solidCount = split?.solids.length ?? 0
+  let leftovers = split?.leftovers ?? 0
+  if (split === null) {
+    const probe = await probeStepViaWorker(bytes)
+    if (probe === null) {
+      throw new Error('STEP import needs the local kernel; reload the page and try again')
+    }
+    solidCount = probe.solidCount
+    leftovers = probe.leftovers
+  }
   const created = into === undefined
   const workspace = into ?? (await store.create(stemOf(fileName), { docKind: 'assembly' })).workspace
   try {
     const imported = await addStepAssembly(workspace, bytes, {
       fileName,
       mode: split === null ? 'assembly_one_part' : 'assembly_split',
-      ...(split !== null && { solids: split.solids.map(solid => solid.bytes) }),
+      ...(split !== null
+        ? { solids: split.solids.map(solid => solid.bytes) }
+        : { solidCount }),
       // A fresh workspace's seed document becomes the assembly, so the
       // workspace holds one assembly rather than an empty row beside it.
       ...(created && { assemblyId: workspace }),
@@ -83,8 +98,9 @@ async function importStepAssembly(
       step: {
         assemblyId: imported.assemblyId,
         partIds: imported.parts.map(part => part.id),
+        partInstances: imported.parts.reduce((sum, part) => sum + part.partIds.length, 0),
         fileIds: imported.fileIds,
-        leftovers: split?.leftovers ?? 0,
+        leftovers,
       },
     }
   } catch (e) {

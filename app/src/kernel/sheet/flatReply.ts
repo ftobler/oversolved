@@ -35,6 +35,8 @@ export interface FlatArgs {
   k?: number
   thickness?: number
   outline?: boolean
+  // Select one body of a multi-part document; absent keeps the whole body set.
+  partId?: string
 }
 
 export interface FlatBendRow {
@@ -305,6 +307,16 @@ export function flattenPart(
   args: FlatArgs,
   globalRepo: Repository | null,
 ): FlatReply | null {
+  let selectedParts = parts
+  let selectedResults = partResults
+  if (args.partId !== undefined) {
+    const chosen = parts[args.partId]
+    if (chosen === undefined) throw new Error('The chosen part is no longer in this part document.')
+    selectedParts = { [args.partId]: chosen }
+    selectedResults = partResults === null ? null : { [args.partId]: partResults[args.partId] }
+  }
+  parts = selectedParts
+  partResults = selectedResults
   const found = resolveSheetFixedFace(oc, scope, table, parts, args.face, globalRepo)
   if (found === null || found.faceUuid === null) {
     const refusal = {

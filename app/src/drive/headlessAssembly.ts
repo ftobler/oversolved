@@ -29,7 +29,8 @@ import { solveAssembly, type AssemblyBuildResponse, type MateSpec } from '@/kern
 import type { PartInputSpec, RelayService } from '@/kernel/worker/solverProtocol'
 import { runEphemeralBuild, splitStepLocally } from '@/kernel/solveLocally'
 import { KernelFault } from '@/kernel/errors'
-import { scaleBundleToMillimetres, toPartBundle, type Anchor, type PartBundle } from '@/kernel/partBundle'
+import { scaleBundleToMillimetres, toPartBundle, partViewOfBundle, MISSING_PART_ERROR, type Anchor, type PartBundle } from '@/kernel/partBundle'
+import { importStepBodyIds, NO_PARTS_TO_PLACE, partRefsFromBundle } from '@/utils/partRefs'
 import { lengthUnitOf, partToAssemblyScale } from '@/utils/lengthUnit'
 import { markFeatureStart } from '@/kernel/featureProgress'
 import { partSolvePayload } from '@/drive/solveWriteBack'
@@ -236,6 +237,12 @@ function stepPartName(doc: PartDoc, fileId: string): string {
   const feature = (doc.features ?? []).find(candidate => candidate.kind === 'import_step')
   if (feature?.kind === 'import_step' && feature.label) return feature.label
   return fileId
+}
+
+// The body id a synthesized STEP document's single imported part carries.
+function importStepFeatureId(doc: PartDoc): string | undefined {
+  const feature = (doc.features ?? []).find(candidate => candidate.kind === 'import_step')
+  return feature === undefined ? undefined : importStepBodyIds(feature.id, 1)[0]
 }
 
 function uiOnlyRefusal(command: string): ScriptFailure | null {
@@ -469,7 +476,10 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
       const entry: BundleMemoEntry = {
-        bundle: { doc_id: docId, content_hash: '', schema: 0, bodies: [], anchors: {} },
+        bundle: {
+          doc_id: docId, content_hash: '', schema: 0, bodies: [], anchors: {},
+          partAnchors: {}, frameAnchors: [],
+        },
         index: { anchors: {}, byQuery: new Map(), parts: {} },
         outcome: { features: [], error: `bundle build failed: ${message}` },
       }
@@ -478,6 +488,41 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
       // kept for later calls.
       return isTransientBundleFailure(e) ? entry : remember(key, entry)
     }
+  }
+
+  /** Resolve one mutation's part target asynchronously: the bound document
+   *  may not have been referenced by any instance yet. Refuses a part_id on an
+   *  assembly target, a zero-part document, and a multi-part document without
+   *  a part id (listing the available ids); fills a single part's id. */
+  async function resolvePartTarget(
+    docId: string,
+    partId: string | undefined,
+  ): Promise<{ ok: true; partId?: string } | ScriptFailure> {
+    const bound = binding.get(docId)
+    if (!bound) {
+      return failure('unknown-target', `part "${docId}" is not bound; bound parts: ${[...binding.keys()].sort().join(', ') || 'none'}`)
+    }
+    if (isAssemblyDoc(bound)) {
+      if (partId !== undefined) {
+        return failure('invalid-mutation', 'An assembly instance cannot carry a part id')
+      }
+      return { ok: true }
+    }
+    const entry = await bundleFor(docId, bound)
+    if (entry.outcome.error !== undefined) {
+      return failure('unresolved-ref', `could not build part "${docId}": ${entry.outcome.error}`)
+    }
+    const refs = partRefsFromBundle(entry.bundle, bound)
+    if (refs.length === 0) return failure('invalid-mutation', NO_PARTS_TO_PLACE)
+    if (partId !== undefined) {
+      if (!refs.some(ref => ref.partId === partId)) return failure('unknown-target', MISSING_PART_ERROR)
+      return { ok: true, partId }
+    }
+    if (refs.length === 1) return { ok: true, partId: refs[0].partId }
+    return failure(
+      'invalid-mutation',
+      `part "${docId}" has ${refs.length} parts; pass partId: ${refs.map(ref => ref.partId).join(', ')}`,
+    )
   }
 
   function boundPart(docId: string): PartDoc {
@@ -536,12 +581,43 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     await resolveComposites(doc)
   }
 
+  // One instance's view of a whole-document build: only the selected part's
+  // anchors, entity queries and PartResult, plus the document frame anchors.
+  function scopedPartIndex(entry: BundleMemoEntry, partId: string | undefined): PartAnchorIndex | Error {
+    if (entry.outcome.error !== undefined) return new Error(entry.outcome.error)
+    const view = partViewOfBundle(entry.bundle, partId)
+    if (!view.ok) return new Error(view.error)
+    const anchors = view.anchors
+    const byQuery = new Map<string, string[]>()
+    for (const [query, ids] of entry.index.byQuery) {
+      const kept = ids.filter(id => anchors[id] !== undefined)
+      if (kept.length > 0) byQuery.set(query, kept)
+    }
+    let selectedKey = view.partId
+    let selected = selectedKey === undefined ? undefined : entry.index.parts[selectedKey]
+    // A fixture bundle whose single body carries no partId still names its one
+    // PartResult, so face-type selectors keep reading it.
+    if (selected === undefined && view.partId === undefined && view.meshes.length === 1) {
+      const keys = Object.keys(entry.index.parts)
+      if (keys.length === 1) {
+        selectedKey = keys[0]
+        selected = entry.index.parts[selectedKey]
+      }
+    }
+    return {
+      anchors,
+      byQuery,
+      parts: selectedKey !== undefined && selected !== undefined ? { [selectedKey]: selected } : {},
+    }
+  }
+
   function indexFor(handle: string): PartAnchorIndex | Error {
     const instance = partInstances(docNow()).find(candidate => candidate.handle === handle)
     if (!instance) return new Error(`no instance "${handle}"`)
     const bound = binding.get(instance.doc_id)
     if (!bound) return new Error(`part "${instance.doc_id}" is not bound`)
     if (isAssemblyDoc(bound)) {
+      if (instance.part_id !== undefined) return new Error('An assembly instance cannot carry a part id')
       const compositeBundle = lastComposites[handle]
       if (!compositeBundle) {
         return new Error(lastCompositeFailures[handle] ?? `sub-assembly "${instance.doc_id}" has not been solved`)
@@ -550,8 +626,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     }
     const entry = bundleMemo.get(memoKey(bound))
     if (!entry) return new Error(`part "${instance.doc_id}" has not been built`)
-    if (entry.outcome.error !== undefined) return new Error(entry.outcome.error)
-    return entry.index
+    return scopedPartIndex(entry, instance.part_id)
   }
 
   function leafPathsFor(handle: string): string[] {
@@ -576,8 +651,9 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     if (isAssemblyDoc(bound)) return new Error(`leaf "${leafPath}" names an assembly, not a part`)
     const entry = bundleMemo.get(memoKey(bound))
     if (!entry) return new Error(`leaf part "${leaf.doc_id}" has not been built`)
-    if (entry.outcome.error !== undefined) return new Error(entry.outcome.error)
-    return { index: entry.index, docId: leaf.doc_id, path: leafPath }
+    const scoped = scopedPartIndex(entry, leaf.part_id)
+    if (scoped instanceof Error) return scoped
+    return { index: scoped, docId: leaf.doc_id, path: leafPath }
   }
 
   function resolveRef(ref: DriveMateRef): ResolvedDriveRef {
@@ -806,7 +882,18 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     // are the ones the solve below starts from. Its patch already lets an
     // explicit flip/angle/offset in this same step win, and says which it beat.
     const capture = captureRequested(mutation) ? captureStep(mutation, validated.input) : null
-    const input = capture === null ? validated.input : capture.input
+    let input = capture === null ? validated.input : capture.input
+    if (validated.operation === 'add_part' || validated.operation === 'set_part_doc') {
+      const target = validated.operation === 'add_part'
+        ? input as AssemblyOperationInputs['add_part']
+        : input as AssemblyOperationInputs['set_part_doc']
+      const resolved = await resolvePartTarget(target.docId, target.partId)
+      if (!resolved.ok) return resolved
+      const adjusted = { ...target }
+      if (resolved.partId !== undefined) adjusted.partId = resolved.partId
+      else delete adjusted.partId
+      input = adjusted as never
+    }
     let poseKept: KeptPose | undefined
     if (mutation.type === 'set_part_fixed' && mutation.bake === false) {
       // The authored seed stays: only the flag is written, so a pose the
@@ -879,16 +966,48 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     }
     const part = existing ?? buildStepDoc(fileId, randomId(18), request.name?.trim() || undefined)
     binding.set(docId, part)
+    const entry = await bundleFor(docId, part)
+    if (entry.outcome.error !== undefined) {
+      return failure('unresolved-ref', `could not build part "${docId}": ${entry.outcome.error}`)
+    }
+    const refs = partRefsFromBundle(entry.bundle, part)
+    if (refs.length === 0) return failure('invalid-mutation', NO_PARTS_TO_PLACE)
+    const partIds = refs.map(ref => ref.partId)
+    let handles: string[]
+    if (partIds.length === 1) {
+      handles = [request.handle]
+    } else {
+      const width = String(partIds.length).length
+      handles = partIds.map((_, index) => `${request.handle}_${String(index + 1).padStart(width, '0')}`)
+    }
+    for (const handle of handles) {
+      if (findInstance(docNow(), handle) !== undefined
+          || (docNow().features ?? []).some(feature => feature.id === `inst_${handle}`)) {
+        return failure('invalid-mutation', `handle "${handle}" already exists in this assembly; the import derives `
+          + `${handles.join(', ')} from the step's handle`)
+      }
+    }
+    const inputs: AddPartInput[] = handles.map((handle, index) => addPartInput({
+      handle,
+      partId: partIds[index],
+      position: request.position,
+      rotation: request.rotation,
+      // Only the anchor carries the flag: a free sibling keeps its seed pose
+      // and must not materialize an authored `fixed: false`.
+      ...(index === 0 && { fixed: true }),
+    }, docId))
     needsSolve = false
-    runAssemblyOperation('add_part', addPartInput(request, docId), host())
+    if (inputs.length === 1) runAssemblyOperation('add_part', inputs[0], host())
+    else runAssemblyOperation('add_parts', inputs, host())
     if (needsSolve) await solve()
     // The import's own notes, e.g. the colour it picked when the file's faces
     // disagreed: the reply is the only place a headless caller sees that pick.
     const notes = partOutcomes[docId]?.notes ?? []
     return {
-      ...okResult([`inst_${request.handle}`]),
-      part: { docId, name: stepPartName(part, fileId), fileId },
-      handles: [request.handle],
+      ...okResult(handles.map(handle => `inst_${handle}`)),
+      part: { docId, name: stepPartName(part, fileId), fileId, partIds },
+      handles,
+      partIds,
       ...(notes.length > 0 && { note: notes.join('; ') }),
     }
   }
@@ -922,13 +1041,24 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
         return failure('invalid-mutation', `handle "${handle}" already exists in this assembly; the split derives `
           + `${request.handle}_1..${solids.length} from the step's handle`)
       }
-      const part = existing ?? buildStepDoc(solidFile, randomId(18), `${base}_${suffix}`)
+      const featureId = randomId(18)
+      const part = existing ?? buildStepDoc(solidFile, featureId, `${base}_${suffix}`)
       binding.set(docId, part)
       files.set(solidFile, solid.bytes)
+      let partId = existing === undefined
+        ? importStepBodyIds(featureId, 1)[0]
+        : importStepFeatureId(part)
+      if (partId === undefined) {
+        const resolved = await resolvePartTarget(docId, undefined)
+        if (!resolved.ok) return resolved
+        if (resolved.partId === undefined) return failure('invalid-mutation', NO_PARTS_TO_PLACE)
+        partId = resolved.partId
+      }
       handles.push(handle)
-      parts.push({ docId, name: stepPartName(part, solidFile), fileId: solidFile })
+      parts.push({ docId, name: stepPartName(part, solidFile), fileId: solidFile, partId })
       inputs.push(addPartInput({
         handle,
+        partId,
         position: request.position,
         rotation: request.rotation,
         // Only the anchor carries the flag: a free sibling keeps its seed pose
@@ -943,6 +1073,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
       ...okResult(handles.map(handle => `inst_${handle}`)),
       handles,
       parts,
+      partIds: parts.map(part => part.partId).filter((partId): partId is string => partId !== undefined),
     }
   }
 
@@ -951,17 +1082,27 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
   // A copy that fails restores the doc and the stack to before the step, so a
   // half-built ring never survives a refusal.
   async function runPartPattern(request: PartPatternRequest): Promise<ScriptFailure | AnnotatedSuccess> {
+    const target = await resolvePartTarget(request.part, request.partId)
+    if (!target.ok) return target
     const entry = await bundleFor(request.part, boundPart(request.part))
     if (entry.outcome.error !== undefined) {
       return failure('unresolved-ref', `could not build part "${request.part}": ${entry.outcome.error}`)
     }
+    const partIndex = scopedPartIndex(entry, target.partId)
+    if (partIndex instanceof Error) return failure('unresolved-ref', partIndex.message)
     // add_part bakes the last solve into every non-fixed seed, so the pose the
     // holes sit at once the copies are in is the solved one, not the stale seed.
     const poseOf = (handle: string): Transform3D | undefined => {
       const instance = findInstance(docNow(), handle)
       return instance?.fixed === true ? instance.transform : (last?.transforms[handle] ?? instance?.transform)
     }
-    const expansion = expandPartPattern(request, { doc: docNow(), indexFor, partIndex: entry.index, poseOf })
+    const expansion = expandPartPattern(request, {
+      doc: docNow(),
+      indexFor,
+      partIndex,
+      ...(target.partId !== undefined && { partId: target.partId }),
+      poseOf,
+    })
     if (!expansion.ok) return failure(expansion.code, expansion.message)
     // One preview transaction is the atomic step: a refusal cancels the whole
     // ring back to its pre-step document, and the commit banks the copies and
@@ -979,6 +1120,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
           docRev: 0,
           handle: copy.handle,
           featureId: copy.featureId,
+          ...(copy.partId !== undefined && { partId: copy.partId }),
           transform: copy.transform,
         }, host())
       }

@@ -41,7 +41,7 @@ function modeCards(variant: StepImportDialogVariant): ModeCard[] {
       {
         mode: 'part',
         label: 'Add as one part',
-        hint: 'One part document holding one body per solid in the file.',
+        hint: 'One part document holding one body per solid, each added to this assembly as its own part.',
         icon: importAssemblyIcon,
       },
       {
@@ -62,7 +62,7 @@ function modeCards(variant: StepImportDialogVariant): ModeCard[] {
     {
       mode: 'assembly_one_part',
       label: 'Assembly with one part',
-      hint: 'A new assembly holding one part document for the whole file.',
+      hint: 'One part document holding all the parts in the file, each placed as its own part in a new assembly.',
       icon: importAssemblyIcon,
     },
     {

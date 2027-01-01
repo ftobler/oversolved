@@ -156,6 +156,11 @@ pub struct MateFeature {
 pub struct PartInstance {
     pub handle: String,
     pub doc_id: String,
+    /// One body inside the bound part document. Absent is the legacy
+    /// whole-document binding, never written by a new placement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub part_id: Option<String>,
     /// The part's rev at placement, kept as provenance only.
     pub doc_rev: u32,
     pub transform: Transform3D,

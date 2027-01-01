@@ -36,6 +36,7 @@ export function toPartResults(parts: Record<string, MeshPayload[]>): Record<stri
         mesh: { vertices: m.vertices, faces: m.indices },
         ...(m.leafPath !== undefined && { leaf_path: m.leafPath }),
         ...(m.leafBody !== undefined && { leaf_body: m.leafBody }),
+        ...(m.partId !== undefined && { leaf_part_id: m.partId }),
         ...(m.look !== undefined && { display_look: m.look }),
       }
     })

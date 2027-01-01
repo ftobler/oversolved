@@ -53,6 +53,7 @@ export async function loadPartContents(
 /** One leaf part at the world pose the flattened export places it at. */
 export interface AssemblyExportLeaf {
   doc_id: string
+  part_id?: string
   transform: Transform3D
 }
 
@@ -77,12 +78,20 @@ export function flattenExportLeaves(
     if (inst.visible === false) continue
     const solved = leaves[inst.handle]
     if (!solved || solved.length === 0) {
-      out.push({ doc_id: inst.doc_id, transform: solvedPoses[inst.handle] ?? inst.transform })
+      out.push({
+        doc_id: inst.doc_id,
+        ...(inst.part_id !== undefined && { part_id: inst.part_id }),
+        transform: solvedPoses[inst.handle] ?? inst.transform,
+      })
       continue
     }
     for (const leaf of solved) {
       if (leaf.visible === false) continue
-      out.push({ doc_id: leaf.doc_id, transform: leaf.transform })
+      out.push({
+        doc_id: leaf.doc_id,
+        ...(leaf.part_id !== undefined && { part_id: leaf.part_id }),
+        transform: leaf.transform,
+      })
     }
   }
   return out
@@ -110,6 +119,7 @@ export function buildExportPartsFromLeaves(
     out.push({
       spec: { ...content, id: leaf.doc_id, features },
       transform: leaf.transform,
+      ...(leaf.part_id !== undefined && { partId: leaf.part_id }),
     })
   }
   return out
@@ -123,8 +133,8 @@ export function buildPlacedPartSpecs(
   instances: PartInstance[],
   transforms: Record<string, Transform3D>,
   contents: PartContents,
-): { handle: string; spec: PartContent; transform: Transform3D }[] {
-  const out: { handle: string; spec: PartContent; transform: Transform3D }[] = []
+): { handle: string; spec: PartContent; transform: Transform3D; partId?: string }[] {
+  const out: { handle: string; spec: PartContent; transform: Transform3D; partId?: string }[] = []
   for (const inst of instances) {
     const content = contents[inst.doc_id]
     if (!content) continue
@@ -135,6 +145,7 @@ export function buildPlacedPartSpecs(
       handle: inst.handle,
       spec: { ...content, id: inst.doc_id, features },
       transform: transforms[inst.handle] ?? inst.transform,
+      ...(inst.part_id !== undefined && { partId: inst.part_id }),
     })
   }
   return out
@@ -148,7 +159,7 @@ export function buildExportParts(
   contents: PartContents,
 ): AssemblyExportPartSpec[] {
   return buildPlacedPartSpecs(instances, transforms, contents)
-    .map(({ spec, transform }) => ({ spec, transform }))
+    .map(({ spec, transform, partId }) => ({ spec, transform, ...(partId !== undefined && { partId }) }))
 }
 
 // Every import file the export parts reference, deduped. One shared map means a

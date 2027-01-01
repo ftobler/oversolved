@@ -60,6 +60,7 @@ import { PanelsToggle } from '@/components/layout/PanelsToggle'
 import { MateEditor } from '@/components/layout/MateEditor'
 import { PartInstanceEditor } from '@/components/layout/PartInstanceEditor'
 import AssemblyPartPicker, { type AssemblyPartPickerMode } from '@/components/dialogs/AssemblyPartPicker'
+import PartChooserDialog from '@/components/dialogs/PartChooserDialog'
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import TileMenu from '@/components/dialogs/TileMenu'
 import { assemblyMenuItems } from '@/utils/assemblyContextMenu'
@@ -68,7 +69,10 @@ import AssemblyExport, { type AssemblyExportHandle } from '@/pages/AssemblyExpor
 import { getAssemblyBuiltins } from '@/utils/assemblyRender'
 import { assemblyVerdict } from '@/utils/core/assemblyStatus'
 import { MATE_KINDS, MATE_KIND_LABELS } from '@/utils/mateKinds'
-import { instanceLabel, MISSING_PART_LABEL } from '@/utils/instanceLabel'
+import { instanceLabel, MISSING_PART_LABEL, type PartRefsByDoc } from '@/utils/instanceLabel'
+import type { PartRef } from '@/utils/partRefs'
+import { NO_PARTS_TO_PLACE } from '@/utils/partRefs'
+import { workspacePartRefsResolver, type PartRefsResolver } from '@/workspace/partRefsLookup'
 import AssemblyToolbar from '@/pages/AssemblyToolbar'
 import AssemblyMeasurementDisplay from '@/components/layout/AssemblyMeasurementDisplay'
 import AssemblyDofReadout from '@/components/layout/AssemblyDofReadout'
@@ -90,7 +94,16 @@ interface PartListView {
   entries: EntryMeta[]
 }
 
-export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; workspaceId?: string }) {
+export default function AssemblyEditor({
+  uuid,
+  workspaceId,
+  partRefsResolver,
+}: {
+  uuid: string
+  workspaceId?: string
+  // Test seam: resolve a part document's manifest without a worker.
+  partRefsResolver?: PartRefsResolver
+}) {
   const {
     doc,
     setDoc,
@@ -127,6 +140,19 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   // what to write; insert carries neither.
   const [picker, setPicker] = useState<AssemblyPartPickerMode | null>(null)
   const pickerOpen = picker !== null
+  // A multi-part document's rebind asks which part to use.
+  const [partChoice, setPartChoice] = useState<{
+    handle: string
+    docId: string
+    docName: string
+    parts: readonly PartRef[]
+    currentPartId?: string
+  } | null>(null)
+  // The part manifests behind the labels and the missing-part rule.
+  const [partRefs, setPartRefs] = useState<PartRefsByDoc>({})
+  const [partRefsLoaded, setPartRefsLoaded] = useState<Record<string, boolean>>({})
+  const partRefCache = useRef(new Map<string, Promise<PartRef[]>>())
+  const partRefGeneration = useRef(0)
   // The mate the tridot menu asked to rename, with the name the row was showing
   // so the dialog opens pre-filled even when the mate has no explicit label.
   const [renameMateTarget, setRenameMateTarget] = useState<{ id: string; currentName: string } | null>(null)
@@ -242,6 +268,11 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   const listReqRef = useRef(0)
 
   const applyPartList = useCallback((list: readonly EntryMeta[], edges: ReferenceEdges) => {
+    // A list refresh follows a workspace revision: a part_style rename changes
+    // the manifest, so drop the cached resolves and ask again.
+    partRefGeneration.current += 1
+    partRefCache.current = new Map()
+    setPartRefsLoaded({})
     const names: Record<string, string> = {}
     const parts = new Set<string>()
     const assemblies = new Set<string>()
@@ -350,20 +381,82 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   // The editor opens a picker for a dangling doc from the list the open
   // refresh LANDS, not the snapshot it started with. A part deleted since the
   // last read would otherwise keep a healthy-looking chip and no repair.
+  const refsResolver = useMemo(
+    () => partRefsResolver ?? workspacePartRefsResolver(session),
+    [partRefsResolver, session],
+  )
+
+  const loadRefs = useCallback((docId: string): Promise<PartRef[]> => {
+    const cached = partRefCache.current.get(docId)
+    if (cached !== undefined) return cached
+    const generation = partRefGeneration.current
+    const pending = refsResolver(docId).then(refs => {
+      if (generation === partRefGeneration.current) {
+        setPartRefs(prev => ({ ...prev, [docId]: refs }))
+        setPartRefsLoaded(prev => (prev[docId] ? prev : { ...prev, [docId]: true }))
+      }
+      return refs
+    }).catch(e => {
+      if (generation === partRefGeneration.current) {
+        setPartRefsLoaded(prev => (prev[docId] ? prev : { ...prev, [docId]: true }))
+      }
+      throw e
+    })
+    partRefCache.current.set(docId, pending)
+    return pending
+  }, [refsResolver])
+
+  // Load manifests for the live part documents the instances reference.
+  useEffect(() => {
+    for (const inst of instances) {
+      if (!rebindTargets.ids.has(inst.doc_id) || rebindTargets.assemblies.has(inst.doc_id)) continue
+      if (partRefsLoaded[inst.doc_id]) continue
+      void loadRefs(inst.doc_id).catch(() => {})
+    }
+  }, [instances, rebindTargets, partRefsLoaded, loadRefs])
+
+  const instanceNeedsRebind = useCallback((inst: PartInstance): boolean => {
+    if (!rebindTargets.ids.has(inst.doc_id)) return true
+    if (rebindTargets.assemblies.has(inst.doc_id)) return false
+    if (!partRefsLoaded[inst.doc_id]) return false
+    const refs = partRefs[inst.doc_id]
+    if (refs === undefined) return false
+    if (refs.length === 0) return true
+    if (inst.part_id !== undefined) return !refs.some(ref => ref.partId === inst.part_id)
+    return refs.length > 1
+  }, [rebindTargets, partRefsLoaded, partRefs])
+
   const pendingAutoRebind = useRef<string | null>(null)
   useEffect(() => {
     const handle = pendingAutoRebind.current
     if (!handle || !rebindTargets.landed) return
-    pendingAutoRebind.current = null
     // A different subject (or no editor at all) means this gesture was already
     // retired; a late answer must not raise a dialog over the new one.
     if (editingInstanceHandleOf(useAssemblyStore.getState().editingSubject) !== handle) return
     const doc = docRef.current
     const inst = doc ? findInstance(doc, handle) : undefined
-    if (inst && !rebindTargets.ids.has(inst.doc_id)) {
-      setPicker({ kind: 'rebind', handle, currentDocId: inst.doc_id })
+    if (!inst) {
+      pendingAutoRebind.current = null
+      return
     }
-  }, [rebindTargets, docRef])
+    const live = rebindTargets.ids.has(inst.doc_id)
+    if (!live) {
+      pendingAutoRebind.current = null
+      setPicker({ kind: 'rebind', handle, currentDocId: inst.doc_id, ...(inst.part_id !== undefined && { currentPartId: inst.part_id }) })
+      return
+    }
+    if (rebindTargets.assemblies.has(inst.doc_id)) {
+      pendingAutoRebind.current = null
+      return
+    }
+    if (!partRefsLoaded[inst.doc_id]) return
+    if (instanceNeedsRebind(inst)) {
+      pendingAutoRebind.current = null
+      setPicker({ kind: 'rebind', handle, currentDocId: inst.doc_id, ...(inst.part_id !== undefined && { currentPartId: inst.part_id }) })
+    } else {
+      pendingAutoRebind.current = null
+    }
+  }, [rebindTargets, partRefsLoaded, instanceNeedsRebind, docRef])
 
   // An explicit open or dismiss retires the pending auto-open: a cancel must
   // not have the refresh raise the same dialog again a moment later.
@@ -634,14 +727,62 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   // nothing. A refused write comes back as a failed Result and reaches the
   // rejection toast instead of closing the dialog into silence.
   const handlePick = useCallback((docId: string, docRev: number) => {
-    if (picker?.kind === 'rebind') {
-      if (docId !== picker.currentDocId) {
-        runCommand('set_part_doc', { handle: picker.handle, docId })
+    const mode = picker
+    const kind = knownKind(docId)
+    if (mode?.kind === 'rebind') {
+      if (kind === 'assembly') {
+        if (docId === mode.currentDocId && mode.currentPartId === undefined) return
+        // Rebinding to an assembly clears any old part reference.
+        runCommand('set_part_doc', { handle: mode.handle, docId })
+        return
       }
+      void (async () => {
+        let refs: PartRef[]
+        try {
+          refs = await loadRefs(docId)
+        } catch (e) {
+          toast.reject(errorMessage(e, 'Failed to read the part document'))
+          return
+        }
+        if (refs.length === 0) {
+          toast.reject(NO_PARTS_TO_PLACE)
+          return
+        }
+        if (refs.length === 1) {
+          const partId = refs[0].partId
+          if (docId === mode.currentDocId && mode.currentPartId === partId) return
+          runCommand('set_part_doc', { handle: mode.handle, docId, partId })
+          return
+        }
+        setPartChoice({
+          handle: mode.handle,
+          docId,
+          docName: docNames[docId] ?? docId,
+          parts: refs,
+          ...(mode.currentPartId !== undefined && { currentPartId: mode.currentPartId }),
+        })
+      })()
       return
     }
-    runCommand('add_part', { docId, docRev })
-  }, [picker, runCommand])
+    if (kind === 'assembly') {
+      runCommand('add_part', { docId, docRev })
+      return
+    }
+    void (async () => {
+      let refs: PartRef[]
+      try {
+        refs = await loadRefs(docId)
+      } catch (e) {
+        toast.reject(errorMessage(e, 'Failed to read the part document'))
+        return
+      }
+      if (refs.length === 0) {
+        toast.reject(NO_PARTS_TO_PLACE)
+        return
+      }
+      insertParts(refs.map(ref => ({ docId, docRev, partId: ref.partId })))
+    })()
+  }, [picker, runCommand, knownKind, loadRefs, toast, docNames, insertParts])
 
   // Import STEP drops a file into the open workspace as its own part document,
   // then instances it through the ordinary add_part command. The store write is
@@ -727,10 +868,34 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     setStepImport(null)
     if (picked === null) return
     const workspace = workspaceId ?? session?.workspace ?? uuid
-    const importWhole = async () => {
-      const imported = await addStepPart(workspace, picked.bytes, { fileName: picked.fileName })
+    const importWhole = async (solidCount?: number) => {
+      let count = solidCount
+      if (count === undefined) {
+        // Dynamic import: a test mock of solverClient may omit the probe, while
+        // the real module always provides it. A real missing kernel returns null.
+        const mod = await import('@/kernel/worker/solverClient') as {
+          probeStepViaWorker?: (bytes: Uint8Array) => Promise<{ solidCount: number } | null>
+        }
+        if (typeof mod.probeStepViaWorker !== 'function') {
+          count = 1
+        } else {
+          const probe = await mod.probeStepViaWorker(picked.bytes)
+          if (probe === null) {
+            toast.reject('STEP import needs the local kernel; reload the page and try again')
+            return
+          }
+          count = probe.solidCount
+        }
+      }
+      const imported = await addStepPart(workspace, picked.bytes, {
+        fileName: picked.fileName,
+        solidCount: count,
+        partRefsOf: async docId => (await loadRefs(docId)).map(ref => ref.partId),
+      })
+      const partIds = imported.partIds
+        ?? (await loadRefs(imported.partId).catch(() => [] as PartRef[])).map(ref => ref.partId)
       registerImportedParts([{ id: imported.partId, name: imported.name }])
-      runCommand('add_part', { docId: imported.partId, docRev: 0 })
+      insertParts(partIds.map(partId => ({ docId: imported.partId, docRev: 0, partId })))
     }
     try {
       if (mode === 'part') {
@@ -747,7 +912,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         return
       }
       if (split.solids.length === 1) {
-        await importWhole()
+        await importWhole(1)
         return
       }
       const imported = await addStepAssembly(workspace, picked.bytes, {
@@ -755,13 +920,23 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         mode: 'assembly_split',
         solids: split.solids.map(solid => solid.bytes),
         intoAssembly: uuid,
+        partRefsOf: async docId => (await loadRefs(docId)).map(ref => ref.partId),
       })
       registerImportedParts(imported.parts)
-      insertParts(imported.parts.map(part => ({ docId: part.id, docRev: 0 })))
+      const resolved = await Promise.all(imported.parts.map(async part => ({
+        docId: part.id,
+        partIds: part.partIds
+          ?? (await loadRefs(part.id).catch(() => [] as PartRef[])).map(ref => ref.partId),
+      })))
+      insertParts(resolved.flatMap(part => part.partIds.map(partId => ({
+        docId: part.docId,
+        docRev: 0,
+        partId,
+      }))))
     } catch (e) {
       toast.reject(errorMessage(e, 'Failed to import STEP'))
     }
-  }, [uuid, workspaceId, session, stepImport, toast, registerImportedParts, insertParts, runCommand])
+  }, [uuid, workspaceId, session, stepImport, toast, registerImportedParts, insertParts, loadRefs])
 
   const openEntryInNewTab = useOpenEntryInNewTab(workspaceId ?? uuid)
   const handleOpenPartNewTab = useCallback((handle: string) => {
@@ -794,9 +969,26 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     // deleted since the last read opens the picker too.
     if (inst) {
       if (rebindTargets.landed && !rebindTargets.ids.has(inst.doc_id)) {
-        setPicker({ kind: 'rebind', handle, currentDocId: inst.doc_id })
+        setPicker({
+          kind: 'rebind', handle, currentDocId: inst.doc_id,
+          ...(inst.part_id !== undefined && { currentPartId: inst.part_id }),
+        })
+      } else if (
+        rebindTargets.landed
+        && !rebindTargets.assemblies.has(inst.doc_id)
+        && partRefsLoaded[inst.doc_id] === true
+        && instanceNeedsRebind(inst)
+      ) {
+        setPicker({
+          kind: 'rebind', handle, currentDocId: inst.doc_id,
+          ...(inst.part_id !== undefined && { currentPartId: inst.part_id }),
+        })
       } else {
         pendingAutoRebind.current = handle
+      }
+      // A live part document's manifest decides whether its part is stale.
+      if (rebindTargets.ids.has(inst.doc_id) && !rebindTargets.assemblies.has(inst.doc_id)) {
+        void loadRefs(inst.doc_id).catch(() => {})
       }
     }
     // Freeze the drawn pose here, before any edit this session can trigger a
@@ -806,7 +998,10 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       handle,
       pose: useAssemblyStore.getState().settledPose(handle) ?? (doc ? inst?.transform : undefined),
     })
-  }, [closeOpenEditor, docRef, refreshPartList, rebindTargets])
+  }, [
+    closeOpenEditor, docRef, refreshPartList, rebindTargets, loadRefs,
+    partRefsLoaded, instanceNeedsRebind,
+  ])
 
   // The menu's Replace goes straight to the picker: no edit card opens, so a
   // confirmed replacement owns its own undo step. Any session still open
@@ -818,8 +1013,14 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     pendingAutoRebind.current = null
     closeOpenEditor()
     refreshPartList()
-    setPicker({ kind: 'rebind', handle, currentDocId: inst.doc_id })
-  }, [closeOpenEditor, docRef, refreshPartList])
+    if (rebindTargets.ids.has(inst.doc_id) && !rebindTargets.assemblies.has(inst.doc_id)) {
+      void loadRefs(inst.doc_id).catch(() => {})
+    }
+    setPicker({
+      kind: 'rebind', handle, currentDocId: inst.doc_id,
+      ...(inst.part_id !== undefined && { currentPartId: inst.part_id }),
+    })
+  }, [closeOpenEditor, docRef, refreshPartList, rebindTargets, loadRefs])
 
   const handleCommitInstance = useCallback(() => {
     // Accept closes the coalescing session: every live position/rotation/fixed
@@ -980,8 +1181,8 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   // placements of one part document get an authored-order ordinal, which is the
   // only way a fixed mate between them can name two distinct references.
   const labelFor = useCallback(
-    (handle: string) => instanceLabel(instances, docNames, handle),
-    [instances, docNames],
+    (handle: string) => instanceLabel(instances, docNames, handle, partRefs),
+    [instances, docNames, partRefs],
   )
 
   useReportEditorState(() => {
@@ -1039,7 +1240,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         selectedHandles: [...readRowSelection(rowSelection, 'part')],
         docKindOf: knownKind,
       },
-      // eslint-disable-next-line react-hooks/refs -- callbacks are stored, not called, here
+      // Callbacks are stored, not called, here.
       {
         onRebindInstance: handleRebindInstance,
         onEditInstance: handleEditInstance,
@@ -1094,24 +1295,44 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   // shallow one over settledPoses would churn while a drag is settling): the
   // seed is the only fallback, for an editor not opened through
   // handleEditInstance.
-  const renderInstanceEditor = useCallback((inst: PartInstance) => (
-    <PartInstanceEditor
-      instance={inst}
-      pose={(poseBasis?.handle === inst.handle ? poseBasis.pose : undefined) ?? inst.transform}
-      partName={docNames[inst.doc_id]}
-      docKind={knownKind(inst.doc_id)}
-      partMissing={rebindTargets.landed && !rebindTargets.ids.has(inst.doc_id)}
-      // The card only opens the shared picker. The picked doc is committed by
-      // handlePick, the same command path the insert mode uses.
-      onOpenRepick={() => {
-        pendingAutoRebind.current = null
-        setPicker({ kind: 'rebind', handle: inst.handle, currentDocId: inst.doc_id })
-      }}
-      onSetFixed={f => runCommand('set_part_fixed', { handle: inst.handle, fixed: f })}
-      onSetPosition={pos => runCommand('set_part_position', { handle: inst.handle, pos })}
-      onSetRotation={euler => runCommand('set_part_rotation', { handle: inst.handle, euler })}
-    />
-  ), [poseBasis, docNames, rebindTargets, knownKind, runCommand])
+  const renderInstanceEditor = useCallback((inst: PartInstance) => {
+    const docName = docNames[inst.doc_id]
+    const refs = partRefs[inst.doc_id]
+    const chosen = inst.part_id !== undefined && refs !== undefined
+      ? refs.find(ref => ref.partId === inst.part_id)
+      : undefined
+    const partName = refs !== undefined && refs.length > 1 && chosen !== undefined
+      ? `${docName ?? inst.doc_id}: ${chosen.name}`
+      : docName
+    const missing = rebindTargets.landed && (
+      !rebindTargets.ids.has(inst.doc_id)
+      || (partRefsLoaded[inst.doc_id] === true && instanceNeedsRebind(inst))
+    )
+    return (
+      <PartInstanceEditor
+        instance={inst}
+        pose={(poseBasis?.handle === inst.handle ? poseBasis.pose : undefined) ?? inst.transform}
+        partName={partName}
+        docKind={knownKind(inst.doc_id)}
+        partMissing={missing}
+        // The card only opens the shared picker. The picked doc is committed by
+        // handlePick, the same command path the insert mode uses.
+        onOpenRepick={() => {
+          pendingAutoRebind.current = null
+          setPicker({
+            kind: 'rebind', handle: inst.handle, currentDocId: inst.doc_id,
+            ...(inst.part_id !== undefined && { currentPartId: inst.part_id }),
+          })
+        }}
+        onSetFixed={f => runCommand('set_part_fixed', { handle: inst.handle, fixed: f })}
+        onSetPosition={pos => runCommand('set_part_position', { handle: inst.handle, pos })}
+        onSetRotation={euler => runCommand('set_part_rotation', { handle: inst.handle, euler })}
+      />
+    )
+  }, [
+    poseBasis, docNames, partRefs, partRefsLoaded, rebindTargets, knownKind,
+    instanceNeedsRebind, runCommand,
+  ])
 
   const renderMateEditor = useCallback((mate: { id: string; mate: MateFeatureDef }) => (
     <MateEditor
@@ -1387,7 +1608,22 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         onImport={mode => { void handleStepImportConfirm(mode) }}
         onCancel={() => setStepImport(null)}
       />
-      <AssemblyExport ref={exportRef} doc={doc} docName={docName} docNames={docNames} />
+      <PartChooserDialog
+        isOpen={partChoice !== null}
+        docName={partChoice?.docName ?? ''}
+        parts={partChoice?.parts ?? []}
+        {...(partChoice?.currentPartId !== undefined && { currentPartId: partChoice.currentPartId })}
+        onPick={(partId) => {
+          const choice = partChoice
+          setPartChoice(null)
+          if (choice === null) return
+          const inst = docRef.current ? findInstance(docRef.current, choice.handle) : undefined
+          if (inst && inst.doc_id === choice.docId && inst.part_id === partId) return
+          runCommand('set_part_doc', { handle: choice.handle, docId: choice.docId, partId })
+        }}
+        onCancel={() => setPartChoice(null)}
+      />
+      <AssemblyExport ref={exportRef} doc={doc} docName={docName} docNames={docNames} partRefs={partRefs} />
       </EditorErrorBoundary>
     </div>
     </CommandRegistryProvider>

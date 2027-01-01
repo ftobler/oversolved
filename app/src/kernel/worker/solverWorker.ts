@@ -15,7 +15,7 @@
  * here persists state the host cannot rebuild from it.
  */
 
-import { solveLocally, exportLocally, exportAssemblyLocally, setOccLoader, preloadOcc, measureGeneration, measureAssemblyPicksLocally, splitStepLocally, warmUpLocally, flatMeshLocally, flatDxfLocally, runEphemeralBuild, resolveDerivedSources, type EphemeralBuild, type KernelFeatureContext } from '../solveLocally'
+import { solveLocally, exportLocally, exportAssemblyLocally, setOccLoader, preloadOcc, measureGeneration, measureAssemblyPicksLocally, splitStepLocally, probeStepLocally, warmUpLocally, flatMeshLocally, flatDxfLocally, runEphemeralBuild, resolveDerivedSources, type EphemeralBuild, type KernelFeatureContext } from '../solveLocally'
 import { lookupOfSources } from '../derivedSourceTypes'
 import { projectViews } from '../drawing/projectViews'
 import type { WarmUpState } from '../occ/warmUp'
@@ -36,7 +36,7 @@ import type {
   FileBytes,
   MeasureRequest, MeasureResponse,
   MeasureAssemblyRequest,
-  SplitStepRequest, SplitStepResponse,
+  SplitStepRequest, SplitStepResponse, ProbeStepRequest, ProbeStepResponse,
   FlatMeshRequest, FlatMeshResponse,
   FlatDxfRequest, FlatDxfResponse,
   ProjectViewsRequest, ProjectViewsResponse, SolverReply,
@@ -300,6 +300,21 @@ export async function handleSplitStepRequest(
 export function splitStepTransferables(res: SplitStepResponse): Transferable[] {
   if (!res.ok || !('solids' in res)) return []
   return res.solids.map(solid => solid.bytes.buffer)
+}
+
+export async function handleProbeStepRequest(
+  req: ProbeStepRequest,
+  probeFn: typeof probeStepLocally,
+): Promise<ProbeStepResponse> {
+  try {
+    const result = await probeFn(req.bytes, req.scale)
+    if (!result) {
+      return { id: req.id, ok: false, error: 'local solver unavailable (OCC.js is not provisioned)' }
+    }
+    return { id: req.id, ok: true, solidCount: result.solidCount, leftovers: result.leftovers }
+  } catch (e) {
+    return { id: req.id, ok: false, error: extractErrorMessage(e) }
+  }
 }
 
 /** The engine signature [[handleExportAssemblyRequest]] depends on. */
@@ -748,6 +763,11 @@ export function handleWorkerMessage(
     actor.submit(oneShot(
       () => handleSplitStepRequest(msg, splitStepLocally),
       (res) => { post(res, splitStepTransferables(res)) },
+    ))
+  } else if (msg.kind === 'probeStep') {
+    actor.submit(oneShot(
+      () => handleProbeStepRequest(msg, probeStepLocally),
+      (res) => { post(res, []) },
     ))
   } else if (msg.kind === 'exportAssembly') {
     actor.submit(oneShot(

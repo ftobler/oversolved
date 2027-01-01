@@ -44,11 +44,12 @@ function samePose(a: InstancePose, b: InstancePose): boolean {
       return other !== undefined
         && leaf.path === other.path
         && leaf.doc_id === other.doc_id
+        && leaf.partId === other.partId
         && same(leaf.pose.position, other.pose.position)
         && same(leaf.pose.quaternion, other.pose.quaternion)
     })
   )
-  return a.fixed === b.fixed && a.part === b.part
+  return a.fixed === b.fixed && a.part === b.part && a.partId === b.partId
     && a.kind === b.kind
     && same(a.position, b.position) && same(a.quaternion, b.quaternion)
     && sameLeaves(a.leaves, b.leaves)

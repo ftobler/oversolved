@@ -10,9 +10,12 @@ import { resetWorkspaceIdb } from './idbHarness'
 import { getFileRegistry } from '@/persistence/fileRegistry'
 import { importPickedFile } from '../importFile'
 import { STEP_NO_SOLIDS } from '../stepPart'
-import { splitStepViaWorker } from '@/kernel/worker/solverClient'
+import { probeStepViaWorker, splitStepViaWorker } from '@/kernel/worker/solverClient'
 
-vi.mock('@/kernel/worker/solverClient', () => ({ splitStepViaWorker: vi.fn() }))
+vi.mock('@/kernel/worker/solverClient', () => ({
+  splitStepViaWorker: vi.fn(),
+  probeStepViaWorker: vi.fn(),
+}))
 
 const STEP = new Uint8Array([0x49, 0x53, 0x4f, 0x2d, 0x31, 0x30, 0x33, 0x30, 0x33])
 const SOLID_1 = new Uint8Array([0x53, 0x4f, 0x4c, 0x49, 0x44, 0x2d, 0x31])
@@ -31,12 +34,15 @@ function pickedFile(name: string, bytes: Uint8Array): File {
 }
 
 const split = vi.mocked(splitStepViaWorker)
+const probe = vi.mocked(probeStepViaWorker)
 
 describe('importPickedFile STEP modes', () => {
   beforeEach(async () => {
     resetWorkspaceIdb()
     await getFileRegistry().clear()
     split.mockReset()
+    probe.mockReset()
+    probe.mockResolvedValue({ solidCount: 1, leftovers: 0 })
   })
 
   it('keeps mode A on adoption and never asks the kernel to split', async () => {

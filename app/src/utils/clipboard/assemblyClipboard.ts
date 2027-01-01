@@ -29,6 +29,8 @@ export interface AssemblyClipPart {
   // The source handle: the clip-local id the carried mates name.
   key: string
   doc_id: string
+  // One body inside the document; absent on older clips (legacy single-part).
+  part_id?: string
   // Provenance, as PartInstance keeps it.
   doc_rev: number
   // The drawn pose at copy time.
@@ -67,7 +69,7 @@ function mateInvalid(index: number, detail: string): string {
   return `Mate ${index + 1} in the clipboard is not valid: ${detail}.`
 }
 
-function instancesInOrder(doc: AssemblyDoc): { handle: string; doc_id: string; doc_rev: number; transform: Transform3D }[] {
+function instancesInOrder(doc: AssemblyDoc): { handle: string; doc_id: string; part_id?: string; doc_rev: number; transform: Transform3D }[] {
   return (doc.features ?? []).flatMap(feature => (
     feature.kind === 'part_instance' && feature.instance ? [feature.instance] : []
   ))
@@ -94,6 +96,7 @@ export function buildAssemblyClip(
     .map(instance => ({
       key: instance.handle,
       doc_id: instance.doc_id,
+      ...(instance.part_id !== undefined && { part_id: instance.part_id }),
       doc_rev: instance.doc_rev,
       transform: { ...(poses[instance.handle] ?? instance.transform) },
     }))
@@ -226,10 +229,19 @@ function readPart(raw: RawRow | unknown, keys: Set<string>): AssemblyClipPart | 
   if (typeof raw.doc_rev !== 'number' || !Number.isInteger(raw.doc_rev) || raw.doc_rev < 0) {
     return { reason: partInvalid(raw.key, 'doc_rev must be a whole number') }
   }
+  if (raw.part_id !== undefined && (typeof raw.part_id !== 'string' || raw.part_id === '')) {
+    return { reason: partInvalid(raw.key, 'part_id must be a non-empty string when present') }
+  }
   const transform = readTransform(raw.transform)
   if (transform === null) return { reason: partInvalid(raw.key, 'transform must hold seven finite numbers') }
   keys.add(raw.key)
-  return { key: raw.key, doc_id: raw.doc_id, doc_rev: raw.doc_rev, transform }
+  return {
+    key: raw.key,
+    doc_id: raw.doc_id,
+    ...(raw.part_id !== undefined && { part_id: raw.part_id as string }),
+    doc_rev: raw.doc_rev,
+    transform,
+  }
 }
 
 /** The structural gate a clip passes on the way in. Unknown fields are dropped
@@ -346,6 +358,7 @@ export function planAssemblyPaste(
     return {
       docId: part.doc_id,
       docRev: part.doc_rev,
+      ...(part.part_id !== undefined && { partId: part.part_id }),
       handle,
       featureId: nextId(),
       transform: shift ? translateTransform(part.transform, shift) : { ...part.transform },

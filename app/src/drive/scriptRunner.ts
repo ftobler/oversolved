@@ -71,6 +71,12 @@ export interface StepPartBinding {
   docId: string
   name: string
   fileId: string
+  // The part (body id) placed by this binding when it names one part of its
+  // document.
+  partId?: string
+  // Every part (body id) inside the bound document, when the binding reports
+  // the whole document's part list (a non-split import).
+  partIds?: string[]
 }
 
 export interface ScriptStepOutcome {
@@ -114,6 +120,8 @@ export interface ScriptStepOutcome {
   // order, and the instance handles it minted (`<handle>_1..n`).
   parts?: StepPartBinding[]
   handles?: string[]
+  // The part ids (body ids) the step placed, in handle order.
+  partIds?: string[]
   // A step-level caveat the reply carries beside `ok` (a face projection the
   // delete removed without freezing its members, or projections that keep their
   // last position after a source delete).
@@ -150,6 +158,7 @@ export interface AnnotatedSuccess {
   // minted, in solid order.
   parts?: StepPartBinding[]
   handles?: string[]
+  partIds?: string[]
   // The import_dxf layer summary, present only on a successful filtered or
   // unfiltered import step (see ScriptStepOutcome.layers).
   layers?: Record<string, number>
@@ -269,6 +278,7 @@ function outcomeFor(index: number, step: unknown, result: ScriptStepResult): Scr
     const part = 'part' in result ? result.part : undefined
     const parts = 'parts' in result ? result.parts : undefined
     const handles = 'handles' in result ? result.handles : undefined
+    const partIds = 'partIds' in result ? result.partIds : undefined
     const constraints = 'constraints' in result ? result.constraints : undefined
     const replacedConstraints = 'replacedConstraints' in result ? result.replacedConstraints : undefined
     // The import layer summary rides the step result, so the runner reports it
@@ -297,6 +307,7 @@ function outcomeFor(index: number, step: unknown, result: ScriptStepResult): Scr
       ...(part !== undefined && { part }),
       ...(parts !== undefined && { parts }),
       ...(handles !== undefined && { handles }),
+      ...(partIds !== undefined && { partIds }),
       ...(note !== undefined && { note }),
       ...(noteIds !== undefined && { noteIds }),
     }

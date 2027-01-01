@@ -295,7 +295,7 @@ describe('assemblyStore', () => {
   // `sameInstances` actually looks at it.
   describe('sameInstances field coverage', () => {
     const FULL: Required<PartInstance> = {
-      handle: 'h1', doc_id: 'd1', doc_rev: 1, visible: true, fixed: true,
+      handle: 'h1', doc_id: 'd1', part_id: 'body_1', doc_rev: 1, visible: true, fixed: true,
       transform: { tx: 1, ty: 2, tz: 3, qx: 0.1, qy: 0.2, qz: 0.3, qw: 0.9 },
     }
     const withPose = (patch: Partial<Transform3D>): PartInstance => (
@@ -305,6 +305,7 @@ describe('assemblyStore', () => {
     const DIFFERS_BY: Record<keyof Required<PartInstance>, PartInstance> = {
       handle: { ...FULL, handle: 'h2' },
       doc_id: { ...FULL, doc_id: 'd2' },
+      part_id: { ...FULL, part_id: 'body_2' },
       doc_rev: { ...FULL, doc_rev: 2 },
       visible: { ...FULL, visible: false },
       fixed: { ...FULL, fixed: false },

@@ -28,7 +28,8 @@ fn stored_assembly_shapes() -> Vec<(String, Value)> {
                     {
                         "id": "f1", "kind": "part_instance",
                         "instance": {
-                            "handle": "hA", "doc_id": "part-1", "doc_rev": 3, "visible": true,
+                            "handle": "hA", "doc_id": "part-1", "part_id": "body_f1",
+                            "doc_rev": 3, "visible": true,
                             "transform": { "tx": 0.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 }
                         }
                     },

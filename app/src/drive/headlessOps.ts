@@ -785,7 +785,7 @@ function assemblyLeafSpecs(
   doc: AssemblyDoc,
   parts: ReadonlyMap<string, BoundDoc>,
   response: AssemblyBuildResponse,
-): { handle: string; spec: Record<string, unknown>; transform: Transform3D }[] {
+): { handle: string; spec: Record<string, unknown>; transform: Transform3D; partId?: string }[] {
   const instances = partInstances(doc)
   const flat = flattenExportLeaves(instances, response.leaves ?? {}, response.transforms)
   const leafHandles: string[] = []
@@ -801,7 +801,7 @@ function assemblyLeafSpecs(
       leafHandles.push(leaf.path === undefined ? instance.handle : `${instance.handle}/${leaf.path}`)
     }
   }
-  const specs: { handle: string; spec: Record<string, unknown>; transform: Transform3D }[] = []
+  const specs: { handle: string; spec: Record<string, unknown>; transform: Transform3D; partId?: string }[] = []
   flat.forEach((leaf, index) => {
     const doc = parts.get(leaf.doc_id)
     // An unresolved or empty sub-assembly falls back to its own assembly doc_id
@@ -812,6 +812,7 @@ function assemblyLeafSpecs(
       handle: leafHandles[index] ?? `${leaf.doc_id}_${index}`,
       spec: partSolvePayload(doc, leaf.doc_id),
       transform: leaf.transform,
+      ...(leaf.part_id !== undefined && { partId: leaf.part_id }),
     })
   })
   return specs
@@ -967,7 +968,7 @@ export interface AssemblyFlatMeasure {
 export async function measureAssemblyFlatHeadless(
   doc: AssemblyDoc,
   parts: ReadonlyMap<string, BoundDoc>,
-  request: { instance: string; face?: string; k?: number; thickness?: number; outline?: boolean },
+  request: { instance: string; face?: string; k?: number; thickness?: number; outline?: boolean; partId?: string },
   opts: { files?: ReadonlyMap<string, Uint8Array> } = {},
 ): Promise<AssemblyFlatMeasure | null> {
   const instance = (doc.features ?? [])
@@ -1009,6 +1010,9 @@ export async function measureAssemblyFlatHeadless(
     ...(opts.files !== undefined && { files: opts.files }),
     flat: {
       face,
+      ...(request.partId !== undefined
+        ? { partId: request.partId }
+        : instance.part_id !== undefined && { partId: instance.part_id }),
       ...(request.k !== undefined && { k: request.k }),
       ...(request.thickness !== undefined && { thickness: request.thickness }),
       ...(request.outline === true && { outline: true }),
@@ -1062,10 +1066,11 @@ export async function measureAssemblyBetweenHeadless(
   const leafIdentities: Record<string, CompositeLeafIdentity> = {}
   for (const [handle, meshes] of Object.entries(response.bodies)) {
     meshes.forEach((mesh, index) => {
-      if (mesh.leafPath === undefined && mesh.leafBody === undefined) return
+      if (mesh.leafPath === undefined && mesh.leafBody === undefined && mesh.partId === undefined) return
       leafIdentities[`${handle}:body_${index}`] = {
         ...(mesh.leafPath !== undefined && { leafPath: mesh.leafPath }),
         ...(mesh.leafBody !== undefined && { leafBody: mesh.leafBody }),
+        ...(mesh.partId !== undefined && { leafPartId: mesh.partId }),
       }
     })
   }
@@ -1082,6 +1087,7 @@ export async function measureAssemblyBetweenHeadless(
       handle: leaf.handle,
       spec: partSolvePayload(partDoc, leaf.doc_id),
       transform: leaf.transform,
+      ...(leaf.part_id !== undefined && { partId: leaf.part_id }),
     }
   })
   const measured = await measureAssemblyPicksLocally(

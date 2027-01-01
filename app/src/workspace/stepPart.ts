@@ -31,6 +31,11 @@ import type { StepImportMode } from './stepImportMode'
 import { randomId } from '@/utils/yamlMutations'
 import { randomUuid } from '@/utils/randomUuid'
 import { appendPartInstance, emptyAssemblyDoc } from '@/utils/assemblyMutations'
+import { importStepBodyIds } from '@/utils/partRefs'
+import { loadPartRefs } from '@/workspace/partBundleLookup'
+
+/** The real part list of a reused workspace document, for tests injectable. */
+export type StepPartRefsResolver = (docId: string) => Promise<string[]>
 
 export interface StepPartOptions {
   // The picked file's name, kept on the file entry and used for the default
@@ -38,6 +43,12 @@ export interface StepPartOptions {
   fileName?: string
   // The part document's display name; defaults to the file's stem.
   name?: string
+  // How many material solids the file holds: the fresh document's part ids are
+  // derived from it. Zero is one whole-shape body.
+  solidCount?: number
+  // Reused documents resolve their real part list here; defaults to the shared
+  // workspace loader.
+  partRefsOf?: StepPartRefsResolver
 }
 
 export interface StepPartImport {
@@ -49,6 +60,8 @@ export interface StepPartImport {
   // True when this exact file and name were already imported, so nothing was
   // written and partId names the existing document.
   reused: boolean
+  // The parts (body ids) inside the part document, in document order.
+  partIds: string[]
 }
 
 export interface StepAssemblyOptions {
@@ -70,6 +83,12 @@ export interface StepAssemblyOptions {
   // caller adds their instances, and the next document save derives the
   // assembly-to-part edges from its own text.
   intoAssembly?: string
+  // The probe's material-solid count for a fresh B1 document (zero is one
+  // whole-shape part). B2 documents always hold their one solid.
+  solidCount?: number
+  // Reused documents resolve their real part list here; defaults to the shared
+  // workspace loader.
+  partRefsOf?: StepPartRefsResolver
 }
 
 // One part the import wrote, in the order the caller should instance it.
@@ -77,6 +96,8 @@ export interface StepAssemblyPart {
   id: string
   name: string
   fileId: string
+  // The parts (body ids) inside this document, in document order.
+  partIds: string[]
 }
 
 export interface StepAssemblyImport {
@@ -119,12 +140,49 @@ export async function addStepPart(
   const existing = findStepPart(ctx.tree, fileId, requestedName)
   if (existing !== undefined) {
     const name = ctx.tree.manifest.entries[existing]?.name ?? requestedName
-    return { partId: existing, fileId, name, reused: true }
+    const partIds = await resolvePartIds(ctx, existing, opts.partRefsOf)
+    return { partId: existing, fileId, name, reused: true, partIds }
   }
 
-  const part = await ensureStepPart(ctx, fileId, requestedName, fileName)
+  const part = await ensureStepPart(ctx, fileId, requestedName, fileName, opts.solidCount ?? 0, opts.partRefsOf)
   await store.save(workspace, ctx.tree)
-  return { partId: part.id, fileId, name: part.name, reused: false }
+  return { partId: part.id, fileId, name: part.name, reused: false, partIds: part.partIds }
+}
+
+// A reused document's part list comes from its real build: its solid count may
+// have changed since the first import.
+async function resolvePartIds(
+  ctx: StepWrite,
+  docId: string,
+  resolver: StepPartRefsResolver | undefined,
+): Promise<string[]> {
+  const minted = ctx.partIds.get(docId)
+  if (minted !== undefined) return minted
+  if (resolver !== undefined) {
+    const refs = await resolver(docId)
+    ctx.partIds.set(docId, refs)
+    return refs
+  }
+  try {
+    const session = {
+      listEntries: () => ctx.store.listEntries(ctx.workspace),
+      readEntry: (id: string) => ctx.store.readEntry(ctx.workspace, id),
+      resolveFile: async (id: string) => (await ctx.store.readEntry(ctx.workspace, id)).bytes,
+    }
+    const refs = (await loadPartRefs(docId, session)).map(ref => ref.partId)
+    ctx.partIds.set(docId, refs)
+    return refs
+  } catch {
+    // A kernel-free caller with no resolver: read the document's import_step
+    // feature to derive its one body id.
+    const text = ctx.tree.contents.get(docId)?.text ?? ''
+    const match = /id:\s*(\S+)\s*\n\s*kind:\s*import_step/.exec(text)
+      ?? /kind:\s*import_step[\s\S]{0,120}?id:\s*(\S+)/.exec(text)
+    const featureId = match?.[1]
+    const refs = featureId !== undefined ? importStepBodyIds(featureId, 1) : []
+    ctx.partIds.set(docId, refs)
+    return refs
+  }
 }
 
 /**
@@ -166,7 +224,9 @@ export async function addStepAssembly(
   if (perSolid === null) {
     const fileId = await ensureStepFile(ctx, bytes, fileName)
     fileIds.push(fileId)
-    parts.push(await ensureStepPart(ctx, fileId, stem, fileName))
+    parts.push(await ensureStepPart(
+      ctx, fileId, stem, fileName, opts.solidCount ?? 0, opts.partRefsOf,
+    ))
   } else {
     // Padded to the count's width, so a two-digit split sorts in the workspace
     // list in the same order as the solids it came from.
@@ -175,7 +235,9 @@ export async function addStepAssembly(
       const solidName = `${stem}_${String(index + 1).padStart(width, '0')}`
       const fileId = await ensureStepFile(ctx, solid, `${solidName}.step`)
       fileIds.push(fileId)
-      parts.push(await ensureStepPart(ctx, fileId, solidName, `${solidName}.step`))
+      parts.push(await ensureStepPart(
+        ctx, fileId, solidName, `${solidName}.step`, 1, opts.partRefsOf,
+      ))
     }
   }
 
@@ -191,11 +253,18 @@ export async function addStepAssembly(
   const seedIsDocument = opts.assemblyId !== undefined && seedRow?.kind === 'document'
   const assemblyId = seedIsDocument ? opts.assemblyId! : randomUuid()
   let doc = emptyAssemblyDoc()
-  parts.forEach((part, index) => {
-    // The first instance anchors the assembly; the rest are free and, with no
-    // mates, keep the seed pose the split bytes already place them at.
-    doc = appendPartInstance(doc, part.id, 0, index === 0 ? { fixed: true } : {})
-  })
+  let first = true
+  for (const part of parts) {
+    for (const partId of part.partIds) {
+      // The first instance anchors the assembly; the rest are free and, with no
+      // mates, keep the seed pose the bytes already place them at.
+      doc = appendPartInstance(doc, part.id, 0, {
+        partId,
+        ...(first && { fixed: true }),
+      })
+      first = false
+    }
+  }
   const entry: WorkspaceEntry = {
     id: assemblyId,
     kind: 'document',
@@ -220,10 +289,13 @@ interface StepWrite {
   tree: WorkspaceTree
   metas: EntryMeta[]
   written: Map<string, string>
+  partIds: Map<string, string[]>
 }
 
 async function stepWrite(tree: WorkspaceTree, workspace: string, store: WorkspaceStore): Promise<StepWrite> {
-  return { workspace, store, tree, metas: await store.listEntries(workspace), written: new Map() }
+  return {
+    workspace, store, tree, metas: await store.listEntries(workspace), written: new Map(), partIds: new Map(),
+  }
 }
 
 // The stored STEP file entry with these bytes, writing the entry when there is
@@ -243,26 +315,36 @@ async function ensureStepFile(ctx: StepWrite, bytes: Uint8Array, fileName: strin
 // adoption uses, so the two modes cannot drift in body or face naming).
 async function ensureStepPart(
   ctx: StepWrite, fileId: string, requestedName: string, fileName: string,
+  solidCount: number, partRefsOf: StepPartRefsResolver | undefined,
 ): Promise<StepAssemblyPart> {
   const existing = findStepPart(ctx.tree, fileId, requestedName)
   if (existing !== undefined) {
-    return { id: existing, name: ctx.tree.manifest.entries[existing]?.name ?? requestedName, fileId }
+    return {
+      id: existing,
+      name: ctx.tree.manifest.entries[existing]?.name ?? requestedName,
+      fileId,
+      partIds: await resolvePartIds(ctx, existing, partRefsOf),
+    }
   }
-  // The fresh document's import_step row comes from the Rust reducer.
+  // The fresh document's import_step row comes from the Rust reducer. The
+  // feature id is minted here so the body ids can be derived deterministically.
   await ensurePartLoadWasm()
   const name = uniqueDocumentName(requestedName, ctx.tree, 'part')
   const id = randomUuid()
+  const featureId = randomId(18)
   addEntry(ctx.tree, {
     id,
     kind: 'document',
     name,
     docKind: 'part',
-    text: buildStepContent(fileId, randomId(18), fileName),
+    text: buildStepContent(fileId, featureId, fileName),
   })
   // The edge is what makes the part reachable from the workspace: the delete
   // guard and the assembly bundle key both read it.
   addReference(ctx.tree, id, fileId)
-  return { id, name, fileId }
+  const partIds = importStepBodyIds(featureId, solidCount)
+  ctx.partIds.set(id, partIds)
+  return { id, name, fileId, partIds }
 }
 
 function addStepFile(tree: WorkspaceTree, id: string, fileName: string, bytes: Uint8Array): void {

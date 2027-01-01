@@ -136,6 +136,11 @@ export interface BundleThreadFace {
 }
 
 export interface PartMesh {
+  // The body id inside the part document (`PartResult` key, such as
+  // `body_<featureId>`), so an instance can name one part of a multi-part
+  // document. Schema 14; `toPartBundle` always sets it, optional only so
+  // hand-written test fixtures keep type-checking.
+  partId?: string
   mesh: {
     vertices: Float32Array
     indices: Uint32Array
@@ -187,6 +192,13 @@ export interface PartBundle {
   schema: number
   bodies: PartMesh[]
   anchors: Record<string, Anchor>
+  // Which body's extractPartAnchors call minted each anchor id. The combined
+  // `anchors` dict stays the lookup; this only lets an instance show its own
+  // part's anchors plus the document frame. Schema 14; `toPartBundle` always
+  // sets both, optional only so hand-written fixtures keep type-checking.
+  partAnchors?: Record<string, string[]>
+  // The ids of the document's PART_FRAME_ANCHORS, matable from every part.
+  frameAnchors?: string[]
 }
 
 /**
@@ -218,9 +230,12 @@ export interface PartBundle {
  * takes a cone's tip off `hiddenVertices`, so a cached schema-11 bundle would
  * keep hiding the end of every drill point. Schema 13 replaces the per-body
  * `color` and `finish` with the whole `look`, so a cached schema-12 bundle would
- * draw its bodies in the default grey. See `bundleCache.bundleCacheGet`.
+ * draw its bodies in the default grey. Schema 14 adds per-body `partId`,
+ * anchor ownership (`partAnchors`) and `frameAnchors`, so a cached schema-13
+ * bundle could not scope an instance to one part of its document. See
+ * `bundleCache.bundleCacheGet`.
  */
-export const BUNDLE_SCHEMA = 13
+export const BUNDLE_SCHEMA = 14
 
 // Bumped whenever geometry-producing code changes at an unchanged BUNDLE_SCHEMA
 // (a tessellation tweak, a boolean-op fix, a builder behavior change). The
@@ -598,6 +613,7 @@ export function toPartMesh(partResult: PartResult): PartMesh {
   }
   if (!mesh) {
     return {
+      partId: '',
       mesh: {
         vertices: new Float32Array(0),
         indices: new Uint32Array(0),
@@ -615,6 +631,7 @@ export function toPartMesh(partResult: PartResult): PartMesh {
     ? toUint32(mesh.triangle_to_face)
     : new Uint32Array(triCount)
   return {
+    partId: '',
     mesh: { vertices, indices, faceIdsPerTriangle },
     edges,
     edgeVertices: copyEdgeVertices(partResult.edge_vertices),
@@ -696,13 +713,16 @@ export function toPartBundle(
     return n === 0 ? base : `${base}_${n + 1}`
   }
   const allAnchors: Record<string, Anchor> = {}
+  const partAnchors: Record<string, string[]> = {}
   for (const [partId, part] of Object.entries(partResults)) {
     const { anchors, entityAnchors } = extractPartAnchors(part, mintAnchorId)
+    partAnchors[partId] = Object.keys(anchors)
     const look = bundlePartLook(partId, part, partStyle)
     const sheet = bundleSheetOf(sheets?.[partId])
     const threads = bundleThreadFaces(part, threadSites)
     parts.push({
       ...toPartMesh(part),
+      partId,
       entityAnchors,
       ...(look !== undefined && { look }),
       ...(sheet !== undefined && { sheet }),
@@ -715,14 +735,112 @@ export function toPartBundle(
   // keeps its bare hash; the fixed geom_hash tokens cannot collide with a `@u|`
   // construction UUID. The point/axis are copied so the bundle owns them, the
   // same rule the mesh arrays follow.
+  const frameAnchors: string[] = []
   for (const anchor of Object.values(PART_FRAME_ANCHORS)) {
-    allAnchors[mintAnchorId(anchor.geom_hash, anchor.kind)] = {
+    const id = mintAnchorId(anchor.geom_hash, anchor.kind)
+    frameAnchors.push(id)
+    allAnchors[id] = {
       ...anchor,
       point: [...anchor.point] as Vec3,
       axis: [...anchor.axis] as Vec3,
     }
   }
-  return { doc_id, content_hash, schema: BUNDLE_SCHEMA, bodies: parts, anchors: allAnchors }
+  return {
+    doc_id, content_hash, schema: BUNDLE_SCHEMA, bodies: parts, anchors: allAnchors,
+    partAnchors, frameAnchors,
+  }
+}
+
+/** The view one assembly instance sees of a document bundle. */
+export type PartViewResult =
+  | {
+    ok: true
+    // The selected part id: explicit, or the only part of a single-part
+    // legacy binding. Absent for an empty legacy bundle.
+    partId?: string
+    meshes: PartMesh[]
+    // Only the selected part's anchors plus the document frame.
+    anchors: Record<string, Anchor>
+  }
+  | {
+    ok: false
+    reason: 'missing-part' | 'legacy-multi-part' | 'assembly-target'
+    error: string
+  }
+
+/** The named refusal for an explicit `part_id` that is no longer in the document. */
+export const MISSING_PART_ERROR = 'The chosen part is no longer in this part document.'
+
+/**
+ * Select the part an assembly instance shows from its document bundle. The
+ * bundle build stays whole-document and cached; this only slices. The rules
+ * are fail-safe: an explicit miss never falls back to another body, and a
+ * legacy whole-document binding of a multi-part document refuses rather than
+ * drawing every part.
+ */
+export function partViewOfBundle(bundle: PartBundle, partId?: string): PartViewResult {
+  if ((bundle as { leaves?: unknown }).leaves !== undefined) {
+    if (partId !== undefined) {
+      return {
+        ok: false,
+        reason: 'assembly-target',
+        error: 'An assembly instance cannot carry a part id',
+      }
+    }
+    return {
+      ok: true,
+      meshes: bundle.bodies,
+      anchors: bundle.anchors,
+    }
+  }
+  const legacyWithoutOwnership = bundle.partAnchors === undefined && bundle.frameAnchors === undefined
+  const frame: Record<string, Anchor> = {}
+  for (const id of bundle.frameAnchors ?? []) {
+    const anchor = bundle.anchors[id]
+    if (anchor !== undefined) frame[id] = anchor
+  }
+  const anchorsFor = (id: string): Record<string, Anchor> => {
+    if (legacyWithoutOwnership) return { ...bundle.anchors }
+    const owned = bundle.partAnchors?.[id] ?? []
+    const out: Record<string, Anchor> = { ...frame }
+    let live = 0
+    for (const anchorId of owned) {
+      const anchor = bundle.anchors[anchorId]
+      if (anchor === undefined) continue
+      live++
+      out[anchorId] = anchor
+    }
+    // A fixture whose anchors were replaced while the ownership list still
+    // names the old ids has no live owned anchor at all: keep the legacy whole
+    // dictionary view instead of reporting the part anchorless.
+    if (owned.length > 0 && live === 0) return { ...bundle.anchors }
+    return out
+  }
+  if (partId !== undefined) {
+    const mesh = bundle.bodies.find(body => body.partId === partId)
+    // A body fixture without a partId can never match an explicit ref.
+    if (mesh === undefined) {
+      return { ok: false, reason: 'missing-part', error: MISSING_PART_ERROR }
+    }
+    return { ok: true, partId, meshes: [mesh], anchors: anchorsFor(partId) }
+  }
+  if (bundle.bodies.length === 1) {
+    const mesh = bundle.bodies[0]
+    return {
+      ok: true,
+      ...(mesh.partId !== undefined && mesh.partId !== '' && { partId: mesh.partId }),
+      meshes: [mesh],
+      anchors: anchorsFor(mesh.partId ?? ''),
+    }
+  }
+  if (bundle.bodies.length === 0) {
+    return { ok: true, meshes: [], anchors: legacyWithoutOwnership ? { ...bundle.anchors } : frame }
+  }
+  return {
+    ok: false,
+    reason: 'legacy-multi-part',
+    error: `This part document has ${bundle.bodies.length} parts; replace this instance with one part.`,
+  }
 }
 
 /**

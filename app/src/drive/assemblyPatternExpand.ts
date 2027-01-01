@@ -21,6 +21,9 @@ export interface PatternCopy {
   handle: string
   featureId: string
   transform: Transform3D
+  // The target part (body id) every copy instantiates, when the document has
+  // one selected.
+  partId?: string
   // The add_mate step for this copy, refs already in the anchor form.
   mate: Extract<AssemblyWireMutation, { type: 'add_mate' }>
 }
@@ -37,6 +40,8 @@ export interface PatternEnv {
   poseOf: (handle: string) => Transform3D | undefined
   // The build index of the part every copy instantiates.
   partIndex: PartAnchorIndex
+  // The part id the target part index was scoped to, carried onto every copy.
+  partId?: string
 }
 
 function refuse(code: DriveRefFailure['code'] | 'invalid-mutation', message: string): PatternExpansion {
@@ -115,6 +120,7 @@ export function expandPartPattern(request: PartPatternRequest, env: PatternEnv):
       handle,
       featureId,
       transform: seedTransformForPose(located.anchor, hole, flip),
+      ...(env.partId !== undefined && { partId: env.partId }),
       mate: {
         type: 'add_mate',
         featureId: mateId,

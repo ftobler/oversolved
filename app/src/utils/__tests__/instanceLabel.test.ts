@@ -81,6 +81,30 @@ describe('instanceLabel', () => {
   it('returns undefined for a handle the document no longer holds', () => {
     expect(instanceLabel([], {}, 'missing')).toBeUndefined()
   })
+
+  it('names multi-part instances by document and part, with ordinals per part', () => {
+    const a1: PartInstance = { ...instance('h1', 'doc-x'), part_id: 'body_a' }
+    const a2: PartInstance = { ...instance('h2', 'doc-x'), part_id: 'body_a' }
+    const b1: PartInstance = { ...instance('h3', 'doc-x'), part_id: 'body_b' }
+    const refs = {
+      'doc-x': [
+        { docId: 'doc-x', partId: 'body_a', name: 'Bracket', index: 0 },
+        { docId: 'doc-x', partId: 'body_b', name: 'Plate', index: 1 },
+      ],
+    }
+    const names = { 'doc-x': 'Kit' }
+    expect(instanceLabel([a1, a2, b1], names, 'h1', refs)).toBe('Kit: Bracket')
+    expect(instanceLabel([a1, a2, b1], names, 'h2', refs)).toBe('Kit: Bracket (2)')
+    expect(instanceLabel([a1, a2, b1], names, 'h3', refs)).toBe('Kit: Plate')
+  })
+
+  it('marks a missing part by name without falling back to another part', () => {
+    const gone: PartInstance = { ...instance('h1', 'doc-x'), part_id: 'body_gone' }
+    const refs = {
+      'doc-x': [{ docId: 'doc-x', partId: 'body_a', name: 'Bracket', index: 0 }],
+    }
+    expect(instanceLabel([gone], { 'doc-x': 'Kit' }, 'h1', refs)).toBe('Missing part')
+  })
 })
 
 describe('partInstanceLabel', () => {

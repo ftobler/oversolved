@@ -16,8 +16,15 @@ export const tick = () => act(async () => { await new Promise(r => setTimeout(r,
 
 // The export dialog notifies on failure, so the page needs a toast host, exactly
 // as it has under `main.tsx`.
-export function renderEditor() {
-  return render(<ToastProvider><AssemblyEditor uuid="asm-1" /></ToastProvider>)
+export function renderEditor(
+  partRefsResolver?: (docId: string) => Promise<Array<{ docId: string; partId: string; name: string; index: number }>>,
+) {
+  // Default test manifest: every document has one part, so the picker's
+  // part-reference lookup needs no worker.
+  const resolver = partRefsResolver ?? (async (docId: string) => [
+    { docId, partId: 'body_1', name: 'part 1', index: 0 },
+  ])
+  return render(<ToastProvider><AssemblyEditor uuid="asm-1" partRefsResolver={resolver} /></ToastProvider>)
 }
 
 // The editor reads its part names and the picker's source from the open

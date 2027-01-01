@@ -51,7 +51,7 @@ import type {
   BundleOkResponse,
   MeasureOkResponse, MeasureOp, MeasurePickRef, MeasureSet, MeasureExtra,
   MeasureAssemblyPick, MeasureAssemblyPart,
-  SplitStepOkResponse,
+  SplitStepOkResponse, ProbeStepOkResponse,
   FlatMeshOkResponse,
   FlatDxfOkResponse,
   ProjectViewsOkResponse,
@@ -90,7 +90,7 @@ export const EMPTY_BUILD_STATE: Readonly<BuildState> = Object.freeze({
 }) as Readonly<BuildState>
 
 /** Successful response carrying the value to extract for an in-flight request. */
-type OkResponse = SolveOkResponse | ExportOkResponse | BundleOkResponse | MeasureOkResponse | SplitStepOkResponse | FlatMeshOkResponse | FlatDxfOkResponse | ProjectViewsOkResponse
+type OkResponse = SolveOkResponse | ExportOkResponse | BundleOkResponse | MeasureOkResponse | SplitStepOkResponse | ProbeStepOkResponse | FlatMeshOkResponse | FlatDxfOkResponse | ProjectViewsOkResponse
 
 // One in-flight request. `resolve` already closes over the per-request extractor
 // (solve fills `_build_state`, export pulls bytes), so the shared dispatcher in
@@ -546,6 +546,25 @@ export function splitStepViaWorker(bytes: Uint8Array, scale = 1.0): Promise<Step
     (res) => {
       const split = res as SplitStepOkResponse
       return { solids: split.solids, leftovers: split.leftovers }
+    },
+    true,
+  )
+}
+
+/** The probe reply: how many material solids a STEP file holds. */
+export interface StepProbeReply {
+  solidCount: number
+  leftovers: number
+}
+
+/** Count a STEP file's material solids without writing each solid's bytes.
+ *  Resolves null when no Worker can be created. */
+export function probeStepViaWorker(bytes: Uint8Array, scale = 1.0): Promise<StepProbeReply | null> {
+  return sendRequest(
+    (id) => ({ id, kind: 'probeStep', bytes, scale }),
+    (res) => {
+      const probe = res as ProbeStepOkResponse
+      return { solidCount: probe.solidCount, leftovers: probe.leftovers }
     },
     true,
   )

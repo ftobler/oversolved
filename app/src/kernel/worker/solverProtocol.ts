@@ -99,6 +99,9 @@ export interface ExportRequest {
 export interface AssemblyExportPartSpec {
   spec: Record<string, unknown>
   transform: Transform3D
+  /** The part (body id) inside the spec's document to export; absent is a
+   *  legacy whole-document request (a multi-part document refuses by name). */
+  partId?: string
 }
 
 /**
@@ -121,6 +124,7 @@ export interface MeasureAssemblyPart {
   // The same untyped PartDoc JSON the solve and bundle requests carry.
   spec: SolveRequest['spec']
   transform: Transform3D
+  partId?: string
 }
 
 export interface MeasureAssemblyRequest {
@@ -193,7 +197,7 @@ export interface WorkerInitRequest {
 }
 
 /** Either request the Worker can receive; discriminated by `kind`. */
-export type WorkerRequest = SolveRequest | ExportRequest | BundleRequest | ExportAssemblyRequest | MeasureRequest | MeasureAssemblyRequest | SplitStepRequest | FlatMeshRequest | FlatDxfRequest | ProjectViewsRequest | WorkerInitRequest
+export type WorkerRequest = SolveRequest | ExportRequest | BundleRequest | ExportAssemblyRequest | MeasureRequest | MeasureAssemblyRequest | SplitStepRequest | ProbeStepRequest | FlatMeshRequest | FlatDxfRequest | ProjectViewsRequest | WorkerInitRequest
 
 // ─── sheet flat view (the lazy flat 3D body) ───
 // The flat body is never a build product (spine, K7): the main thread asks for
@@ -273,6 +277,23 @@ export interface SplitStepOkResponse {
 }
 
 export type SplitStepResponse = SplitStepOkResponse | WorkerErrResponse
+
+/** Count a STEP file's material solids without writing each solid's bytes. */
+export interface ProbeStepRequest {
+  id: number
+  kind: 'probeStep'
+  bytes: Uint8Array
+  scale?: number
+}
+
+export interface ProbeStepOkResponse {
+  id: number
+  ok: true
+  solidCount: number
+  leftovers: number
+}
+
+export type ProbeStepResponse = ProbeStepOkResponse | WorkerErrResponse
 
 // ─── measurement (measure-auto-readout's kernel cells) ───
 // A readout is view state, not a document write: the request names the solve
@@ -445,7 +466,7 @@ export interface KernelReadyMessage {
 
 /** Every id-keyed reply the solver Worker sends to the main thread. */
 export type SolverReply =
-  | SolveResponse | ExportResponse | BundleResponse | MeasureResponse | SplitStepResponse | FlatMeshResponse
+  | SolveResponse | ExportResponse | BundleResponse | MeasureResponse | SplitStepResponse | ProbeStepResponse | FlatMeshResponse
   | ProjectViewsResponse
 
 /** Every message the solver Worker sends to the main thread. */
@@ -464,6 +485,9 @@ export type SolverWorkerMessage =
 export interface PartInputSpec {
   handle: string
   doc_id: string
+  /** One body inside the bound part document. Absent for an assembly target or
+   *  a legacy whole-document binding. */
+  part_id?: string
   transform: Transform3D
   /** The instance-level fixed flag, not a fixed mate: the transform is pinned
    *  and excluded from the LM state. */

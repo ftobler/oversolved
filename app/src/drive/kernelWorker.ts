@@ -223,7 +223,7 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
       return result
     }
     case 'assemblyMeasureFlat': {
-      const a = req.args as { doc: AssemblyDoc; parts: Record<string, BoundDoc>; flat: { instance: string; face?: string; k?: number; thickness?: number; outline?: boolean }; files?: ReadonlyMap<string, Uint8Array> }
+      const a = req.args as { doc: AssemblyDoc; parts: Record<string, BoundDoc>; flat: { instance: string; face?: string; k?: number; thickness?: number; outline?: boolean; partId?: string }; files?: ReadonlyMap<string, Uint8Array> }
       return measureAssemblyFlatHeadless(a.doc, new Map(Object.entries(a.parts)), a.flat, { files: a.files })
     }
     case 'assemblyMeasure': {
