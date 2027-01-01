@@ -5,11 +5,10 @@
 // `surface_frame`, never from `face_data.normal`: that normal is the radial
 // direction at the face centroid, not the axis, and reading it as a plane turns
 // a hole into a plane at a plausible-looking distance.
-import type { EdgeData, FaceData, Mesh3D, PartResult } from '@/types/cad'
+import type { EdgeData, FaceData, PartResult } from '@/types/cad'
 import { edgeQueryIndex } from '@/kernel/query'
 import { parseTopoFallbackQuery } from '@/utils/query/selectionId'
 import type { MeasurePickRef } from '@/kernel/worker/solverProtocol'
-import { dot, sub } from '@/utils/vec3'
 import { normalize, type Primitive, type Vec3 } from '../primitives'
 import {
   analyticEdgePrimitive,
@@ -122,44 +121,6 @@ function mergedSweep(part: PartResult, index: number): number {
   return sweep
 }
 
-function meshVertex(mesh: Mesh3D, index: number): Vec3 {
-  if (Array.isArray(mesh.vertices)) return mesh.vertices[index] as Vec3
-  return [mesh.vertices[index * 3], mesh.vertices[index * 3 + 1], mesh.vertices[index * 3 + 2]]
-}
-
-function meshTriangle(mesh: Mesh3D, index: number): [number, number, number] {
-  if (Array.isArray(mesh.faces)) return mesh.faces[index]
-  return [mesh.faces[index * 3], mesh.faces[index * 3 + 1], mesh.faces[index * 3 + 2]]
-}
-
-/**
- * A cylindrical face's extent along its own axis, from the face's mesh
- * vertices. The mesh keeps one vertex block per face and `triangle_to_face`
- * names the block, so no neighbouring face's vertices leak into the range.
- */
-function cylinderLength(
-  part: PartResult,
-  faceIndex: number,
-  axisPoint: Vec3,
-  axis: Vec3,
-): number | null {
-  const mesh = part.mesh
-  const map = mesh?.triangle_to_face
-  if (!mesh || !map) return null
-  let min = Infinity
-  let max = -Infinity
-  for (let triangle = 0; triangle < map.length; triangle++) {
-    if (map[triangle] !== faceIndex) continue
-    for (const vertex of meshTriangle(mesh, triangle)) {
-      const at = dot(sub(meshVertex(mesh, vertex), axisPoint), axis)
-      if (at < min) min = at
-      if (at > max) max = at
-    }
-  }
-  const length = max - min
-  return Number.isFinite(length) && length > 0 ? length : null
-}
-
 /**
  * A planar face bounded by circles only: a disc (one boundary circle) or a ring
  * (concentric boundary circles). The boundary walk itself is the part adapter's
@@ -224,15 +185,20 @@ export function partPrimitive(id: string, parts: Record<string, PartResult> | un
   const face = body.mesh?.face_data?.[index]
   if (!face) return null
   // The round-flat-face check only means something for a flat face, and the
-  // axial length only for a cylinder: classifying every face would scan a
-  // curved face's triangles for a number its primitive discards.
+  // axial length only for a cylinder; every other surface reads its frame.
   const flat = face.surface_type === undefined || face.surface_type === 'flatface'
   const circular = flat ? circularFace(body, index, face) : null
   const frame = face.surface_frame
   const axis = frame ? normalize(frame.axis) : null
-  const length = face.surface_type === 'cylinderface' && frame && axis
-    ? cylinderLength(body, index, [...frame.origin] as Vec3, axis)
-    : null
+  // A cylinder's length is the B-rep axial range published on the render pass.
+  // A legacy result without the range states no length rather than measuring a
+  // mesh that depends on the render deflection.
+  let length: number | null = null
+  if (face.surface_type === 'cylinderface' && frame && axis
+    && face.axial_lo !== undefined && face.axial_hi !== undefined) {
+    const extent = face.axial_hi - face.axial_lo
+    if (Number.isFinite(extent) && extent > 0) length = extent
+  }
   return surfacePrimitive(
     {
       surfaceType: face.surface_type,
