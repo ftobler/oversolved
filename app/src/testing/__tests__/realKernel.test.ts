@@ -15,14 +15,14 @@ import {
 interface Recorded {
   suites: string[]
   skips: string[]
-  guards: Array<{ name: string; body: () => void }>
+  guards: Array<{ name: string; run: () => void }>
 }
 
 function fakeHooks(recorded: Recorded): RealKernelHooks {
   return {
-    suite: (name, body) => { recorded.suites.push(name); body() },
+    suite: (name, run) => { recorded.suites.push(name); run() },
     skip: name => { recorded.skips.push(name) },
-    guard: (name, body) => { recorded.guards.push({ name, body }) },
+    guard: (name, run) => { recorded.guards.push({ name, run }) },
   }
 }
 
@@ -33,49 +33,49 @@ function emptyRecorded(): Recorded {
 function run(
   provisioned: boolean,
   options: RealKernelOptions,
-): { recorded: Recorded; bodyCalls: number } {
+): { recorded: Recorded; runCalls: number } {
   const recorded = emptyRecorded()
   const describeWith = createDescribeReal(fakeHooks(recorded), provisioned)
-  let bodyCalls = 0
-  describeWith('sample suite', options, () => { bodyCalls++ })
-  return { recorded, bodyCalls }
+  let runCalls = 0
+  describeWith('sample suite', options, () => { runCalls++ })
+  return { recorded, runCalls }
 }
 
 describe('the real kernel provisioning gate', () => {
   it('fails a provisioned job on missing OCC with the setup command', () => {
-    const { recorded, bodyCalls } = run(true, { deps: { oc: null, solver: {} } })
+    const { recorded, runCalls } = run(true, { deps: { oc: null, solver: {} } })
     expect(recorded.guards).toHaveLength(1)
     expect(recorded.guards[0].name).toContain('sample suite')
     expect(recorded.skips).toEqual(['sample suite'])
     expect(recorded.suites).toEqual([])
-    expect(bodyCalls).toBe(0)
-    expect(() => recorded.guards[0].body()).toThrow(/just install-occ/)
+    expect(runCalls).toBe(0)
+    expect(() => recorded.guards[0].run()).toThrow(/just install-occ/)
   })
 
   it('names the solver and document engine setup commands in the guard', () => {
     const solver = run(true, { deps: { oc: {}, solver: null, docWasm: {} } })
-    expect(() => solver.recorded.guards[0].body()).toThrow(/just wasm/)
+    expect(() => solver.recorded.guards[0].run()).toThrow(/just wasm/)
     const docWasm = run(true, { deps: { oc: {}, solver: {}, docWasm: null } })
-    expect(() => docWasm.recorded.guards[0].body()).toThrow(/just wasm/)
+    expect(() => docWasm.recorded.guards[0].run()).toThrow(/just wasm/)
   })
 
   it('runs the suite and passes its guard when every required package is present', () => {
-    const { recorded, bodyCalls } = run(true, {
+    const { recorded, runCalls } = run(true, {
       deps: { oc: {}, solver: {}, docWasm: {} },
     })
     expect(recorded.guards).toHaveLength(1)
-    expect(() => recorded.guards[0].body()).not.toThrow()
+    expect(() => recorded.guards[0].run()).not.toThrow()
     expect(recorded.suites).toEqual(['sample suite'])
     expect(recorded.skips).toEqual([])
-    expect(bodyCalls).toBe(1)
+    expect(runCalls).toBe(1)
   })
 
   it('keeps an unprovisioned checkout skipping with no active guard', () => {
-    const { recorded, bodyCalls } = run(false, { deps: { oc: null, solver: null } })
+    const { recorded, runCalls } = run(false, { deps: { oc: null, solver: null } })
     expect(recorded.guards).toEqual([])
     expect(recorded.skips).toEqual(['sample suite'])
     expect(recorded.suites).toEqual([])
-    expect(bodyCalls).toBe(0)
+    expect(runCalls).toBe(0)
   })
 
   it('treats an omitted package as optional and an explicit requirement as checked', () => {
@@ -85,12 +85,12 @@ describe('the real kernel provisioning gate', () => {
   })
 
   it('skips an enabled-false suite even when the kernel is ready', () => {
-    const { recorded, bodyCalls } = run(true, {
+    const { recorded, runCalls } = run(true, {
       deps: { oc: {}, solver: {} },
       enabled: false,
     })
     expect(recorded.suites).toEqual([])
     expect(recorded.skips).toEqual(['sample suite'])
-    expect(bodyCalls).toBe(0)
+    expect(runCalls).toBe(0)
   })
 })

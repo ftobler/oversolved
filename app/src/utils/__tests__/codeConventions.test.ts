@@ -56,6 +56,9 @@ describe('code conventions', () => {
   const PROCESS_ENV_ALLOWLIST = new Set([
     'testing/actionMatrix/actionMatrixRealShard.ts',
     'testing/actionMatrix/actionMatrixShards.ts',
+    // The shared real-kernel gate is test support too: it reads
+    // KERNEL_PROVISIONED from the runner's environment, like the shards.
+    'testing/realKernel.ts',
   ])
 
   it('no process.env in source files (use import.meta.env)', () => {

@@ -49,34 +49,34 @@ export function realKernelStatus(
 }
 
 export interface RealKernelHooks {
-  suite(name: string, body: () => void): void
-  skip(name: string, body: () => void): void
-  guard(name: string, body: () => void): void
+  suite(name: string, run: () => void): void
+  skip(name: string, run: () => void): void
+  guard(name: string, run: () => void): void
 }
 
 const provisionedJob = !!process.env.KERNEL_PROVISIONED
 
 const vitestHooks: RealKernelHooks = {
-  suite: (name, body) => { describe(name, body) },
-  skip: (name, body) => { describe.skip(name, body) },
-  guard: (name, body) => {
-    it.runIf(provisionedJob)(name, body)
+  suite: (name, run) => { describe(name, run) },
+  skip: (name, run) => { describe.skip(name, run) },
+  guard: (name, run) => {
+    it.runIf(provisionedJob)(name, run)
   },
 }
 
 export function createDescribeReal(
   hooks: RealKernelHooks,
   provisioned: boolean,
-): (name: string, options: RealKernelOptions, body: () => void) => void {
-  return (name, options, body) => {
+): (name: string, options: RealKernelOptions, run: () => void) => void {
+  return (name, options, run) => {
     const status = realKernelStatus(options.deps, options.needs)
     if (provisioned) {
       hooks.guard(`${name}: has the kernel provisioning the suite needs`, () => {
         expect(status.missing, status.missing.join('\n')).toEqual([])
       })
     }
-    if (status.ready && options.enabled !== false) hooks.suite(name, body)
-    else hooks.skip(name, body)
+    if (status.ready && options.enabled !== false) hooks.suite(name, run)
+    else hooks.skip(name, run)
   }
 }
 

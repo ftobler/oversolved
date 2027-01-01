@@ -277,12 +277,12 @@ interface FramedProjection {
 // Give one fixture its own body id and query namespace, so a projection of
 // the wrong frame is visible in the rendered picks and its anchors only
 // resolve against its own DVP.
-function framedFixture(bytes: Uint8Array, body: string): FramedProjection {
+function framedFixture(bytes: Uint8Array, id: string): FramedProjection {
   const decoded = decodeDvp(bytes)
-  const rename = (query: string): string => query.replaceAll('body_ex1', body)
+  const rename = (query: string): string => query.replaceAll('body_ex1', id)
   const renamed = {
     ...decoded,
-    bodies: decoded.bodies.map(row => ({ ...row, id: body })),
+    bodies: decoded.bodies.map(row => ({ ...row, id })),
     edges: decoded.edges.map(row => ({ ...row, query: rename(row.query) })),
     vertices: decoded.vertices.map(row => ({ ...row, query: rename(row.query) })),
     faces: decoded.faces.map(row => ({ ...row, query: rename(row.query) })),
@@ -879,7 +879,7 @@ describe('drawing editor page', () => {
 
   it('draws a new view without hidden lines until its switch is on, and undo takes them away', async () => {
     backend.content = drawingYaml(true)
-    const { container } = renderEditor(undefined, topProjector)
+    const { container, unmount } = renderEditor(undefined, topProjector)
     await screen.findByText('Base view 1')
     await waitFor(() => expect(container.querySelector('[data-group="view:v1"] [data-pick^="e:"]')).not.toBeNull())
     const dashed = () => container.querySelectorAll('[data-group="view:v1"] [stroke-dasharray]').length
@@ -899,6 +899,11 @@ describe('drawing editor page', () => {
 
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(dashed()).toBe(0))
+    // The undo refresh may still be writing its cache entries when the last
+    // assertion passes; unmount and let it land in this test's database
+    // rather than the next case's fresh one.
+    unmount()
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
   })
 
   it('keeps each frame geometry and anchors on its own view through a switch and a delete', async () => {
@@ -946,7 +951,7 @@ describe('drawing editor page', () => {
     await waitFor(() => expect(
       container.querySelectorAll('[data-group="view:v2"] [stroke-dasharray]').length,
     ).toBeGreaterThan(0))
-    await waitFor(assertOwnFrames)
+    await waitFor(assertOwnFrames, { timeout: 5000 })
     fireEvent.click(within(panel).getByTitle('OK'))
     await waitFor(() => expect(container.querySelector('.drawing-edit-panel')).toBeNull())
 

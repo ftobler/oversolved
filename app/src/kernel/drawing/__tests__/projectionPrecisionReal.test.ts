@@ -3,7 +3,8 @@
 // A part's inherited sketch precision reaches both cut paths, in the part and
 // assembly branches, and does not change the resulting projection.
 
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, expect, it, vi } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { makeTransform } from '@/utils/transform3d'
 import { decodeDvp, type DvpProjection } from '../dvpCodec'
 import { projectViews } from '../projectViews'
@@ -84,7 +85,7 @@ async function project(
   return { view: normalised(bytes!), precisions: [...harness.cutPrecisions] }
 }
 
-describe.skipIf(!oc || !solveBytes)('projection cut precision (real OCC)', () => {
+describeReal('projection cut precision (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })

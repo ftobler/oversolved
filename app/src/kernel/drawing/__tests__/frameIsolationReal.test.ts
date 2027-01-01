@@ -3,7 +3,8 @@
 // One bad frame does not fail its siblings: the good frame still draws, the
 // failed frame carries a named error, and the shared resolutions survive.
 
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, expect, it, vi } from 'vitest'
+import { describeReal } from '@/testing/realKernel'
 import { decodeDvp } from '../dvpCodec'
 import { projectViews } from '../projectViews'
 import { FRAMES, boxDoc, installProjectionKernel, oc, solveBytes } from './projectTestUtils'
@@ -19,7 +20,7 @@ vi.mock('../../occ/hlr', async (importOriginal) => {
   }
 })
 
-describe.skipIf(!oc || !solveBytes)('per-frame projection isolation (real OCC)', () => {
+describeReal('per-frame projection isolation (real OCC)', { deps: { oc, solver: solveBytes } }, () => {
   beforeAll(() => {
     installProjectionKernel()
   })
