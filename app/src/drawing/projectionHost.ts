@@ -704,6 +704,10 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
             const note = noteByFrame.get(index)
             const drawingNote = note ? { code: note.code, message: note.message } : undefined
             if (drawingNote && !miss.request.measure_only) notes.set(miss.request.view, drawingNote)
+            // A host disposed while the previous entry was being written must
+            // not keep writing: the cache connection is shared, and a late
+            // put would land in the next editor's fresh database.
+            if (disposed) break
             try {
               await cache.put({
                 cacheKey: miss.cacheKey,
@@ -756,9 +760,10 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
             const resolutionResult = engine.setResolutions(sourceDocId, build.generation, rows)
             if (!resolutionResult.ok) throw new Error(resolutionResult.message)
             for (const hit of hits) {
+              if (disposed) break
               try {
                 const cached = await (batchTouch ? cache.get(hit.cacheKey, { touch: false }) : cache.get(hit.cacheKey))
-                if (cached === undefined) continue
+                if (cached === undefined || disposed) continue
                 await cache.put({ ...cached, resolutions: rows }, { pinned: workingSet })
               } catch {
                 // The resolutions still reached the engine; only the stored
