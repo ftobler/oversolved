@@ -400,7 +400,7 @@ describe('mutations type and detail filters', () => {
     expect(rows.length).toBeGreaterThan(100)
     for (const row of rows) expect(Object.keys(row).sort()).toEqual(['summary', 'type'])
     // A ratchet against notes or fields creeping back into the index. Bumped
-    // for the five derive_part mutation rows (the catalog description lives in
+    // for the derive_part mutation rows (the catalog description lives in
     // notes, not this index) and the sheet_bend row, and again for the four
     // surface_mark rows.
     expect(JSON.stringify(result.payload).length).toBeLessThan(17550)

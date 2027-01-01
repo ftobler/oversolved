@@ -34,16 +34,9 @@ const HOST_STEPS = [
       type: 'add_extrude', featureId: 'exPlate', label: 'Plate', sketchQuery: '$skPlate', distance: 5, operation: 'new',
     },
   },
-  { mutation: { type: 'add_sketch', featureId: 'skPts', label: 'Points', plane: '@builtin_plane_front' } },
-  {
-    mutation: {
-      type: 'add_entity', featureId: 'skPts', kind: 'point', params: [20, 10], entityId: 'p1',
-    },
-  },
   {
     mutation: {
       type: 'add_derive_part', featureId: 'dv1', label: 'Copy', source: 'cutter',
-      targets: ['@skPts'],
     },
   },
 ]
@@ -63,9 +56,7 @@ describe.skipIf(driveUnavailable)('MCP derive part run (real OCC + Rust solver)'
         arguments: { steps: HOST_STEPS, sources: { cutter: source.docHash } },
       }))
       expect(host.ok).toBe(true)
-      const warnings = (host.features as Array<{ id: string; status: string }>)
-        .filter(feature => !(feature.id === 'skPts' && feature.status === 'underconstrained'))
-      expect(warnings).toEqual([])
+      expect(host.features).toEqual([])
       expect(typeof host.docHash).toBe('string')
 
       const measured = toolPayload(await client.request('tools/call', {
@@ -73,8 +64,7 @@ describe.skipIf(driveUnavailable)('MCP derive part run (real OCC + Rust solver)'
         arguments: { docHash: host.docHash, sources: { cutter: source.docHash } },
       }))
       expect(measured.ok).toBe(true)
-      expect((measured.features as Array<{ id: string; status: string }>)
-        .filter(feature => !(feature.id === 'skPts' && feature.status === 'underconstrained'))).toEqual([])
+      expect(measured.features).toEqual([])
       expect(measured.volume as number).toBeCloseTo(4000 + 4 * 4 * 20, 4)
 
       const unbound = errorPayload(await client.request('tools/call', {
