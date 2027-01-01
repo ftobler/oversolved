@@ -67,6 +67,10 @@ jobs:
         run: npm run build
         working-directory: app
 
+      - name: dist scan
+        run: node scripts/distScan.mjs
+        working-directory: app
+
       # The profile-loop geometry (centroid, point-in-loop, containment) has no
       # TS fallback any more: it runs in the Rust core the sketch-solver package
       # carries, so even the kernel-free tests need the nodejs builds. Same
@@ -144,6 +148,10 @@ jobs:
 
       - name: Build for /${{ github.event.repository.name }}/
         run: npm run build -- --base=/${{ github.event.repository.name }}/
+        working-directory: app
+
+      - name: dist scan
+        run: node scripts/distScan.mjs
         working-directory: app
 
       # LGPL corresponding source for the OCC binary in /occ/, served from the

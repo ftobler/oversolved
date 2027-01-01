@@ -12,6 +12,10 @@
       "webview": {
         "command": ".venv/bin/python",
         "args": ["oversolved/webview.py"]
+      },
+      "mcpbridge": {
+        "type": "streamable-http",
+        "url": "http://127.0.0.1:5123/mcp"
       }
     }
   }

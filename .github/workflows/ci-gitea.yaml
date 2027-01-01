@@ -111,6 +111,10 @@ jobs:
           # only that leg gets a raised V8 cap, x86 keeps Node's default.
           NODE_OPTIONS: ${{ matrix.light && '--max-old-space-size=3072' || '' }}
 
+      - name: dist scan
+        run: node scripts/distScan.mjs
+        working-directory: app
+
       - name: npm lint
         run: npm run lint
         working-directory: app

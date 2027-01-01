@@ -306,6 +306,44 @@ def test_testing_doc_regressions_replay_matches_the_suite() -> None:
     assert "regressionsReal.test.ts" in doc and "replays every `*-minimal.json`" in doc
 
 
+def test_every_production_build_runs_dist_scan() -> None:
+    """Every published or packaged production dist is scanned for the dev-only bridge."""
+    workflows = sorted((ROOT / ".github" / "workflows").glob("*.yaml"))
+    scanned = []
+    for path in workflows:
+        text = path.read_text()
+        build_starts = [match.start() for match in re.finditer(r"^\s*run:\s+npm run build\b.*$", text, re.M)]
+        if not build_starts:
+            continue
+        scan_starts = [
+            match.start()
+            for match in re.finditer(r"^\s*run:\s+node scripts/distScan\.mjs\s*$", text, re.M)
+        ]
+        rel = str(path.relative_to(ROOT))
+        assert scan_starts, f"{rel} builds a production dist without a dist-scan step"
+        assert len(scan_starts) >= len(build_starts), (
+            f"{rel} has {len(build_starts)} production build steps but only {len(scan_starts)} dist-scan steps"
+        )
+        for build_start in build_starts:
+            assert any(scan_start > build_start for scan_start in scan_starts), (
+                f"{rel} runs a production build with no dist-scan after it"
+            )
+        for scan_start in scan_starts:
+            block = text[scan_start:scan_start + 120]
+            assert "working-directory: app" in block, f"{rel} dist-scan does not run from app/"
+        scanned.append(rel)
+    assert scanned, "no workflow runs a production app build; the guard would pass vacuously"
+
+    justfile = _read("justfile")
+    header = re.search(r"^app:\s*$", justfile, re.M)
+    assert header is not None, "the justfile lost its `app` recipe"
+    body = justfile[header.start():].split("\n\n", 1)[0]
+    assert "just build" in body and "just dist-scan" in body, "`just app` lost build or dist-scan"
+    assert body.index("just build") < body.index("just dist-scan"), (
+        "`just app` runs dist-scan before the build it scans"
+    )
+
+
 def test_kb_counts_match_the_live_files() -> None:
     """The knowledge base lives in the separate feature/ repo; skip without it."""
     path = ROOT / "feature" / "knowledgebase.agent.md"

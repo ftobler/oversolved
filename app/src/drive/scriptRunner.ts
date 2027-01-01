@@ -237,7 +237,7 @@ export const MAX_REPORTED_CREATED_IDS = 200
 const ALWAYS_COUNTED_STEPS = new Set(['import_dxf', 'add_text'])
 const SKETCH_COPY_STEPS = new Set(['mirror_entities', 'pattern_entities', 'paste_sketch_entities', 'fillet_corners'])
 
-function outcomeFor(index: number, step: unknown, result: ScriptStepResult): ScriptStepOutcome {
+export function scriptStepOutcome(index: number, step: unknown, result: ScriptStepResult): ScriptStepOutcome {
   const kind = stepKind(step)
   const id = stepId(step)
   if (result === null) {
@@ -327,7 +327,7 @@ export async function runScript<S extends AnyScriptStep = ScriptStep>(
       outcome = malformed
     } else {
       try {
-        outcome = outcomeFor(index, step, await run(step))
+        outcome = scriptStepOutcome(index, step, await run(step))
       } catch (e) {
         // A trap is not this step's verdict: the kernel is dead, and recording
         // it as a step error would let the script (and the run) carry on as if

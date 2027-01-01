@@ -986,7 +986,7 @@ export const MCP_RESOURCES: readonly { uri: string; name: string; description: s
 
 // Argument failures are JSON-RPC invalid-params, distinct from a tool that ran
 // and failed; the message names the offending field.
-class McpInvalidParams extends Error {}
+export class McpInvalidParams extends Error {}
 export type JsonRpcId = string | number | null
 
 export interface JsonRpcSuccess {

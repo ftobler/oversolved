@@ -16,7 +16,8 @@ import {
   type ProbeCamera, type ProbeHandle, type ProbeHit, type ProbePickHit,
 } from '@/picking'
 import { settleProbe, type ProbeSettleFacts } from './probeSettle'
-import { runScript, type ScriptFailure, type ScriptRunOutcome, type ScriptStep } from './scriptRunner'
+import { runScript, scriptStepOutcome, type ScriptFailure, type ScriptRunOutcome, type ScriptStep, type ScriptStepOutcome } from './scriptRunner'
+import { classifyLiveStep } from './liveSteps'
 import { validateMutation } from './mutationCatalog'
 import { instanceSketchAliasNote, patternAliasNote } from './patternAlias'
 import { throughAllDistanceNote } from './throughAllNote'
@@ -43,6 +44,7 @@ export interface DriveCommandInfo {
   id: string
   label: string
   shortcut?: string
+  undoable?: boolean
   // true, or the reason the command is currently disabled.
   enabled: true | string
 }
@@ -77,6 +79,10 @@ export interface DriveEditorFacts {
 
 export interface DriveSessionFacts {
   docId: string | null
+  // Present when the host supplies the session's hashes; the live bridge
+  // checks both around a guarded write.
+  docHash?: string
+  authoredHash?: string
   dirty: boolean
   featureCount: number
   rollback: number | null
@@ -122,6 +128,8 @@ export interface DriveHitOptions {
 // (mesh data), so summarizeInspection reduces them to countable facts.
 export interface DriveSessionInspectionLike {
   docId: string | null
+  docHash?: string | null
+  authoredHash?: string | null
   dirty: boolean
   featureCount: number
   rollback: number | null
@@ -145,7 +153,7 @@ export interface DriveJournalDeps {
 export interface DriveSurfaceDeps {
   registry: DriveCommandTable
   // The registered spec table; the registry itself cannot enumerate labels.
-  specs: readonly { id: string; label: string; shortcut?: string }[]
+  specs: readonly { id: string; label: string; shortcut?: string; undoable?: boolean }[]
   inspectSession: () => DriveSessionInspectionLike
   editorState: () => DriveEditorStateLike
   idle: () => Promise<void>
@@ -173,6 +181,14 @@ export interface DriveSurface {
   commands(): DriveCommandInfo[]
   execute(id: string, params?: unknown): DriveExecuteResult
   script(steps: readonly ScriptStep[]): Promise<ScriptRunOutcome>
+  // One guarded live step: checks the expected hashes and open-edit state and
+  // applies the mutation through the same mutation path in one synchronous
+  // call, closing the check-then-act window the server's inspect chain cannot.
+  guardedStep(
+    step: unknown,
+    expectedDocHash?: string | null,
+    expectedAuthoredHash?: string | null,
+  ): ScriptStepOutcome
   inspect(): DriveInspection
   idle(): Promise<void>
   hitTest(x: number, y: number, opts?: DriveHitOptions): ProbeHit[]
@@ -222,6 +238,8 @@ export function summarizeInspection(inspection: DriveSessionInspectionLike): Dri
   const parts = inspection.bodies as Record<string, unknown> | null | undefined
   return {
     docId: inspection.docId,
+    ...(typeof inspection.docHash === 'string' && { docHash: inspection.docHash }),
+    ...(typeof inspection.authoredHash === 'string' && { authoredHash: inspection.authoredHash }),
     dirty: inspection.dirty,
     featureCount: inspection.featureCount,
     rollback: inspection.rollback,
@@ -374,14 +392,97 @@ export function createDriveSurface(deps: DriveSurfaceDeps): DriveSurface {
     }
   }
 
+  const guardedRefusal = (step: unknown, code: string, message: string): ScriptStepOutcome => {
+    const mutation = typeof step === 'object' && step !== null && !Array.isArray(step)
+      ? (step as { mutation?: unknown }).mutation
+      : undefined
+    const id = typeof mutation === 'object' && mutation !== null && typeof (mutation as { type?: unknown }).type === 'string'
+      ? (mutation as { type: string }).type
+      : 'invalid-step'
+    return {
+      index: 0,
+      kind: 'mutation',
+      id,
+      ok: false,
+      createdIds: [],
+      error: { code, message },
+    }
+  }
+
+  // The open-state rules the server checks before a run and the browser
+  // re-checks here. Both sides name the same causes so a refusal reads the same
+  // whichever side caught it.
+  const openStateProblem = (): string | null => {
+    const inspection = deps.inspectSession()
+    const editor = deps.editorState()
+    if (inspection.editingFeatureId !== null) {
+      return `feature edit is open on "${inspection.editingFeatureId}"`
+    }
+    if (editor.editingFeatureId !== null) {
+      return `feature edit is open on "${editor.editingFeatureId}"`
+    }
+    if (inspection.transactions.length > 0) {
+      const transaction = inspection.transactions[0]
+      return `transaction ${transaction.kind} "${transaction.id}" is open`
+    }
+    if (editor.activePickField !== null) {
+      return `pick field "${editor.activePickField.field}" on "${editor.activePickField.featureId}" is active`
+    }
+    if (editor.drawPoints.length > 0) {
+      return `sketch draw is in progress (${editor.drawPoints.length} point(s))`
+    }
+    if (editor.dimensionPicks.length > 0) {
+      return `dimension pick is in progress (${editor.dimensionPicks.length} pick(s))`
+    }
+    return null
+  }
+
+  const guardedStep = (
+    step: unknown,
+    expectedDocHash?: string | null,
+    expectedAuthoredHash?: string | null,
+  ): ScriptStepOutcome => {
+    const classified = classifyLiveStep(step, 0)
+    if (!classified.ok) return guardedRefusal(step, classified.code, classified.message)
+    const inspection = deps.inspectSession()
+    const hasDocHash = typeof expectedDocHash === 'string' && expectedDocHash.length > 0
+    const hasAuthoredHash = typeof expectedAuthoredHash === 'string' && expectedAuthoredHash.length > 0
+    if (!hasDocHash && !hasAuthoredHash) {
+      return guardedRefusal(step, 'guard', 'guardedStep requires expectedDocHash or expectedAuthoredHash')
+    }
+    if (hasDocHash && inspection.docHash !== expectedDocHash) {
+      return guardedRefusal(
+        step,
+        'guard',
+        `docHash mismatch: expected "${expectedDocHash}", live "${inspection.docHash ?? 'null'}"`,
+      )
+    }
+    if (hasAuthoredHash && inspection.authoredHash !== expectedAuthoredHash) {
+      return guardedRefusal(
+        step,
+        'guard',
+        `authoredHash mismatch: expected "${expectedAuthoredHash}", live "${inspection.authoredHash ?? 'null'}"`,
+      )
+    }
+    const open = openStateProblem()
+    if (open !== null) return guardedRefusal(step, 'guard', `open state refused the step: ${open}`)
+    // Same synchronous task as the checks above: the mutation path applies
+    // before this function returns, so a human edit cannot slip between the
+    // guard and the apply.
+    const result = executeMutation(classified.mutation)
+    return scriptStepOutcome(0, step, result)
+  }
+
   return {
     commands: () => deps.specs.map(spec => ({
       id: spec.id,
       label: spec.label,
       ...(spec.shortcut !== undefined && { shortcut: spec.shortcut }),
+      ...(typeof spec.undoable === 'boolean' && { undoable: spec.undoable }),
       enabled: deps.registry.enabled(spec.id),
     })),
     execute,
+    guardedStep,
     script: (steps) => runScript(
       steps,
       step => {

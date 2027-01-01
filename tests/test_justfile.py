@@ -485,6 +485,15 @@ def test_no_machine_specs_in_comments() -> None:
     )
 
 
+def test_mcpbridge_recipe_prints_the_token_directly() -> None:
+    """Everyday recipe beside dev; no npm banner and no tee into tmp/."""
+    body = recipe_body("mcpbridge")
+    assert "node --experimental-strip-types --import=./scripts/driveCli.register.mjs scripts/mcpBridge.ts" in body
+    assert "npm" not in body, "`just mcpbridge` must not print an npm banner before the connection string"
+    assert "tee" not in body, "`just mcpbridge` must not tee stdout; the token would land in tmp/"
+    assert 'working-directory: "app"' in (ROOT / "justfile").read_text().split("mcpbridge:\n")[0][-120:]
+
+
 def test_frontend_typechecks_before_vitest() -> None:
     """A type error must stop the gate before the slow vitest run.
 

@@ -6,7 +6,10 @@ import {
   type DriveCommandTable, type DriveEditorStateLike, type DriveSessionInspectionLike, type DriveSurfaceDeps,
 } from '../driveSurface'
 import { okResult, type Result } from '@/session/result'
-import type { Mutation, PartDoc } from '@/types/cad'
+import type { Mutation, PartDoc, SketchData } from '@/types/cad'
+import { createDocSession } from '@/session/DocSession'
+import { createFakeSolveScheduler } from '@/session/__tests__/fakeSolveScheduler'
+import { cloneDocForUndo } from '@/utils/yamlMutations/undoSnapshot'
 import {
   publishProbeCamera, publishProbeCanvas, replaceProbeSource, resetSceneProbeStore,
   setProbePickResolver,
@@ -367,6 +370,159 @@ describe('drive surface', () => {
     const result = surface.downloadRepro()
     expect(result.ok).toBe(false)
     expect(result).toMatchObject({ code: 'bridge-error' })
+  })
+
+  it('reports docHash and authoredHash in inspect only when supplied', () => {
+    const withHashes = createDriveSurface(deps({
+      inspectSession: () => sessionInspection({ docHash: 'doc-hash', authoredHash: 'authored-hash' }),
+    }))
+    expect(withHashes.inspect().session).toMatchObject({
+      docHash: 'doc-hash',
+      authoredHash: 'authored-hash',
+    })
+    for (const value of [null, undefined]) {
+      const surface = createDriveSurface(deps({
+        inspectSession: () => sessionInspection({ docHash: value, authoredHash: value }),
+      }))
+      const session = surface.inspect().session
+      expect('docHash' in session).toBe(false)
+      expect('authoredHash' in session).toBe(false)
+    }
+    const summary = summarizeInspection(sessionInspection({ docHash: 'd', authoredHash: null }))
+    expect(summary.docHash).toBe('d')
+    expect('authoredHash' in summary).toBe(false)
+  })
+
+  it('reports undoable whenever the spec carries the boolean, including false', () => {
+    const surface = createDriveSurface(deps({
+      specs: [
+        { id: 'yes', label: 'Yes', undoable: true },
+        { id: 'no', label: 'No', undoable: false },
+        { id: 'plain', label: 'Plain' },
+      ],
+    }))
+    const rows = surface.commands()
+    expect(rows.find(row => row.id === 'yes')).toMatchObject({ undoable: true })
+    expect(rows.find(row => row.id === 'no')).toMatchObject({ undoable: false })
+    expect('undoable' in rows.find(row => row.id === 'plain')!).toBe(false)
+  })
+
+  it('guardedStep refuses hash mismatches and open edits without touching the document', () => {
+    const seen: Mutation[] = []
+    const base = {
+      docHash: 'doc-1',
+      authoredHash: 'auth-1',
+    }
+    const surfaceWith = (overrides: Partial<DriveSurfaceDeps> = {}) => createDriveSurface(deps({
+      inspectSession: () => sessionInspection(base),
+      executeMutation: mutation => { seen.push(mutation); return okResult(['created']) },
+      ...overrides,
+    }))
+    const mutation = { mutation: { type: 'rename_feature', featureId: 'f1', label: 'x' } }
+
+    const mismatchDoc = surfaceWith().guardedStep(mutation, 'other-doc', 'auth-1')
+    expect(mismatchDoc).toMatchObject({ ok: false, error: { code: 'guard' } })
+    expect(mismatchDoc.error?.message).toContain('docHash mismatch')
+    const mismatchAuthored = surfaceWith().guardedStep(mutation, 'doc-1', 'other-auth')
+    expect(mismatchAuthored).toMatchObject({ ok: false, error: { code: 'guard' } })
+    expect(mismatchAuthored.error?.message).toContain('authoredHash mismatch')
+    const missing = surfaceWith().guardedStep(mutation)
+    expect(missing.error?.message).toContain('requires expectedDocHash or expectedAuthoredHash')
+
+    const openCases: Array<[Partial<DriveEditorStateLike>, Partial<DriveSessionInspectionLike>, RegExp]> = [
+      [{}, { editingFeatureId: 'sk1' }, /edit is open/],
+      [{ editingFeatureId: 'sk1' }, {}, /edit is open/],
+      [{}, { transactions: [{ id: 't1', kind: 'edit' }] }, /transaction/],
+      [{ activePickField: { featureId: 'f1', field: 'plane' } }, {}, /pick field/],
+      [{ drawPoints: [{}] }, {}, /draw/],
+      [{ dimensionPicks: [{}, {}] }, {}, /dimension pick/],
+    ]
+    for (const [editor, session, message] of openCases) {
+      const surface = surfaceWith({
+        inspectSession: () => sessionInspection({ ...base, ...session }),
+        editorState: () => editorState(editor),
+      })
+      const outcome = surface.guardedStep(mutation, 'doc-1', 'auth-1')
+      expect(outcome.ok).toBe(false)
+      expect(outcome.error?.code).toBe('guard')
+      expect(outcome.error?.message).toMatch(message)
+    }
+    expect(seen).toEqual([])
+  })
+
+  it('guardedStep refuses command, edit, file, selector and malformed steps through the shared classifier', () => {
+    const seen: Mutation[] = []
+    const surface = createDriveSurface(deps({
+      inspectSession: () => sessionInspection({ docHash: 'doc-1', authoredHash: 'auth-1' }),
+      executeMutation: mutation => { seen.push(mutation); return okResult() },
+    }))
+    const refusals: unknown[] = [
+      { command: 'undo' },
+      { edit: 'open', featureId: 'sk1' },
+      { mutation: { type: 'import_step', featureId: 'im1', file: 'f1' } },
+      { mutation: { type: 'import_dxf', featureId: 'im1', file_id: 'f1' } },
+      { mutation: { type: 'add_fillet_edge', featureId: 'fi1', edgeQuery: { selector: 'x' } } },
+      {},
+      { mutation: null },
+    ]
+    for (const step of refusals) {
+      const outcome = surface.guardedStep(step, 'doc-1', 'auth-1')
+      expect(outcome.ok).toBe(false)
+      expect(outcome.error?.code).toBeTruthy()
+    }
+    expect(seen).toEqual([])
+  })
+
+  it('guardedStep applies through the mutation executor in the same synchronous call', () => {
+    const order: string[] = []
+    const surface = createDriveSurface(deps({
+      inspectSession: () => sessionInspection({ docHash: 'doc-1', authoredHash: 'auth-1' }),
+      executeMutation: mutation => {
+        order.push(`apply:${mutation.type}`)
+        return okResult(['m1'])
+      },
+    }))
+    const outcome = surface.guardedStep(
+      { mutation: { type: 'rename_feature', featureId: 'f1', label: 'x' } },
+      'doc-1',
+      'auth-1',
+    )
+    order.push('after')
+    expect(outcome).toMatchObject({ ok: true, createdIds: ['m1'], kind: 'mutation', id: 'rename_feature' })
+    expect(order).toEqual(['apply:rename_feature', 'after'])
+  })
+
+  it('lands one undo entry per mutation step on a real DocSession-backed surface', async () => {
+    const cell: { current: PartDoc } = {
+      current: { version: 1, kind: 'part', features: [] } as PartDoc,
+    }
+    const solveResults: { current: Record<string, SketchData> } = { current: {} }
+    const session = createDocSession({
+      cloneDoc: cloneDocForUndo,
+      doc: { get: () => cell.current, set: next => { cell.current = next as PartDoc } },
+      solve: createFakeSolveScheduler<PartDoc>(),
+      solveResults: { get: () => solveResults.current, set: next => { solveResults.current = next } },
+      editorFacts: () => ({ editingFeatureId: null, rollbackPosition: null }),
+      dirtyFacts: () => ({ dirty: false, saves: 0, savedHash: null }),
+    })
+    const surface = createDriveSurface(deps({
+      inspectSession: () => ({
+        ...session.inspect(),
+        docHash: session.docHash(),
+        authoredHash: session.authoredHash(),
+      }),
+      idle: () => Promise.resolve(),
+      executeMutation: mutation => session.execute(mutation),
+    }))
+    expect(surface.inspect().session.history.undo).toHaveLength(0)
+    const outcome = await surface.script([
+      { mutation: { type: 'add_sketch', featureId: 'sk1', label: 'One' } },
+      { mutation: { type: 'add_sketch', featureId: 'sk2', label: 'Two' } },
+    ])
+    expect(outcome.ok).toBe(true)
+    expect(surface.inspect().session.history.undo).toHaveLength(2)
+    expect(surface.inspect().session.docHash).toMatch(/^[0-9a-f]+$/)
+    expect(surface.inspect().session.authoredHash).toMatch(/^[0-9a-f]+$/)
   })
 
   it('installs and uninstalls without stealing a successor surface', () => {

@@ -13,6 +13,7 @@
     "scripts/mcpKernelWorker.ts",
     "scripts/driveCli.ts",
     "scripts/mcpServer.ts",
+    "scripts/mcpBridge.ts",
     "scripts/regressions.ts",
     "src/types/fileSystemAccess.d.ts"
   ]

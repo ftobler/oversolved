@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import type { ViewportHandle } from '@/components/Viewport'
 import type { PartDoc, PartFeature, PartFinish, Mutation, Sketch, LengthUnit } from '@/types/cad'
@@ -73,6 +73,8 @@ import { DERIVE_FEATURE_EDIT_LOCK } from '@/session/partCommandSpecs'
 import { installDriveSurface } from '@/drive/driveSurface'
 import { DRIVE_ENABLED } from '@/drive/gate'
 import { getCommandJournal, journalSink } from '@/drive/journal'
+import type { BridgeActivity, BridgeClient } from '@/drive/bridgeClient'
+import type { BridgeUiState, PartBridgeConnectProps } from '@/pages/PartBridgeConnect'
 import { attachAutosave, registerRecoveryEditor, useAutosaveStore } from '@/recovery/autosave'
 import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import type { CommandResult } from '@/utils/core/commandSpec'
@@ -330,6 +332,19 @@ export default function Part() {
     })
   }, [uuid, workspaceId])
   const [contextMenu, setContextMenu] = useState<{ position: [number, number]; items: ContextMenuItem[] } | null>(null)
+  const [bridgeMount, setBridgeMount] = useState<{
+    Component: ComponentType<PartBridgeConnectProps>
+    connect: (connectionString: string) => Promise<void>
+    disconnect: () => void
+  } | null>(null)
+  const [bridgeState, setBridgeState] = useState<BridgeUiState>({
+    status: 'disconnected',
+    tabId: null,
+    docId: null,
+    error: null,
+    activities: [],
+    running: false,
+  })
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
   // Non-null while the clone prompt is open; holds the name it was seeded with.
   const [cloneName, setCloneName] = useState<string | null>(null)
@@ -1627,7 +1642,11 @@ export default function Part() {
     return installDriveSurface({
       registry: commandRegistry,
       specs: PART_COMMAND_SPECS,
-      inspectSession: () => session.inspect(),
+      inspectSession: () => ({
+        ...session.inspect(),
+        docHash: session.docHash(),
+        authoredHash: session.authoredHash(),
+      }),
       editorState: getSketchState,
       idle: () => session.idle(),
       // The bridge is a user edit like any other: handleMutation clears the
@@ -1640,6 +1659,119 @@ export default function Part() {
       journal: { repro: () => getCommandJournal().repro() },
     })
   }, [commandRegistry, session, handleMutation])
+
+  // The live MCP bridge is dev/test only like the drive surface beside it:
+  // the gate is checked directly here so the bundler folds the effect body
+  // away and the dynamic imports drop both the client and the connect UI from
+  // a production build (the dist-scan gate checks that).
+  useEffect(() => {
+    if (!DRIVE_ENABLED) return
+    // The direct expression in this same module folds to false before the
+    // bundler discovers the dynamic imports, so a production build emits
+    // neither the client nor the connect UI chunk.
+    if (!import.meta.env.DEV && import.meta.env.MODE !== 'test') return
+    let cancelled = false
+    let client: BridgeClient | null = null
+    const recordActivity = (activity: BridgeActivity): void => {
+      if (cancelled) return
+      setBridgeState(prev => {
+        const terminal = activity.kind !== 'start'
+        const activities = terminal ? [...prev.activities, activity].slice(-20) : prev.activities
+        const running = activity.kind === 'start' ? true : terminal ? false : prev.running
+        return { ...prev, activities, running }
+      })
+    }
+    void Promise.all([
+      import('@/drive/bridgeClient'),
+      import('@/pages/PartBridgeConnect'),
+    ]).then(([clientModule, uiModule]) => {
+      if (cancelled) return
+      const connect = async (connectionString: string): Promise<void> => {
+        if (cancelled) return
+        if (client !== null) {
+          const old = client
+          client = null
+          old.disconnect()
+        }
+        setBridgeState(prev => ({
+          ...prev,
+          status: 'connecting',
+          tabId: null,
+          docId: null,
+          error: null,
+          running: false,
+        }))
+        const next = clientModule.createBridgeClient({
+          onActivity: recordActivity,
+          onClose: reason => {
+            if (cancelled || client !== next) return
+            client = null
+            setBridgeState(prev => ({
+              ...prev,
+              status: 'disconnected',
+              tabId: null,
+              docId: null,
+              running: false,
+              error: reason,
+            }))
+          },
+        })
+        client = next
+        try {
+          const info = await next.connect(connectionString)
+          if (cancelled) {
+            next.disconnect()
+            return
+          }
+          if (client !== next) return
+          setBridgeState(prev => ({
+            ...prev,
+            status: 'connected',
+            tabId: info.tabId,
+            docId: info.docId,
+            error: null,
+          }))
+        } catch (e) {
+          if (client === next) client = null
+          next.disconnect()
+          if (cancelled) return
+          setBridgeState(prev => ({
+            ...prev,
+            status: 'disconnected',
+            tabId: null,
+            docId: null,
+            running: false,
+            error: e instanceof Error ? e.message : String(e),
+          }))
+        }
+      }
+      const disconnect = (): void => {
+        if (client !== null) {
+          const old = client
+          client = null
+          old.disconnect()
+        }
+        if (cancelled) return
+        setBridgeState(prev => ({
+          ...prev,
+          status: 'disconnected',
+          tabId: null,
+          docId: null,
+          running: false,
+          error: null,
+        }))
+      }
+      setBridgeMount({ Component: uiModule.PartBridgeConnect, connect, disconnect })
+    })
+    return () => {
+      cancelled = true
+      if (client !== null) {
+        const old = client
+        client = null
+        old.disconnect()
+      }
+    }
+  }, [])
 
   const handleSave = async () => {
     if (!uuid || !doc) return false
@@ -2270,10 +2402,18 @@ export default function Part() {
     )
   }
 
+  const BridgeConnect = bridgeMount?.Component ?? null
   return (
     <CommandRegistryProvider value={commandRegistry}>
     <div className="document-viewer">
       {toolbar}
+      {BridgeConnect !== null && bridgeMount !== null && (
+        <BridgeConnect
+          state={bridgeState}
+          onConnect={bridgeMount.connect}
+          onDisconnect={bridgeMount.disconnect}
+        />
+      )}
       {/* Below the shell on purpose: a throw in the editor body must leave the
           title, the breadcrumb and the way out standing. */}
       <EditorErrorBoundary scope="editor" subject="part editor">

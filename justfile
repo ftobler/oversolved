@@ -2,10 +2,10 @@
 #
 # `just` command runner. Targets can be run with `just <target>`.
 #
-#   everyday   dev, build, serve
+#   everyday   dev, mcpbridge, build, serve
 #   gates      check (rust + app), python (mypy, ruff, lint-py, pytest),
 #              app (icons-check, python, app-lint, typecheck, vitest,
-#              licenses, build), rust-test, rust-lint, rust-fmt
+#              licenses, build, dist-scan), rust-test, rust-lint, rust-fmt
 #   fuzz       fuzz (the full main-gate suite), fuzz-session, action-matrix,
 #              fuzz-geometry, fuzz-sketch
 #   assets     wasm, wasm-release, doc-types, icons
@@ -59,6 +59,11 @@ help:
 dev:
     npm run dev
 
+# Run the live MCP bridge and print its browser connection string.
+[working-directory: "app"]
+mcpbridge:
+    node --experimental-strip-types --import=./scripts/driveCli.register.mjs scripts/mcpBridge.ts
+
 # Build the deployable app into app/dist. One build, one artifact: the app
 # is static files, so any file server can host it and there is nothing to
 # configure per deployment. Assumes public/occ + public/wasm are already
@@ -71,6 +76,12 @@ dev:
 build:
     mkdir -p ../tmp
     npm run build 2>&1 | tee ../tmp/npm_build.log
+
+# Scan the production build for the dev-only drive bridge.
+[working-directory: "app"]
+dist-scan:
+    mkdir -p ../tmp
+    node scripts/distScan.mjs 2>&1 | tee ../tmp/dist_scan.log
 
 # Run `just build` first; this serves the artifact, it does not create it.
 
@@ -135,11 +146,11 @@ pytest:
 # change can break without touching a .py file, and run alone it was skipped
 # until CI caught it.
 
-# Every app gate (icons check + python + lint + typecheck + tests + licenses + build).
+# Every app gate (icons check + python + lint + typecheck + tests + licenses + build + dist scan).
 app:
     mkdir -p tmp
     . {{load_gate}} && load_check || exit 1
-    { just icons-check && just python && just app-lint && just typecheck && just vitest && just licenses && just build; } 2>&1 | tee tmp/just_app.log
+    { just icons-check && just python && just app-lint && just typecheck && just vitest && just licenses && just build && just dist-scan; } 2>&1 | tee tmp/just_app.log
 
 # Regenerating the notices is a separate, deliberate act
 # (npm run licenses:generate).

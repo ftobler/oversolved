@@ -26,6 +26,10 @@ export default defineConfig({
   // updates off, so a code change waits for a deliberate reload instead of
   // swapping code under an open editor.
   server: {
+    // The live MCP bridge pins the dev origin (5173) in its Origin allowlist,
+    // so Vite must not silently move to the next free port.
+    port: 5173,
+    strictPort: true,
     ...devServerHmr({ env: process.env, dotenv: loadDotenv(__dirname) }),
     fs: {
       allow: [

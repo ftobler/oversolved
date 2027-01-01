@@ -1,10 +1,12 @@
 # Drive Surface, Journal and Headless CLI
 
-Three surfaces make the running app driveable from outside, all built on the
+Four surfaces make the running app driveable from outside, all built on the
 same command set:
 
 - the dev bridge, `window.__oversolved`, installed by the part editor in
   development and test builds;
+- the live MCP bridge, which drives that dev surface from an MCP client through
+  a loopback streamable-HTTP endpoint and a WebSocket tab link;
 - the mutation journal, a ring of doc-changing mutation applies recorded at
   the session seam, which a repro downloads and a replay reproduces;
 - the headless CLI, which runs the same scripts and replays journals through
@@ -39,6 +41,15 @@ tail for the recovery journal and the crash reports. A production bundle
 therefore carries `app/src/drive/journal.ts` (and the `oversolved-repro`
 payload kind) while the bridge itself stays absent.
 
+The post-build `dist-scan` check (`app/scripts/distScan.mjs`) scans `app/dist`
+after `npm run build` for `__oversolved`, `oversolved-agent://` and the bridge
+auth-frame shape, so a production bundle that keeps any of the dev bridge fails
+the gate. The live bridge connect UI is loaded by dynamic import inside a
+`DRIVE_ENABLED` effect for the same reason. Because the bundler discovers a
+dynamic import while building chunks before its tree-shake, that effect also
+repeats the gate expression directly in `Part.tsx` so the production build
+folds the branch before the imports are seen and emits neither chunk.
+
 The bridge is installed by the part editor (the assembly editor has none in
 v1). The journal is not wired to the registry: recording sits at the
 `DocSession` mutation seam, so every user doc change the session applies is
@@ -52,10 +63,11 @@ never a thrown exception crossing the bridge.
 
 | Method | Arguments | Returns |
 |---|---|---|
-| `commands()` | none | `{ id, label, shortcut?, enabled: true \| reason }[]` for the live spec table |
+| `commands()` | none | `{ id, label, shortcut?, undoable?, enabled: true \| reason }[]` for the live spec table (`undoable` is present whenever the spec carries the boolean, including `false`) |
 | `execute(id, params?)` | command id, raw params | the registry `Result` (`ok` + `createdIds`, or `code`/`message`) |
 | `script(steps)` | step array (below) | `{ ok, steps: [{ index, kind, id, ok, createdIds, constraints?, createdCount?, layers?, groupId?, otherLayers?, replacedConstraints?, captured?, poseKept?, part?, note?, error? }] }` |
-| `inspect()` | none | session, editor and probe facts (below) |
+| `guardedStep(step, expectedDocHash?, expectedAuthoredHash?)` | one live mutation step and the expected hashes | one step outcome (same shape as a script step). Checks the expected hashes and the open-edit state and applies the mutation through the mutation path in one synchronous call; a mismatch or open edit refuses with code `guard` |
+| `inspect()` | none | session (including `docHash` and `authoredHash` when the host supplies them), editor and probe facts (below) |
 | `idle()` | none | resolves when no solve is pending or running AND the probe and ID target caught up with it (see below) |
 | `hitTest(x, y, opts?)` | CSS pixels, optional window size and layer list | ordered `ProbeHit[]` (ranks published marks) |
 | `pickAt(x, y)` | canvas-relative CSS pixels | the real resolver's ordered hits (`{ id, pickKey?, entityKey, layer, distanceDevicePx }`), or null with no live pick pipeline |
@@ -1958,6 +1970,78 @@ authors `flip: true` by hand is equally valid.
 - Non-goals: world-space or cross-instance selection, mate
   expressions, STEP product structure, interference checks and the browser
   drive bridge for the assembly editor. See `feature/backlog.md`.
+
+## Live MCP bridge
+
+`just mcpbridge` starts a standalone loopback server
+(`app/scripts/mcpBridge.ts`, fixed port from `OVERSOLVED_MCPBRIDGE_PORT`,
+default 5123). It binds `127.0.0.1` only, generates a fresh token on every
+start, and prints the MCP URL (`http://127.0.0.1:5123/mcp`) and the browser
+connection string (`oversolved-agent://127.0.0.1:5123?token=...`) once to
+stdout. Restarting regenerates the token and drops every tab. Diagnostics go to
+stderr, and the `just mcpbridge` recipe does not tee stdout so the token never
+lands in `tmp/`.
+
+Shape:
+
+- The harness link is streamable HTTP MCP at `/mcp`: `initialize` issues an
+  `Mcp-Session-Id` header, later requests present it, notifications answer 202,
+  `Accept: text/event-stream` switches a response to SSE (`event: message`,
+  `data:` JSON line), `GET` opens an SSE stream, `DELETE` invalidates the
+  session, and an `Accept` carrying neither media type answers 406. The shared
+  `createMcpServer` protocol handler serves the live tool table with
+  `resources: "none"`; the headless MCP in the next section keeps its own tool
+  table and resources.
+- The browser link is a WebSocket at `/ws`. `Origin` is required and must be
+  `http://localhost:5173` or `http://127.0.0.1:5173`. The browser client
+  (`app/src/drive/bridgeClient.ts`) derives the ws URL from the pasted
+  connection string, sends the token in the first auth frame (never in the
+  URL), drops the token after that frame, and heartbeats every 5 seconds. The
+  server requires an auth frame within 5 seconds and drops a tab after three
+  missed heartbeats. The tab id is `tab_<n>_<suffix>`.
+- The connect panel in `Part.tsx` is mounted only under `DRIVE_ENABLED`, loaded
+  by dynamic import. It never auto-connects, never persists the string (no
+  `localStorage` or `sessionStorage`), clears the input after every attempt and
+  never echoes the token. It shows the connection status, tab id, docId, the
+  agent presence state and a last-N activity list. The browser accepts only
+  the five surface methods `inspect`, `script`, `commands`, `idle` and
+  `guardedStep`; `execute`, `hitTest`, `pickAt`, `screenshot`, `journal`,
+  `repro` and `downloadRepro` are rejected.
+- The live tool table is `live_tabs`, `live_inspect`, `live_selection`,
+  `live_commands` and `live_run`, all taking an explicit `tab` (except
+  `live_tabs`) and never choosing a default. `live_tabs` fans `inspect` out on
+  demand with a 2 second timeout, lists a silent tab stale with its last
+  successful inspect as `lastKnown`, and marks tabs reporting the same docId
+  `sharedDoc: true`. `live_selection` reads the human editor facts and hashes
+  without writing; `live_commands` returns the live command table.
+- `live_run` accepts mutation steps only and requires at least one of
+  `expectedDocHash` / `expectedAuthoredHash` (prefer the authored hash, which
+  is invariant under the solver write-back). In order it refuses a disconnected
+  tab, another session holding the single harness lock, or a docId reported by
+  another connected tab; pre-scans every step with the shared live-step
+  classifier (refusing command steps, edit steps, `file`/`file_id`/`fileId`,
+  `selector` and malformed steps by index before any step applies); calls
+  `idle()` then `inspect()` and checks the hashes and open state (edit,
+  transaction, active pick field, draw or dimension picks); runs each step
+  through `guardedStep` on the chain of post-step hashes, settling and
+  re-inspecting after each; and finally settles and inspects again. Each step
+  lands one undo entry. A guard abort returns the applied prefix with new
+  hashes and `ok: false`; a failed step stops unless it sets `continueOnError`.
+  The reply is `{ ok, live: true, tab, docId, docHash, authoredHash, steps,
+  session, editor, undoEntries }` (with `session.solve` nested): the live
+  reply subset, with no `features`, `featureDeltas`, `frames` or `curves`.
+- The lock is taken on the first `live_run` by an `Mcp-Session-Id`, released
+  on `DELETE`, after 60 seconds of inactivity, or when the tab disconnects
+  mid-run. Concurrent `live_run` calls from the holder serialize through one
+  queue. Read-only tools are exempt. `/mcp` trusts loopback only (a present
+  `Origin` must be a loopback dev origin; a missing one is allowed for non-
+  browser clients) and has no credential of its own: the pasted connection
+  string is the tab connection's consent, and the server is started by hand,
+  never by an agent.
+- `live_tabs` and the four live tools live in `src/drive/liveMcpServer.ts` and
+  `src/drive/liveOps.ts` over an injected tab transport; the Node-only
+  WebSocket registry is `app/scripts/tabRegistry.ts` and the streamable HTTP
+  adapter is `app/scripts/mcpBridgeServer.ts`.
 
 ## What is still open
 

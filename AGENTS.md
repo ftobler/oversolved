@@ -35,15 +35,18 @@ just pytest    # the tooling and docs/config tests
 ## App Commands
 from the justfile: `just app`
 
-`just app` chains seven recipes: `icons-check` (fail on a stale SVG
+`just app` chains eight recipes: `icons-check` (fail on a stale SVG
 against `oversolved/icons.py`), `python` (the whole Python gate, because its
 docs/config tests break on changes that touch no `.py` file), `app-lint` (`npm run lint` plus `lint.py
 src scripts`), `typecheck` (`npx tsc -b`), `vitest` (`npx vitest run`),
-`licenses` (verify the checked-in notice bundles are current), and `build`
-(`npm run build`). Run from the project root; the aggregate tees to
+`licenses` (verify the checked-in notice bundles are current), `build`
+(`npm run build`), and `dist-scan` (scan the production build for the dev-only
+drive bridge). Run from the project root; the aggregate tees to
 `tmp/just_app.log` and each gate to its own `tmp/` log.
 
 ```bash
+just dev            # Vite dev server on 5173
+just mcpbridge      # live MCP bridge for a browser tab (prints the connection string)
 just icons          # regenerate app/src/assets/icons from oversolved/icons.py
 just icons-check    # fail if a committed SVG differs from its generator (writes nothing)
 just app-lint  # npm run lint + .venv/bin/python lint.py src scripts
@@ -51,7 +54,12 @@ just typecheck      # tsc -b over every referenced tsconfig
 just vitest         # npx vitest run
 just licenses       # npm run licenses:check
 just build          # npm run build
+just dist-scan      # scan app/dist for the dev-only drive bridge
 ```
+
+The live MCP bridge server is started by hand with `just mcpbridge` and never
+by an agent; the human pastes the printed connection string into the browser
+tab. It listens on loopback only and its token is consent for that tab.
 
 ## Rust Commands
 from the justfile: `just rust`
