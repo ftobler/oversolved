@@ -255,6 +255,11 @@ pub struct InstancePatternDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub reverse_normal: Option<bool>,
+    /// Remove the source part after building the copies; read only for a body
+    /// subject with operation `new`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub delete_original: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub skip: Option<Vec<f64>>,

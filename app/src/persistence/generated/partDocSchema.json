@@ -1841,6 +1841,10 @@
         "reverse_normal": {
           "type": "boolean"
         },
+        "delete_original": {
+          "description": "Remove the source part after building the copies; read only for a body\nsubject with operation `new`.",
+          "type": "boolean"
+        },
         "skip": {
           "type": "array",
           "items": {

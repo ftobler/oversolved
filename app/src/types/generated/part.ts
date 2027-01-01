@@ -759,7 +759,12 @@ sketch?: Ref, targets?: Array<Ref>,
 /**
  * The point the copies are measured from.
  */
-reference?: Ref, orientation?: InstanceOrientation, reverse_normal?: boolean, skip?: Array<number>, };
+reference?: Ref, orientation?: InstanceOrientation, reverse_normal?: boolean,
+/**
+ * Remove the source part after building the copies; read only for a body
+ * subject with operation `new`.
+ */
+delete_original?: boolean, skip?: Array<number>, };
 
 export type DerivePartDef = {
 /**

@@ -30,7 +30,7 @@ import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape, OccTrsf } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
-import type { Repository } from '../query'
+import { clearConsumedPartAncestry, type Repository } from '../query'
 import type { Vec3 } from '@/utils/vec3'
 import { applyPartPattern, resolvePatternSourcePart, type PartPatternResult } from './patternPart'
 import { solveFeaturePattern, type PatternResult } from './patternFeature'
@@ -206,6 +206,24 @@ export function solvePatternInstances(
       oc, scope, table, part, built.copies, operation, featureId, partStore, distinctTarget,
       markSitesOfPart(globalRepo, part), new FoldedWalls(markedWalls(globalRepo)),
     )
+    // Delete original is an instance pattern's body-new option. The body add
+    // path and the feature subject ignore a stored flag, as do the other
+    // pattern kinds sharing this dispatch.
+    if (
+      feature.kind === 'instance_pattern'
+      && operation === 'new'
+      && built.copies.length > 0
+      && sub.delete_original === true
+    ) {
+      // The copy bodies keep their handles; only the source part row and its
+      // producer's claim on the shape go, the same bookkeeping delete_body
+      // uses so later picks on the source fail like any deleted body.
+      if (part.shape !== null) {
+        table.releaseFor(part.shape, part.modified_by.at(-1) ?? part.created_by)
+      }
+      clearConsumedPartAncestry(globalRepo, part.id, part.created_by || '')
+      delete partStore[part.id]
+    }
     return withHandles(withWarnings(result, built.warnings, built.extra), handles)
   }
 

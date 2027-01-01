@@ -85,7 +85,7 @@ const CURVE_FIELDS: [&str; 13] = [
     "normal_ref",
 ];
 
-const INSTANCE_FIELDS: [&str; 12] = [
+const INSTANCE_FIELDS: [&str; 13] = [
     "subject",
     "source_body",
     "operation",
@@ -97,6 +97,7 @@ const INSTANCE_FIELDS: [&str; 12] = [
     "reference",
     "orientation",
     "reverse_normal",
+    "delete_original",
     "skip",
 ];
 

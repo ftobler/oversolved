@@ -1154,6 +1154,8 @@ pub enum PartMutation {
         #[serde(default, skip_serializing_if = "Given::absent")]
         reverse_normal: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]
+        delete_original: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
         skip: Given,
     },
     /// Set one instance pattern field, e.g. targets, reference or orientation.

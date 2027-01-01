@@ -2,7 +2,7 @@
 // no target-form select and no separate sketch field. A sketch row is a target
 // that expands to its points, and a picked vertex joins the same list.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, fireEvent, act, cleanup } from '@testing-library/react'
+import { render, fireEvent, act, cleanup, screen } from '@testing-library/react'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import { INSTANCE_PATTERN_SCHEMA, PATTERN_SOURCE_FIELDS } from '@/components/editors/featureEditorSchemas'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
@@ -104,6 +104,26 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
     expect(labels).not.toContain('Sketch')
     expect(labels).toContain('Flip normal')
     expect(labels).not.toContain('Reverse normal')
+  })
+
+  it('shows Delete original only for a body subject with operation new', () => {
+    renderEditor(makeFeature({ operation: 'new' }))
+    expect(labelsNow()).toContain('Delete original')
+    cleanup()
+    renderEditor(makeFeature({ operation: 'add' }))
+    expect(labelsNow()).not.toContain('Delete original')
+    cleanup()
+    renderEditor(makeFeature({ subject: 'feature', operation: 'new' }))
+    expect(labelsNow()).not.toContain('Delete original')
+  })
+
+  it('dispatches the Delete original checkbox through the field setter', () => {
+    const onMutation = renderEditor(makeFeature({ operation: 'new' }))
+    const checkbox = screen.getByLabelText('Delete original') as HTMLInputElement
+    fireEvent.click(checkbox)
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_instance_pattern_field', featureId: 'ip1', field: 'delete_original', value: true,
+    })
   })
 
   it('dispatches a sketch row as one target ref', () => {
