@@ -1,7 +1,8 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
+import { ENV_INTENSITY } from './envConstants'
 
-export const ENV_INTENSITY = 0.4  // overall 'Image Based Lighting' (IBL) brightness
+export { ENV_INTENSITY }
 
 const _euler = new THREE.Euler()
 

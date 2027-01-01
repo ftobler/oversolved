@@ -8,6 +8,11 @@ import { previewKey } from './types'
 // surface an error or block the path it rides on. Nothing here touches the
 // document, so a capture can never mark it dirty.
 //
+// The preview store's writers are: the editor save (`put`), these non-save
+// paths (`putIfAbsent`), and the headless workspace-open builder
+// (`preview/ensureHeadlessPreview.ts`, also `putIfAbsent`), which fills missing
+// previews without mounting an editor.
+//
 // The key is the save path's, `(workspace ?? entry, entry)`, so a solve, a save
 // and a tile read all address the same record.
 

@@ -47,6 +47,10 @@ import WorkspaceEntryMove from '@/pages/WorkspaceEntryMove'
 import WorkspaceTrash from '@/pages/WorkspaceTrash'
 import { entryMoveReportText } from '@/workspace/entryMove'
 import { downloadDocumentEntry, downloadFileEntry, entryExportFormats } from '@/pages/workspaceEntryExport'
+import {
+  bumpHeadlessPreviewGeneration,
+  ensureHeadlessPreviews,
+} from '@/preview/ensureHeadlessPreview'
 import '@/pages/Documents.css'
 import '@/pages/WorkspaceView.css'
 
@@ -112,6 +116,10 @@ export default function WorkspaceView() {
   // The one load-failure toast this view raised, so a successful retry (or a
   // workspace switch, whose toast would blame the wrong workspace) withdraws it.
   const shownLoadError = useRef<string | null>(null)
+  // The workspace whose one headless preview pass was already queued for this
+  // mount. A store revision re-runs the load effect and replaces `loaded`, but
+  // must not restart the queue.
+  const previewQueuedFor = useRef<string | null>(null)
   // The kind of the document being added, fixed by the header button that
   // opened the dialog; null while the dialog is closed.
   const [addKind, setAddKind] = useState<'part' | 'assembly' | 'drawing' | null>(null)
@@ -209,6 +217,34 @@ export default function WorkspaceView() {
     void load()
     return () => { cancelled = true }
   }, [session, workspaceId, revision, store, attempt, toast])
+
+  // A workspace load gets one best-effort headless preview pass for its parts
+  // and assemblies. Separate from the load effect (which re-runs on every
+  // store revision) and unguarded by any UI: the queue writes only missing
+  // preview records and skips everything already there.
+  useEffect(() => {
+    if (!workspaceId || !loaded || loaded.workspace !== workspaceId) {
+      if (loaded === null) previewQueuedFor.current = null
+      return
+    }
+    if (previewQueuedFor.current === workspaceId) return
+    previewQueuedFor.current = workspaceId
+    const previewRows = loaded.rows.filter(entry =>
+      !entry.trashed
+      && entry.kind === 'document'
+      && (entry.docKind === 'part' || entry.docKind === 'assembly'))
+    const previewSession = session && session.workspace === workspaceId
+      ? session
+      : createWorkspaceSession(workspaceId, store)
+    void ensureHeadlessPreviews(workspaceId, previewRows, previewSession)
+  }, [loaded, workspaceId, session, store])
+
+  // Unmount or a workspace switch stops any queued entries from starting; the
+  // one already rendering finishes as its own miss or write.
+  useEffect(() => {
+    if (!workspaceId) return
+    return () => { bumpHeadlessPreviewGeneration(workspaceId) }
+  }, [workspaceId])
 
   const ready = loaded !== null && loaded.workspace === workspaceId
   const rows = ready ? loaded.rows : EMPTY_ENTRIES
