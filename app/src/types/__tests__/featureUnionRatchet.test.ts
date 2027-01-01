@@ -148,8 +148,10 @@ const RATCHETS: Ratchet[] = [
     // same boundary read its sibling helpers spend.
     // 362: the full-side fillet work replaced that loose-record read in
     // `resolveField` with the constraint's typed fields.
+    // 358: removing geometry hashes deleted the four loose edge-record reads
+    // from geomHash.ts (face and edge hash helpers went with it).
     token: 'Record<string, unknown>',
-    baseline: 362,
+    baseline: 358,
   },
 ]
 

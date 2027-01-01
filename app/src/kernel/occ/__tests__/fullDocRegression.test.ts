@@ -406,7 +406,7 @@ describe('regression null-solve guard', () => {
 })
 
 describe('full-doc diffParts', () => {
-  const baseBody: BaselinePart = {
+  const basePart: BaselinePart = {
     id: 'body_1',
     created_by: 'ex1',
     modified_by: [],
@@ -418,11 +418,11 @@ describe('full-doc diffParts', () => {
   }
 
   it('treats a construction-name mismatch as a hard issue when counts and vertices match', () => {
-    const live = { ...baseBody }
-    const issues = diffParts({ body_1: live }, { body_1: baseBody }, 'case')
+    const live = { ...basePart }
+    const issues = diffParts({ body_1: live }, { body_1: basePart }, 'case')
     expect(issues).toEqual([])
-    const mismatched = { ...baseBody, face_names: ['u_b'] }
-    expect(diffParts({ body_1: mismatched }, { body_1: baseBody }, 'case')).toEqual([
+    const mismatched = { ...basePart, face_names: ['u_b'] }
+    expect(diffParts({ body_1: mismatched }, { body_1: basePart }, 'case')).toEqual([
       'case/bodies/body_1/face_names: mismatch (TS=1 baseline=1)',
     ])
   })

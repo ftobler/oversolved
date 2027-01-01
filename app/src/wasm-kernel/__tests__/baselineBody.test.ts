@@ -3,7 +3,7 @@ import { buildBaselineBody } from '../baselineBody'
 
 describe('buildBaselineBody construction names', () => {
   it('sorts names, drops nulls and preserves duplicates', () => {
-    const body = buildBaselineBody('body_1', {
+    const part = buildBaselineBody('body_1', {
       created_by: 'ex1',
       modified_by: ['f2', 'f1'],
       mesh: {
@@ -18,12 +18,12 @@ describe('buildBaselineBody construction names', () => {
       edges: [{ kind: 'line' }, { kind: 'line' }, { kind: 'line' }],
       edge_uuids: ['e_b', null, 'e_a'],
     })
-    expect(body.face_names).toEqual(['u_a', 'u_a', 'u_b'])
-    expect(body.edge_names).toEqual(['e_a', 'e_b'])
-    expect(body.face_count).toBe(2)
-    expect(body.edge_count).toBe(3)
-    expect(body).not.toHaveProperty('face_hashes')
-    expect(body).not.toHaveProperty('edge_hashes')
+    expect(part.face_names).toEqual(['u_a', 'u_a', 'u_b'])
+    expect(part.edge_names).toEqual(['e_a', 'e_b'])
+    expect(part.face_count).toBe(2)
+    expect(part.edge_count).toBe(3)
+    expect(part).not.toHaveProperty('face_hashes')
+    expect(part).not.toHaveProperty('edge_hashes')
   })
 
   it('turns missing or non-array name sources into empty lists', () => {
