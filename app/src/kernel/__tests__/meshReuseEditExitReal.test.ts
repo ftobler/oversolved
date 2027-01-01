@@ -93,7 +93,7 @@ const extrude = (id: string, sketchId: string, distance: number, operation: stri
   extrude: { sketch: '$' + sketchId, distance, direction: 'normal', operation },
 })
 
-const DERIVED_BODY = 'body_dv1_origin_body_src_ex'
+const DERIVED_PART = 'body_dv1_origin_body_src_ex'
 
 function cylinderSource(r: number, h: number): PartDoc {
   return {
@@ -309,25 +309,25 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse across an edit exit (real OCC + 
     const docId = 'derive-reuse-host'
     const r0 = await solveDerived(deriveHost(40), source, docId, { bypassCache: true, verifyMeshReuse: true })
     expect(status(r0, 'dv1')).toBe('ok')
-    expect(r0.bodies[DERIVED_BODY]).toBeTruthy()
+    expect(r0.bodies[DERIVED_PART]).toBeTruthy()
 
     const r1 = await solveDerived(deriveHost(40), source, docId, { verifyMeshReuse: true })
-    expect(r1.bodies[DERIVED_BODY]).toBe(r0.bodies[DERIVED_BODY])
+    expect(r1.bodies[DERIVED_PART]).toBe(r0.bodies[DERIVED_PART])
 
     const r2 = await solveDerived(deriveHost(40), source, docId, {
       pickBoundary: 4, rollbackPosition: 5, verifyMeshReuse: true,
     })
     const pick = r2.pick_bodies as Record<string, unknown>
-    expect(pick[DERIVED_BODY]).toBe(r2.bodies[DERIVED_BODY])
+    expect(pick[DERIVED_PART]).toBe(r2.bodies[DERIVED_PART])
 
     // A tail edit leaves the derived body untouched and reuses its mesh.
     const r3 = await solveDerived(deriveHost(45), source, docId, { verifyMeshReuse: true })
-    expect(r3.bodies[DERIVED_BODY]).toBe(r0.bodies[DERIVED_BODY])
+    expect(r3.bodies[DERIVED_PART]).toBe(r0.bodies[DERIVED_PART])
     expect(r3.bodies.body_ex2).not.toBe(r0.bodies.body_ex2)
 
     const cold = await solveDerived(deriveHost(45), source, `${docId}-cold`, { bypassCache: true })
-    expect(firstMeshDifference(r2.bodies[DERIVED_BODY], cold.bodies[DERIVED_BODY])).toBeNull()
-    expect(firstMeshDifference(r3.bodies[DERIVED_BODY], cold.bodies[DERIVED_BODY])).toBeNull()
+    expect(firstMeshDifference(r2.bodies[DERIVED_PART], cold.bodies[DERIVED_PART])).toBeNull()
+    expect(firstMeshDifference(r3.bodies[DERIVED_PART], cold.bodies[DERIVED_PART])).toBeNull()
   }, 180_000)
 
   it('ignores a finer solver triangulation left on a derived body\'s pick checkpoint', async () => {
@@ -342,9 +342,9 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse across an edit exit (real OCC + 
     // checkpoint shape. A clean derive no longer leaves one and copy drift is
     // zero, so the triangulation leak is the reproduced mismatch mechanism.
     const checkpoint = lastBuildStateForTest()!.checkpoints.sk2
-    const body = checkpoint.body_store_snapshot[DERIVED_BODY] as PartSolid
+    const derivedPart = checkpoint.body_store_snapshot[DERIVED_PART] as PartSolid
     const table = persistentTableForTest()!
-    const shape = table.get<OccShape>(body.shape!)
+    const shape = table.get<OccShape>(derivedPart.shape!)
     const occ = oc as OccModule
     const scope = new DisposeScope()
     try {
@@ -363,9 +363,9 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse across an edit exit (real OCC + 
       pickBoundary: 4, rollbackPosition: 5, verifyMeshReuse: true,
     })
     const pick = r1.pick_bodies as Record<string, unknown>
-    expect(pick[DERIVED_BODY]).toBe(r1.bodies[DERIVED_BODY])
+    expect(pick[DERIVED_PART]).toBe(r1.bodies[DERIVED_PART])
     const cold = await solveDerived(deriveHost(40), source, `${docId}-cold`, { bypassCache: true })
-    expect(firstMeshDifference(r1.bodies[DERIVED_BODY], cold.bodies[DERIVED_BODY])).toBeNull()
+    expect(firstMeshDifference(r1.bodies[DERIVED_PART], cold.bodies[DERIVED_PART])).toBeNull()
   }, 180_000)
 
   it('re-tessellates a derived body when its source changes and follows the new geometry', async () => {
@@ -377,13 +377,13 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse across an edit exit (real OCC + 
     const r1 = await solveDerived(deriveHost(40), cylinderSource(8, 5), docId, { verifyMeshReuse: true })
     expect(status(r1, 'dv1')).toBe('ok')
     // The source closure key change dirtied the derive: new shape, new mesh.
-    expect(r1.bodies[DERIVED_BODY]).not.toBe(r0.bodies[DERIVED_BODY])
+    expect(r1.bodies[DERIVED_PART]).not.toBe(r0.bodies[DERIVED_PART])
     expect(r1.bodies.body_ex1).toBe(r0.bodies.body_ex1)
     const cold = await solveDerived(deriveHost(40), cylinderSource(8, 5), `${docId}-cold`, {
       bypassCache: true,
     })
-    expect(firstMeshDifference(r1.bodies[DERIVED_BODY], cold.bodies[DERIVED_BODY])).toBeNull()
-    const mesh = (r1.bodies[DERIVED_BODY] as { mesh: { vertices: number[][] } }).mesh
+    expect(firstMeshDifference(r1.bodies[DERIVED_PART], cold.bodies[DERIVED_PART])).toBeNull()
+    const mesh = (r1.bodies[DERIVED_PART] as { mesh: { vertices: number[][] } }).mesh
     const maxX = Math.max(...mesh.vertices.map((v) => v[0]))
     expect(maxX).toBeCloseTo(8, 2)
   }, 180_000)
@@ -399,9 +399,9 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse across an edit exit (real OCC + 
       bypassCache: true, verifyMeshReuse: true,
     })
     expect(status(r1, 'dv1')).toBe('ok')
-    expect(firstMeshDifference(r1.bodies[DERIVED_BODY], r0.bodies[DERIVED_BODY])).toBeNull()
+    expect(firstMeshDifference(r1.bodies[DERIVED_PART], r0.bodies[DERIVED_PART])).toBeNull()
     const r2 = await solveDerived(deriveHost(40), source, 'derive-cache-b', { verifyMeshReuse: true })
-    expect(r2.bodies[DERIVED_BODY]).toBe(r1.bodies[DERIVED_BODY])
-    expect(firstMeshDifference(r2.bodies[DERIVED_BODY], r0.bodies[DERIVED_BODY])).toBeNull()
+    expect(r2.bodies[DERIVED_PART]).toBe(r1.bodies[DERIVED_PART])
+    expect(firstMeshDifference(r2.bodies[DERIVED_PART], r0.bodies[DERIVED_PART])).toBeNull()
   }, 180_000)
 })
