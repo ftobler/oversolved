@@ -164,10 +164,10 @@ function sketchTargets(
 }
 
 /** The sketch feature a plain target ref names, or null for every other pick.
- *  A sketch row is written bare or `@`-prefixed; a `/` makes it one of the
- *  sketch's entities, which the pick table reads instead. */
+ *  A sketch row is written bare or with the `@`/`$` sigil; a `/` makes it one
+ *  of the sketch's entities, which the pick table reads instead. */
 function sketchRow(ref: string, featuresById: Record<string, Dict>): { id: string; sketch: Dict } | null {
-  const id = ref.replace(/^@/, '')
+  const id = ref.replace(/^[@$]/, '')
   if (id === '' || id.includes('/')) return null
   const sketch = featuresById[id]
   return sketch !== undefined && sketch.kind === 'sketch' ? { id, sketch } : null

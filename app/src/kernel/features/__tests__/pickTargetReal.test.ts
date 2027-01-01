@@ -360,7 +360,9 @@ describe.skipIf(!oc || !solveBytes)('the instance pattern pick table', () => {
       for (const [ref, point, key] of expected) {
         const target = resolvePickTarget(ctx, `@skT/${ref}`)!
         expect(target.key).toBe(key)
-        expect(target.identity).toBe(`skT:${key}`)
+        expect(target.identity).toBe(
+          ref === 'pt/xy' ? 'skT:pt' : `skT:${key}`,
+        )
         expect(target.point[0]).toBeCloseTo(point[0], 6)
         expect(target.point[1]).toBeCloseTo(point[1], 6)
         expect(target.point[2]).toBeCloseTo(point[2], 6)
@@ -368,6 +370,13 @@ describe.skipIf(!oc || !solveBytes)('the instance pattern pick table', () => {
         expect(target.normal![1]).toBeCloseTo(TILTED.normal[1], 6)
         expect(target.normal![2]).toBeCloseTo(TILTED.normal[2], 6)
       }
+      // The old two-part spelling of a point entity resolves as its xy point
+      // and shares the whole-sketch point identity.
+      const legacy = resolvePickTarget(ctx, '@skT/pt')!
+      expect(legacy.point).toEqual(resolvePickTarget(ctx, '@skT/pt/xy')!.point)
+      expect(legacy.key).toBe('pt:xy')
+      expect(legacy.identity).toBe('skT:pt')
+      expect(() => resolvePickTarget(ctx, '@skT/ln')).toThrow(/is not a point/)
     } finally {
       ctx.scope.dispose()
     }

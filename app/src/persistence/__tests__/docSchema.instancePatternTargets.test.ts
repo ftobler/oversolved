@@ -44,17 +44,17 @@ describe('the version-10 instance pattern target list', () => {
     // The kernel refused this pair before, so it is never a document the app
     // wrote; a hand-authored one still lands on the one list it means.
     const { instance_pattern } = loaded({
-      subject: 'body', sketch: '@sk1', targets: ['entity:sk1:p', '?@ex1:flatface'],
+      subject: 'body', sketch: '@sk1', targets: ['@sk1/p/xy', '?4,4;@ex1@u|f:flatface'],
     })
-    expect(instance_pattern.targets).toEqual(['@sk1', 'entity:sk1:p', '?@ex1:flatface'])
+    expect(instance_pattern.targets).toEqual(['@sk1', '@sk1/p/xy', '?4,4;@ex1@u|f:flatface'])
     expect(instance_pattern).not.toHaveProperty('sketch')
   })
 
   it('leaves a document that already holds the list untouched', () => {
-    const before = doc({ subject: 'body', targets: ['@sk1', 'entity:sk1:p'] })
+    const before = doc({ subject: 'body', targets: ['@sk1', '@sk1/p/xy'] })
     expect(migrate(before, 9)).not.toContain('instance-pattern-targets')
-    const { instance_pattern, migrations } = loaded({ subject: 'body', targets: ['@sk1', 'entity:sk1:p'] })
-    expect(instance_pattern).toEqual({ subject: 'body', targets: ['@sk1', 'entity:sk1:p'] })
+    const { instance_pattern, migrations } = loaded({ subject: 'body', targets: ['@sk1', '@sk1/p/xy'] })
+    expect(instance_pattern).toEqual({ subject: 'body', targets: ['@sk1', '@sk1/p/xy'] })
     expect(migrations).toEqual([])
   })
 

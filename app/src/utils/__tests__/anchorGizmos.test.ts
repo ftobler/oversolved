@@ -9,7 +9,9 @@ import {
   deriveAnchorFrame,
   lookupAnchor,
   mergeAnchorGizmos,
+  nextOrbHit,
   orbAtCursor,
+  orbsAtCursor,
   refFrame,
   resolveAnchorGizmos,
   type AnchorGizmo,
@@ -135,6 +137,40 @@ describe('orbAtCursor', () => {
     const first = orbAt('p|first', [10, 10, 0])
     const second = orbAt('p|second', [10, 10, 0])
     expect(orbAtCursor([first, second], identityToScreen, { x: 10, y: 10 }, 14)).toBe(first)
+  })
+
+  it('lists every hit nearest first and keeps the earlier orb on a tie', () => {
+    const first = orbAt('p|first', [10, 10, 0])
+    const second = orbAt('p|second', [10, 10, 0])
+    const near = orbAt('p|near', [10, 11, 0])
+    const hits = orbsAtCursor([first, second, near], identityToScreen, { x: 10, y: 10 }, 14)
+    expect(hits.map(hit => hit.key)).toEqual(['p|first', 'p|second', 'p|near'])
+  })
+})
+
+describe('nextOrbHit', () => {
+  it('starts at the nearest orb, then advances through the same cluster', () => {
+    const first = { key: 'first' }
+    const second = { key: 'second' }
+    const hits = [first, second]
+    const one = nextOrbHit(hits, null)!
+    expect(one.hit).toBe(first)
+    const two = nextOrbHit(hits, one.cycle)!
+    expect(two.hit).toBe(second)
+    const three = nextOrbHit(hits, two.cycle)!
+    expect(three.hit).toBe(first)
+  })
+
+  it('starts a different cluster at its nearest orb and leaves a single orb fixed', () => {
+    const single = { key: 'single' }
+    const first = nextOrbHit([single], null)!
+    const again = nextOrbHit([single], first.cycle)!
+    expect(again.hit).toBe(single)
+
+    const other = { key: 'other' }
+    const moved = nextOrbHit([other], first.cycle)!
+    expect(moved.hit).toBe(other)
+    expect(nextOrbHit([], first.cycle)).toBeNull()
   })
 })
 
