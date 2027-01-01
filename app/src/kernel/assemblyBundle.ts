@@ -26,6 +26,9 @@ export const MAX_SUBASSEMBLY_DEPTH = 32
 /** One leaf part of a rigid sub-assembly, with the pose the child solved it at. */
 export interface AssemblyLeaf {
   doc_id: string
+  // The part (body id) inside the leaf's part document. Absent for a whole
+  // legacy binding and for an assembly leaf.
+  part_id?: string
   transform: Transform3D
   visible: boolean
   // The child handle path relative to the top-level instance. Absent for a
@@ -135,6 +138,7 @@ export function buildAssemblyBundle(
       for (let meshIndex = 0; meshIndex < childMeshes.length; meshIndex++) {
         const mesh = childMeshes[meshIndex]
         meshes.push({
+          partId: mesh.partId ?? '',
           mesh: {
             vertices: mesh.vertices,
             indices: mesh.indices,
@@ -178,7 +182,10 @@ export function buildAssemblyBundle(
       }
     }
     const childLeaves = child.leaves?.[handle]
-    if (childLeaves) {
+    // A failed child solve reports an empty leaf list (or none): emit the
+    // fallback leaf with its part id so export/measure/drawing refuse by name
+    // instead of silently dropping the nested instance.
+    if (childLeaves !== undefined && childLeaves.length > 0) {
       for (const leaf of childLeaves) {
         leaves.push({
           ...leaf,
@@ -191,6 +198,7 @@ export function buildAssemblyBundle(
     } else {
       leaves.push({
         doc_id: inst.doc_id,
+        ...(inst.part_id !== undefined && { part_id: inst.part_id }),
         transform: child.transforms[handle] ?? inst.transform,
         visible: inst.visible !== false,
         path: handle,
@@ -233,6 +241,10 @@ export function buildAssemblyBundle(
     schema: BUNDLE_SCHEMA,
     bodies: meshes,
     anchors,
+    // Composites are never part-filtered: every anchor is already scoped by
+    // the child solve and a parent instance names the whole sub-assembly.
+    partAnchors: {},
+    frameAnchors: [],
     leaves,
     warning: warnings.length > 0 ? warnings.join('; ') : undefined,
   }

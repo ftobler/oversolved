@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { IdbWorkspaceStore } from '../store'
 import { readWorkspaceOrderIds, writeWorkspaceOrderIds } from '../order'
 import { readWorkspaceMeta, writeWorkspaceMeta } from '../idbCarrier'
@@ -6,6 +6,14 @@ import { importBag } from '../import'
 import { importPickedFile } from '../importFile'
 import { resetWorkspaceIdb } from './idbHarness'
 import { STORE_WORKSPACE_ORDER, idbPutTo } from '@/persistence/idb'
+
+vi.mock('@/kernel/worker/solverClient', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/kernel/worker/solverClient')>()
+  return {
+    ...actual,
+    probeStepViaWorker: vi.fn(async () => ({ solidCount: 1, leftovers: 0 })),
+  }
+})
 
 // The custom order is a library-level IDB list, not a field on a workspace's
 // meta row: a reorder must not touch updatedAt or the Date view's modified time.

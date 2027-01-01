@@ -15,6 +15,7 @@ import type { ViewOptionKey, ViewOptionValue } from '@/utils/viewOptions'
 export interface AddPartWire {
   docId: string
   docRev: number
+  partId?: string
   handle?: string
   featureId?: string
   transform?: Transform3D
@@ -56,7 +57,7 @@ export type AssemblyMutationWire =
   | ({ type: 'set_part_position'; handle: string; pos: { tx: number; ty: number; tz: number } } & BakeWire)
   | ({ type: 'set_part_rotation'; handle: string; euler: { rx: number; ry: number; rz: number } } & BakeWire)
   | ({ type: 'align_part'; handle: string; euler: { rx: number; ry: number; rz: number } } & BakeWire)
-  | ({ type: 'set_part_doc'; handle: string; docId: string } & BakeWire)
+  | ({ type: 'set_part_doc'; handle: string; docId: string; partId?: string } & BakeWire)
   | ({ type: 'set_part_transform'; handle: string; transform: Transform3D } & BakeWire)
   | {
     type: 'add_mate'

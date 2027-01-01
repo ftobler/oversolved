@@ -15,6 +15,7 @@ import type { DrawingDoc, DrawingFeature, Ratio, TangentEdges } from '@/types/ge
 import type { AssemblyDoc, PartDoc } from '@/types/cad'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import { docHashOf } from '@/drive/docHash'
+import { partSolvePayload } from '@/drive/solveWriteBack'
 import { stepSeedFor } from '@/drive/seededIds'
 import { DrawingJournal, type DrawingReproPayload } from '@/drive/journal'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
@@ -149,6 +150,9 @@ export interface HeadlessDrawingOptions {
   occPinTag?: string
   // Test seam: an in-process projection instead of the real OCC projection.
   projector?: ProjectionProjector
+  // Part manifest lookup for assembly labels; defaults to building each part
+  // document once through the kernel.
+  partRefsOf?: (docId: string) => Promise<import('@/utils/partRefs').PartRef[] | undefined>
 }
 
 export interface HeadlessDrawing {
@@ -447,6 +451,59 @@ function assemblySolveFor(
       ...(response.leaves !== undefined && { leaves: response.leaves }),
       ...(response.status !== undefined && { status: response.status }),
     }
+  }
+}
+
+// Part manifests from the bound source documents. Built once per content
+// through the kernel; a kernel that is unavailable leaves the manifest
+// unresolved so legacy labels still apply.
+function partRefsFor(
+  sources: ReadonlyMap<string, DrawingSourceDoc>,
+): (docId: string) => Promise<import('@/utils/partRefs').PartRef[] | undefined> {
+  const binding = new Map<string, BoundDoc>()
+  for (const [sourceDocId, source] of sources) {
+    if ('doc' in source) {
+      binding.set(sourceDocId, source.doc)
+      for (const [docId, doc] of source.parts) binding.set(docId, doc)
+    } else {
+      binding.set(sourceDocId, source)
+    }
+  }
+  const memo = new Map<string, Promise<import('@/utils/partRefs').PartRef[] | undefined>>()
+  return async (docId) => {
+    const bound = binding.get(docId)
+    if (!bound || isAssemblyDoc(bound)) return undefined
+    const key = `${docId}\u0000${docHashOf(bound)}`
+    let pending = memo.get(key)
+    if (pending === undefined) {
+      pending = (async () => {
+        try {
+          const payload = partSolvePayload(bound, docId)
+          const { runEphemeralBuild } = await import('@/kernel/solveLocally')
+          const { toPartBundle, scaleBundleToMillimetres } = await import('@/kernel/partBundle')
+          const { lengthUnitOf, partToAssemblyScale } = await import('@/utils/lengthUnit')
+          const { partRefsFromBundle } = await import('@/utils/partRefs')
+          const built = await runEphemeralBuild(payload, new Map(), (ephemeral) => (
+            scaleBundleToMillimetres(
+              toPartBundle(
+                docId, docHashOf(bound), ephemeral.response.bodies as Record<string, import('@/types/cad').PartResult>,
+                bound.part_style, ephemeral.response.sheets,
+                ephemeral.response.result as Record<string, import('@/types/cad').SketchData>,
+                lengthUnitOf(bound.length_unit),
+              ),
+              partToAssemblyScale(bound),
+            )
+          ))
+          if (!built) return undefined
+          return partRefsFromBundle(built, bound)
+        } catch (e) {
+          if (e instanceof Error && /local solver unavailable|not provisioned/i.test(e.message)) return undefined
+          throw e
+        }
+      })()
+      memo.set(key, pending)
+    }
+    return pending
   }
 }
 
@@ -837,6 +894,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     workspace: new SourceWorkspace(options.sources),
     projector: options.projector ?? projectorFor(),
     assemblySolve: assemblySolveFor(options.sources),
+    partRefsOf: options.partRefsOf ?? partRefsFor(options.sources),
     occPinTag: options.occPinTag ?? defaultOccPinTag(),
     cache: options.cache ?? memoryProjectionCache(),
   })

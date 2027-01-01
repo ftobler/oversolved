@@ -125,7 +125,10 @@ describe('AssemblyEditor pose ownership', () => {
       return new Promise(() => {})
     })
 
-    render(<ToastProvider><AssemblyEditor uuid="asm-1" /></ToastProvider>)
+    const resolver = async (docId: string) => [
+      { docId, partId: 'body_1', name: 'part 1', index: 0 },
+    ]
+    render(<ToastProvider><AssemblyEditor uuid="asm-1" partRefsResolver={resolver} /></ToastProvider>)
     await tick()
     await tick()
     await insertPart('Bracket')

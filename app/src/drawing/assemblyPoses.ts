@@ -18,11 +18,14 @@ import { mateSpecs, partSpecs } from '@/utils/assemblySolveInput'
 import type { MateSpec } from '@/kernel/solveAssembly'
 import type { PartInputSpec } from '@/kernel/worker/solverProtocol'
 import type { AssemblyProjectionPart } from '@/kernel/drawing/types'
+import { MISSING_PART_ERROR } from '@/kernel/partBundle'
+import { NO_PARTS_TO_PLACE } from '@/utils/partRefs'
 
 /** One part leaf at its composed world pose. */
 export interface AssemblyPoseLeaf {
   path: string
   docId: string
+  partId?: string
   label: string
   transform: Transform3D
   visible: boolean
@@ -43,6 +46,10 @@ export interface AssemblyPoseResult {
 export interface AssemblyPoseSource extends DocGraph {
   readAssembly(docId: string): Promise<AssemblyDoc | null>
   partDoc(docId: string): PartDoc | undefined
+  // The part manifest of a part document, used for labels and missing-part
+  // detection. Optional so kernel-free fixtures can omit it; undefined means
+  // the resolver has no build available and the legacy labelling applies.
+  partRefsOf?(docId: string): Promise<import('@/utils/partRefs').PartRef[] | undefined>
   nameOf(docId: string): string
 }
 
@@ -118,27 +125,75 @@ export async function assemblyPoses(
 
   const leaves: AssemblyPoseLeaf[] = []
   const counts = new Map<string, number>()
+  const refsCache = new Map<string, import('@/utils/partRefs').PartRef[] | null>()
+  const refsOf = async (docId: string): Promise<import('@/utils/partRefs').PartRef[] | null> => {
+    if (refsCache.has(docId)) return refsCache.get(docId) ?? null
+    const resolved = ctx.source.partRefsOf === undefined
+      ? undefined
+      : await ctx.source.partRefsOf(docId)
+    refsCache.set(docId, resolved ?? null)
+    return resolved ?? null
+  }
+  const resolvePartId = async (
+    docId: string,
+    explicit: string | undefined,
+    label: string,
+  ): Promise<{ partId?: string; partName?: string; multi: boolean }> => {
+    const refs = await refsOf(docId)
+    if (refs === null) return { ...(explicit !== undefined && { partId: explicit }), multi: false }
+    if (refs.length === 0) throw new Error(`${label}: ${NO_PARTS_TO_PLACE}`)
+    if (explicit !== undefined) {
+      const found = refs.find(ref => ref.partId === explicit)
+      if (found === undefined) throw new Error(`${label}: ${MISSING_PART_ERROR}`)
+      return { partId: explicit, partName: found.name, multi: refs.length > 1 }
+    }
+    if (refs.length === 1) return { partId: refs[0].partId, partName: refs[0].name, multi: false }
+    throw new Error(`${label}: This part document has ${refs.length} parts; replace this instance with one part.`)
+  }
   for (const inst of partSpecs(doc)) {
     const solved = payload.leaves?.[inst.handle] ?? []
-    const add = (docId: string, transform: Transform3D, visible: boolean, relative?: string) => {
+    const add = async (
+      docId: string,
+      explicit: string | undefined,
+      transform: Transform3D,
+      visible: boolean,
+      relative?: string,
+    ) => {
+      const resolved = await resolvePartId(docId, explicit, ctx.source.nameOf(docId) || docId)
       if (!visible) return
-      const count = (counts.get(docId) ?? 0) + 1
-      counts.set(docId, count)
-      const base = ctx.source.nameOf(docId) || docId
+      const key = `${docId}\u0000${resolved.partId ?? ''}`
+      const count = (counts.get(key) ?? 0) + 1
+      counts.set(key, count)
+      const docName = ctx.source.nameOf(docId) || docId
+      const base = resolved.multi && resolved.partName !== undefined
+        ? `${docName}: ${resolved.partName}`
+        : docName
       leaves.push({
         path: relative === undefined ? inst.handle : `${inst.handle}/${relative}`,
         docId,
+        ...(resolved.partId !== undefined && { partId: resolved.partId }),
         label: count === 1 ? base : `${base} (${count})`,
         transform,
         visible,
       })
     }
     if (solved.length === 0) {
-      add(inst.doc_id, payload.transforms[inst.handle] ?? inst.transform, inst.visible !== false)
+      await add(
+        inst.doc_id,
+        inst.part_id,
+        payload.transforms[inst.handle] ?? inst.transform,
+        inst.visible !== false,
+      )
       continue
     }
     for (const leaf of solved) {
-      add(leaf.doc_id, leaf.transform, leaf.visible && inst.visible !== false, leaf.path)
+      await add(
+        leaf.doc_id,
+        leaf.part_id ?? inst.part_id,
+        leaf.transform,
+        leaf.visible && inst.visible !== false,
+        leaf.path,
+      )
     }
   }
 
@@ -151,6 +206,7 @@ export async function assemblyPoses(
     return {
       path: leaf.path,
       label: leaf.label,
+      ...(leaf.partId !== undefined && { partId: leaf.partId }),
       spec: { ...part, id: leaf.docId },
       transform: leaf.transform,
     }

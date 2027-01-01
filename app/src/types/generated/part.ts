@@ -1126,6 +1126,11 @@ export type MateFeature = { id: string, mate: MateFeatureDef, };
 
 export type PartInstance = { handle: string, doc_id: string,
 /**
+ * One body inside the bound part document. Absent is the legacy
+ * whole-document binding, never written by a new placement.
+ */
+part_id?: string,
+/**
  * The part's rev at placement, kept as provenance only.
  */
 doc_rev: number, transform: Transform3D, visible?: boolean, fixed?: boolean, };

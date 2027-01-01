@@ -368,7 +368,11 @@ describe.skipIf(!oc || !solveBytes || !stripTypes)('MCP assembly protocol (real 
         expect.objectContaining({
           id: 'add_step_part',
           ok: true,
-          part: { docId: 'step_f1', name: 'Housing', fileId: 'f1' },
+          part: {
+            docId: 'step_f1', name: 'Housing', fileId: 'f1',
+            partIds: [expect.stringMatching(/^body_/)],
+          },
+          partIds: [expect.stringMatching(/^body_/)],
         }),
       ])
       expect(assembly.instances).toEqual([expect.objectContaining({ handle: 'housing', part: 'step_f1' })])

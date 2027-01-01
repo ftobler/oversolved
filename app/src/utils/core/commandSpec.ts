@@ -71,6 +71,18 @@ function nullableStringField(): FieldSpec<string | null> {
   }
 }
 
+// Optional string field: an absent key stays undefined, so callers can pass
+// it straight through to an operation whose own preflight decides what an
+// empty value means.
+function optionalStringField(): FieldSpec<string | undefined> {
+  return {
+    type: 'string | undefined',
+    parse: raw => raw === undefined || typeof raw === 'string'
+      ? { ok: true, value: raw as string | undefined }
+      : { ok: false, error: 'expected a string' },
+  }
+}
+
 function numberField(): FieldSpec<number> {
   return {
     type: 'number',
@@ -103,6 +115,7 @@ function objectField<S extends Record<string, FieldSpec<unknown>>>(shape: S): Fi
 export const Field = {
   string: stringField,
   nullableString: nullableStringField,
+  optionalString: optionalStringField,
   number: numberField,
   boolean: booleanField,
   any: anyField,

@@ -69,6 +69,7 @@ export function applyAssemblyWire(doc: AssemblyDoc, mutation: AssemblyMutationWi
     case 'add_part':
       return baked(doc, mutation.transforms ?? {}, mutation.moved, next => appendPartInstance(
         next, mutation.docId, mutation.docRev, {
+          ...(mutation.partId !== undefined && { partId: mutation.partId }),
           ...(mutation.handle !== undefined && { handle: mutation.handle }),
           ...(mutation.featureId !== undefined && { featureId: mutation.featureId }),
           ...(mutation.transform !== undefined && { transform: mutation.transform }),
@@ -78,6 +79,7 @@ export function applyAssemblyWire(doc: AssemblyDoc, mutation: AssemblyMutationWi
     case 'add_parts':
       return baked(doc, mutation.transforms ?? {}, mutation.moved, next => mutation.parts.reduce(
         (current, part) => appendPartInstance(current, part.docId, part.docRev, {
+          ...(part.partId !== undefined && { partId: part.partId }),
           ...(part.handle !== undefined && { handle: part.handle }),
           ...(part.featureId !== undefined && { featureId: part.featureId }),
           ...(part.transform !== undefined && { transform: part.transform }),
@@ -121,7 +123,7 @@ export function applyAssemblyWire(doc: AssemblyDoc, mutation: AssemblyMutationWi
       ))
     case 'set_part_doc':
       return baked(doc, mutation.transforms ?? {}, mutation.moved, next => (
-        setInstancePartDoc(next, mutation.handle, mutation.docId)
+        setInstancePartDoc(next, mutation.handle, mutation.docId, mutation.partId)
       ))
     case 'set_part_transform':
       return baked(doc, mutation.transforms ?? {}, mutation.moved, next => (

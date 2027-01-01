@@ -149,6 +149,7 @@ describeReal('assembly instance identity (real OCC + doc-wasm)', { deps: { oc, s
       workspace,
       projector,
       assemblySolve: solve,
+      partRefsOf: async () => undefined,
       occPinTag: OCC_PIN_TAG,
     })
     await host.refresh()

@@ -151,6 +151,7 @@ describeReal('assembly diameter on a nearly face-on rim (real OCC + doc-wasm)', 
       workspace,
       projector,
       assemblySolve: solved(),
+      partRefsOf: async () => undefined,
       occPinTag: OCC_PIN_TAG,
     })
     await host.refresh()

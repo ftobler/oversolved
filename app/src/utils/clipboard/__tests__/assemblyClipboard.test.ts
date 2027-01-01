@@ -67,6 +67,31 @@ describe('buildAssemblyClip', () => {
   it('round-trips through its text', () => {
     expect(parseAssemblyClip(serializeAssemblyClip(clip()))).toEqual(clip())
   })
+
+  it('carries a part_id on copy and paste, and refuses a malformed one', () => {
+    const doc = sourceDoc()
+    const inst = doc.features![0] as { instance: { part_id?: string } }
+    inst.instance.part_id = 'body_a'
+    const built = buildAssemblyClip(doc, ['a'], {}, 'ws-1', null)!.clip
+    expect(built.parts[0].part_id).toBe('body_a')
+    const parsed = parseAssemblyClip(serializeAssemblyClip(built))
+    expect(parsed).toEqual(built)
+    const ctx: AssemblyPasteContext = {
+      doc: { kind: 'assembly', features: [] },
+      workspace: 'ws-1',
+      knownPartIds: new Set(['d-a']),
+      knownAssemblyIds: new Set(),
+      nameOf: () => 'A',
+      cycleReasonFor: () => undefined,
+    }
+    const plan = planAssemblyPaste(built, ctx)
+    expect('parts' in plan && plan.parts[0].partId).toBe('body_a')
+    const raw = JSON.parse(serializeAssemblyClip(built)) as { parts: Record<string, unknown>[] }
+    raw.parts[0].part_id = ''
+    expect(parseAssemblyClip(JSON.stringify(raw))).toEqual({
+      reason: 'Part a in the clipboard is not valid: part_id must be a non-empty string when present.',
+    })
+  })
 })
 
 describe('parseAssemblyClip', () => {

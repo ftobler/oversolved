@@ -35,6 +35,10 @@ export interface AssemblyPartProblem {
   docHash: string
   features: FeatureProblem[]
   error?: string
+  // Present on a per-instance problem (a stale part reference, a failed solve
+  // row): the instance that failed and the part id it named.
+  handle?: string
+  partId?: string
   // A sub-assembly whose own solve finished with a warning (overconstrained,
   // failed or unavailable); its leaves still entered at their last poses.
   warning?: string
@@ -44,6 +48,7 @@ export interface AssemblyPartProblem {
 export interface InstanceLeafPose {
   path: string
   doc_id: string
+  partId?: string
   pose: {
     position: number[]
     rotation: number[]
@@ -54,6 +59,8 @@ export interface InstanceLeafPose {
 export interface InstancePose {
   handle: string
   part: string
+  // The part (body id) inside the bound document, for a direct part instance.
+  partId?: string
   fixed: boolean
   // 6-decimal rounded, like the part reply's frames.
   position: number[]
@@ -164,15 +171,16 @@ export function partProblems(
     status?: AssemblySolveStatus
   },
 ): AssemblyPartProblem[] {
-  const seen = new Set<string>()
+  const seenAssemblyDocs = new Set<string>()
   const problems: AssemblyPartProblem[] = []
+  const partDocs = new Set<string>()
   for (const instance of partInstances(doc)) {
     const docId = instance.doc_id
-    if (seen.has(docId)) continue
-    seen.add(docId)
     const docHash = docHashes.get(docId) ?? ''
     const bound = boundGet(context?.binding, docId)
     if (bound !== undefined && isAssemblyDoc(bound)) {
+      if (seenAssemblyDocs.has(docId)) continue
+      seenAssemblyDocs.add(docId)
       const row = context?.status
         ? partInstances(doc)
           .filter(candidate => candidate.doc_id === docId)
@@ -187,27 +195,41 @@ export function partProblems(
       }
       continue
     }
-    const outcome = outcomes[docId]
-    if (!outcome) {
-      const row = context?.status?.parts[instance.handle]
-      if (row?.failed) {
-        problems.push({ docId, docHash, features: [], error: row.error ?? 'the part could not be built' })
-      } else if (row?.warning !== undefined) {
-        problems.push({ docId, docHash, features: [], warning: row.warning })
-      }
+    partDocs.add(docId)
+    // Per-instance solve row: two instances of one document can differ, one
+    // stale part id and one healthy sibling. Never collapse these by docId.
+    const row = context?.status?.parts[instance.handle]
+    if (row?.failed) {
+      problems.push({
+        docId,
+        docHash,
+        features: [],
+        handle: instance.handle,
+        ...(instance.part_id !== undefined && { partId: instance.part_id }),
+        error: row.error ?? 'the part could not be built',
+      })
+    } else if (row?.warning !== undefined) {
+      problems.push({
+        docId,
+        docHash,
+        features: [],
+        handle: instance.handle,
+        ...(instance.part_id !== undefined && { partId: instance.part_id }),
+        warning: row.warning,
+      })
+    }
+  }
+  const seenDocs = new Set<string>()
+  for (const [docId, outcome] of Object.entries(outcomes)) {
+    if (!partDocs.has(docId) && seenDocs.has(docId)) continue
+    seenDocs.add(docId)
+    if (outcome.features.length === 0 && outcome.error === undefined) continue
+    const existing = problems.find(problem => problem.docId === docId && problem.handle === undefined)
+    if (existing !== undefined) {
+      if (existing.features.length === 0) existing.features = outcome.features
+      if (existing.error === undefined && outcome.error !== undefined) existing.error = outcome.error
       continue
     }
-    if (outcome.features.length === 0 && outcome.error === undefined) continue
-    problems.push({
-      docId,
-      docHash,
-      features: outcome.features,
-      ...(outcome.error !== undefined && { error: outcome.error }),
-    })
-  }
-  for (const [docId, outcome] of Object.entries(outcomes)) {
-    if (seen.has(docId)) continue
-    if (outcome.features.length === 0 && outcome.error === undefined) continue
     problems.push({
       docId,
       docHash: docHashes.get(docId) ?? '',
@@ -250,6 +272,7 @@ export function instancePoses(
       return {
         handle: instance.handle,
         part: instance.doc_id,
+        ...(instance.part_id !== undefined && { partId: instance.part_id }),
         fixed: instance.fixed === true,
         ...pose,
       }
@@ -257,6 +280,7 @@ export function instancePoses(
     const leaves = (context?.leaves?.[instance.handle] ?? []).map((leaf): InstanceLeafPose => ({
       path: leaf.path === undefined ? instance.handle : `${instance.handle}/${leaf.path}`,
       doc_id: leaf.doc_id,
+      ...(leaf.part_id !== undefined && { partId: leaf.part_id }),
       pose: poseFields(leaf.transform),
     }))
     return {
@@ -346,7 +370,12 @@ export function summarizeAssembly(
     : `${verdict.verdict}${verdict.verdict === 'underconstrained' ? ` (dof ${status.dof})` : ''}`
   const problems = [
     ...mates.map(problem => `${problem.id} (${problem.kind}) ${problem.status}: ${problem.message}`),
-    ...parts.map(problem => `${problem.docId} (part) ${problem.error ?? problem.warning ?? 'problems'}`),
+    ...parts.map(problem => {
+      const target = problem.handle !== undefined
+        ? `${problem.handle} (${problem.docId}${problem.partId !== undefined ? `: ${problem.partId}` : ''})`
+        : problem.docId
+      return `${target} (part) ${problem.error ?? problem.warning ?? 'problems'}`
+    }),
   ]
   return `instances: ${instances.join(', ') || 'none'}; `
     + `mates: ${mateList.join(', ') || 'none'}; `

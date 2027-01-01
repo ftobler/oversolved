@@ -135,6 +135,10 @@ export interface ProjectionHostOptions {
     mates: MateSpec[],
     hashes: Record<string, string>,
   ) => Promise<CompositeSolvePayload | null>
+  // Part manifest lookup for assembly labels and missing-part detection. The
+  // browser host defaults to the shared workspace loader; a headless caller
+  // injects its own.
+  partRefsOf?: (docId: string) => Promise<import('@/utils/partRefs').PartRef[] | undefined>
 }
 
 export interface ProjectionHostState {
@@ -379,6 +383,12 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         }
       },
       partDoc: (docId) => partDocs.get(docId),
+      partRefsOf: async (docId) => {
+        if (options.partRefsOf !== undefined) return options.partRefsOf(docId)
+        if (workspace === null) return undefined
+        const loaded = await import('@/workspace/partBundleLookup')
+        return loaded.loadPartRefs(docId, workspace)
+      },
       nameOf: (docId) => entries.find(candidate => candidate.id === docId)?.name ?? docId,
     }
 

@@ -194,7 +194,8 @@ async function drawing(workspace: MemoryWorkspace, source: { doc_id: string; kin
     }
   }
   const host = createProjectionHost({
-    engine: session.handle, workspace, projector, assemblySolve: solveAssembly, occPinTag: OCC_PIN_TAG,
+    engine: session.handle, workspace, projector, assemblySolve: solveAssembly,
+    partRefsOf: async () => undefined, occPinTag: OCC_PIN_TAG,
   })
   await refresh(host)
   return { session, host }

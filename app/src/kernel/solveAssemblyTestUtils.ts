@@ -57,6 +57,7 @@ export function makeBundle(doc_id: string, content_hash: string, overrides?: Par
     schema: BUNDLE_SCHEMA,
     bodies: [
       {
+        partId: 'body_1',
         mesh: {
           vertices: new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0, 10, 10, 0]),
           indices: new Uint32Array([0, 1, 2, 1, 3, 2]),
@@ -82,6 +83,8 @@ export function makeBundle(doc_id: string, content_hash: string, overrides?: Par
         created_by: 'feat1',
       },
     },
+    partAnchors: { body_1: ['a1', 'a2'] },
+    frameAnchors: [],
     ...overrides,
   }
 }
@@ -91,10 +94,13 @@ export function makeBundle(doc_id: string, content_hash: string, overrides?: Par
 export function makeDeterministicBundle(doc_id: string, content_hash: string): PartBundle {
   const bundle = makeBundle(doc_id, content_hash)
   const anchors: Record<string, Anchor> = {}
+  const partAnchors: Record<string, string[]> = { body_1: [] }
   for (const a of Object.values(bundle.anchors)) {
-    anchors[anchorIdFor(a.geom_hash, a.kind)] = a
+    const id = anchorIdFor(a.geom_hash, a.kind)
+    anchors[id] = a
+    partAnchors.body_1!.push(id)
   }
-  return { ...bundle, anchors }
+  return { ...bundle, anchors, partAnchors }
 }
 
 /**
@@ -105,14 +111,20 @@ export function makeDeterministicBundle(doc_id: string, content_hash: string): P
  */
 export function makeEmptyBundle(doc_id: string, content_hash: string): PartBundle {
   const anchors: Record<string, Anchor> = {}
+  const frameAnchors: string[] = []
   for (const anchor of Object.values(PART_FRAME_ANCHORS)) {
-    anchors[anchorIdFor(anchor.geom_hash, anchor.kind)] = {
+    const id = anchorIdFor(anchor.geom_hash, anchor.kind)
+    frameAnchors.push(id)
+    anchors[id] = {
       ...anchor,
       point: [...anchor.point] as [number, number, number],
       axis: [...anchor.axis] as [number, number, number],
     }
   }
-  return { doc_id, content_hash, schema: BUNDLE_SCHEMA, bodies: [], anchors }
+  return {
+    doc_id, content_hash, schema: BUNDLE_SCHEMA, bodies: [], anchors,
+    partAnchors: {}, frameAnchors,
+  }
 }
 
 // A bundle whose a1 carries a real axis (a plane), for the wire tests that

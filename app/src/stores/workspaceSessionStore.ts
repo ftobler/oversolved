@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { WorkspaceSession } from '@/workspace/session'
+import { registerPartBundleSessionSource } from '@/workspace/partBundleLookup'
 
 // The one open workspace session, set by WorkspacePage on open and cleared when
 // it unmounts. Editors and the solve relay read it; the grid never does. Keeping
@@ -20,3 +21,7 @@ export const useWorkspaceSessionStore = create<WorkspaceSessionState>((set, get)
     if (get().session?.workspace === workspace) set({ session: null })
   },
 }))
+
+registerPartBundleSessionSource(
+  () => useWorkspaceSessionStore.getState().session,
+)

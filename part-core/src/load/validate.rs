@@ -158,6 +158,11 @@ fn check_part_instance(value: &Value, field: &str) -> R<()> {
     for key in ["visible", "fixed"] {
         check_optional(instance, key, field, check_boolean)?;
     }
+    // Optional: absent is the legacy whole-document binding, so this must not
+    // go through check_id_opt, which refuses a missing value.
+    if let Some(part_id) = instance.get("part_id") {
+        super::checks::check_id(part_id, &format!("{field}.part_id"))?;
+    }
     Ok(())
 }
 

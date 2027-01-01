@@ -33,9 +33,11 @@ function partDoc(id: string): PartDoc {
   return { version: 1, kind: 'part', features: [{ id, kind: 'sketch' }] } as PartDoc
 }
 
-/** A bundle with the part frame and no geometry: the smallest resolved part. */
+/** A bundle with the part frame and one empty body: the smallest placed part. */
 function frameBundle(docId: string): PartBundle {
-  return toPartBundle(docId, 'h', {})
+  return toPartBundle(docId, 'h', {
+    body_1: { id: 'body_1', created_by: 'ex1', modified_by: [] },
+  })
 }
 
 function sessionWith(ids: string[], bundleFor: (docId: string) => PartBundle = frameBundle) {
@@ -144,6 +146,10 @@ describe('part-frame mate refs', () => {
       bundle.anchors[vertexId] = {
         kind: 'point', point: [5, 0, 0], axis: [0, 0, 1], geom_hash: '@u|v', created_by: '',
       }
+      bundle.partAnchors = {
+        ...(bundle.partAnchors ?? {}),
+        body_1: [...(bundle.partAnchors?.body_1 ?? []), vertexId],
+      }
       return bundle
     })
     const outcome = await session.run([
@@ -235,6 +241,10 @@ function vertexBundle(docId: string): PartBundle {
   const bundle = frameBundle(docId)
   bundle.anchors[VERTEX_ID] = {
     kind: 'point', point: [5, 0, 0], axis: [0, 0, 1], geom_hash: '@u|v', created_by: '',
+  }
+  bundle.partAnchors = {
+    ...(bundle.partAnchors ?? {}),
+    body_1: [...(bundle.partAnchors?.body_1 ?? []), VERTEX_ID],
   }
   return bundle
 }

@@ -69,6 +69,39 @@ describe('solveAssembly', () => {
     }
   })
 
+  it('shares one scoped build across two part refs when the cache write fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const { relay, partDocs } = makeRelay()
+      partDocs.set('doc-a', { kind: 'part', features: [] })
+      vi.mocked(bundleCachePut).mockRejectedValueOnce(new Error('quota exceeded'))
+      const base = makeBundle('doc-a', '3')
+      const twoParts = {
+        ...base,
+        bodies: [
+          { ...base.bodies[0], partId: 'body_a' },
+          { ...base.bodies[0], partId: 'body_b' },
+        ],
+        partAnchors: { body_a: ['a1', 'a2'], body_b: [] },
+      }
+      vi.mocked(relay.requestBuildBundle).mockResolvedValueOnce(twoParts)
+
+      const result = await solveAssembly([
+        { handle: 'p1', doc_id: 'doc-a', part_id: 'body_a', transform: identityTransform() },
+        { handle: 'p2', doc_id: 'doc-a', part_id: 'body_b', transform: identityTransform() },
+      ], { 'doc-a': '3' }, [], relay, makeEchoSolver())
+
+      expect(result.bodies['p1'][0].partId).toBe('body_a')
+      expect(result.bodies['p2'][0].partId).toBe('body_b')
+      expect(relay.requestPartDoc).toHaveBeenCalledTimes(1)
+      expect(relay.requestBuildBundle).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0][0])).toContain('put failed')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('degrades a rejected cache get to a cold rebuild without failing the solve', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {

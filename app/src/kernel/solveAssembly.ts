@@ -7,7 +7,7 @@
 // It is a pure async function over typed-array inputs, no React, no DOM.
 
 import { bundleCacheGet, bundleCachePut, bundleCacheTouch } from './bundleCache'
-import { anchorByDescriptor, anchorIdFor, anchorKindHasAxis } from './partBundle'
+import { anchorByDescriptor, anchorIdFor, anchorKindHasAxis, partViewOfBundle } from './partBundle'
 import { localAnchorPose } from './anchorPose'
 import type { PartBundle, PartMesh, BundleSheet, BundleThreadFace, Anchor, AnchorPose, EdgeCurve, EntityAnchorIndex, BundleFaceFact } from './partBundle'
 import type { Transform3D, MateKind, MateOffset, NumberOrExpr, MateAnchorDescriptor, PartLook } from '../types/cad'
@@ -211,6 +211,9 @@ export interface AssemblyBuildResponse {
 }
 
 export interface MeshPayload {
+  // The body id inside its leaf document, carried through so flattened output
+  // remembers which part of which leaf it came from.
+  partId?: string
   vertices: Float32Array
   indices: Uint32Array
   faceIdsPerTriangle: Uint32Array
@@ -640,6 +643,7 @@ export async function solveAssembly(
   parts: {
     handle: string
     doc_id: string
+    part_id?: string
     transform: Transform3D
     fixed?: boolean
     visible?: boolean
@@ -670,6 +674,10 @@ export async function solveAssembly(
   const partTimings: Record<string, number> = {}
   const partSheets: Record<string, (BundleSheet | undefined)[]> = {}
   const cachedParts: string[] = []
+  // Two instances of one document in one solve share one bundle even when a
+  // cache put fails or the content hash is absent; the cache persists across
+  // solves, this memo only spans this one.
+  const bundleMemo = new Map<string, PartBundle>()
   let handleIndex = 0
   const handleToIndex = new Map<string, number>()
 
@@ -682,7 +690,15 @@ export async function solveAssembly(
       const currentHash = hashes[part.doc_id]
       let bundle: PartBundle | undefined = part.bundle
       let fromCache = false
+      const memoKey = `${part.doc_id}\u0000${currentHash ?? ''}`
 
+      if (!bundle) {
+        const memoized = bundleMemo.get(memoKey)
+        if (memoized !== undefined) {
+          bundle = memoized
+          fromCache = true
+        }
+      }
       if (!bundle) {
         // Path 1: cache hit. A missing hash (a store read failure) bypasses the
         // cache entirely rather than falling back to anything: the cold rebuild
@@ -713,17 +729,33 @@ export async function solveAssembly(
           fromCache = true
           cacheHits.add(part.doc_id)
         }
+        bundleMemo.set(memoKey, bundle)
       }
 
-      partBundles.set(part.handle, { bundle, anchors: bundle.anchors })
-      partMeshes.set(part.handle, bundle.bodies)
+      const view = partViewOfBundle(bundle, part.part_id)
+      if (!view.ok) {
+        // A missing part or a legacy whole-document multi-part binding fails
+        // only this handle: no body index, no mesh, no leaf, no anchors.
+        partResults[part.handle] = { failed: true, error: view.error }
+        partTimings[part.handle] = performance.now() - partStart
+        continue
+      }
+
+      partBundles.set(part.handle, { bundle, anchors: view.anchors })
+      partMeshes.set(part.handle, view.meshes)
+      const compositeLeaves = (bundle as AssemblyBundle).leaves
       partLeaves.set(
         part.handle,
-        (bundle as AssemblyBundle).leaves
-          ?? [{ doc_id: part.doc_id, transform: IDENTITY_TRANSFORM, visible: true }],
+        compositeLeaves
+          ?? [{
+            doc_id: part.doc_id,
+            ...(view.partId !== undefined && { part_id: view.partId }),
+            transform: IDENTITY_TRANSFORM,
+            visible: true,
+          }],
       )
       const warning = (bundle as AssemblyBundle).warning
-      if (bundle.bodies.length === 0) {
+      if (view.meshes.length === 0) {
         // A part with no solid body still loads: it keeps its body index and its
         // frame anchors stay matable, so only the row's status changes. The
         // bundle carries no per-body solid flag, so "no body" is the test.
@@ -1275,6 +1307,7 @@ export async function solveAssembly(
       continue
     }
     const transformed: MeshPayload[] = meshes.map((m) => ({
+      ...(m.partId !== undefined && m.partId !== '' && { partId: m.partId }),
       vertices: applyTransform(m.mesh.vertices, t),
       indices: m.mesh.indices,
       faceIdsPerTriangle: m.mesh.faceIdsPerTriangle,

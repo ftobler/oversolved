@@ -13,16 +13,12 @@ import type { AssemblyDoc } from '@/types/cad'
 import { docLoadErrorMessage, loadPartDocText } from '@/persistence/docSchema'
 import { useAssemblyStore, type SolveReason } from '@/stores/assemblyStore'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
-import { refsInSpec } from '@/workspace/docRefs'
-import { deriveEdgesOf, workspaceDeriveClosure } from '@/workspace/deriveSources'
+import { buildPartBundleViaWorker } from '@/workspace/partBundleLookup'
 import { buildEntityMateRefs, buildEntityRevealRefs, toPartResults, toEdgeCurves, toEntityFacts, toThreadFaces } from '@/utils/assemblyBodies'
 import { buildAnchorTable } from '@/utils/anchorGizmos'
 import { poseAnchorTable } from '@/kernel/anchorPose'
 import { buildPickParts } from '@/utils/assemblyPick'
 import { setRelayHandlers, clearRelayHandlers, solveAssemblyViaWorker, cancelAssemblySolver } from '@/kernel/worker/anchorSolverClient'
-import { buildBundleViaWorker } from '@/kernel/worker/solverClient'
-import { fileIdsMissingFromWorker } from '@/kernel/worker/workerFiles'
-import { getFileRegistry } from '@/persistence/fileRegistry'
 import { ownWorkspaceStoreRevision, workspaceStoreRevision } from '@/workspace/storeEvents'
 import { partSpecs, mateSpecs } from '@/utils/assemblySolveInput'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
@@ -240,37 +236,7 @@ export function useAssemblySolve(
       // workspace has adopted it.
       buildBundle: async (doc_id, content_hash, spec) => {
         const session = useWorkspaceSessionStore.getState().session
-        let derivedSources: import('@/kernel/derivedSourceTypes').DerivedSourceRequest[] | undefined
-        let closureFileIds: string[] = []
-        if (session && deriveEdgesOf(spec).length > 0) {
-          try {
-            const entries = await session.listEntries()
-            const name = entries.find(entry => entry.id === doc_id)?.name ?? doc_id
-            const closure = await workspaceDeriveClosure(
-              spec, doc_id, name, entries, id => session.readEntry(id),
-            )
-            if (closure.sources.length > 0) derivedSources = closure.sources
-            closureFileIds = closure.fileIds
-          } catch {
-            // A list/read failure leaves the closure empty: the derive goes
-            // red on the host part instead of hiding the workspace failure.
-          }
-        }
-        const allFileIds = [...new Set([...refsInSpec(spec).files, ...closureFileIds])]
-        const fileIds = fileIdsMissingFromWorker(allFileIds)
-        let files: Record<string, Uint8Array> | undefined
-        if (fileIds.length) {
-          files = {}
-          for (const id of fileIds) {
-            const bytes = session
-              ? await session.resolveFile(id)
-              : await getFileRegistry().getBytes(id)
-            if (bytes) files[id] = bytes
-          }
-        }
-        return derivedSources !== undefined
-          ? buildBundleViaWorker({ ...spec, id: doc_id }, doc_id, content_hash, files, derivedSources)
-          : buildBundleViaWorker({ ...spec, id: doc_id }, doc_id, content_hash, files)
+        return buildPartBundleViaWorker(session, doc_id, content_hash, spec)
       },
     })
     // Surface the cancel through the single-slot solver overlay (the assembly

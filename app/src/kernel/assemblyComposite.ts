@@ -162,6 +162,7 @@ export async function resolveSubassemblyBundles(
         doc_id: spec.doc_id,
         doc_rev: 0,
         transform: spec.transform,
+        ...(spec.part_id !== undefined && { part_id: spec.part_id }),
         ...(spec.visible !== undefined && { visible: spec.visible }),
       })),
       result,

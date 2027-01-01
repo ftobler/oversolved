@@ -61,6 +61,8 @@ pub struct AddPartInput {
     pub doc_id: String,
     #[serde(rename = "docRev")]
     pub doc_rev: u32,
+    #[serde(default, rename = "partId")]
+    pub part_id: Option<String>,
     pub handle: Option<String>,
     #[serde(rename = "featureId")]
     pub feature_id: Option<String>,
@@ -171,6 +173,8 @@ pub enum AssemblyMutation {
         doc_id: String,
         #[serde(rename = "docRev")]
         doc_rev: u32,
+        #[serde(default, rename = "partId", skip_serializing_if = "Option::is_none")]
+        part_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         handle: Option<String>,
         #[serde(default, rename = "featureId", skip_serializing_if = "Option::is_none")]
@@ -274,11 +278,14 @@ pub enum AssemblyMutation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         moved: Option<Vec<String>>,
     },
-    /// Point an instance at another part document.
+    /// Point an instance at another part document, or another part of one.
+    /// The supplied `partId` always replaces the stored one; absent clears it.
     SetPartDoc {
         handle: String,
         #[serde(rename = "docId")]
         doc_id: String,
+        #[serde(default, rename = "partId", skip_serializing_if = "Option::is_none")]
+        part_id: Option<String>,
         #[serde(default)]
         transforms: BTreeMap<String, Transform3D>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -369,6 +376,7 @@ fn allowed_keys(kind: &str) -> Option<&'static [&'static str]> {
             "type",
             "docId",
             "docRev",
+            "partId",
             "handle",
             "featureId",
             "transform",
@@ -395,7 +403,7 @@ fn allowed_keys(kind: &str) -> Option<&'static [&'static str]> {
         "set_part_position" => &["type", "handle", "pos", "transforms", "moved"],
         "set_part_rotation" => &["type", "handle", "euler", "transforms", "moved"],
         "align_part" => &["type", "handle", "euler", "transforms", "moved"],
-        "set_part_doc" => &["type", "handle", "docId", "transforms", "moved"],
+        "set_part_doc" => &["type", "handle", "docId", "partId", "transforms", "moved"],
         "set_part_transform" => &["type", "handle", "transform", "transforms", "moved"],
         "add_mate" => &["type", "kind", "id", "label", "ref_a", "ref_b", "patch"],
         "set_mate_ref" => &["type", "id", "field", "ref", "patch", "snap"],
@@ -523,6 +531,7 @@ impl AssemblyMutation {
             Self::AddPart {
                 doc_id,
                 doc_rev,
+                part_id,
                 handle,
                 feature_id,
                 transform,
@@ -535,6 +544,7 @@ impl AssemblyMutation {
                     &AddPartInput {
                         doc_id: doc_id.clone(),
                         doc_rev: *doc_rev,
+                        part_id: part_id.clone(),
                         handle: handle.clone(),
                         feature_id: feature_id.clone(),
                         transform: transform.clone(),
@@ -640,10 +650,11 @@ impl AssemblyMutation {
             Self::SetPartDoc {
                 handle,
                 doc_id,
+                part_id,
                 transforms,
                 moved,
             } => with_bake(doc, transforms, moved.as_deref(), |next| {
-                set_instance_part_doc(next, handle, doc_id);
+                set_instance_part_doc(next, handle, doc_id, part_id.as_deref());
                 Ok(())
             }),
             Self::SetPartTransform {
@@ -927,6 +938,7 @@ fn append_part_instance(doc: &mut AssemblyDoc, part: &AddPartInput, ids: &mut Id
             .clone()
             .unwrap_or_else(|| mint_instance_handle(doc, ids)),
         doc_id: part.doc_id.clone(),
+        part_id: part.part_id.clone(),
         doc_rev: part.doc_rev,
         transform: part.transform.clone().unwrap_or(IDENTITY_TRANSFORM),
         visible: Some(true),
@@ -971,6 +983,7 @@ fn duplicate_instance(
             .map(str::to_string)
             .unwrap_or_else(|| mint_instance_handle(doc, ids)),
         doc_id: source.doc_id.clone(),
+        part_id: source.part_id.clone(),
         doc_rev: source.doc_rev,
         transform: source.transform.clone(),
         visible: Some(source.visible.unwrap_or(true)),
@@ -1100,10 +1113,13 @@ fn set_instance_aligned(doc: &mut AssemblyDoc, handle: &str, euler: EulerDeg) {
     });
 }
 
-fn set_instance_part_doc(doc: &mut AssemblyDoc, handle: &str, doc_id: &str) {
+fn set_instance_part_doc(doc: &mut AssemblyDoc, handle: &str, doc_id: &str, part_id: Option<&str>) {
     update_instance(doc, handle, |instance| {
         let mut next = instance.clone();
         next.doc_id = doc_id.to_string();
+        // Absent clears the reference: an assembly target carries none, and
+        // a legacy rebind to a single-part document resolves it at solve time.
+        next.part_id = part_id.map(str::to_string);
         // `doc_rev` was the old part's placement provenance and says nothing
         // about the new one, so it resets.
         next.doc_rev = 0;

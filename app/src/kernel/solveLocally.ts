@@ -30,7 +30,7 @@ import { WARM_UP_STEPS, type WarmUpState } from './occ/warmUp'
 import { indexModifierDiffs, newIndexSets } from './occ/modifierAttribution'
 import { copyShape, makeScaleTrsf, makeRigidTrsf, transformCopy } from './occ/transforms'
 import { stepShapeToBytes, shapeToStlBytes } from './occ/stepIo'
-import { splitStepSolids } from './occ/stepSplit'
+import { probeStepSolids, splitStepSolids } from './occ/stepSplit'
 import { resolveTessellation, type TessellationPreset } from './tessellationPresets'
 import { measureParts, type Bbox6, type MeasureRecord } from './occ/measure'
 import { surfaceAreaOf, volumeForMeasure } from './occ/volume'
@@ -964,6 +964,35 @@ function refuseEndedSheetFlat(spec: { features?: unknown; rollback_position?: un
   if (isEndedSheetMetal(all.slice(0, limit))) throw new Error(ENDED_SHEET_FLAT_REFUSAL)
 }
 
+// One selected part's sheet state after a build: the body store is authoritative
+// for a tracked sheet; the feature results say whether an End closed it.
+function partSheetState(
+  response: BuildResponse,
+  spec: { features?: unknown; rollback_position?: unknown },
+  partId: string,
+  parts: Record<string, PartSolid>,
+): 'tracked' | 'ended' | 'none' {
+  if (parts[partId]?.sheet !== undefined) return 'tracked'
+  const all = Array.isArray(spec.features) ? spec.features as (SheetFeatureLike & { id?: string })[] : []
+  const limit = typeof spec.rollback_position === 'number'
+    ? Math.max(0, Math.min(Math.trunc(spec.rollback_position), all.length))
+    : all.length
+  let touched: 'tracked' | 'ended' | 'none' = 'none'
+  for (const feature of all.slice(0, limit)) {
+    if (feature.kind !== 'sheet_metal_start' && feature.kind !== 'sheet_metal_end') continue
+    const result = response.result[String(feature.id ?? '')] as
+      | { body_id?: unknown; body_ids?: unknown }
+      | undefined
+    if (result === undefined) continue
+    const partIds = Array.isArray(result.body_ids)
+      ? result.body_ids.filter((id): id is string => typeof id === 'string')
+      : typeof result.body_id === 'string' ? [result.body_id] : []
+    if (!partIds.includes(partId)) continue
+    touched = feature.kind === 'sheet_metal_end' ? 'ended' : 'tracked'
+  }
+  return touched
+}
+
 /** A flat export request: the sheet body, or a fixed face on an untracked one. */
 export interface LocalFlatExportOptions {
   bodyId?: string | null
@@ -1171,6 +1200,30 @@ export async function splitStepLocally(bytes: Uint8Array, scale = 1.0): Promise<
   let faulted = false
   try {
     return splitStepSolids(oc, scope, bytes, scale)
+  } catch (e) {
+    if (isKernelTrap(e)) {
+      faulted = true
+      recoverTrap(e)
+    }
+    throw e
+  } finally {
+    if (!faulted) cleanupKernel(() => { scope.dispose() })
+  }
+}
+
+export interface LocalStepProbe {
+  solidCount: number
+  leftovers: number
+}
+
+/** Count a STEP file's material solids without serialising each solid. */
+export async function probeStepLocally(bytes: Uint8Array, scale = 1.0): Promise<LocalStepProbe | null> {
+  const oc = await ensureOcc()
+  if (!oc) return null
+  const scope = new DisposeScope()
+  let faulted = false
+  try {
+    return probeStepSolids(oc, scope, bytes, scale)
   } catch (e) {
     if (isKernelTrap(e)) {
       faulted = true
@@ -1882,7 +1935,9 @@ export async function buildAndMeasureLocally(
   const table = new HandleTable()
   let faulted = false
   try {
-    if (flatArgs !== undefined) refuseEndedSheetFlat(spec)
+    // A selected part's sheet state is checked after its own build; only the
+    // whole-document legacy path refuses from the authored features up front.
+    if (flatArgs !== undefined && flatArgs.partId === undefined) refuseEndedSheetFlat(spec)
     // The stepper yields a macrotask between features, so a heavy document does
     // not hold this thread for the whole build (a long kernel call is one
     // feature; everything around it can breathe). The result is the
@@ -1896,6 +1951,19 @@ export async function buildAndMeasureLocally(
     const order = response._build_state.feature_order
     const lastCp = order.length > 0 ? response._build_state.checkpoints[order[order.length - 1]] : undefined
     const parts = lastCp?.body_store_snapshot ?? {}
+    if (flatArgs?.partId !== undefined) {
+      const chosen = parts[flatArgs.partId]
+      if (chosen === undefined || chosen.shape == null) {
+        throw new Error('The chosen part is no longer in this part document.')
+      }
+      const state = partSheetState(response, spec, flatArgs.partId, parts)
+      if (state === 'ended') {
+        throw new Error('this part is not a tracked sheet: its sheet has ended; convert it again to flatten')
+      }
+      if (state === 'none' && flatArgs.face === '') {
+        throw new Error('this part is not a tracked sheet; pass flat.face')
+      }
+    }
     // Keep ids parallel to shapes so the record can carry one entry per body;
     // the map iteration order is the body set's own order.
     const shapes: OccShape[] = []
@@ -2074,6 +2142,30 @@ export async function measureLocally(
 export interface AssemblyExportPart {
   spec: Record<string, unknown>
   transform: Transform3D
+  partId?: string
+}
+
+/** The named refusal for a part selection that cannot be satisfied by a build. */
+export class AssemblyPartSelectionError extends Error {}
+
+function selectBuiltParts<T extends { partId: string }>(
+  parts: readonly T[],
+  partId: string | undefined,
+  label: string,
+): T[] {
+  if (partId !== undefined) {
+    const selected = parts.filter(part => part.partId === partId)
+    if (selected.length === 0) {
+      throw new AssemblyPartSelectionError(`The chosen part is no longer in ${label}.`)
+    }
+    return selected
+  }
+  if (parts.length > 1) {
+    throw new AssemblyPartSelectionError(
+      `This part document has ${parts.length} parts; replace this instance with one part.`,
+    )
+  }
+  return [...parts]
 }
 
 /** One placed body: the instance handle it belongs to and its world shape. */
@@ -2117,7 +2209,7 @@ export function placeAssemblyParts(
   oc: OccModule,
   scope: DisposeScope,
   table: HandleTable,
-  instances: readonly { handle: string; spec: Record<string, unknown>; transform: Transform3D }[],
+  instances: readonly { handle: string; spec: Record<string, unknown>; transform: Transform3D; partId?: string }[],
   files?: ReadonlyMap<string, Uint8Array>,
 ): AssemblyPlacedPart[] {
   const built = new Map<string, { partId: string; shape: OccShape; response: BuildResponse; precision?: KernelPrecision }[]>()
@@ -2150,7 +2242,8 @@ export function placeAssemblyParts(
     const placement = makeRigidTrsf(oc, scope, instance.transform)
     const unitScale = partToAssemblyScale(instance.spec)
     if (unitScale !== 1) placement.Multiply(makeScaleTrsf(oc, scope, [0, 0, 0], unitScale))
-    for (const part of parts) {
+    const selected = selectBuiltParts(parts, instance.partId, 'this part document')
+    for (const part of selected) {
       placed.push({
         handle: instance.handle,
         partId: part.partId,
@@ -2267,6 +2360,9 @@ export async function measureAssemblyPicksLocally(
     }
     return answerMeasureShapes(oc, scope, shapes, op)
   } catch (e) {
+    // An explicit part selection refusal is a named answer, not a swallowed
+    // generic unresolved failure.
+    if (e instanceof AssemblyPartSelectionError) return { ok: false, error: e.message }
     if (isKernelTrap(e)) {
       faulted = true
       // The module is gone; drop the cache without disposing dead handles.
@@ -2386,7 +2482,8 @@ function buildPlacedAssemblyParts(
     const placement = makeRigidTrsf(oc, scope, part.transform)
     const unitScale = partToAssemblyScale(part.spec)
     if (unitScale !== 1) placement.Multiply(makeScaleTrsf(oc, scope, [0, 0, 0], unitScale))
-    instances.set(part.handle, { solids: entry.solids, table: entry.table, placement })
+    const solids = selectBuiltParts(entry.solids, part.partId, 'this part document')
+    instances.set(part.handle, { solids, table: entry.table, placement })
   })
   return instances
 }
@@ -2418,6 +2515,9 @@ function instancePickShapes(
     return shapes
   }
 
+  // A scoped instance's solids were already narrowed to its selected part, so
+  // its render body order starts at index 0; the legacy whole-document path
+  // keeps addressing the original build order by partIndex.
   const entry = pick.partIndex === undefined ? undefined : instance.solids[pick.partIndex]
   if (!entry || entry.solid.shape == null || pick.index === undefined) return null
   const shape = resolveMeasurePick(oc, scope, instance.table, { [entry.partId]: entry.solid }, {
@@ -2478,7 +2578,12 @@ export async function exportAssemblyLocally(
       oc,
       scope,
       table,
-      parts.map((part, index) => ({ handle: String(index), spec: part.spec, transform: part.transform })),
+      parts.map((part, index) => ({
+        handle: String(index),
+        spec: part.spec,
+        transform: part.transform,
+        ...(part.partId !== undefined && { partId: part.partId }),
+      })),
       files,
     )
     const compound = compoundOf(oc, scope, placed.map(part => part.shape))

@@ -326,7 +326,11 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'add_part',
     label: 'Add part',
-    params: objectParams({ docId: Field.string(), docRev: Field.number() }),
+    params: objectParams({
+      docId: Field.string(),
+      docRev: Field.number(),
+      partId: Field.optionalString(),
+    }),
     run: (ctx, params) => guardedOperation(
       () => ctx.insertPart(params),
       'Failed to insert part',
@@ -424,7 +428,11 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'set_part_doc',
     label: 'Replace part',
-    params: objectParams({ handle: Field.string(), docId: Field.string() }),
+    params: objectParams({
+      handle: Field.string(),
+      docId: Field.string(),
+      partId: Field.optionalString(),
+    }),
     run: (ctx, params) => guardedOperation(
       () => ctx.runOperation('set_part_doc', params),
       'Failed to replace part',

@@ -367,6 +367,7 @@ export function sameInstances(a: readonly PartInstance[], b: readonly PartInstan
     return (
       inst.handle === other.handle &&
       inst.doc_id === other.doc_id &&
+      inst.part_id === other.part_id &&
       inst.doc_rev === other.doc_rev &&
       inst.visible === other.visible &&
       inst.fixed === other.fixed &&

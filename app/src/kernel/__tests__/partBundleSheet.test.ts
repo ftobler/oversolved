@@ -115,6 +115,7 @@ describe('the bundle sheet payload', () => {
     resetBundleDbConnection()
     const old = {
       doc_id: 'doc', content_hash: 'hash', schema: BUNDLE_SCHEMA - 1, bodies: [], anchors: {},
+      partAnchors: {}, frameAnchors: [],
     }
     await bundleCachePut(old)
     expect(await bundleCacheGet('doc', 'hash')).toBeUndefined()

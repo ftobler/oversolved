@@ -94,6 +94,21 @@ describe('buildAssemblyBundle', () => {
     expect(outer.bodies[1]).not.toHaveProperty('look')
   })
 
+  it('emits a fallback leaf when a scoped child solve failed with no leaves', () => {
+    const payload = childPayload()
+    payload.bodies.left = []
+    payload.leaves = { left: [], right: [{ doc_id: 'p-right', transform: posed(20), visible: true }] }
+    const scoped = [
+      instance('left', 'p-left', { part_id: 'body_left' }),
+      instance('right', 'p-right'),
+    ]
+    const bundle = buildAssemblyBundle('ch', scoped, payload)
+    expect(bundle.leaves[0]).toMatchObject({
+      doc_id: 'p-left', part_id: 'body_left', path: 'left', visible: true,
+    })
+    expect(bundle.leaves[1]).toMatchObject({ doc_id: 'p-right', path: 'right' })
+  })
+
   it('carries each leaf body\'s edge end-vertex indices into the composite', () => {
     const payload = childPayload()
     const edgeVertices: [number, number][] = [[1, 2]]

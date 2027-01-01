@@ -399,6 +399,52 @@ mod tests {
         assert_eq!(mate.ref_b.anchor, "");
     }
 
+    fn part_instance_doc_with_part_id(part_id: Option<Value>) -> Value {
+        let mut instance = json!({
+            "handle": "hA", "doc_id": "part-1", "doc_rev": 1,
+            "transform": { "tx": 0.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 }
+        });
+        if let Some(value) = part_id {
+            instance["part_id"] = value;
+        }
+        json!({
+            "version": 12, "kind": "assembly",
+            "features": [{ "id": "f1", "kind": "part_instance", "instance": instance }]
+        })
+    }
+
+    #[test]
+    fn a_part_instance_part_id_is_optional_and_non_empty() {
+        // Legacy whole-document instances carry no part id and still load.
+        let legacy = load(part_instance_doc_with_part_id(None), DocKind::Assembly)
+            .expect("an absent part_id is the legacy whole-document binding");
+        let doc = read_assembly(legacy.doc).expect("the legacy shape is type-readable");
+        let instance = doc.features.unwrap()[0].instance.clone().unwrap();
+        assert_eq!(instance.part_id, None);
+        // A valid non-empty id survives the typed read.
+        let valid = load(
+            part_instance_doc_with_part_id(Some(json!("body_f1"))),
+            DocKind::Assembly,
+        )
+        .expect("a non-empty part_id loads");
+        let doc = read_assembly(valid.doc).expect("the scoped shape is type-readable");
+        assert_eq!(
+            doc.features.unwrap()[0]
+                .instance
+                .as_ref()
+                .unwrap()
+                .part_id
+                .as_deref(),
+            Some("body_f1")
+        );
+        // Empty strings and non-strings refuse with the field path.
+        for bad in [json!(""), json!(3), json!(null)] {
+            let error = load(part_instance_doc_with_part_id(Some(bad)), DocKind::Assembly)
+                .expect_err("a malformed part_id must refuse");
+            assert_eq!(error.field, "features[0].instance.part_id");
+        }
+    }
+
     // One sliding mate whose two refs carry the given anchor descriptor. The
     // frame anchors the part bundle mints are the shape under test.
     fn frame_anchor_mate(descriptor: serde_json::Value) -> serde_json::Value {

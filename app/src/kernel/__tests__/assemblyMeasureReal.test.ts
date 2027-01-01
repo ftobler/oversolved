@@ -10,6 +10,7 @@ import {
   assemblyBuildCountForTest,
   exportAssemblyLocally,
   measureAssemblyLocally,
+  measureAssemblyPicksLocally,
   measureLocally,
   resetAssemblyBuildCountForTest,
   setSolveLocalsForTest,
@@ -52,6 +53,19 @@ function cubeSpec() {
     features: [
       rectSketch('sk1', 10, 10),
       { id: 'ex1', kind: 'extrude', extrude: { sketch: '$sk1', distance: 10, direction: 'normal', operation: 'new' } },
+    ],
+  }
+}
+
+/** Two disjoint operation-new extrusions in one part document: body_ex1 and body_ex2. */
+function twoBoxSpec() {
+  return {
+    id: 'twobox',
+    features: [
+      rectSketch('sk1', 10, 10),
+      { id: 'ex1', kind: 'extrude', extrude: { sketch: '$sk1', distance: 10, direction: 'normal', operation: 'new' } },
+      rectSketch('sk2', 10, 10),
+      { id: 'ex2', kind: 'extrude', extrude: { sketch: '$sk2', distance: 10, direction: 'normal', operation: 'new' } },
     ],
   }
 }
@@ -115,6 +129,50 @@ describeReal('assembly measure and export', () => {
     expect(imported).not.toBeNull()
     expect(imported!.volume).toBeCloseTo(2000, 6)
     expectBbox(imported!.bbox, [0, 0, 0, 30, 10, 10])
+  }, 180_000)
+
+  it('scopes measure, export and picks to one part of a multi-part document', async () => {
+    const spec = twoBoxSpec()
+    const measure = await measureAssemblyLocally([
+      { handle: 'a', spec, transform: identity(), partId: 'body_ex2' },
+    ])
+    expect(measure).not.toBeNull()
+    expect(measure!.bodies).toBe(1)
+    expect(measure!.volume).toBeCloseTo(1000, 6)
+    expect(measure!.perBody.map(part => part.id)).toEqual(['a/body_ex2'])
+
+    const bytes = await exportAssemblyLocally(
+      [{ spec, transform: identity(), partId: 'body_ex2' }],
+      { format: 'step' },
+    )
+    expect(bytes).not.toBeNull()
+    const imported = await measureLocally(
+      { id: 'imported', features: [{ id: 'imp1', kind: 'import_step', file_id: 'f1' }] },
+      new Map([['f1', bytes!]]),
+    )
+    expect(imported!.volume).toBeCloseTo(1000, 6)
+
+    const picked = await measureAssemblyPicksLocally(
+      [{ handle: 'a', spec, transform: identity(), partId: 'body_ex2' }],
+      'volume',
+      [{ handle: 'a', kind: 'body' }],
+    )
+    expect(picked.ok).toBe(true)
+    if (picked.ok) expect(picked.value).toBeCloseTo(1000, 6)
+
+    const missing = await measureAssemblyPicksLocally(
+      [{ handle: 'a', spec, transform: identity(), partId: 'gone' }],
+      'volume',
+      [{ handle: 'a', kind: 'body' }],
+    )
+    expect(missing.ok).toBe(false)
+    if (!missing.ok) expect(missing.error).toContain('chosen part is no longer')
+    await expect(measureAssemblyLocally([
+      { handle: 'a', spec, transform: identity(), partId: 'gone' },
+    ])).rejects.toThrow(/chosen part is no longer/)
+    await expect(measureAssemblyLocally([
+      { handle: 'a', spec, transform: identity() },
+    ])).rejects.toThrow(/has 2 parts/)
   }, 180_000)
 
   it('exports STL bytes for the same compound', async () => {

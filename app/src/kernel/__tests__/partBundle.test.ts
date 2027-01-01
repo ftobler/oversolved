@@ -427,7 +427,7 @@ describe('toPartBundle', () => {
     // bundleCacheGet treats any schema other than BUNDLE_SCHEMA as a miss; a
     // cached schema-12 bundle holds only a colour and a finish, and would keep
     // a metal or glass part plain until its part's rev moved.
-    expect(BUNDLE_SCHEMA).toBe(13)
+    expect(BUNDLE_SCHEMA).toBe(14)
   })
 
   // Typed as Required, so a property added to PartStyleEntry stops the type

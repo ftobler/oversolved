@@ -37,6 +37,7 @@ export type AssemblySolvePolicy = 'solve' | 'defer' | 'skip'
 export interface AddPartInput {
   docId: string
   docRev: number
+  partId?: string
   handle?: string
   featureId?: string
   transform?: Transform3D
@@ -61,7 +62,7 @@ export interface AssemblyOperationInputs {
   set_part_fixed_oneshot: { handle: string; fixed: boolean }
   set_part_position: { handle: string; pos: { tx: number; ty: number; tz: number } }
   set_part_rotation: { handle: string; euler: EulerDeg }
-  set_part_doc: { handle: string; docId: string }
+  set_part_doc: { handle: string; docId: string; partId?: string }
   add_mate: {
     kind: MateKind
     id: string
@@ -277,6 +278,7 @@ function addPartWire(part: AddPartInput): AddPartWire {
   return {
     docId: part.docId,
     docRev: part.docRev,
+    ...(part.partId !== undefined && { partId: part.partId }),
     ...(part.handle !== undefined && { handle: part.handle }),
     ...(part.featureId !== undefined && { featureId: part.featureId }),
     ...(part.transform !== undefined && { transform: part.transform }),
@@ -375,7 +377,13 @@ export function buildAssemblyMutation<K extends AssemblyOperationId>(
     }
     case 'set_part_doc': {
       const value = input as AssemblyOperationInputs['set_part_doc']
-      return { type: 'set_part_doc', handle: value.handle, docId: value.docId, ...bake() }
+      return {
+        type: 'set_part_doc',
+        handle: value.handle,
+        docId: value.docId,
+        ...(value.partId !== undefined && { partId: value.partId }),
+        ...bake(),
+      }
     }
     case 'add_mate': {
       const value = input as AssemblyOperationInputs['add_mate']
@@ -481,12 +489,13 @@ export function preflightAssemblyOperation<K extends AssemblyOperationId>(
   if (!ctx.doc) return null
   const def = ASSEMBLY_OPERATIONS[id] as AssemblyOperationDef<AssemblyOperationInputs[K]>
   if (id === 'add_part' || id === 'add_parts' || id === 'paste_parts') {
-    const requested = id === 'add_part'
-      ? [(input as AssemblyOperationInputs['add_part']).docId]
+    const entries = id === 'add_part'
+      ? [input as AssemblyOperationInputs['add_part']]
       : id === 'add_parts'
-        ? (input as AssemblyOperationInputs['add_parts']).map(part => part.docId)
-        : (input as AssemblyOperationInputs['paste_parts']).parts.map(part => part.docId)
-    for (const docId of requested) {
+        ? [...(input as AssemblyOperationInputs['add_parts'])]
+        : [...(input as AssemblyOperationInputs['paste_parts']).parts]
+    for (const entry of entries) {
+      const { docId } = entry
       // The cycle refusal comes first so a circular assembly reports why rather
       // than as an unknown id (the two answers can both be true).
       const cycle = cycleError(ctx, docId, false)
@@ -494,12 +503,21 @@ export function preflightAssemblyOperation<K extends AssemblyOperationId>(
       if (ctx.knownPartIds && !ctx.knownPartIds.has(docId) && !ctx.knownAssemblyIds?.has(docId)) {
         throw new Error('Part is not a live entry in this workspace')
       }
+      if (entry.partId !== undefined) {
+        if (typeof entry.partId !== 'string' || entry.partId === '') {
+          throw new Error('A part reference needs a non-empty part id')
+        }
+        // An assembly document is one rigid placement and carries no part id.
+        if (ctx.knownAssemblyIds?.has(docId)) {
+          throw new Error('An assembly instance cannot carry a part id')
+        }
+      }
     }
   }
   // A rebind authors the same outward link add_part does, plus the one link that
   // would make the document point at itself. The cycle rule covers both.
   if (id === 'set_part_doc') {
-    const { docId } = input as AssemblyOperationInputs['set_part_doc']
+    const { docId, partId } = input as AssemblyOperationInputs['set_part_doc']
     if (docId === '') {
       throw new Error('A part instance needs a non-empty part doc_id')
     }
@@ -507,6 +525,14 @@ export function preflightAssemblyOperation<K extends AssemblyOperationId>(
     if (cycle) throw cycle
     if (ctx.knownPartIds && !ctx.knownPartIds.has(docId) && !ctx.knownAssemblyIds?.has(docId)) {
       throw new Error('Part is not a live entry in this workspace')
+    }
+    if (partId !== undefined) {
+      if (typeof partId !== 'string' || partId === '') {
+        throw new Error('A part reference needs a non-empty part id')
+      }
+      if (ctx.knownAssemblyIds?.has(docId)) {
+        throw new Error('An assembly instance cannot carry a part id')
+      }
     }
   }
   const label = typeof def.label === 'function' ? def.label(ctx.doc, input) : def.label

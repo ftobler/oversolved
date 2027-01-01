@@ -2,10 +2,11 @@
 // hands to the workspace writer. Kept dependency-free so a page, a dialog and a
 // workspace function can share the vocabulary without pulling the store in.
 //
-// A is today's behaviour (one part document holding one body per solid); B1 is
-// that same part inside a new assembly; B2 is an assembly with a part document
-// per solid. The step that splits the file runs in the kernel, so the mode
-// value is all that crosses the seam.
+// A is one part document holding one body per solid; B1 is that same part
+// document in a new assembly, expanded into one instance per part; B2 is an
+// assembly with part documents each holding one body per solid. The kernel
+// probes the solid count for B1 and splits the bytes for B2, so the mode value
+// is all that crosses the seam.
 
 export type StepImportMode = 'part' | 'assembly_one_part' | 'assembly_split'
 

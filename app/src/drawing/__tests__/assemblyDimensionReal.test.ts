@@ -193,6 +193,7 @@ describeReal('assembly dimension through the editor pick path (real OCC + doc-wa
       workspace,
       projector,
       assemblySolve: solved(0),
+      partRefsOf: async () => undefined,
       occPinTag: OCC_PIN_TAG,
     })
     await host.refresh()
@@ -246,6 +247,7 @@ describeReal('assembly dimension through the editor pick path (real OCC + doc-wa
       workspace,
       projector,
       assemblySolve: solved(0),
+      partRefsOf: async () => undefined,
       occPinTag: OCC_PIN_TAG,
     })
     await host2.refresh()

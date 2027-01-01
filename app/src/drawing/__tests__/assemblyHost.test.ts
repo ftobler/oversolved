@@ -172,6 +172,7 @@ describe('assembly projection host', () => {
       },
       fingerprint: 'assembly-host-1',
       occPinTag: 'pin',
+      partRefsOf: async docId => [{ docId, partId: 'body_1', name: 'part 1', index: 0 }],
     })
     await host.refresh()
     expect(jobs).toHaveLength(1)
@@ -205,6 +206,7 @@ describe('assembly projection host', () => {
       },
       fingerprint: 'assembly-host-1',
       occPinTag: 'pin',
+      partRefsOf: async docId => [{ docId, partId: 'body_1', name: 'part 1', index: 0 }],
     })
     await host.refresh()
     expect(jobs).toHaveLength(1)
@@ -238,6 +240,7 @@ describe('assembly projection host', () => {
       }),
       fingerprint: 'assembly-host-1',
       occPinTag: 'pin',
+      partRefsOf: async docId => [{ docId, partId: 'body_1', name: 'part 1', index: 0 }],
     })
     await host.refresh()
     expect(host.state().errors.size).toBe(0)

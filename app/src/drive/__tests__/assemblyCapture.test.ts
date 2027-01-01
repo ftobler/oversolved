@@ -273,11 +273,14 @@ function injected(anchors: Record<string, Anchor>): InjectedBundle {
     content_hash: 'h',
     schema: BUNDLE_SCHEMA,
     bodies: [{
+      partId: 'body_ex1',
       mesh: { vertices: new Float32Array(0), indices: new Uint32Array(0), faceIdsPerTriangle: new Uint32Array(0) },
       edges: [],
       entityAnchors: { faces: [], edges: [], vertices: [] },
     }],
     anchors,
+    partAnchors: { body_ex1: Object.keys(anchors) },
+    frameAnchors: [],
   }
   // No bodies to select against: every ref here is an anchor id, which is the
   // form a stored ref takes anyway.

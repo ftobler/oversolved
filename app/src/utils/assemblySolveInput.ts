@@ -14,6 +14,7 @@ export function partSpecs(doc: AssemblyDoc): PartInputSpec[] {
     .map(f => ({
       handle: f.instance!.handle,
       doc_id: f.instance!.doc_id,
+      ...(f.instance!.part_id !== undefined && { part_id: f.instance!.part_id }),
       transform: f.instance!.transform,
       fixed: f.instance!.fixed,
       visible: f.instance!.visible,

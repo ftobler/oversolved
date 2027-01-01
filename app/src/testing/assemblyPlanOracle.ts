@@ -63,6 +63,7 @@ type Applier = (
 
 function addPart(doc: AssemblyDoc, part: AddPartInput): AssemblyDoc {
   return appendPartInstance(doc, part.docId, part.docRev, {
+    ...(part.partId !== undefined && { partId: part.partId }),
     ...(part.handle !== undefined && { handle: part.handle }),
     ...(part.featureId !== undefined && { featureId: part.featureId }),
     ...(part.transform !== undefined && { transform: part.transform }),
@@ -106,7 +107,7 @@ const APPLY: { readonly [K in AssemblyOperationId]: Applier } = {
     setInstanceRotation(doc, input.handle, input.euler)
   ),
   set_part_doc: (doc, input: AssemblyOperationInputs['set_part_doc']) => (
-    setInstancePartDoc(doc, input.handle, input.docId)
+    setInstancePartDoc(doc, input.handle, input.docId, input.partId)
   ),
   add_mate: (doc, input: AssemblyOperationInputs['add_mate']) => appendMate(doc, input.kind, input.id, {
     ...(input.label !== undefined && { label: input.label }),

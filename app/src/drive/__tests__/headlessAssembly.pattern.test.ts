@@ -56,11 +56,14 @@ function bundleOf(docId: string, points: Array<[number, number, number]>): Injec
     content_hash: 'h',
     schema: BUNDLE_SCHEMA,
     bodies: [{
+      partId: 'body_ex1',
       mesh: { vertices: new Float32Array(0), indices: new Uint32Array(0), faceIdsPerTriangle: new Uint32Array(0) },
       edges: [],
       entityAnchors: { faces: points.map((_, i) => [`a${i}`]), edges: [], vertices: [] },
     }],
     anchors,
+    partAnchors: { body_ex1: Object.keys(anchors) },
+    frameAnchors: [],
   }
   return { bundle, bodies: { body_ex1: part } }
 }

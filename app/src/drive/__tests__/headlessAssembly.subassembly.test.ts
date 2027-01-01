@@ -67,6 +67,7 @@ function bundleOf(docId: string): InjectedBundle {
   const bundle: PartBundle = {
     ...base,
     bodies: [{
+      partId: 'body_ex1',
       mesh: {
         vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
         indices: new Uint32Array([0, 1, 2]),
@@ -76,6 +77,7 @@ function bundleOf(docId: string): InjectedBundle {
       entityAnchors: { faces: [['face']], edges: [], vertices: [] },
     }],
     anchors: { ...base.anchors, face: FACE_ANCHOR },
+    partAnchors: { body_ex1: ['face'] },
   }
   return { bundle, bodies: { body_ex1: PART_RESULT } }
 }

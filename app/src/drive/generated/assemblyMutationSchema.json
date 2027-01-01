@@ -18,6 +18,9 @@
           "type": "integer",
           "minimum": 0
         },
+        "partId": {
+          "type": "string"
+        },
         "handle": {
           "type": "string"
         },
@@ -371,7 +374,7 @@
       ]
     },
     {
-      "description": "Point an instance at another part document.",
+      "description": "Point an instance at another part document, or another part of one.\nThe supplied `partId` always replaces the stored one; absent clears it.",
       "type": "object",
       "properties": {
         "type": {
@@ -382,6 +385,9 @@
           "type": "string"
         },
         "docId": {
+          "type": "string"
+        },
+        "partId": {
           "type": "string"
         },
         "transforms": {
@@ -694,6 +700,10 @@
           "type": "integer",
           "minimum": 0,
           "default": 0
+        },
+        "partId": {
+          "type": "string",
+          "default": null
         },
         "handle": {
           "type": "string",

@@ -196,6 +196,25 @@ describe('movedInstances and touchedMateIds', () => {
     expect(movedInstances(nudged, null)).toEqual([])
   })
 
+  it('reports a same-document part rebind as moved even at an identical pose', () => {
+    const docWith = (partId: string): AssemblyDoc => ({
+      version: 12,
+      kind: 'assembly',
+      features: [{
+        id: 'inst_a', kind: 'part_instance',
+        instance: {
+          handle: 'a', doc_id: 'doc', part_id: partId, doc_rev: 0,
+          transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
+        },
+      }],
+    })
+    const before = instancePoses(docWith('body_a'), { a: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } })
+    const after = instancePoses(docWith('body_b'), { a: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } })
+    expect(before[0].partId).toBe('body_a')
+    expect(after[0].partId).toBe('body_b')
+    expect(movedInstances(after, before).map(row => row.handle)).toEqual(['a'])
+  })
+
   it('an added mate and an edited mate are touched; an untouched one is not', () => {
     const touched = touchedMateIds(flangeDoc(2), flangeDoc(3, 'm0'))
     expect([...touched].sort()).toEqual(['m0', 'm2'])

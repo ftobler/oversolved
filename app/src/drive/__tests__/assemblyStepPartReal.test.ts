@@ -70,6 +70,7 @@ describeReal('STEP imported into an assembly', () => {
     // a later call on the composite handle can build it.
     expect((run.outcome.steps[0] as ScriptStepOutcome).part).toEqual({
       docId: 'step_f1', name: 'Housing', fileId: 'f1',
+      partIds: [expect.stringMatching(/^body_/)],
     })
     expect(Object.keys(run.binding)).toEqual(['step_f1'])
 
