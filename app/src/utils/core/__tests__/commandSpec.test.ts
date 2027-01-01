@@ -9,8 +9,8 @@ import {
 } from '@/utils/core/commandSpec'
 import { okResult } from '@/session/result'
 
-// The registry is the boundary programmatic callers (scripts, keymaps, the
-// future drive surface) reach commands through, so its own failure modes get
+// The registry is the boundary programmatic callers (scripts, the key registry,
+// the future drive surface) reach commands through, so its own failure modes get
 // the same coverage as a spec body's happy path: unknown ids and payloads that
 // miss the params schema must be observable Results, never throws or silent
 // no-ops.

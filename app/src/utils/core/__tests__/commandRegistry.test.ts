@@ -7,7 +7,7 @@ import {
   dispatchKey,
   isEditableTarget,
 } from '@/hooks/commandRegistry'
-import { resolveKeybinding, shortcutFor } from '@/utils/core/keybindings'
+import { keybindingsFor, resolveKeybinding, shortcutFor, NATIVE_KEYBINDINGS } from '@/utils/core/keybindings'
 import { CONSTRAINTS, CONSTRAINT_SHORTCUTS, ENTITY_SHORTCUTS } from '@/registry'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
@@ -96,16 +96,23 @@ describe('key resolution', () => {
     }
   })
 
-  it('every dispatched key is lowercase with + separators', () => {
+  it('every registered key is lowercase with + separators and resolves where expected', () => {
     const keyPattern = /^[a-z0-9+]+$/
-    for (const editor of ['part', 'assembly', 'drawing'] as const) {
-      for (const inSketch of [false, true]) {
-        for (const key of ['ctrl+z', 'ctrl+shift+z', 'ctrl+y', 'delete', 'backspace', 'escape', 'f', 'p', 'y', 'd', 'e', 'enter']) {
-          expect(key).toMatch(keyPattern)
-          void resolveKeybinding(key, editor, inSketch)
-        }
-      }
+    const rows = keybindingsFor()
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) {
+      expect(row.key, row.command).toMatch(keyPattern)
     }
+    for (const native of NATIVE_KEYBINDINGS) {
+      expect(native.key, native.command).toMatch(keyPattern)
+      expect(resolveKeybinding(native.key, 'part', false), native.key).toBeUndefined()
+      expect(resolveKeybinding(native.key, 'assembly', false), native.key).toBeUndefined()
+      expect(resolveKeybinding(native.key, 'drawing', false), native.key).toBeUndefined()
+    }
+    expect(resolveKeybinding('ctrl+shift+z', 'part', false)).toEqual({ command: 'redo', scope: 'base' })
+    expect(resolveKeybinding('e', 'part', true)).toEqual({ command: 'apply_equal_length', scope: 'part' })
+    expect(resolveKeybinding('e', 'part', false)).toEqual({ command: 'add_extrude', scope: 'feature' })
+    expect(resolveKeybinding('f', 'drawing', false)).toEqual({ command: 'fit_sheet', scope: 'drawing' })
   })
 
   it('contains the shared and part keys', () => {
@@ -119,15 +126,21 @@ describe('key resolution', () => {
     expect(resolveKeybinding('q', 'part', false)?.command).toBe('toggle_construction')
   })
 
-  it('contains constraint-registry-derived shortcuts', () => {
+  it('contains constraint-registry-derived shortcuts in both part modes', () => {
     for (const [key, cmd] of CONSTRAINT_SHORTCUTS) {
-      expect(resolveKeybinding(key, 'part', true)?.command).toBe(cmd)
+      expect(resolveKeybinding(key, 'part', true)?.command, `${key} sketch`).toBe(cmd)
+      if (key === 'e' && cmd === 'apply_equal_length') {
+        expect(resolveKeybinding(key, 'part', false)?.command, `${key} feature`).toBe('add_extrude')
+      } else {
+        expect(resolveKeybinding(key, 'part', false)?.command, `${key} feature`).toBe(cmd)
+      }
     }
   })
 
-  it('contains entity-registry-derived shortcuts', () => {
+  it('contains entity-registry-derived shortcuts in both part modes', () => {
     for (const [key, cmd] of ENTITY_SHORTCUTS) {
-      expect(resolveKeybinding(key, 'part', true)?.command).toBe(cmd)
+      expect(resolveKeybinding(key, 'part', true)?.command, `${key} sketch`).toBe(cmd)
+      expect(resolveKeybinding(key, 'part', false)?.command, `${key} feature`).toBe(cmd)
     }
   })
 

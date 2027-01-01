@@ -254,8 +254,14 @@ export function keybindingsFor(editor?: EditorKind | null): Keybinding[] {
   }
   // Part has sketch and feature modes; every row that resolves in either mode
   // belongs to its effective set. The `e` split keeps both rows because they
-  // resolve in different modes.
-  const partHigher = [...PART_KEYBINDINGS, ...GENERATED_PART_KEYBINDINGS]
+  // resolve in different modes. A higher part-mode scope overrides a base key,
+  // so the overridden base row is not part of the effective set.
+  const partHigher = [
+    ...PART_KEYBINDINGS,
+    ...GENERATED_PART_KEYBINDINGS,
+    ...SKETCH_KEYBINDINGS,
+    ...FEATURE_KEYBINDINGS,
+  ]
   return dedupeByKeyAndCommand([
     ...withoutOverriddenBase(BASE_KEYBINDINGS, partHigher),
     ...PART_KEYBINDINGS,

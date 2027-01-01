@@ -252,6 +252,22 @@ describe('keybindingsFor', () => {
     }
   })
 
+  it('strips base rows overridden by sketch or feature scopes', () => {
+    const sketch = SKETCH_KEYBINDINGS as unknown as Keybinding[]
+    const feature = FEATURE_KEYBINDINGS as unknown as Keybinding[]
+    try {
+      sketch.push({ key: 'delete', command: 'cancel_draw', label: 'x', description: 'x', scope: 'sketch' })
+      feature.push({ key: 'ctrl+z', command: 'redo', label: 'x', description: 'x', scope: 'feature' })
+      const rows = keybindingsFor('part')
+      expect(rows.filter(r => r.key === 'delete').map(r => r.scope)).toEqual(['sketch'])
+      expect(rows.filter(r => r.key === 'ctrl+z').map(r => r.scope)).toEqual(['feature'])
+      expect(rows.some(r => r.scope === 'base' && (r.key === 'delete' || r.key === 'ctrl+z'))).toBe(false)
+    } finally {
+      sketch.pop()
+      feature.pop()
+    }
+  })
+
   it('retains scope and keeps only the requested editor effective bindings', () => {
     const part = keybindingsFor('part')
     expect(part.some(r => r.scope === 'base' && r.command === 'undo')).toBe(true)
