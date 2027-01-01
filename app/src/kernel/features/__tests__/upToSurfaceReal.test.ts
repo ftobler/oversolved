@@ -28,13 +28,16 @@ import {
   faceNormal,
   faceSurfaceType,
   shapeBndBox,
+  solidCentroid,
   type Vec3,
 } from '../../occ/primitives'
 import { sortedFacesOf } from '../../occ/faceLoops'
 import { booleanWithHistory, volumeOf } from '../../occ/booleans'
 import { volumeForMeasure } from '../../occ/volume'
 import { solidToEdges } from '../../occ/tessellation'
-import { solveExtrude } from '../extrude'
+import { faceLoopOriginPoint, sketchProfileOrigin, solveExtrude } from '../extrude'
+import { CENTROID_ARC_SAMPLES, loopInteriorPoint, loopPts, type LoopEdge } from '../../profileLoops'
+import { sketchToWorld2d } from '../shared/planes'
 import { sketchLoopsToFace } from '../../occ/prismLineage'
 import {
   trimAtFace,
@@ -381,6 +384,19 @@ describe.skipIf(!oc)('extrude up_to on curved faces (real OCC)', () => {
       // at x = 5 misses it, and its corners sit on both sides of z = 0.
       const face = scope.track(topFace(occ2, scope, 10, -1, 1, -1, 1))
       expect(() => orientToFace(occ2, scope, face, [5, 10, 0], [0, 0, 1]))
+        .toThrow(/target face straddles the profile/)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('refuses a no-crossing face whose edge endpoints all lie on the profile plane', () => {
+    const scope = new DisposeScope()
+    try {
+      // The face lies in y = 10 and the ray along +Y from x = 5 misses it;
+      // every endpoint projects exactly zero onto the sweep direction.
+      const face = scope.track(topFace(occ2, scope, 10, -1, 1, -1, 1))
+      expect(() => orientToFace(occ2, scope, face, [5, 10, 0], [0, 1, 0]))
         .toThrow(/target face straddles the profile/)
     } finally {
       scope.dispose()
@@ -1041,8 +1057,11 @@ describe.skipIf(!oc || !solveBytes)('extrude up_to interior probe (real OCC + Ru
       const centroid = faceCentroid(occ2, scope, topFace)
       // Torus axis at the L centroid, inner radius 1 (the centroid is in its
       // hole) and outer radius 17 (covering the L's nearest and farthest
-      // material, 1.786 .. 14.85 away).
-      const torusCenter: Vec3 = [centroid[0], centroid[1], 5]
+      // material, 1.786 .. 14.85 away). Its centre sits at z = 2, below the
+      // z = 5 profile plane: the interior point's +Z ray still reaches the tube
+      // ahead (minimum top 5.456), while the old centroid ray misses and the
+      // old face-centroid fallback at z = 2 flips the sweep to -Z.
+      const torusCenter: Vec3 = [centroid[0], centroid[1], 2]
       putPart(scope, table, store, 'body_tor', torusShape(scope, torusCenter, 9, 8))
       const result = solveExtrude(
         occ2, scope, table,
@@ -1061,9 +1080,10 @@ describe.skipIf(!oc || !solveBytes)('extrude up_to interior probe (real OCC + Ru
       const lPts = [[0, 0], [20, 0], [20, 5], [5, 5], [5, 20], [0, 20]]
       const reference = referenceVolume(scope, lPts, torusCenter, 9, 8)
       expect(Math.abs(volume - reference) / reference).toBeLessThan(1e-6)
-      const box = shapeBndBox(occ2, scope, shape)
-      expect(box.min[2]).toBeCloseTo(5, 4)
-      expect(box.max[2]).toBeGreaterThan(5.5)
+      // The upward trim starts at z = 5 and ends on the upper torus surface, so
+      // the solid's centroid is above the profile plane; the old -Z flip leaves
+      // a larger solid below z = 5.
+      expect(solidCentroid(occ2, scope, shape)[2]).toBeGreaterThan(5)
     } finally {
       scope.dispose()
     }
@@ -1093,6 +1113,52 @@ describe.skipIf(!oc || !solveBytes)('extrude up_to interior probe (real OCC + Ru
     } finally {
       scope.dispose()
     }
+  })
+})
+
+describe('profile origin fallback selection', () => {
+  const plane = {
+    origin: [0, 0, 5] as Vec3,
+    x_axis: [1, 0, 0] as Vec3,
+    y_axis: [0, 1, 0] as Vec3,
+    normal: [0, 0, 1] as Vec3,
+  }
+  const collinear: LoopEdge[] = [
+    { kind: 'line', start: [1, 2], end: [2, 2] },
+    { kind: 'line', start: [2, 2], end: [3, 2] },
+    { kind: 'line', start: [3, 2], end: [1, 2] },
+  ]
+
+  it('lifts the first loop sample when a degenerate sketch loop has no interior probe', () => {
+    expect(loopInteriorPoint(collinear, CENTROID_ARC_SAMPLES)).toBeNull()
+    const sample = loopPts(collinear, CENTROID_ARC_SAMPLES)[0]
+    expect(sketchProfileOrigin(collinear, plane, [9, 9, 9]))
+      .toEqual(sketchToWorld2d(sample, plane))
+  })
+
+  it('keeps the effective plane origin for an empty or unplaced sketch loop', () => {
+    expect(sketchProfileOrigin([], plane, [7, 8, 9])).toEqual([7, 8, 9])
+    expect(sketchProfileOrigin(undefined, plane, [7, 8, 9])).toEqual([7, 8, 9])
+    expect(sketchProfileOrigin(collinear, null, [7, 8, 9])).toEqual([7, 8, 9])
+  })
+
+  it('lifts the first loop sample when a picked face loop has no interior probe', () => {
+    expect(loopInteriorPoint(collinear, CENTROID_ARC_SAMPLES)).toBeNull()
+    const sample = loopPts(collinear, CENTROID_ARC_SAMPLES)[0]
+    expect(faceLoopOriginPoint(collinear, plane, () => {
+      throw new Error('face centroid fallback must not run')
+    })).toEqual(sketchToWorld2d(sample, plane))
+  })
+
+  it('falls back to the face centroid only when no loop exists', () => {
+    let calls = 0
+    const fallback = (): Vec3 => {
+      calls++
+      return [9, 9, 9]
+    }
+    expect(faceLoopOriginPoint(undefined, plane, fallback)).toEqual([9, 9, 9])
+    expect(faceLoopOriginPoint([], plane, fallback)).toEqual([9, 9, 9])
+    expect(calls).toBe(2)
   })
 })
 

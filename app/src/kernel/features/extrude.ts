@@ -148,26 +148,55 @@ function partFaceName(
   return null
 }
 
+/** The probe point for one loop: a verified interior point first, then the
+ *  first sampled boundary point, else null when the loop yields no point. */
+export function loopProfileSample(loop: LoopEdge[]): number[] | null {
+  const probe = loopInteriorPoint(loop, CENTROID_ARC_SAMPLES)
+  if (probe !== null) return probe
+  return loopPts(loop, CENTROID_ARC_SAMPLES)[0] ?? null
+}
+
+/** World-space origin for a sketch profile's up_to ray: a loop sample lifted
+ *  through the sketch plane, keeping the plane origin only when no loop point
+ *  exists. */
+export function sketchProfileOrigin(
+  loop: LoopEdge[] | undefined,
+  firstPt: PlaneLike | null,
+  effectivePlaneOrigin: number[],
+): number[] {
+  if (firstPt === null || loop === undefined) return effectivePlaneOrigin
+  const sample = loopProfileSample(loop)
+  return sample === null ? effectivePlaneOrigin : sketchToWorld2d(sample, firstPt)
+}
+
+/** World-space origin for a picked face's up_to ray: a loop sample lifted
+ *  through the face's pcurve plane, or the face centroid fallback only when no
+ *  loop point exists. */
+export function faceLoopOriginPoint(
+  loop: LoopEdge[] | undefined,
+  plane: PlaneLike,
+  fallback: () => Vec3,
+): Vec3 {
+  if (loop === undefined) return fallback()
+  const sample = loopProfileSample(loop)
+  if (sample === null) return fallback()
+  const p = sketchToWorld2d(sample, plane)
+  return [p[0], p[1], p[2]]
+}
+
 /**
  * A verified point inside a picked planar face, in world coordinates. The
  * face's own pcurve loops and plane decide it, so a concave face orients its
  * up_to sweep from material the face actually contains rather than from a
- * centroid that can fall in its notch. A loop with no verified interior falls
- * back to its first boundary sample; only a face with no loop at all keeps the
- * centroid.
+ * centroid that can fall in its notch.
  */
-function faceProfileOrigin(oc: OccModule, scope: DisposeScope, face: OccShape): Vec3 {
+function pickedFaceProfileOrigin(oc: OccModule, scope: DisposeScope, face: OccShape): Vec3 {
   const { loops, plane } = faceLoopsOfFace(oc, scope, face)
-  const loop = loops[0] as LoopEdge[] | undefined
-  if (loop !== undefined) {
-    const probe = loopInteriorPoint(loop, CENTROID_ARC_SAMPLES)
-    const sample = probe ?? loopPts(loop, CENTROID_ARC_SAMPLES)[0]
-    if (sample !== undefined) {
-      const p = sketchToWorld2d(sample, plane)
-      return [p[0], p[1], p[2]]
-    }
-  }
-  return faceCentroid(oc, scope, face)
+  return faceLoopOriginPoint(
+    loops[0] as LoopEdge[] | undefined,
+    plane,
+    () => faceCentroid(oc, scope, face),
+  )
 }
 
 /**
@@ -788,7 +817,7 @@ export function solveExtrude(
     const nominal = (direction === 'reverse' ? reverseVec : faceNormalVec) as Vec3
     if (upToTarget !== null || termination === 'up_to_next') {
       const target = upToTarget
-      const profileOrigin = faceProfileOrigin(oc, scope, cqFaces[0])
+      const profileOrigin = pickedFaceProfileOrigin(oc, scope, cqFaces[0])
       let dirVec: Vec3
       let targetFace: OccShape | null = null
       if (termination === 'up_to_next') {
@@ -893,13 +922,11 @@ export function solveExtrude(
     // not the sketch plane's frame origin or the loop's area centroid: a plane
     // placed away from its drawing, or a concave loop whose centroid falls in
     // its notch, would decide the side from a point the profile never occupies.
-    let profileOrigin: number[] = effectivePlane.origin
-    if (firstPt !== null && allLoops.length > 0) {
-      const loop = allLoops[0]
-      const probe = loopInteriorPoint(loop, CENTROID_ARC_SAMPLES)
-      const sample = probe ?? loopPts(loop, CENTROID_ARC_SAMPLES)[0]
-      if (sample !== undefined) profileOrigin = sketchToWorld2d(sample, firstPt)
-    }
+    const profileOrigin = sketchProfileOrigin(
+      allLoops.length > 0 ? allLoops[0] : undefined,
+      firstPt,
+      effectivePlane.origin,
+    )
     let targetFace: OccShape | null = null
     let sweepDir: Vec3 = directionVec as Vec3
     if (upToTarget !== null || termination === 'up_to_next') {
