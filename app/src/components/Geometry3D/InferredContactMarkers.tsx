@@ -7,6 +7,7 @@ import { useMarkColor } from '@/components/Viewport/markColor'
 import type { SnapCandidate } from '@/utils/geometry/snapDetection'
 import type { SketchPointGroup, SketchPointGroupIndex } from '@/utils/geometry/sketchPointGroups'
 import { usePointGroupHighlight } from '@/components/Geometry3D/usePointGroupHighlight'
+import { useEditReferences } from '@/components/editors/useEditReferences'
 
 // A hollow ring drawn at constant pixel size, billboarded to face the camera.
 // Hollow (not a filled dot) signals "inferred, not yet a real point" -- it is a
@@ -29,11 +30,15 @@ function standaloneGroup(id: string, x: number, y: number): SketchPointGroup {
   }
 }
 
-function DockRing({ x, y, px, group }: { x: number; y: number; px: number; group: SketchPointGroup }) {
+function DockRing({ x, y, px, group, editReferences }: {
+  x: number; y: number; px: number; group: SketchPointGroup
+  editReferences?: ReadonlySet<string>
+}) {
   // The contact picks via the vertex ID layer, so hover lands on hoveredVertexId
   // and click toggles the handle into normalSelection (see useSketchIdRegistration).
-  // A ring sharing a place with a real point reads the same group state as the dot.
-  const { selected, hovered, constraintHovered } = usePointGroupHighlight(group)
+  // A ring sharing a place with a real point reads the same group state as the dot,
+  // including the open feature's edit references.
+  const { selected, hovered, constraintHovered } = usePointGroupHighlight(group, editReferences)
   const state = highlightState(selected, hovered)
   const selectedColor = useMarkColor(usePartSelectionColor())
   const constraintHoverColor = useMarkColor(COLOR_CONSTRAINT_HOVER)
@@ -65,13 +70,21 @@ export function InferredContactMarkers({ candidates, pointGroups }: {
   candidates: SnapCandidate[]
   pointGroups?: SketchPointGroupIndex
 }) {
+  const editReferences = useEditReferences()
   if (candidates.length === 0) return null
   return (
     <>
       {candidates.map(c => {
         const group = pointGroups?.groupOf(c.id) ?? standaloneGroup(c.id, c.position[0], c.position[1])
         return (
-          <DockRing key={c.id} x={c.position[0]} y={c.position[1]} px={4} group={group} />
+          <DockRing
+            key={c.id}
+            x={c.position[0]}
+            y={c.position[1]}
+            px={4}
+            group={group}
+            editReferences={editReferences}
+          />
         )
       })}
     </>

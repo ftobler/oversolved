@@ -120,11 +120,10 @@ describe('sketch precedence: inside the vertex layer, priority has nothing to sa
     // `useSketchIdRegistration` appends the inferred contacts AFTER the real
     // vertices into one THREE.Points, so the handle used to be drawn last and
     // the real point left the buffer entirely -- always in that direction,
-    // never the other. The dedup that exists could not see it: `INFERRED_TOL`
-    // is 1e-3 SKETCH UNITS, and how many units fall in one pixel is a function
-    // of zoom. Now both are registered at one position, so the pixel is one
-    // mark that answers for both, and the real point leads because it was
-    // registered first.
+    // never the other. `INFERRED_TOL` is 1e-3 SKETCH UNITS, independent of
+    // zoom. Now both are registered at one position, so the pixel is one
+    // co-located mark group that answers for both, and the real point leads
+    // because it was registered first.
     const { image, p, renderer } = scene()
     p.sketchVertexLayer.registerPart({
       partKey: 'S1',
@@ -141,10 +140,9 @@ describe('sketch precedence: inside the vertex layer, priority has nothing to sa
 
   it('no longer loses one real point to another sharing its pixel', () => {
     // The same thing with no inferred set involved: a line end drawn onto a
-    // circle before the coincident constraint exists.
-    // `suppressedCoincidentVertexIds` merges only CONSTRAINT-backed partners --
-    // and deliberately so, since dropping the constraint must bring both handles
-    // back -- so an unconstrained overlap is two live registrations at one spot.
+    // circle before any coincident constraint exists. Coordinate grouping does
+    // not consult constraints, and every member registers, so the overlap is a
+    // two-member point group recovered from one pixel.
     const { image, p, renderer } = scene()
     p.sketchVertexLayer.registerPart({
       partKey: 'S1',

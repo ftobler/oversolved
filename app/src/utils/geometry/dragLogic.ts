@@ -54,53 +54,94 @@ const compositeVertexId = (featureId: string, entityId: string, vertexKey: strin
 const isAnchorMember = (drag: VertexOrEdgeDrag, member: DragMember): boolean =>
   member.entityId === drag.entityId && member.vertexKey === drag.vertexKey
 
+/** Every real member of the pressed point group, including held/projected
+ *  members that cannot be written. Snap skips and the drag preview follow the
+ *  whole group even when only a subset is writable. */
+function fullPointGroupMembers(drag: VertexOrEdgeDrag): DragMember[] {
+  const raw = drag.pointGroupMembers !== undefined && drag.pointGroupMembers.length > 0
+    ? drag.pointGroupMembers
+    : drag.pointMembers
+  const members = (raw ?? []).filter(m => m.vertexKey !== 'edge')
+  const out: DragMember[] = []
+  const seen = new Set<string>()
+  const push = (member: DragMember): void => {
+    const key = `${member.entityId}\u0000${member.vertexKey}`
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push(member)
+  }
+  if (!members.some(m => isAnchorMember(drag, m))) {
+    push({ entityId: drag.entityId, vertexKey: drag.vertexKey })
+  }
+  for (const member of members) push(member)
+  return out
+}
+
 /** Collect the local entity ids a constraint row names so `resolveVertexRef` can
- *  read both the object and string ref forms. A `$<eid><key>` string contributes
- *  its stripped entity id (the same split the old string-only parser used); a
- *  bare `$<eid>` contributes the whole id. */
+ *  read both the object and string ref forms. The full bare `$<eid>` is always a
+ *  candidate so a whole-entity id ending in a vertex key (e.g. `$blend`) is not
+ *  split; a `$<eid><key>` vertex ref also contributes its stripped entity id. */
 function knownEntityIds(
   constraints: ReadonlyArray<SnapConstraintRow> | undefined,
   featureId: string,
   drag: VertexOrEdgeDrag,
 ): Set<string> {
   const known = new Set<string>([drag.entityId])
-  for (const member of drag.pointMembers ?? []) {
-    if (member.vertexKey !== 'edge') known.add(member.entityId)
+  const strong = new Set<string>([drag.entityId])
+  for (const member of fullPointGroupMembers(drag)) {
+    known.add(member.entityId)
+    strong.add(member.entityId)
+  }
+  // Object-form refs and qualified composite refs name their entity directly.
+  for (const c of constraints ?? []) {
+    for (const ref of [c.a, c.b, c.line, c.point]) {
+      if (ref && typeof ref === 'object') {
+        const entity = (ref as { entity?: unknown }).entity
+        if (typeof entity === 'string') {
+          known.add(entity)
+          strong.add(entity)
+        }
+        continue
+      }
+      if (typeof ref !== 'string') continue
+      const parts = ref.split(':')
+      if (parts[1] !== featureId) continue
+      if ((parts[0] === 'vertex' || parts[0] === 'entity') && parts[2] !== undefined) {
+        known.add(parts[2])
+        strong.add(parts[2])
+      }
+    }
   }
   const addRef = (ref: unknown): void => {
-    if (ref && typeof ref === 'object') {
-      const entity = (ref as { entity?: unknown }).entity
-      if (typeof entity === 'string') known.add(entity)
-      return
-    }
     if (typeof ref !== 'string' || !ref.startsWith('$')) return
     const bare = ref.slice(1)
     if (bare.length === 0) return
-    let matched = false
+    const split: string[] = []
     for (const key of VERTEX_POINT_KEY_SUFFIXES) {
       if (bare.length > key.length && bare.endsWith(key)) {
-        known.add(bare.slice(0, bare.length - key.length))
-        matched = true
+        split.push(bare.slice(0, bare.length - key.length))
       }
     }
-    if (!matched) known.add(bare)
+    // A known entity with this whole id wins as resolveVertexRef's wire-format
+    // rule says. Otherwise a stripped id already known from the drag group is
+    // the vertex ref; adding the whole bare id there would shadow it.
+    if (strong.has(bare)) {
+      known.add(bare)
+      return
+    }
+    const knownSplit = split.filter(prefix => strong.has(prefix))
+    if (knownSplit.length > 0) {
+      for (const prefix of knownSplit) known.add(prefix)
+      return
+    }
+    known.add(bare)
+    for (const prefix of split) known.add(prefix)
   }
   for (const c of constraints ?? []) {
     addRef(c.a)
     addRef(c.b)
     addRef(c.line)
     addRef(c.point)
-  }
-  // A constraint may also name an entity in a qualified composite form.
-  for (const c of constraints ?? []) {
-    for (const ref of [c.a, c.b, c.line, c.point]) {
-      if (typeof ref !== 'string') continue
-      const parts = ref.split(':')
-      if (parts[1] !== featureId) continue
-      if ((parts[0] === 'vertex' || parts[0] === 'entity') && parts[2] !== undefined) {
-        known.add(parts[2])
-      }
-    }
   }
   return known
 }
@@ -121,9 +162,10 @@ export function dragSnapSkips(
   entityIds.add(`${featureId}:${drag.entityId}`)
   const anchorId = compositeVertexId(featureId, drag.entityId, drag.vertexKey)
   vertexIds.add(anchorId)
-  const members = drag.pointMembers?.filter(m => m.vertexKey !== 'edge')
-    ?? [{ entityId: drag.entityId, vertexKey: drag.vertexKey }]
-  for (const member of members) {
+  // Skip every member of the full point group, including held/projected
+  // members omitted from the writable commit list; otherwise the drag can snap
+  // onto a partner that moves with it or is pinned in place.
+  for (const member of fullPointGroupMembers(drag)) {
     vertexIds.add(compositeVertexId(featureId, member.entityId, member.vertexKey))
     entityIds.add(`${featureId}:${member.entityId}`)
   }
@@ -451,13 +493,29 @@ export function computeDragMutations(
     seen.add(key)
     uniqueMembers.push(member)
   }
-  const anchorIncluded = !hasPointList || uniqueMembers.some(m => isAnchorMember(drag, m))
-  const extras = uniqueMembers.filter(m => !isAnchorMember(drag, m))
+  // All members held/projected: nothing is writable, so the release commits
+  // nothing rather than writing a held point.
+  if (hasPointList && uniqueMembers.length === 0) return []
+  const pressedAnchorIncluded = !hasPointList || uniqueMembers.some(m => isAnchorMember(drag, m))
+  // When the pressed anchor is held/projected and omitted from the writable
+  // list, the canonical writable member carries the snap constraint and the
+  // anchor position for the release, instead of silently dropping the snap.
+  const effectiveAnchor: DragMember = pressedAnchorIncluded
+    ? { entityId: drag.entityId, vertexKey: drag.vertexKey }
+    : uniqueMembers[0]
+  const effectiveDrag: VertexOrEdgeDrag = pressedAnchorIncluded
+    ? drag
+    : {
+      ...drag,
+      entityId: effectiveAnchor.entityId,
+      vertexKey: effectiveAnchor.vertexKey,
+      vertexId: compositeVertexId(drag.featureId, effectiveAnchor.entityId, effectiveAnchor.vertexKey),
+    }
+  const extras = uniqueMembers.filter(m =>
+    !(m.entityId === effectiveAnchor.entityId && m.vertexKey === effectiveAnchor.vertexKey))
 
   const mutations: Mutation[] = []
-  if (anchorIncluded) {
-    mutations.push(...anchorDragMutations(endClient, drag, snapTarget, lastDragSolve, plan))
-  }
+  mutations.push(...anchorDragMutations(endClient, effectiveDrag, snapTarget, lastDragSolve, plan))
   const solvedGeometry = lastDragSolve && lastDragSolve.featureId === drag.featureId
     ? lastDragSolve.geometry
     : undefined

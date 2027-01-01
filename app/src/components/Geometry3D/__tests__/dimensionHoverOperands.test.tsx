@@ -1,8 +1,8 @@
 // Hovering a dimension label lights every operand it constrains, as hovering a
 // constraint tile does: both lines of a line-to-line distance, both vertices
 // of a vertex-to-vertex distance and never the lines that own them. A vertex
-// operand that names a coincident partner hidden behind the drawn corner dot
-// lights that drawn dot.
+// operand that names any member of a coordinate point group lights the one dot
+// drawn for that group.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, cleanup } from '@testing-library/react'
 import type * as THREE from 'three'
@@ -90,7 +90,7 @@ function lineColors(): Map<string, unknown> {
 }
 
 /** Every colour a drawn vertex dot at a point was rendered with since the
- *  last mock clear. A hidden coincident partner renders no dot at all. */
+ *  last mock clear. A point group renders one dot, not one per member. */
 function dotColorsAt(x: number, y: number): unknown[] {
   return MockDot.mock.calls
     .filter(([props]) => props.x === x && props.y === y)
@@ -157,10 +157,10 @@ describe('dimension label hover lights every operand', () => {
 })
 
 describe('the vertex-to-vertex distance across shared corners', () => {
-  // An inner rectangle whose corners are coincident-bonded. The drawn dot of a
-  // corner is the cluster leader (the smallest composite id): R:start at the
-  // top-right, B:end at the bottom-left. The dimension names the hidden
-  // partners T:end and Lf:start.
+  // An inner rectangle whose corners are coordinate point groups. Each corner
+  // draws one dot anchored by the first entry in entity order: T:end at the
+  // top-right and B:end at the bottom-left. The dimension names T:end and the
+  // bottom-left alias Lf:start, which lights the same group dot.
   const rect: Sketch = {
     T: { start: [0, 10], end: [10, 10] },
     R: { start: [10, 10], end: [10, 0] },
@@ -187,7 +187,7 @@ describe('the vertex-to-vertex distance across shared corners', () => {
     // No sketch line turns pink, in this or any earlier pass.
     for (const [props] of MockLine.mock.calls) expect(isPink(props.color)).toBe(false)
 
-    // The drawn leaders stand in for the hidden partners the dimension names.
+    // Each named member lights the one dot drawn for its corner group.
     expect(dotColorsAt(10, 10).some(isPink)).toBe(true)
     expect(dotColorsAt(0, 0).some(isPink)).toBe(true)
     // The other two corners stay idle.

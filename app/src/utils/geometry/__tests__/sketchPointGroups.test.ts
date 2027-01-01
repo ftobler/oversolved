@@ -96,6 +96,43 @@ describe('sketchPointGroups: coordinate grouping', () => {
     expect(sketchVertexEntries('S1', sketch).map(e => e.id)).toContain('vertex:S1:F:fit1')
   })
 
+  it('groups co-located arc, ellipse, spline and fit point entries with other members', () => {
+    const sketch: Sketch = {
+      LA: line(9, 10, 10, 10),
+      PA: { x: 10, y: 10 } as PointEntity,
+      A: {
+        center: [10, 10], radius: 2, angle_start: 0, angle_end: 90,
+        start: [12, 10], end: [10, 12],
+      } as Arc,
+      PAstart: { x: 12, y: 10 } as PointEntity,
+      E: { center: [20, 20], a: 4, b: 2, theta: 0 } as Ellipse,
+      PE: { x: 24, y: 20 } as PointEntity,
+      S: { p1: [30, 0], p2: [31, 1], p3: [32, 1], p4: [33, 0] } as Spline,
+      PS: { x: 31, y: 1 } as PointEntity,
+      F: {
+        points: [[40, 0], [41, 1], [42, 0]],
+        handleStart: [40, 1], handleEnd: [42, 1],
+      } as FitSpline,
+      PF: { x: 41, y: 1 } as PointEntity,
+      PHandle: { x: 40, y: 1 } as PointEntity,
+    }
+    const index = sketchPointGroups('S1', sketch)
+    const sameGroup = (a: string, b: string) => {
+      const ga = index.groupOf(a)!
+      const gb = index.groupOf(b)!
+      expect(ga).toBe(gb)
+      expect(ga.memberIds).toContain(a)
+      expect(ga.memberIds).toContain(b)
+    }
+    sameGroup('vertex:S1:A:center', 'vertex:S1:PA:xy')
+    sameGroup('vertex:S1:A:center', 'vertex:S1:LA:end')
+    sameGroup('vertex:S1:A:start', 'vertex:S1:PAstart:xy')
+    sameGroup('vertex:S1:E:major1', 'vertex:S1:PE:xy')
+    sameGroup('vertex:S1:S:c1', 'vertex:S1:PS:xy')
+    sameGroup('vertex:S1:F:fit1', 'vertex:S1:PF:xy')
+    sameGroup('vertex:S1:F:c1', 'vertex:S1:PHandle:xy')
+  })
+
   it('skips NaN/Inf entries and never groups them at the origin', () => {
     const sketch: Sketch = {
       bad: { start: [NaN, 0], end: [Infinity, 5] } as LineSegment,

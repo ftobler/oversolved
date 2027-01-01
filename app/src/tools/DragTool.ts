@@ -14,8 +14,8 @@ import type { SnapTarget } from '@/utils/geometry/snapDetection'
 import { toolModeHandlers } from '@/tools/toolMode'
 
 export interface DragToolContext extends ToolContext {
-  drag: { type: 'vertex' | 'edge'; vertexId: string; featureId: string; entityId: string; vertexKey: string; startWorld: Point; currentWorld: Point; startClient: [number, number]; group?: DragMember[]; pointMembers?: DragMember[] } | null
-  dragPending: { type: 'vertex' | 'edge'; vertexId: string; featureId: string; entityId: string; vertexKey: string; startWorld: Point; group?: DragMember[]; pointMembers?: DragMember[] } | null
+  drag: { type: 'vertex' | 'edge'; vertexId: string; featureId: string; entityId: string; vertexKey: string; startWorld: Point; currentWorld: Point; startClient: [number, number]; group?: DragMember[]; pointMembers?: DragMember[]; pointGroupMembers?: DragMember[] } | null
+  dragPending: { type: 'vertex' | 'edge'; vertexId: string; featureId: string; entityId: string; vertexKey: string; startWorld: Point; group?: DragMember[]; pointMembers?: DragMember[]; pointGroupMembers?: DragMember[] } | null
   dragSnap: SnapTarget | null
   setDrag: (drag: DragToolContext['drag'], committed?: boolean) => void
   setDragPending: (pending: DragToolContext['dragPending']) => void
@@ -141,15 +141,19 @@ export function createDragTool(): DragTool {
         }, pointGroups)
         const pointGroup = pointGroups?.groupOf(hoveredId)
         let pointMembers: DragMember[] | undefined
+        let pointGroupMembers: DragMember[] | undefined
         if (pointGroup) {
           const feature = getSketchCallback('getDoc')?.()?.features?.find(f => f.id === featureId)
           const held = feature ? heldEntityIds(feature as SketchFeature) : undefined
           const realMembers = pointGroup.members.filter(m => !m.inferred)
+          const full = realMembers.map(m => ({ entityId: m.entityId, vertexKey: m.vertexKey }))
           const writable = realMembers
             .filter(m => !held?.has(m.entityId))
             .map(m => ({ entityId: m.entityId, vertexKey: m.vertexKey }))
+          if (full.length > 0) pointGroupMembers = full
           // A single all-held point keeps the historical single-vertex gesture;
-          // a group with free members hands only those to the commit.
+          // a group with free members hands only those to the commit while the
+          // full group rides along for skips and the drag preview.
           if (writable.length > 0 || realMembers.length > 1) pointMembers = writable
         }
         const pending: DragToolContext['dragPending'] = {
@@ -161,6 +165,7 @@ export function createDragTool(): DragTool {
           startWorld: worldPt,
           ...(group ? { group } : {}),
           ...(pointMembers ? { pointMembers } : {}),
+          ...(pointGroupMembers ? { pointGroupMembers } : {}),
         }
         context.setDragPending(pending)
       } else if (hoveredId.startsWith('entity:')) {
@@ -214,6 +219,7 @@ export function createDragTool(): DragTool {
           startClient: context.startClient,
           ...(pending.group ? { group: pending.group } : {}),
           ...(pending.pointMembers ? { pointMembers: pending.pointMembers } : {}),
+          ...(pending.pointGroupMembers ? { pointGroupMembers: pending.pointGroupMembers } : {}),
         }, false)
       }
       // No live-drag update here: the caller passes drag: null while activating,

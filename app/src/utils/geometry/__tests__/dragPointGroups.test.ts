@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { PartDoc, SketchFeature } from '@/types/cad'
 import type { VertexOrEdgeDrag } from '@/types/drag'
-import { computeDragMutations } from '@/utils/geometry/dragLogic'
+import { computeDragMutations, dragSnapSkips } from '@/utils/geometry/dragLogic'
 import { mutationHandlers } from '@/hooks/mutationDispatch'
 import { makeDoc, makeSketch } from '@/utils/core/testFixture'
 
@@ -145,6 +145,10 @@ describe('point-group drag commit', () => {
     // Held L2:start was filtered out at pointer-down; only the free anchor moves.
     const drag = groupDrag({
       pointMembers: [{ entityId: 'L1', vertexKey: 'end' }],
+      pointGroupMembers: [
+        { entityId: 'L1', vertexKey: 'end' },
+        { entityId: 'L2', vertexKey: 'start' },
+      ],
     })
     const mutations = computeDragMutations([200, 200], drag, null)
     expect(mutations).toHaveLength(1)
@@ -154,17 +158,99 @@ describe('point-group drag commit', () => {
     expect(initialOf(doc, 'L2')).toEqual([10, 0, 10, 10])
   })
 
+  it('skips a held non-anchor group member in snap queries even when it is not writable', () => {
+    const drag = groupDrag({
+      pointMembers: [{ entityId: 'L1', vertexKey: 'end' }],
+      pointGroupMembers: [
+        { entityId: 'L1', vertexKey: 'end' },
+        { entityId: 'L2', vertexKey: 'start' },
+      ],
+    })
+    const skips = dragSnapSkips([], FEATURE, drag)
+    expect(skips.vertexIds.has('vertex:S1:L2:start')).toBe(true)
+    expect(skips.entityIds.has('S1:L2')).toBe(true)
+  })
+
   it('moves free members while the held anchor is omitted from the writable list', () => {
     const doc = groupDoc()
     const drag = groupDrag({
       pointMembers: [{ entityId: 'L2', vertexKey: 'start' }],
+      pointGroupMembers: [
+        { entityId: 'L1', vertexKey: 'end' },
+        { entityId: 'L2', vertexKey: 'start' },
+      ],
     })
-    const mutations = computeDragMutations([200, 200], drag, null)
+    const snap = {
+      kind: 'vertex' as const,
+      position: [30, 0] as [number, number],
+      constraintKind: 'coincident',
+      vertexId: 'vertex:S1:L3:end',
+    }
+    const skips = dragSnapSkips([], FEATURE, drag)
+    expect(skips.vertexIds.has('vertex:S1:L1:end')).toBe(true)
+    expect(skips.vertexIds.has('vertex:S1:L2:start')).toBe(true)
+    expect(skips.entityIds.has('S1:L1')).toBe(true)
+    expect(skips.entityIds.has('S1:L2')).toBe(true)
+
+    const mutations = computeDragMutations([200, 200], drag, snap)
+    // The held pressed anchor is not written; the canonical writable member
+    // carries the one snap constraint and moves to the snap target.
     expect(mutations).toHaveLength(1)
-    expect(mutations[0]).toMatchObject({ entityId: 'L2', vertexKey: 'start', to: [12, 3] })
+    expect(mutations[0]).toMatchObject({
+      type: 'move_vertex_with_constraint',
+      entityId: 'L2',
+      vertexKey: 'start',
+      to: [30, 0],
+      snapVertexId: 'vertex:S1:L3:end',
+    })
     applyAll(doc, mutations)
     expect(initialOf(doc, 'L1')).toEqual([0, 0, 10, 0])
-    expect(initialOf(doc, 'L2')).toEqual([12, 3, 10, 10])
+    expect(initialOf(doc, 'L2')).toEqual([30, 0, 10, 10])
+    const sketch = doc.features![0] as SketchFeature
+    expect(sketch.constraints).toHaveLength(1)
+    expect(sketch.constraints![0]).toMatchObject({
+      kind: 'coincident', a: '$L2start', b: '$L3end',
+    })
+  })
+
+  it('keeps a held non-anchor member unwritten while the free anchor snaps and writes', () => {
+    const doc = groupDoc()
+    const drag = groupDrag({
+      pointMembers: [{ entityId: 'L1', vertexKey: 'end' }],
+      pointGroupMembers: [
+        { entityId: 'L1', vertexKey: 'end' },
+        { entityId: 'L2', vertexKey: 'start' },
+      ],
+    })
+    const snap = {
+      kind: 'vertex' as const,
+      position: [30, 0] as [number, number],
+      constraintKind: 'coincident',
+      vertexId: 'vertex:S1:L3:end',
+    }
+    const mutations = computeDragMutations([200, 200], drag, snap)
+    expect(mutations).toHaveLength(1)
+    expect(mutations[0]).toMatchObject({
+      type: 'move_vertex_with_constraint',
+      entityId: 'L1',
+      vertexKey: 'end',
+      to: [30, 0],
+      snapVertexId: 'vertex:S1:L3:end',
+    })
+    applyAll(doc, mutations)
+    expect(initialOf(doc, 'L1')).toEqual([0, 0, 30, 0])
+    expect(initialOf(doc, 'L2')).toEqual([10, 0, 10, 10])
+  })
+
+  it('commits nothing when every group member is held', () => {
+    const drag = groupDrag({
+      pointMembers: [],
+      pointGroupMembers: [
+        { entityId: 'L1', vertexKey: 'end' },
+        { entityId: 'L2', vertexKey: 'start' },
+      ],
+    })
+    expect(computeDragMutations([200, 200], drag, null)).toEqual([])
   })
 
   it('still emits one move_sketch_group when a multi-selection group drag also carries point members', () => {

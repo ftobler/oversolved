@@ -2,11 +2,14 @@
 // thicker stroke for selection; hover changes only its colour.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
+import * as THREE from 'three'
 import {
-  COLOR_HOVER, COLOR_SNAP,
+  COLOR_CONSTRAINT_HOVER, COLOR_HOVER, COLOR_SELECTED_EDITING, COLOR_SELECTED_SKETCH, COLOR_SNAP,
 } from '@/components/Geometry3D/constants'
 import { useEditorState } from '@/hooks/useEditorState'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
+import { markColor } from '@/components/Viewport/markColor'
 import type { SnapCandidate } from '@/utils/geometry/snapDetection'
 import { sketchPointGroups } from '@/utils/geometry/sketchPointGroups'
 import type { Sketch } from '@/types/cad'
@@ -47,9 +50,11 @@ beforeEach(() => {
   MockLine.mockClear()
   MockUseScreenScale.mockClear()
   useViewOptionsStore.setState({ brightness: 1 })
+  usePartEditorStore.setState({ features: [], parts: {} })
   useEditorState.setState({
     normalSelection: new Set(),
     hoveredVertexId: null,
+    hoveredConstraintEntityIds: new Set(),
     editingFeatureId: null,
     activeSketchFeatureId: null,
   })
@@ -86,25 +91,63 @@ describe('InferredContactMarkers hover size', () => {
     expect(lineProps().lineWidth).toBe(2)
   })
 
-  it('lights a ring sharing its place with a selected or hovered real vertex', () => {
+  it('shares selection, hover, constraint hover and edit-reference state with a co-located real vertex', () => {
     const sketch = { P: { x: 1, y: 2 } } as unknown as Sketch
     const pointGroups = sketchPointGroups('sk1', sketch, [
       { id: CANDIDATE.id, position: [1, 2] },
     ])
+    const ring = () => render(
+      <InferredContactMarkers candidates={[CANDIDATE]} pointGroups={pointGroups} />,
+    )
+
+    // Selection of the real member selects the one shared point group.
     useEditorState.setState({
       normalSelection: new Set(['vertex:sk1:P:xy']),
       editingFeatureId: 'sk1',
       activeSketchFeatureId: 'sk1',
     })
-    render(<InferredContactMarkers candidates={[CANDIDATE]} pointGroups={pointGroups} />)
+    ring()
     expect(lineProps().lineWidth).toBe(2)
+    expect((lineProps().color as THREE.Color).equals(markColor(COLOR_SELECTED_SKETCH))).toBe(true)
     cleanup()
     MockLine.mockClear()
+
+    // Hover on the real member lights the same group.
     useEditorState.setState({
       normalSelection: new Set(),
       hoveredVertexId: 'vertex:sk1:P:xy',
     })
-    render(<InferredContactMarkers candidates={[CANDIDATE]} pointGroups={pointGroups} />)
+    ring()
     expect(lineProps().color).toBe(COLOR_HOVER)
+    expect(lineProps().lineWidth).toBe(1.5)
+    cleanup()
+    MockLine.mockClear()
+
+    // A hovered constraint naming the real member lights the same group.
+    useEditorState.setState({
+      hoveredVertexId: null,
+      hoveredConstraintEntityIds: new Set(['P:xy']),
+    })
+    ring()
+    expect((lineProps().color as THREE.Color).equals(markColor(COLOR_CONSTRAINT_HOVER))).toBe(true)
+    cleanup()
+    MockLine.mockClear()
+
+    // An open feature edit referencing the real vertex lights the same group.
+    usePartEditorStore.setState({
+      features: [
+        { id: 'sk1', kind: 'sketch' },
+        { id: 'h1', kind: 'hole', hole: { sketch: ['@sk1/P/xy'], diameter: 10, depth_mode: 'blind', depth: 20, direction: 'reverse', style: 'simple' } },
+      ] as never,
+      parts: {},
+    })
+    useEditorState.setState({
+      hoveredConstraintEntityIds: new Set(),
+      editingFeatureId: 'h1',
+      activeSketchFeatureId: null,
+    })
+    ring()
+    expect(lineProps().lineWidth).toBe(2)
+    expect((lineProps().color as THREE.Color).equals(markColor(COLOR_SELECTED_EDITING))).toBe(true)
   })
 })

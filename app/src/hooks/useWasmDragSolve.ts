@@ -116,8 +116,11 @@ export function useWasmDragSolve(
   // the state object, so this array keeps its identity for the whole gesture.
   // A new list would mean a new gesture (or none).
   const dragGroup = isDragHere && drag && 'group' in drag ? drag.group : undefined
-  const dragPointMembers = isVertexDragHere && drag && 'pointMembers' in drag
-    ? drag.pointMembers
+  // The preview follows the full point group including held/projected members;
+  // the solver holds those in place while the writable members move.
+  const dragPointMembers = isVertexDragHere && drag
+    && ('pointGroupMembers' in drag || 'pointMembers' in drag)
+    ? (drag.pointGroupMembers ?? drag.pointMembers)
     : undefined
   const isGroupDragHere = !!dragGroup && dragGroup.length > 1
   // Scalarised so a fresh array prop identity each render does not rebuild the

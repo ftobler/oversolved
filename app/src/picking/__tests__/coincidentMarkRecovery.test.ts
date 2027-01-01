@@ -31,10 +31,9 @@ const idOf = (p: IdPipeline, layer: string, q: string) => p.registry.lookupKey(l
 
 describe('coincident marks: the loser of the pixel is still an answer', () => {
   it('returns both sketch vertices whichever of them won the draw', () => {
-    // Two endpoints at one place -- a line end dropped on a circle centre before
-    // any coincident constraint exists, which `suppressedCoincidentVertexIds`
-    // deliberately does not merge. One pixel gets written, and until now the
-    // other entity was simply gone.
+    // Two endpoints at one place share a coordinate point group; every member
+    // registers with no suppression, so whichever pixel is visible still resolves
+    // both members with the first registered anchor leading.
     for (const painted of ['vertex:S1:L1:end', 'vertex:S1:C1:center']) {
       const { image, p, renderer } = scene()
       p.sketchVertexLayer.registerPart({

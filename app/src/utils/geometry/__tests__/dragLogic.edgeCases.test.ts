@@ -121,4 +121,25 @@ describe('dragSnapSkips hold-line scan reads both ref forms', () => {
     expect(skips.entityIds.has(`${FEATURE}:L4`)).toBe(true)
     expect(skips.entityIds.has(`${FEATURE}:L5`)).toBe(true)
   })
+
+  it('keeps a whole-entity ref whose id ends in a vertex key as the whole entity', () => {
+    const constraints = [{ kind: 'coincident', a: '$L1start', b: '$blend' }]
+    const skips = dragSnapSkips(constraints, FEATURE, makeDrag())
+    // `$blend` names the whole entity `blend`, not the `end` point of `bl`.
+    expect(skips.entityIds.has(`${FEATURE}:blend`)).toBe(true)
+    expect(skips.entityIds.has(`${FEATURE}:bl`)).toBe(false)
+  })
+
+  it('resolves a vertex ref for a known entity while a sibling whole id ends in a key', () => {
+    const drag = {
+      ...makeDrag({ entityId: 'entity', vertexKey: 'end' }),
+      pointGroupMembers: [{ entityId: 'entity', vertexKey: 'end' }],
+    }
+    const constraints = [{ kind: 'coincident', a: '$entityend', b: '$blend' }]
+    const skips = dragSnapSkips(constraints, FEATURE, drag)
+    // `$entityend` resolves as entity:end (the dragged point is on `entity`),
+    // while `$blend` stays the whole line `blend`.
+    expect(skips.entityIds.has(`${FEATURE}:blend`)).toBe(true)
+    expect(skips.entityIds.has(`${FEATURE}:entityend`)).toBe(false)
+  })
 })

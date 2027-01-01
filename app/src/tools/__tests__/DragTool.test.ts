@@ -162,10 +162,14 @@ describe('DragTool', () => {
           { entityId: 'L1', vertexKey: 'end' },
           { entityId: 'L2', vertexKey: 'start' },
         ],
+        pointGroupMembers: [
+          { entityId: 'L1', vertexKey: 'end' },
+          { entityId: 'L2', vertexKey: 'start' },
+        ],
       }))
     })
 
-    it('omits a held/projected member from the writable point list', () => {
+    it('omits a held/projected member from writable members but keeps it in the full group', () => {
       const setDragPending = vi.fn()
       const tool = createDragTool()
       const sketch = {
@@ -193,6 +197,45 @@ describe('DragTool', () => {
       expect(setDragPending).toHaveBeenCalledWith(expect.objectContaining({
         type: 'vertex',
         pointMembers: [{ entityId: 'L1', vertexKey: 'end' }],
+        pointGroupMembers: [
+          { entityId: 'L1', vertexKey: 'end' },
+          { entityId: 'L2', vertexKey: 'start' },
+        ],
+      }))
+    })
+
+    it('drops a held pressed anchor from writable members and keeps the free partner', () => {
+      const setDragPending = vi.fn()
+      const tool = createDragTool()
+      const sketch = {
+        L1: { start: [0, 0], end: [5, 0] },
+        L2: { start: [5, 0], end: [5, 5] },
+      } as unknown as Sketch
+      const doc = {
+        version: 1, kind: 'part',
+        features: [{
+          id: 'S1', kind: 'sketch',
+          entities: [{ id: 'L1', kind: 'line' }, { id: 'L2', kind: 'line' }],
+          constraints: [{ id: 'p', kind: 'projection', target: '$L1', source: '@S0/L1' }],
+        }],
+      } as unknown as PartDoc
+      setSketchCallback('getSketch', () => sketch)
+      setSketchCallback('getDoc', () => doc)
+      const context = createMockContext({
+        setDragPending,
+        activeFeatureId: 'S1',
+        hoveredVertexId: 'vertex:S1:L1:end',
+      })
+
+      tool.handlers.onPointerDown!({} as PointerEvent, [10, 10], context)
+
+      expect(setDragPending).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'vertex',
+        pointMembers: [{ entityId: 'L2', vertexKey: 'start' }],
+        pointGroupMembers: [
+          { entityId: 'L1', vertexKey: 'end' },
+          { entityId: 'L2', vertexKey: 'start' },
+        ],
       }))
     })
   })
