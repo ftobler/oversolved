@@ -1,17 +1,14 @@
-// Regression guard for the edgeToGeom <-> edgeGeometryHash coupling.
+// Regression guard for edgeToGeom's elliptical edge geometry.
 //
-// Invariant: every edge KIND edgeToGeom can emit must be hashed by
-// edgeGeometryHash as a function of its geometry, so two geometrically distinct
-// edges never collide. Both sides now carry a first-class ellipse arm
-// (primitives.ts edgeToGeom, geomHash.ts edgeGeometryHash); the original bug was
-// an ellipse arm on the edgeToGeom side only, which collapsed every elliptical
-// edge to the constant "ellipse|0|0|0" and made ancestry queries and selection
-// ids collide. These tests keep the two sides coupled. We drive the real
-// edgeToGeom with a minimal fake OCC adaptor (no OCC module needed): it
-// reports an ELLIPSE curve type and exposes a full ellipse accessor.
+// Invariant: an elliptical edge carries first-class geometry (center,
+// semi-axes a/b and frame), so two geometrically distinct ellipses never
+// collapse to one data tuple. The original bug was an ellipse arm missing from
+// the edge data producer, which collapsed every elliptical edge to a constant
+// and made ancestry queries and selection ids collide. We drive the real
+// edgeToGeom with a minimal fake OCC adaptor (no OCC module needed): it reports
+// an ELLIPSE curve type and exposes a full ellipse accessor.
 import { describe, it, expect } from 'vitest'
 import { edgeToGeom } from '@/kernel/occ/primitives'
-import { edgeGeometryHash } from '@/kernel/geomHash'
 import type { OccModule, OccShape } from '@/kernel/occ/occTypes'
 import type { DisposeScope } from '@/kernel/occ/disposeScope'
 
@@ -34,8 +31,8 @@ function ellipseEdgeOcc(center: [number, number, number], a: number, b: number):
     // geometry-dependent so distinct ellipses stay distinct either way.
     Value: (u: number) => xyz(center[0] + a * Math.cos(u), center[1] + b * Math.sin(u), center[2]),
     Circle: () => { throw new Error('not a circle') },
-    // The ellipse accessor edgeToGeom now uses; kept so the coupled path fails
-    // on the hash-collision assertion, not on a missing accessor. The frame
+    // The ellipse accessor edgeToGeom uses; kept so the coupled path fails on
+    // the distinctness assertion, not on a missing accessor. The frame
     // accessors return by-value proxies too, hence their delete().
     Ellipse: () => ({
       Location: () => xyz(center[0], center[1], center[2]),
@@ -53,17 +50,21 @@ function ellipseEdgeOcc(center: [number, number, number], a: number, b: number):
   } as unknown as OccModule
 }
 
-const hashOf = (oc: OccModule) =>
-  edgeGeometryHash(edgeToGeom(oc, fakeScope, {} as OccShape).ed as unknown as Record<string, unknown>)
+const edgeOf = (oc: OccModule) => edgeToGeom(oc, fakeScope, {} as OccShape).ed
 
-describe('edgeToGeom / edgeGeometryHash coupling', () => {
-  it('geometrically distinct elliptical edges hash to distinct values', () => {
-    const h1 = hashOf(ellipseEdgeOcc([0, 0, 0], 4, 2))
-    const h2 = hashOf(ellipseEdgeOcc([5, 5, 0], 3, 1))
-    expect(h1).not.toBe(h2)
+describe('edgeToGeom elliptical geometry distinctness', () => {
+  it('geometrically distinct ellipses differ in center and semi-axes', () => {
+    const e1 = edgeOf(ellipseEdgeOcc([0, 0, 0], 4, 2))
+    const e2 = edgeOf(ellipseEdgeOcc([5, 5, 0], 3, 1))
+    expect(e1.kind).toBe('ellipse')
+    expect(e2.kind).toBe('ellipse')
+    if (e1.kind !== 'ellipse' || e2.kind !== 'ellipse') throw new Error('expected ellipse edges')
+    expect(e1.center).not.toEqual(e2.center)
+    expect(e1.a).not.toBe(e2.a)
+    expect(e1.b).not.toBe(e2.b)
   })
 
-  it('the same ellipse hashes stably (sanity: hashing is geometry-determined)', () => {
-    expect(hashOf(ellipseEdgeOcc([1, 2, 3], 4, 2))).toBe(hashOf(ellipseEdgeOcc([1, 2, 3], 4, 2)))
+  it('the same ellipse produces the same geometry', () => {
+    expect(edgeOf(ellipseEdgeOcc([1, 2, 3], 4, 2))).toEqual(edgeOf(ellipseEdgeOcc([1, 2, 3], 4, 2)))
   })
 })

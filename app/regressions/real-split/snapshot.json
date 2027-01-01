@@ -3,15 +3,15 @@
     "body_O-2YFuQ27O4bvaRp0i44N4rt": {
       "created_by": "O-2YFuQ27O4bvaRp0i44N4rt",
       "modified_by": [],
-      "face_hashes": [
-        "gface_77309c6e13ba6067",
-        "gface_a36a340411d6648d",
-        "gface_abccd26fcc1c0756"
+      "face_names": [
+        "u_0048ff66515d6b07",
+        "u_2e72ff9e5c18c4bd",
+        "u_9d5daef71bdd8301"
       ],
-      "edge_hashes": [
-        "gedge_7bfa4166c7abecbe",
-        "gedge_90d0a7025934241c",
-        "gedge_c49d485e618f5a84"
+      "edge_names": [
+        "e_5012ef9b798473b4",
+        "e_53827a4d072ada51",
+        "e_f148069323c32346"
       ]
     }
   }

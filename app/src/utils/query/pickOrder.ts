@@ -96,7 +96,7 @@ export function selectionSourceFeatureIds(selectionId: string, known: ReadonlySe
  * comes from the host itself or from a feature built after it.
  *
  * Fails open: a host that is not in `features`, or a selection that names no
- * known feature (builtin planes, geom-hash tokens), is always allowed.
+ * known feature (builtin planes, legacy tokens), is always allowed.
  */
 export function isPickAllowed(
   selectionId: string,

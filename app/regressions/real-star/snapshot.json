@@ -3,15 +3,15 @@
     "body_6EbMgXvI6h-cG2SylOF4pRWq": {
       "created_by": "6EbMgXvI6h-cG2SylOF4pRWq",
       "modified_by": [],
-      "face_hashes": [
-        "gface_3e7c696d84b6a3b6",
-        "gface_48150391b5bb77db",
-        "gface_ab68f0d16041721f"
+      "face_names": [
+        "u_8120821a709614bd",
+        "u_83e15f6a0a6d9bc4",
+        "u_fff905e9db5bda54"
       ],
-      "edge_hashes": [
-        "gedge_71814c2e228034a7",
-        "gedge_d5bf68c62f7eafa7",
-        "gedge_fdedd7977023dbcf"
+      "edge_names": [
+        "e_22a2ffb62ec8821e",
+        "e_aad71949bbb8efb0",
+        "e_ab7d5b84873aa11b"
       ]
     }
   }

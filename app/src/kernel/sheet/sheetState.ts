@@ -1,6 +1,6 @@
 // The runtime sheet state a tracked body carries (spine, "Lifecycle"). It is
-// never persisted and never part of a geometry hash: every build re-derives it
-// from the body and its seed, so suppression and undo work for free.
+// never persisted: every build re-derives it from the body and its seed, so
+// suppression and undo work for free.
 //
 // The state carries the recognizer's UUID-keyed model, the flat pattern, the
 // role tables and the two canonical UUID lists. The role tables and lists are

@@ -56,11 +56,7 @@ function runnerPath(): string {
  * with the child's message on a build error, on a timeout, or when the child
  * dies without answering.
  */
-export function buildRegressionInChild(
-  name: string,
-  recipe: string,
-  options: { names?: boolean } = {},
-): Promise<RegressionBuild> {
+export function buildRegressionInChild(name: string, recipe: string): Promise<RegressionBuild> {
   return new Promise<RegressionBuild>((resolve, reject) => {
     let settled = false
     const child: ChildProcess = fork(runnerPath(), [], {
@@ -88,7 +84,7 @@ export function buildRegressionInChild(
     child.on('exit', (code: number | null) => {
       finish(new Error(`heavy regression ${name}: child exited with code ${code ?? 'unknown'}`))
     })
-    child.send({ name, recipe, names: options.names === true })
+    child.send({ name, recipe })
   })
 }
 
@@ -99,8 +95,6 @@ export function buildRegressionInChild(
 export async function runRegressionCaseInChild(regressionCase: RegressionCase): Promise<RegressionRun> {
   const featureIds = recipeFeatureIds(partSpecFromText(regressionCase.recipe))
   assertCaseFeatureIds(regressionCase, featureIds)
-  const build = await buildRegressionInChild(regressionCase.name, regressionCase.recipe, {
-    names: regressionCase.checks.names === true,
-  })
+  const build = await buildRegressionInChild(regressionCase.name, regressionCase.recipe)
   return compareRegressionBuild(regressionCase, featureIds, build)
 }

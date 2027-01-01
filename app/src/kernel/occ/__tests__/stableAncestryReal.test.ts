@@ -14,7 +14,6 @@ import { HandleTable } from '../handleTable'
 import { makeBox } from '../primitives'
 import { booleanWithHistory } from '../booleans'
 import { solidToMesh } from '../tessellation'
-import { faceGeometryHash } from '../../geomHash'
 import { SharedHarness } from '../sharedHarness'
 import { repoFromSnapshot, type BuildResponse } from '../../builder'
 import { makeAncestryQuery } from '../../query'
@@ -67,69 +66,78 @@ function findByUuidPrefix(snapshot: Record<string, unknown>, prefix: string): Se
   return new Set(Object.keys(byUuid).filter((u) => u.startsWith(prefix)))
 }
 
-describe.skipIf(!oc)('stable ancestry hash stability (OCC-level)', () => {
+describe.skipIf(!oc)('stable ancestry face geometry stability (OCC-level)', () => {
   let occ: OccModule
   beforeAll(() => {
     if (!oc) throw new Error('unreachable: skipIf guards this')
     occ = oc
   })
 
-  function tessellateFaces(shape: ReturnType<typeof booleanWithHistory>['shape']) {
+  type FaceGeometry = { centroid: number[]; normal: number[] }
+
+  function tessellateFaces(shape: ReturnType<typeof booleanWithHistory>['shape']): FaceGeometry[] {
     const table = new HandleTable()
     const handle = table.register(shape, 'test')
     const mesh = solidToMesh(occ, table, handle)
-    return mesh.face_data.map((fd) => faceGeometryHash(fd.centroid, fd.normal))
+    return mesh.face_data.map((fd) => ({ centroid: fd.centroid, normal: fd.normal }))
   }
 
-  it('identical box builds produce identical face hashes', () => {
+  function sortFaceGeometry(faces: FaceGeometry[]): FaceGeometry[] {
+    return [...faces].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
+  }
+
+  it('identical box builds produce identical face centroid/normal tuples', () => {
     const scope1 = new DisposeScope()
     const scope2 = new DisposeScope()
     try {
       const box1 = makeBox(occ, scope1, 10, 10, 10)
       const box2 = makeBox(occ, scope2, 10, 10, 10)
-      const hashes1 = tessellateFaces(box1).sort()
-      const hashes2 = tessellateFaces(box2).sort()
-      expect(hashes1).toEqual(hashes2)
+      const faces1 = sortFaceGeometry(tessellateFaces(box1))
+      const faces2 = sortFaceGeometry(tessellateFaces(box2))
+      expect(faces1).toEqual(faces2)
     } finally {
       scope1.dispose()
       scope2.dispose()
     }
   })
 
-  it('cut result has more face hashes than the original box', () => {
+  it('cut result has more faces than the original box', () => {
     const scope = new DisposeScope()
     try {
       const target = makeBox(occ, scope, 10, 10, 10)
       const tool = makeBox(occ, scope, 4, 4, 4)
       const { shape } = booleanWithHistory(occ, scope, target, tool, 'cut')
-      const cutHashes = tessellateFaces(shape)
-      expect(cutHashes.length).toBeGreaterThan(6)
+      const cutFaces = tessellateFaces(shape)
+      expect(cutFaces.length).toBeGreaterThan(6)
     } finally {
       scope.dispose()
     }
   })
 
-  it('face hashes are non-empty and well-formed', () => {
+  it('face centroid/normal tuples are non-empty and well-formed', () => {
     const scope = new DisposeScope()
     try {
       const box = makeBox(occ, scope, 10, 10, 10)
-      const hashes = tessellateFaces(box)
-      for (const h of hashes) {
-        expect(h.startsWith('gface_')).toBe(true)
-        expect(h.length).toBeGreaterThan('gface_'.length)
+      const faces = tessellateFaces(box)
+      expect(faces.length).toBeGreaterThan(0)
+      for (const face of faces) {
+        expect(face.centroid).toHaveLength(3)
+        expect(face.normal).toHaveLength(3)
+        expect(face.centroid.every((value) => Number.isFinite(value))).toBe(true)
+        expect(face.normal.every((value) => Number.isFinite(value))).toBe(true)
       }
     } finally {
       scope.dispose()
     }
   })
 
-  it('box has 6 distinct face hashes (one per side)', () => {
+  it('box has 6 distinct face centroid/normal tuples (one per side)', () => {
     const scope = new DisposeScope()
     try {
       const box = makeBox(occ, scope, 10, 10, 10)
-      const hashes = tessellateFaces(box)
-      expect(hashes.length).toBe(6)
-      expect(new Set(hashes).size).toBe(6)
+      const faces = tessellateFaces(box)
+      expect(faces.length).toBe(6)
+      expect(new Set(faces.map((face) => JSON.stringify(face))).size).toBe(6)
     } finally {
       scope.dispose()
     }

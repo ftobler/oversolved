@@ -107,9 +107,9 @@ export interface PartSolid {
    * broke it off and the body it was a solid of (features/partSplit.ts). A
    * later split of the body writes its own entry on the new siblings; the entry
    * is never inherited, so it always names the split that produced that body.
-   * It is never persisted and never part of a geometry hash; its job is to let a
-   * feature ref find the `<source>_N` copies an `operation: add` array split
-   * into, which carry the source body's `created_by` rather than the array's
+   * It is never persisted; its job is to let a feature ref find the
+   * `<source>_N` copies an `operation: add` array split into, which carry the
+   * source body's `created_by` rather than the array's
    * (features/boolean.ts arrayMemberIds).
    */
   split_from?: { feature: string; body: string }
@@ -124,8 +124,8 @@ export interface PartSolid {
   precision?: KernelPrecision
   /**
    * The sheet a `sheet_metal_start` feature tracks (kernel/sheet/sheetState.ts).
-   * Runtime only: never persisted, out of `partVersion`, every geometry hash and
-   * the mesh-reuse stamp, like `split_from`. The sheet transaction re-derives
+   * Runtime only: never persisted, out of `partVersion` and the mesh-reuse
+   * stamp, like `split_from`. The sheet transaction re-derives
    * it on every build from this body's B-rep and its seed, so suppression and
    * rollback work for free; any sheet entry arms the transaction for a later
    * feature, and an End removes it. Never inherited by a split sibling or a

@@ -167,8 +167,8 @@ describe.skipIf(!oc || !solveBytes)('anchor migration spike (real OCC + Rust sol
 
     expect(f1.length).toBe(f2.length)
     for (let i = 0; i < f1.length; i++) {
-      // Same-geometry rebuild must produce byte-identical descriptors because
-      // the 4dp rounding in pyRound4Str is deterministic.
+      // Same-spec rebuild must produce identical @u| construction UUIDs
+      // because minting order is deterministic.
       expect(f2[i].descriptor).toBe(f1[i].descriptor)
     }
 

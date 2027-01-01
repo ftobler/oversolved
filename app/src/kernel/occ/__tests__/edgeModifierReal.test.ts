@@ -2,8 +2,8 @@
 //
 // Gated real-OCC parity gate for edgeModifier.ts (the fillet/chamfer leaf's brep
 // producer). Rebuilds the same 10-cube as the frozen golden fillet fixture,
-// picks the same target edge by geom hash, applies the modifier, and asserts the
-// output volume and BrepDiff sub-shape counts match Python.
+// picks the same target edge by its line endpoints, applies the modifier, and
+// asserts the output volume and BrepDiff sub-shape counts match Python.
 //
 // The geom-hash lineage transfer this gate used to assert was removed; the
 // construction-name transfer that replaced it is covered end to end by
@@ -26,7 +26,6 @@ import { DisposeScope } from '../disposeScope'
 import { makeBox } from '../primitives'
 import { volumeOf } from '../booleans'
 import { edgeToGeom } from '../primitives'
-import { edgeGeometryHash } from '../../geomHash'
 import { applyFilletWithLineage, applyChamferWithLineage } from '../edgeModifier'
 import type { OccModule, OccShape } from '../occTypes'
 import fixture from '../__fixtures__/fillet.json'
@@ -34,28 +33,48 @@ import fixture from '../__fixtures__/fillet.json'
 const oc = await loadOcc()
 
 type Counts = Record<string, number>
+type EdgeEndpoints = { start: number[]; end: number[] }
 type Case = {
   name: string
   kind: string
   box: number[]
   value: number
-  target_edge_hash: string
+  target_edge: EdgeEndpoints
   volume: number
   diff_counts: Counts
 }
 const fx = fixture as unknown as { cases: Case[] }
 
-function findEdgeByHash(oc2: OccModule, scope: DisposeScope, shape: OccShape, hash: string): OccShape {
+function samePoint(a: readonly number[], b: readonly number[], tolerance = 1e-6): boolean {
+  return a.length === 3 && b.length === 3 && a.every((value, i) => Math.abs(value - b[i]) <= tolerance)
+}
+
+function sameSegment(a: EdgeEndpoints, b: EdgeEndpoints): boolean {
+  return (
+    (samePoint(a.start, b.start) && samePoint(a.end, b.end))
+    || (samePoint(a.start, b.end) && samePoint(a.end, b.start))
+  )
+}
+
+function findEdgeByEndpoints(
+  oc2: OccModule,
+  scope: DisposeScope,
+  shape: OccShape,
+  target: EdgeEndpoints,
+): OccShape {
   const E = oc2.TopAbs_ShapeEnum
   const exp = scope.track(new oc2.TopExp_Explorer_2(shape, E.TopAbs_EDGE, E.TopAbs_SHAPE))
   for (; exp.More(); exp.Next()) {
     const e = scope.track(oc2.TopoDS.Edge_1(exp.Current()))
     const { ed } = edgeToGeom(oc2, scope, e)
-    if (edgeGeometryHash(ed as unknown as Record<string, unknown>) === hash) return e
+    if (ed.kind !== 'line') continue
+    if (sameSegment({ start: ed.start, end: ed.end }, target)) return e
   }
-  throw new Error(`no edge with hash ${hash}`)
+  throw new Error(`no edge between ${JSON.stringify(target.start)} and ${JSON.stringify(target.end)}`)
 }
 
+/** Any edge of a symmetric 10-cube is equivalent under cube symmetry for the
+ *  angle-distance chamfer volume assertion, so traversal order cannot change it. */
 function firstEdge(oc2: OccModule, scope: DisposeScope, shape: OccShape): OccShape {
   const E = oc2.TopAbs_ShapeEnum
   const exp = scope.track(new oc2.TopExp_Explorer_2(shape, E.TopAbs_EDGE, E.TopAbs_SHAPE))
@@ -88,9 +107,9 @@ describe.skipIf(!oc)('applyFillet/ChamferWithLineage (real OCC)', () => {
       const scope = new DisposeScope()
       try {
         const box = makeBox(occ, scope, c.box[0], c.box[1], c.box[2])
-        const edge = findEdgeByHash(occ, scope, box, c.target_edge_hash)
-        // The geom-hash lineage transfer was removed; the construction-name
-        // transfer through a fillet/chamfer is covered by
+        const edge = findEdgeByEndpoints(occ, scope, box, c.target_edge)
+        // The old lineage transfer was removed; the construction-name transfer
+        // through a fillet/chamfer is covered by
         // constructionNameBooleanReal.test.ts. Here we keep the volume + diff
         // classification parity, which is what the modifier still produces.
         const res =

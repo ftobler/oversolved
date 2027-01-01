@@ -34,9 +34,9 @@ setSheetRecognizeBytes(loadSheetRecognize())
 setSheetCodesBytes(loadSheetCodes())
 setSheetFlatDxfBytes(loadSheetFlatDxf())
 
-process.on('message', async ({ name, recipe, names }) => {
+process.on('message', async ({ name, recipe }) => {
   try {
-    process.send?.({ ok: true, build: await buildRegression(name, recipe, { names }) })
+    process.send?.({ ok: true, build: await buildRegression(name, recipe) })
   } catch (e) {
     process.send?.({ ok: false, error: extractErrorMessage(e) })
   }

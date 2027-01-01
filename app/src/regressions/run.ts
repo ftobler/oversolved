@@ -7,8 +7,8 @@
  * builds. A failure is data: the runner returns `issues`, each shaped
  * `<check>: ours=<live> expected=<checks.json>`; the suite formats them as
  * `<case>/<check>: ours=... expected=...`. The checks are the readable part;
- * `snapshot.json`, when present, keeps the older per-body face/edge fingerprint
- * diff that measures alone would miss.
+ * `snapshot.json`, when present, keeps the per-body lineage and construction
+ * name diff that measures alone would miss.
  */
 
 import { buildAndMeasureLocally } from '@/kernel/solveLocally'
@@ -25,7 +25,7 @@ import type {
 
 export interface RegressionIssue {
   // The check within the case, e.g. `volume`, `features/<id>`,
-  // `snapshot/<body>/face_hashes`.
+  // `snapshot/<body>/face_names`.
   check: string
   ours: string
   expected: string
@@ -58,15 +58,9 @@ export function recipeFeatureIds(doc: Record<string, unknown>): string[] {
     .filter((id): id is string => typeof id === 'string' && id !== '')
 }
 
-/** Build one case from its recipe and reduce the bodies to the snapshot shape.
- *  `names` also freezes each body's construction names; it is opt-in per case,
- *  because a case that only wants geometry fingerprints stays smaller and a
- *  regen never adds the fields a case did not ask for. */
-export async function buildRegression(
-  name: string,
-  recipe: string,
-  options: { names?: boolean } = {},
-): Promise<RegressionBuild> {
+/** Build one case from its recipe and reduce the bodies to the snapshot shape:
+ *  always the lineage and the sorted construction names of faces and edges. */
+export async function buildRegression(name: string, recipe: string): Promise<RegressionBuild> {
   const doc = partSpecFromText(recipe)
   const built = await buildAndMeasureLocally(doc)
   if (built === null) {
@@ -86,24 +80,15 @@ export async function buildRegression(
   const parts: Record<string, RegressionSnapshotPart> = {}
   for (const [bid, body] of Object.entries(built.response.bodies)) {
     const row = body as Record<string, unknown>
+    // The construction names, sorted and nulls dropped: the snapshot pins the
+    // naming transfer itself. Face names ride on the mesh (one per rendered
+    // face); edge names on the body row.
     const golden = buildBaselineBody(bid, row)
-    // The construction names, sorted and nulls dropped: the same shape the
-    // hashes pin, but for the naming transfer itself. Face names ride on the
-    // mesh (one per rendered face); edge names on the body row.
-    const namesOf = (list: unknown): string[] | undefined => {
-      if (!Array.isArray(list)) return undefined
-      return list.filter((name): name is string => typeof name === 'string').sort()
-    }
-    const mesh = row.mesh as { face_uuids?: unknown } | undefined
-    const faceNames = options.names === true ? namesOf(mesh?.face_uuids) : undefined
-    const edgeNames = options.names === true ? namesOf(row.edge_uuids) : undefined
     parts[bid] = {
       created_by: golden.created_by,
       modified_by: golden.modified_by,
-      face_hashes: golden.face_hashes,
-      edge_hashes: golden.edge_hashes,
-      ...(faceNames !== undefined && { face_names: faceNames }),
-      ...(edgeNames !== undefined && { edge_names: edgeNames }),
+      face_names: golden.face_names,
+      edge_names: golden.edge_names,
     }
   }
   return { measures: built.measures, statuses, details, snapshot: { bodies: parts } }
@@ -119,16 +104,16 @@ function sameSorted(a: readonly string[], b: readonly string[]): boolean {
   return left.length === right.length && left.every((value, i) => value === right[i])
 }
 
-function hashSetIssue(check: string, ours: readonly string[], expected: readonly string[]): RegressionIssue | null {
+function nameSetIssue(check: string, ours: readonly string[], expected: readonly string[]): RegressionIssue | null {
   if (sameSorted(ours, expected)) return null
   const oursSet = new Set(ours)
   const expectedSet = new Set(expected)
-  const extra = [...oursSet].filter((hash) => !expectedSet.has(hash)).length
-  const missing = [...expectedSet].filter((hash) => !oursSet.has(hash)).length
+  const extra = [...oursSet].filter((name) => !expectedSet.has(name)).length
+  const missing = [...expectedSet].filter((name) => !oursSet.has(name)).length
   return {
     check,
-    ours: `${ours.length} hashes (${extra} extra)`,
-    expected: `${expected.length} hashes (${missing} missing)`,
+    ours: `${ours.length} names (${extra} extra)`,
+    expected: `${expected.length} names (${missing} missing)`,
   }
 }
 
@@ -156,15 +141,9 @@ function snapshotIssues(ours: RegressionSnapshot, expected: RegressionSnapshot):
         expected: formatValue(sorted(want.modified_by)),
       })
     }
-    for (const field of ['face_hashes', 'edge_hashes'] as const) {
-      const issue = hashSetIssue(`snapshot/${id}/${field}`, live[field], want[field])
-      if (issue !== null) issues.push(issue)
-    }
-    // Names are pinned only by a case that states them; the geometry fingerprints
-    // above stay the default contract.
+    // Construction names are a multiset: sorted comparison preserves duplicates.
     for (const field of ['face_names', 'edge_names'] as const) {
-      if (want[field] === undefined) continue
-      const issue = hashSetIssue(`snapshot/${id}/${field}`, live[field] ?? [], want[field])
+      const issue = nameSetIssue(`snapshot/${id}/${field}`, live[field], want[field])
       if (issue !== null) issues.push(issue)
     }
   }
@@ -300,9 +279,7 @@ export async function runRegressionCase(regressionCase: RegressionCase): Promise
   // Arm the same cross-check the meta-test applies to the real corpus.
   assertCaseFeatureIds(regressionCase, featureIds)
 
-  const build = await buildRegression(regressionCase.name, regressionCase.recipe, {
-    names: regressionCase.checks.names === true,
-  })
+  const build = await buildRegression(regressionCase.name, regressionCase.recipe)
   return compareRegressionBuild(regressionCase, featureIds, build)
 }
 

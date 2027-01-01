@@ -17,8 +17,8 @@ interface PartEntry {
   mesh: { vertices: number[][]; faces: number[][] }
   face_count: number
   edge_count: number
-  face_hashes: string[]
-  edge_hashes: string[]
+  face_names: string[]
+  edge_names: string[]
   mesh_error?: string
 }
 
@@ -107,18 +107,25 @@ describe('WASM kernel regression baseline', () => {
     expect(errors).toEqual([])
   })
 
-  it('face_hashes match face_count', () => {
+  it('face_names are present, sorted and no longer than face_count', () => {
     for (const entry of entries) {
       for (const [, body] of Object.entries(entry.bodies)) {
-        expect(body.face_hashes.length).toBe(body.face_count)
+        expect(Array.isArray(body.face_names)).toBe(true)
+        expect(body.face_names, `${entry.label}/${body.id}/face_names sorted`)
+          .toEqual([...body.face_names].sort())
+        // Null face UUIDs are dropped, so a body may freeze fewer names than faces.
+        expect(body.face_names.length).toBeLessThanOrEqual(body.face_count)
       }
     }
   })
 
-  it('edge_hashes match edge_count', () => {
+  it('edge_names are present, sorted and no longer than edge_count', () => {
     for (const entry of entries) {
       for (const [, body] of Object.entries(entry.bodies)) {
-        expect(body.edge_hashes.length).toBe(body.edge_count)
+        expect(Array.isArray(body.edge_names)).toBe(true)
+        expect(body.edge_names, `${entry.label}/${body.id}/edge_names sorted`)
+          .toEqual([...body.edge_names].sort())
+        expect(body.edge_names.length).toBeLessThanOrEqual(body.edge_count)
       }
     }
   })

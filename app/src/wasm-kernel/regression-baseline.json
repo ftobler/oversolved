@@ -1041,28 +1041,28 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_37bb2628d9c98657",
-          "gedge_433ebb0232b04ca5",
-          "gedge_5335515f3076da2a",
-          "gedge_5f39b0b0db7fe3e3",
-          "gedge_68b092e98c97884d",
-          "gedge_6bf48d1079937b6e",
-          "gedge_91730ab53d37c82e",
-          "gedge_957f4f10abd87a5f",
-          "gedge_b3996824ab91bc38",
-          "gedge_c5fda47dfa6b6546",
-          "gedge_e06ab452e33d4bf7",
-          "gedge_e1f185faf8c117d4"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_9cc5e0e181099253",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_00ef4e265b30a589",
-          "gface_710814565472d762",
-          "gface_75fadfbf6ab2c4a3",
-          "gface_8b8c8355ba1124fe",
-          "gface_a7712d48256dad4c",
-          "gface_aea31c6106d1899c"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -2033,36 +2033,36 @@
       "body_ex_base": {
         "created_by": "ex_base",
         "edge_count": 18,
-        "edge_hashes": [
-          "gedge_03dba7412b58d6f5",
-          "gedge_0b6a37dc9e3261c7",
-          "gedge_1e77d44af1428437",
-          "gedge_26491f08d36fa12a",
-          "gedge_2a19e30518adac45",
-          "gedge_5ce93528ee4d0a26",
-          "gedge_5d1c422fc709075e",
-          "gedge_6f454a65cf2367e3",
-          "gedge_787012bbc379eed9",
-          "gedge_8fd325eca2de8c9b",
-          "gedge_a3ad96ee2d9e050a",
-          "gedge_b65b066277fd4861",
-          "gedge_bb9756e7148aba56",
-          "gedge_be932546bf075564",
-          "gedge_c0628552216ea9d1",
-          "gedge_dcf1cb37c18a6767",
-          "gedge_e48711f6be831828",
-          "gedge_f893478b06825315"
+        "edge_names": [
+          "e_0b0fba334d47f85f",
+          "e_14737511f79a24a3",
+          "e_1e7f33f83a5fd932",
+          "e_264776501551d0f4",
+          "e_3b52d0956fc378e9",
+          "e_448c4134b13ff8de",
+          "e_48ab03f6a57d1acd",
+          "e_52b231b7374f02b3",
+          "e_612ddffd615a3f6f",
+          "e_7cede023cda843dc",
+          "e_824d32557ca666d5",
+          "e_bccd90c00e65a941",
+          "e_ca9743fa4a6530c8",
+          "e_cec41adea38552ec",
+          "e_db429997b1f5158e",
+          "e_f2b5e1d7cd8c7677",
+          "e_f5d578f960832089",
+          "e_fbecd9d00ad69393"
         ],
         "face_count": 8,
-        "face_hashes": [
-          "gface_2820f5e2a7eca645",
-          "gface_2f5e38b2b4b61ef5",
-          "gface_8648621e4dc189cb",
-          "gface_a372436645e11de7",
-          "gface_ad32e83548f31b74",
-          "gface_b1a17c88079291e4",
-          "gface_ee192979a56cf94b",
-          "gface_f03e4ab84edee16e"
+        "face_names": [
+          "u_1dae4a991f4f6ef8",
+          "u_256c7f221ebc2389",
+          "u_29b4db762c10b3e8",
+          "u_91feb3cc7f917f0a",
+          "u_c21ab9e811da84ce",
+          "u_d1f491c6de0dadc6",
+          "u_d5a3baf6f2aed97c",
+          "u_e680d2bfb62de65d"
         ],
         "id": "body_ex_base",
         "mesh": {
@@ -3820,28 +3820,28 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_1028ec7bbf2b2de7",
-          "gedge_4ad7fbaa1e1903b6",
-          "gedge_4eef8fb90d12f658",
-          "gedge_5268e4a19c88d18d",
-          "gedge_53a001ee26ca6e75",
-          "gedge_5cdd64b592eb53c4",
-          "gedge_b711ac2328b990d7",
-          "gedge_d8826de712f04100",
-          "gedge_d9ce609196899215",
-          "gedge_df26dbe115747ccf",
-          "gedge_eab9bbe1e5164177",
-          "gedge_f2d27e7d8fc002cd"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_9cc5e0e181099253",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_457da7e7168c0142",
-          "gface_77b754cd11b860f0",
-          "gface_7e4c5a302c03a6ed",
-          "gface_c6cef37f20b7b32d",
-          "gface_cc83affb10e4698e",
-          "gface_f092998f3b92d546"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -4035,28 +4035,28 @@
       "body_ex2": {
         "created_by": "ex2",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_14c48351a2b4ddb0",
-          "gedge_3ff3e4589fe76f77",
-          "gedge_45b13e88c39b2e45",
-          "gedge_5e0acbf10bfbda17",
-          "gedge_68fe0b27cc65133a",
-          "gedge_75be25549c5a561b",
-          "gedge_777769017637b08c",
-          "gedge_7a182ef90a441946",
-          "gedge_805122586cc29214",
-          "gedge_a45d0a98fd31a34e",
-          "gedge_aa1b186329117ee9",
-          "gedge_c13d80225691edb1"
+        "edge_names": [
+          "e_0375f395246becc1",
+          "e_10b3b679927d4dbb",
+          "e_1659741b4c4836a7",
+          "e_45b138298fb0090c",
+          "e_5813f3bf366e84c4",
+          "e_8ae28e1d79b42f4f",
+          "e_982e6b64aaf8bd97",
+          "e_9ba9de2cc111497f",
+          "e_aeb3d3f200c64bb5",
+          "e_c2e2738014119a97",
+          "e_e0bad60ecfeb905a",
+          "e_e57d6cc8c10383f0"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_60ad5778953cd065",
-          "gface_7b36be058eb06896",
-          "gface_82d10b0ad329c3d3",
-          "gface_84f6cdc7a8d951ab",
-          "gface_9b0de2f67e5c827f",
-          "gface_c7839518f2210e8c"
+        "face_names": [
+          "u_0178e4bf3f29a2c3",
+          "u_1b9e9c5fb03fa369",
+          "u_72196ab3a865932e",
+          "u_7a392c5386654dee",
+          "u_b7ee07d34b7efc7e",
+          "u_e7801601eebcbfa5"
         ],
         "id": "body_ex2",
         "mesh": {
@@ -5712,20 +5712,20 @@
       "body_rev1": {
         "created_by": "rev1",
         "edge_count": 6,
-        "edge_hashes": [
-          "gedge_12cb69be7276dd67",
-          "gedge_1b5d10d11a47d7ad",
-          "gedge_3bbb617f91a6c73b",
-          "gedge_4b5dad0fec8f5681",
-          "gedge_574eab4804fcb2c9",
-          "gedge_fdfdc423d26e55f9"
+        "edge_names": [
+          "e_0e6b7494e4dab032",
+          "e_44f3df0ac2da40b9",
+          "e_afc1f98c7f9f9cfc",
+          "e_c9fd463ba0b234e3",
+          "e_f3805f8f7b87504e",
+          "e_fc7261e77890beb8"
         ],
         "face_count": 4,
-        "face_hashes": [
-          "gface_041d3bc23e7bd955",
-          "gface_2ad60288c43f7138",
-          "gface_2db0bd6c8a64f21b",
-          "gface_abccd26fcc1c0756"
+        "face_names": [
+          "u_4052c0b9a4a463e2",
+          "u_43ae77f36cae0040",
+          "u_b1337ed4c0b772fb",
+          "u_fdd82c60e52fe958"
         ],
         "id": "body_rev1",
         "mesh": {
@@ -16713,32 +16713,32 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 15,
-        "edge_hashes": [
-          "gedge_0013dd02e80bd620",
-          "gedge_0730586f2d0c9ba9",
-          "gedge_0a5c091f6b330c7d",
-          "gedge_0b6a37dc9e3261c7",
-          "gedge_15413cd302774de0",
-          "gedge_1e77d44af1428437",
-          "gedge_5d1c422fc709075e",
-          "gedge_91730ab53d37c82e",
-          "gedge_94e4812bd2dcc9af",
-          "gedge_b65b066277fd4861",
-          "gedge_bb9756e7148aba56",
-          "gedge_be932546bf075564",
-          "gedge_c0628552216ea9d1",
-          "gedge_d8a49adaa6333214",
-          "gedge_f181f1a427f5ed95"
+        "edge_names": [
+          "e_01181d725dea1cb7",
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_4d08e14ec6bfce17",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_9cc5e0e181099253",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_ee494c9e5bdd6890",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 7,
-        "face_hashes": [
-          "gface_1d01db5eadca7654",
-          "gface_3f83842468cac40d",
-          "gface_78fdc8668a389551",
-          "gface_a6243f1a3f4678e7",
-          "gface_ad32e83548f31b74",
-          "gface_ee192979a56cf94b",
-          "gface_f7ce6c062f4494ab"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_c9ee7549b8fd004b",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -22886,32 +22886,32 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 15,
-        "edge_hashes": [
-          "gedge_0b6a37dc9e3261c7",
-          "gedge_1e77d44af1428437",
-          "gedge_351f49320afad8d4",
-          "gedge_5d1c422fc709075e",
-          "gedge_6ea657854f2ce729",
-          "gedge_904a4577ac91f8bd",
-          "gedge_909b30d1d65fa973",
-          "gedge_a2e8df111a344bab",
-          "gedge_b65b066277fd4861",
-          "gedge_bb9756e7148aba56",
-          "gedge_be932546bf075564",
-          "gedge_c0628552216ea9d1",
-          "gedge_d6ddf17b5371bdce",
-          "gedge_e3bc4bcede217b76",
-          "gedge_f746233bcdd4c9b1"
+        "edge_names": [
+          "e_030afc8ff35b6d7d",
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_52b408b6a90eff6e",
+          "e_581912f80769e2fd",
+          "e_5d3bcef7c549b03b",
+          "e_6ad6abc6cf72ca1d",
+          "e_723486d22133c781",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 7,
-        "face_hashes": [
-          "gface_91b1ee73112438d6",
-          "gface_9d41d4ad79b3fed1",
-          "gface_9f8f5e1aa147f345",
-          "gface_ad32e83548f31b74",
-          "gface_c2ecd78237150a10",
-          "gface_e0d2e2d5b71ce83d",
-          "gface_ee192979a56cf94b"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0b0517391a96d77f",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -25207,32 +25207,32 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 15,
-        "edge_hashes": [
-          "gedge_0b6a37dc9e3261c7",
-          "gedge_1581f32e63c3fd25",
-          "gedge_1e77d44af1428437",
-          "gedge_351f49320afad8d4",
-          "gedge_3a902d26b53486e2",
-          "gedge_5d1c422fc709075e",
-          "gedge_6ea657854f2ce729",
-          "gedge_909b30d1d65fa973",
-          "gedge_a2e8df111a344bab",
-          "gedge_b65b066277fd4861",
-          "gedge_bb9756e7148aba56",
-          "gedge_be932546bf075564",
-          "gedge_c0628552216ea9d1",
-          "gedge_d6ddf17b5371bdce",
-          "gedge_e3bc4bcede217b76"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_28385deb56cc44d8",
+          "e_2a45636be3f3c69d",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_7623039b7ec656ce",
+          "e_8c6c5f296691b22a",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_efd9c3c6cb50deb3",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 7,
-        "face_hashes": [
-          "gface_43462f0bd5d7df05",
-          "gface_91b1ee73112438d6",
-          "gface_9f8f5e1aa147f345",
-          "gface_ac4a8d3b6605efa9",
-          "gface_ad32e83548f31b74",
-          "gface_eb6428b957db2094",
-          "gface_ee192979a56cf94b"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_a7db11276afe5dcd",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -26288,28 +26288,28 @@
       "body_ex_a": {
         "created_by": "ex_a",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_277c5ef5fa5b29b0",
-          "gedge_2a19e30518adac45",
-          "gedge_49581add0a1ae041",
-          "gedge_50758f1841773a05",
-          "gedge_5085d6a90ccdbaa4",
-          "gedge_568738a6ebafd260",
-          "gedge_5ce93528ee4d0a26",
-          "gedge_6ebb06c9f28a6897",
-          "gedge_746ab0b9d794b2da",
-          "gedge_95c9e707115d3cd3",
-          "gedge_a7bdd4effac07a60",
-          "gedge_c270dbaf1e354a0d"
+        "edge_names": [
+          "e_065576fa97e5f452",
+          "e_1b4f1608410d85ed",
+          "e_1fe0d4f5769d0f3e",
+          "e_480f0d29b7a6194e",
+          "e_4896677faa38ef35",
+          "e_49965174cbecb6eb",
+          "e_4a4480478dac378a",
+          "e_5d984522b0e1f2fe",
+          "e_83c7bff120e0cc78",
+          "e_b4b09ab340c97ebd",
+          "e_e52e0a0ed85f4602",
+          "e_f7d68d114281d51e"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_0910031d6a2070b7",
-          "gface_253193cf5767964f",
-          "gface_5e0f47547ad2edf5",
-          "gface_66ed3c0098234917",
-          "gface_6ec94435dbd33ca1",
-          "gface_e18de74cb0de1fce"
+        "face_names": [
+          "u_2599c712ca9fcf94",
+          "u_2ee27ff9cc37e506",
+          "u_313398d7bdeea12a",
+          "u_3775a035f8c86436",
+          "u_94e213835e9decd2",
+          "u_f0f97963cc0e72c9"
         ],
         "id": "body_ex_a",
         "mesh": {
@@ -28667,28 +28667,28 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_1665280fe300e87d",
-          "gedge_189dcc19624b7f03",
-          "gedge_4214b7032dbf9c81",
-          "gedge_5a36dd8e8c629086",
-          "gedge_6f6ed081baa98312",
-          "gedge_91730ab53d37c82e",
-          "gedge_9787e5608c7272fd",
-          "gedge_af44778ff9b6c33c",
-          "gedge_be932546bf075564",
-          "gedge_d8a49adaa6333214",
-          "gedge_e88d80bdcfcda27e",
-          "gedge_fc85fc21ea444965"
+        "edge_names": [
+          "e_26cc27d7fe3f6570",
+          "e_3f621119714e99f7",
+          "e_4d411d610f715c78",
+          "e_6ad6abc6cf72ca1d",
+          "e_86d50fc1d21f6d51",
+          "e_9902fccd1414129c",
+          "e_9cc5e0e181099253",
+          "e_bfbdbc3c1a245206",
+          "e_f153490a3410e893",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2",
+          "e_fdcabc8f3f5a3f3d"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_78fdc8668a389551",
-          "gface_900fdc89c25443be",
-          "gface_c36d4051b34fba63",
-          "gface_d3d9f93fb93124eb",
-          "gface_ead00c614165348c",
-          "gface_ef956bf26add36a0"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_29ff16cdfaa5d986",
+          "u_42825f874782e937",
+          "u_beff179901378994",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -29678,28 +29678,28 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_03a1c7e0f71d6f9b",
-          "gedge_076de8ac56efd34e",
-          "gedge_09d54f84c8b37852",
-          "gedge_4c8cb954a59aaf2b",
-          "gedge_5d8fe9192e952434",
-          "gedge_76f8bbbe3a408d1d",
-          "gedge_9c65eb042db8d67f",
-          "gedge_a13dcb0c7b9f104f",
-          "gedge_a7f3d2f8c2231d25",
-          "gedge_d8826de712f04100",
-          "gedge_e810184db58ee00a",
-          "gedge_eb3a6e73247ef421"
+        "edge_names": [
+          "e_08b1fd86895e3ecb",
+          "e_0d02e2f4bb3eaed0",
+          "e_4477c82aa9ae99c7",
+          "e_4e9ca944d0150753",
+          "e_581912f80769e2fd",
+          "e_62666c81895833bd",
+          "e_6ad6abc6cf72ca1d",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_0dba98f15972fb2c",
-          "gface_36305800b5388075",
-          "gface_4a0ba94aa60c3dd8",
-          "gface_a439927f52c44800",
-          "gface_b5572cd83bc269b4",
-          "gface_f726b3b2b6d618a1"
+        "face_names": [
+          "u_0ce0f28b16d188e9",
+          "u_17dd05f2a538c15c",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -31828,32 +31828,32 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 15,
-        "edge_hashes": [
-          "gedge_045f665ababd4dab",
-          "gedge_1069554f45c79cf1",
-          "gedge_110cd0bfe0e797b4",
-          "gedge_2346901cfff433ac",
-          "gedge_594ee965d1f4a4c0",
-          "gedge_75085423e5556173",
-          "gedge_7c7c670aa7129163",
-          "gedge_810674714dbf7d99",
-          "gedge_91730ab53d37c82e",
-          "gedge_96f005019ecbd50f",
-          "gedge_b0a870ccc136fa60",
-          "gedge_c3d71ef5e96d9061",
-          "gedge_ea3c634ba5f76c4d",
-          "gedge_f59f3321d977857a",
-          "gedge_fdd52796cdc02b1e"
+        "edge_names": [
+          "e_01181d725dea1cb7",
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_4d08e14ec6bfce17",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_9cc5e0e181099253",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_ee494c9e5bdd6890",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 7,
-        "face_hashes": [
-          "gface_17fdf9d83793d5b5",
-          "gface_1caa67a62e15b253",
-          "gface_2a1a93064ce61085",
-          "gface_2b382b73822d4e90",
-          "gface_51dda86897a8e95e",
-          "gface_d2c09336364056a1",
-          "gface_f3eb2ef385a6666d"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_c9ee7549b8fd004b",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -38001,36 +38001,36 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 18,
-        "edge_hashes": [
-          "gedge_045f665ababd4dab",
-          "gedge_1069554f45c79cf1",
-          "gedge_110cd0bfe0e797b4",
-          "gedge_2346901cfff433ac",
-          "gedge_594ee965d1f4a4c0",
-          "gedge_75085423e5556173",
-          "gedge_7c7c670aa7129163",
-          "gedge_810674714dbf7d99",
-          "gedge_91730ab53d37c82e",
-          "gedge_965f315efeeca3b4",
-          "gedge_96f005019ecbd50f",
-          "gedge_b0a870ccc136fa60",
-          "gedge_bf3d3827dd535c5c",
-          "gedge_c3d71ef5e96d9061",
-          "gedge_c6a5c3e5c6293010",
-          "gedge_ea3c634ba5f76c4d",
-          "gedge_f59f3321d977857a",
-          "gedge_fdd52796cdc02b1e"
+        "edge_names": [
+          "e_01181d725dea1cb7",
+          "e_0d02e2f4bb3eaed0",
+          "e_25c187fae1d7c842",
+          "e_2a45636be3f3c69d",
+          "e_4d08e14ec6bfce17",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_7c9ae36901497492",
+          "e_9cc5e0e181099253",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e4a871d6ecafef58",
+          "e_e7f92426cc3aa698",
+          "e_ee494c9e5bdd6890",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 8,
-        "face_hashes": [
-          "gface_1caa67a62e15b253",
-          "gface_1fd81d8b2f66954c",
-          "gface_2a513987ee5c22d6",
-          "gface_2b382b73822d4e90",
-          "gface_51dda86897a8e95e",
-          "gface_ad5498fc22eb78a1",
-          "gface_d2c09336364056a1",
-          "gface_f3eb2ef385a6666d"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_2889530fc3b74c5b",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_c9ee7549b8fd004b",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -49272,40 +49272,40 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 21,
-        "edge_hashes": [
-          "gedge_045f665ababd4dab",
-          "gedge_1069554f45c79cf1",
-          "gedge_110cd0bfe0e797b4",
-          "gedge_19dfccf21f546650",
-          "gedge_2346901cfff433ac",
-          "gedge_36b022dd51aa198f",
-          "gedge_594ee965d1f4a4c0",
-          "gedge_723c4811579a2583",
-          "gedge_75085423e5556173",
-          "gedge_7c7c670aa7129163",
-          "gedge_810674714dbf7d99",
-          "gedge_91730ab53d37c82e",
-          "gedge_965f315efeeca3b4",
-          "gedge_96f005019ecbd50f",
-          "gedge_b0a870ccc136fa60",
-          "gedge_bf3d3827dd535c5c",
-          "gedge_c3d71ef5e96d9061",
-          "gedge_c6a5c3e5c6293010",
-          "gedge_ea3c634ba5f76c4d",
-          "gedge_f59f3321d977857a",
-          "gedge_fdd52796cdc02b1e"
+        "edge_names": [
+          "e_01181d725dea1cb7",
+          "e_0a8276e651abe582",
+          "e_0d02e2f4bb3eaed0",
+          "e_25c187fae1d7c842",
+          "e_2a45636be3f3c69d",
+          "e_4d08e14ec6bfce17",
+          "e_581912f80769e2fd",
+          "e_635dbd6b70ba81b7",
+          "e_6ad6abc6cf72ca1d",
+          "e_7c9ae36901497492",
+          "e_9cc5e0e181099253",
+          "e_c741dd8dc0f61de6",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e4a871d6ecafef58",
+          "e_e7f92426cc3aa698",
+          "e_ee494c9e5bdd6890",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 9,
-        "face_hashes": [
-          "gface_1caa67a62e15b253",
-          "gface_1fd81d8b2f66954c",
-          "gface_2b382b73822d4e90",
-          "gface_379ca9175ab0f81a",
-          "gface_51dda86897a8e95e",
-          "gface_52cf3a355d8c5048",
-          "gface_ba16acffe90ef351",
-          "gface_d2c09336364056a1",
-          "gface_f3eb2ef385a6666d"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_2889530fc3b74c5b",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_a879f18ef50f750e",
+          "u_c9ee7549b8fd004b",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -65641,32 +65641,32 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 15,
-        "edge_hashes": [
-          "gedge_0b6a37dc9e3261c7",
-          "gedge_1e77d44af1428437",
-          "gedge_351f49320afad8d4",
-          "gedge_5d1c422fc709075e",
-          "gedge_6ea657854f2ce729",
-          "gedge_904a4577ac91f8bd",
-          "gedge_909b30d1d65fa973",
-          "gedge_a2e8df111a344bab",
-          "gedge_b65b066277fd4861",
-          "gedge_bb9756e7148aba56",
-          "gedge_be932546bf075564",
-          "gedge_c0628552216ea9d1",
-          "gedge_d6ddf17b5371bdce",
-          "gedge_e3bc4bcede217b76",
-          "gedge_f746233bcdd4c9b1"
+        "edge_names": [
+          "e_030afc8ff35b6d7d",
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_52b408b6a90eff6e",
+          "e_581912f80769e2fd",
+          "e_5d3bcef7c549b03b",
+          "e_6ad6abc6cf72ca1d",
+          "e_723486d22133c781",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 7,
-        "face_hashes": [
-          "gface_91b1ee73112438d6",
-          "gface_9d41d4ad79b3fed1",
-          "gface_9f8f5e1aa147f345",
-          "gface_ad32e83548f31b74",
-          "gface_c2ecd78237150a10",
-          "gface_e0d2e2d5b71ce83d",
-          "gface_ee192979a56cf94b"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0b0517391a96d77f",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -67961,32 +67961,32 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 15,
-        "edge_hashes": [
-          "gedge_0b6a37dc9e3261c7",
-          "gedge_1581f32e63c3fd25",
-          "gedge_1e77d44af1428437",
-          "gedge_351f49320afad8d4",
-          "gedge_3a902d26b53486e2",
-          "gedge_5d1c422fc709075e",
-          "gedge_6ea657854f2ce729",
-          "gedge_909b30d1d65fa973",
-          "gedge_a2e8df111a344bab",
-          "gedge_b65b066277fd4861",
-          "gedge_bb9756e7148aba56",
-          "gedge_be932546bf075564",
-          "gedge_c0628552216ea9d1",
-          "gedge_d6ddf17b5371bdce",
-          "gedge_e3bc4bcede217b76"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_28385deb56cc44d8",
+          "e_2a45636be3f3c69d",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_7623039b7ec656ce",
+          "e_8c6c5f296691b22a",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_efd9c3c6cb50deb3",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 7,
-        "face_hashes": [
-          "gface_43462f0bd5d7df05",
-          "gface_91b1ee73112438d6",
-          "gface_9f8f5e1aa147f345",
-          "gface_ac4a8d3b6605efa9",
-          "gface_ad32e83548f31b74",
-          "gface_eb6428b957db2094",
-          "gface_ee192979a56cf94b"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_a7db11276afe5dcd",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -69041,32 +69041,32 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 15,
-        "edge_hashes": [
-          "gedge_0f188dfc120645d7",
-          "gedge_1e77d44af1428437",
-          "gedge_5d1c422fc709075e",
-          "gedge_665b29972e31d1f7",
-          "gedge_6ea657854f2ce729",
-          "gedge_7effe57a34ad3734",
-          "gedge_8278e764bda8299c",
-          "gedge_8e9af4e01cd73f25",
-          "gedge_94e4812bd2dcc9af",
-          "gedge_bb9756e7148aba56",
-          "gedge_be932546bf075564",
-          "gedge_c0628552216ea9d1",
-          "gedge_d8a49adaa6333214",
-          "gedge_dbbeb4e8889d1739",
-          "gedge_f1462269c9415fe0"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_7b67835cfc899f27",
+          "e_8ebac6fdaaa81b75",
+          "e_9106d68fe4df9335",
+          "e_94ddd29b64226506",
+          "e_9cc5e0e181099253",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 7,
-        "face_hashes": [
-          "gface_3f83842468cac40d",
-          "gface_453f370748a0572f",
-          "gface_67126aa2815bb554",
-          "gface_7471ca12b9a90a9b",
-          "gface_947c1b399ac8b2ae",
-          "gface_ad32e83548f31b74",
-          "gface_fcff187b41f0f38c"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_7cc94e0ec5508026",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -71218,32 +71218,32 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 15,
-        "edge_hashes": [
-          "gedge_0f188dfc120645d7",
-          "gedge_1e77d44af1428437",
-          "gedge_3a5ccfba80e75baf",
-          "gedge_5d1c422fc709075e",
-          "gedge_665b29972e31d1f7",
-          "gedge_6ea657854f2ce729",
-          "gedge_7d99f84b7134dc59",
-          "gedge_7effe57a34ad3734",
-          "gedge_8278e764bda8299c",
-          "gedge_94e4812bd2dcc9af",
-          "gedge_bb9756e7148aba56",
-          "gedge_be932546bf075564",
-          "gedge_c0628552216ea9d1",
-          "gedge_d8a49adaa6333214",
-          "gedge_f1462269c9415fe0"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_581912f80769e2fd",
+          "e_634458b81a8bcb61",
+          "e_6ad6abc6cf72ca1d",
+          "e_913bfde6abe91fc9",
+          "e_9cc5e0e181099253",
+          "e_d51745e9f7cfcfce",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2",
+          "e_fe6b7094efff9c44"
         ],
         "face_count": 7,
-        "face_hashes": [
-          "gface_121e11858c9b66d4",
-          "gface_3f83842468cac40d",
-          "gface_67126aa2815bb554",
-          "gface_99fd4701acef569a",
-          "gface_ad32e83548f31b74",
-          "gface_fcff187b41f0f38c",
-          "gface_fd849ced5cd885e1"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_d17c7651a0cc8b5c",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -72155,28 +72155,28 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_0a509a56bcc09d77",
-          "gedge_0cb8ef9bdb47405d",
-          "gedge_0e20dc6841f80e1f",
-          "gedge_22be0f239628167f",
-          "gedge_26a2ec559f94e04f",
-          "gedge_3ac8f0e4481b00d6",
-          "gedge_6a59e3424d26bd98",
-          "gedge_797d78bc597ffad2",
-          "gedge_ba73c5f8ef913c06",
-          "gedge_ceef48611e578fc0",
-          "gedge_d850eb7258a3e19b",
-          "gedge_e5ed612f1d6e8ad5"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_1d72ac1cda74cac6",
+          "e_2a45636be3f3c69d",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_77ce3b979bb1d767",
+          "e_9cc5e0e181099253",
+          "e_b3a6565fc5ece287",
+          "e_daae3c7f4f6e088b",
+          "e_de451d9580d77ce3",
+          "e_e7f92426cc3aa698",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_0867dd43f580c911",
-          "gface_1231657d637a452c",
-          "gface_1813fda9d08c0b7b",
-          "gface_1fd9900ebb229b1c",
-          "gface_23c1188b21878329",
-          "gface_e7ecbf219fdcac81"
+        "face_names": [
+          "u_03d3f0d86de2e027",
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -73166,28 +73166,28 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_0a3505da20876344",
-          "gedge_131989963c03f7a1",
-          "gedge_186fd29d998d092b",
-          "gedge_26a2ec559f94e04f",
-          "gedge_589deeaa0e3bc1ae",
-          "gedge_874e3fc754d8f266",
-          "gedge_930a9a1d302f6e07",
-          "gedge_9e26b493dc1e076e",
-          "gedge_bfebd83dd683e961",
-          "gedge_cc3a647e199ea3eb",
-          "gedge_f2de93a2d4d06cbe",
-          "gedge_fe362eb1167de1f0"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_1a5dff02b10d9bcc",
+          "e_2a45636be3f3c69d",
+          "e_2b5c970c2e951e66",
+          "e_581912f80769e2fd",
+          "e_65b9fbc5c7ebdac8",
+          "e_6bd5a68f00c90dc5",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_71845a267642fb71",
-          "gface_8527c49ee1b52cdb",
-          "gface_a42d1416fc66a85a",
-          "gface_bc146d4842ba2d27",
-          "gface_ee432d81a59d3254",
-          "gface_f324ef4b210a1869"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_422759af27f0d531",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -74177,28 +74177,28 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_0b24042a32770db4",
-          "gedge_10feb40c433f105d",
-          "gedge_1c745211bbb985db",
-          "gedge_1ca393e7beaac60f",
-          "gedge_1fd757dbe9570130",
-          "gedge_3ac8f0e4481b00d6",
-          "gedge_730e661b7040f3dc",
-          "gedge_a6dc3610b2f83546",
-          "gedge_bc49a68cf6e0089f",
-          "gedge_cbe0baede207eb47",
-          "gedge_d96975201df711d1",
-          "gedge_f2de93a2d4d06cbe"
+        "edge_names": [
+          "e_08b1fd86895e3ecb",
+          "e_0d02e2f4bb3eaed0",
+          "e_4477c82aa9ae99c7",
+          "e_4e9ca944d0150753",
+          "e_581912f80769e2fd",
+          "e_62666c81895833bd",
+          "e_6ad6abc6cf72ca1d",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_0103a60f3b415e9d",
-          "gface_82aee4e27cae9a96",
-          "gface_af6319d1e73cac56",
-          "gface_b847fce645eefef6",
-          "gface_d19194bb379d0a12",
-          "gface_fdeddb63ac6c34bc"
+        "face_names": [
+          "u_0ce0f28b16d188e9",
+          "u_17dd05f2a538c15c",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -81293,32 +81293,32 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 15,
-        "edge_hashes": [
-          "gedge_02ed4c47d54f8abb",
-          "gedge_0b6a37dc9e3261c7",
-          "gedge_0bcdc1c861ce9d62",
-          "gedge_1e77d44af1428437",
-          "gedge_3eae65d153f5d73c",
-          "gedge_5d1c422fc709075e",
-          "gedge_9cbc8a838ecd5f34",
-          "gedge_a5f9b95ec0161837",
-          "gedge_b65b066277fd4861",
-          "gedge_bb9756e7148aba56",
-          "gedge_be932546bf075564",
-          "gedge_c0628552216ea9d1",
-          "gedge_d3c7db68bd59fc96",
-          "gedge_f3afde108ab79996",
-          "gedge_f51c00b909fc254c"
+        "edge_names": [
+          "e_030afc8ff35b6d7d",
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_52b408b6a90eff6e",
+          "e_581912f80769e2fd",
+          "e_5d3bcef7c549b03b",
+          "e_6ad6abc6cf72ca1d",
+          "e_723486d22133c781",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 7,
-        "face_hashes": [
-          "gface_4ffb2cca8eb7d058",
-          "gface_5007a5497dcb9af2",
-          "gface_7e32f83c790fffdd",
-          "gface_ad32e83548f31b74",
-          "gface_bb6a4e66b4de6832",
-          "gface_be9237f05b13af59",
-          "gface_ee192979a56cf94b"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0b0517391a96d77f",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -83613,36 +83613,36 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 18,
-        "edge_hashes": [
-          "gedge_03dba7412b58d6f5",
-          "gedge_1add57a4bfcf5db0",
-          "gedge_228930ee3464e1c4",
-          "gedge_2a19e30518adac45",
-          "gedge_42b3303596f8fab2",
-          "gedge_5ce93528ee4d0a26",
-          "gedge_6375b5b7990317aa",
-          "gedge_6473b78f46b0690c",
-          "gedge_7da8296ac5c13b6f",
-          "gedge_83db1d0e149aded2",
-          "gedge_99a3ce3d82eb97e4",
-          "gedge_9bf28ceaed0c5358",
-          "gedge_9ddb6258767cfda6",
-          "gedge_a3ad96ee2d9e050a",
-          "gedge_add2d7c990f2cfbe",
-          "gedge_adf784f157ca5ab8",
-          "gedge_b65b066277fd4861",
-          "gedge_c0628552216ea9d1"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_45b138298fb0090c",
+          "e_581912f80769e2fd",
+          "e_6130d268730bba4c",
+          "e_654d0ba2e2259626",
+          "e_69b9668f6960fe36",
+          "e_6ad6abc6cf72ca1d",
+          "e_d56feab8c7bf9a05",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_ead43cccf2cbb62f",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f99f8eb73e944d65",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 8,
-        "face_hashes": [
-          "gface_40fe9d6b847198e7",
-          "gface_5081f4bead34c2b6",
-          "gface_550c0c5bbb374699",
-          "gface_7675e61f341ff290",
-          "gface_948c1c352a29a41e",
-          "gface_a3ebed4e762fc0dd",
-          "gface_ad554a05e4942952",
-          "gface_b1a17c88079291e4"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_7a392c5386654dee",
+          "u_932d212db340bde9",
+          "u_e7801601eebcbfa5",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -86331,28 +86331,28 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_37bb2628d9c98657",
-          "gedge_433ebb0232b04ca5",
-          "gedge_5335515f3076da2a",
-          "gedge_5f39b0b0db7fe3e3",
-          "gedge_68b092e98c97884d",
-          "gedge_6bf48d1079937b6e",
-          "gedge_91730ab53d37c82e",
-          "gedge_957f4f10abd87a5f",
-          "gedge_b3996824ab91bc38",
-          "gedge_c5fda47dfa6b6546",
-          "gedge_e06ab452e33d4bf7",
-          "gedge_e1f185faf8c117d4"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_9cc5e0e181099253",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_00ef4e265b30a589",
-          "gface_710814565472d762",
-          "gface_75fadfbf6ab2c4a3",
-          "gface_8b8c8355ba1124fe",
-          "gface_a7712d48256dad4c",
-          "gface_aea31c6106d1899c"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -86546,28 +86546,28 @@
       "body_tr1": {
         "created_by": "tr1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_0902de9e3d255137",
-          "gedge_1c013d9901f63414",
-          "gedge_299863b3cf5b15d6",
-          "gedge_2ee7fbc85761c965",
-          "gedge_327975ac19ff665c",
-          "gedge_373885ec46f92f7f",
-          "gedge_4e40f21836d7cca9",
-          "gedge_6584db5685972c3d",
-          "gedge_77c7929fb7fcbbd4",
-          "gedge_810c0704cde5af81",
-          "gedge_ad4265b37b9786be",
-          "gedge_d428a4a81fa537ee"
+        "edge_names": [
+          "e_344c204b67b1c12a",
+          "e_991c279ee4becb27",
+          "e_9999bb9fe2dba8ea",
+          "e_a5b5ec99576ac6bc",
+          "e_ae5ae3ba79a913a0",
+          "e_bdd715b7d3e30d14",
+          "e_bebf2d1aac0ee6b1",
+          "e_c1392bbd6eea2c3d",
+          "e_d8d4953f2992f5ee",
+          "e_df2be094a91a02fd",
+          "e_f6ded8ad5fa0d709",
+          "e_fdf5c3bebab3ec73"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_02574cfb5d0c5c53",
-          "gface_40b57fe4bab59088",
-          "gface_67617d9099c011b5",
-          "gface_8c7b2604c9c9de47",
-          "gface_b91e840aba792831",
-          "gface_ea08b47219ea60aa"
+        "face_names": [
+          "u_02971644b1905b4e",
+          "u_0a6e234d474192c2",
+          "u_2474f1d353150605",
+          "u_75ee247183e5257b",
+          "u_9ebc1dccc0f642d3",
+          "u_a9f719381ac88342"
         ],
         "id": "body_tr1",
         "mesh": {
@@ -87563,28 +87563,27 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_14c48351a2b4ddb0",
-          "gedge_3ff3e4589fe76f77",
-          "gedge_45b13e88c39b2e45",
-          "gedge_5e0acbf10bfbda17",
-          "gedge_68fe0b27cc65133a",
-          "gedge_75be25549c5a561b",
-          "gedge_777769017637b08c",
-          "gedge_7a182ef90a441946",
-          "gedge_805122586cc29214",
-          "gedge_a45d0a98fd31a34e",
-          "gedge_aa1b186329117ee9",
-          "gedge_c13d80225691edb1"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_60ad5778953cd065",
-          "gface_7b36be058eb06896",
-          "gface_82d10b0ad329c3d3",
-          "gface_84f6cdc7a8d951ab",
-          "gface_9b0de2f67e5c827f",
-          "gface_c7839518f2210e8c"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -87780,28 +87779,27 @@
       "body_ex1_1": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_48f273899edbf72e",
-          "gedge_4ccc7d6e45a471ec",
-          "gedge_566c06f223ca2be9",
-          "gedge_60385042a0d7be9f",
-          "gedge_690be0c523f6e814",
-          "gedge_8e52d0ee6c3603ef",
-          "gedge_8f9e965a8a857e8a",
-          "gedge_aa1b186329117ee9",
-          "gedge_aefa86292fa08675",
-          "gedge_d047cf5a2e47ef55",
-          "gedge_da48135539f4fa30",
-          "gedge_dc3bfcec489f8ec1"
+        "edge_names": [
+          "e_34181af2e0bc1f22",
+          "e_3531a72c583e2aaf",
+          "e_3bcf22aa72fdbf0d",
+          "e_4633f20100725e28",
+          "e_6dd4bfcc74513edf",
+          "e_7ba5abb268cf70e3",
+          "e_84844638f5bc5c2b",
+          "e_93d8554ac39de93a",
+          "e_94f8b889ecd32149",
+          "e_cb2be20f965d30ae",
+          "e_f016226979253a58"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_050f77df5b6a21fb",
-          "gface_79d113ca9480f7cf",
-          "gface_b39d3861fb1cbe4f",
-          "gface_ba9e4d75875e36ee",
-          "gface_c28168cc2b60cc0b",
-          "gface_e2f959ebe58aa9ae"
+        "face_names": [
+          "u_23d32be347f45827",
+          "u_2b68138005907af6",
+          "u_361fa7580f223e89",
+          "u_373dcafd44230be8",
+          "u_3c99d75293b08069",
+          "u_df9431733faab63a"
         ],
         "id": "body_ex1_1",
         "mesh": {
@@ -87997,28 +87995,27 @@
       "body_ex1_2": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_24cd0cb3986630af",
-          "gedge_371c39a2c020477e",
-          "gedge_3b011c1b7c0fbe1c",
-          "gedge_62b52c176e0acbab",
-          "gedge_6d0c0235e7416a39",
-          "gedge_8c79ab2d4df97192",
-          "gedge_aa1b186329117ee9",
-          "gedge_ab68ae9c00f3020e",
-          "gedge_b960951e5f34f3b1",
-          "gedge_bf9af8dbb91bc272",
-          "gedge_c5b124c1bd969749",
-          "gedge_cd086d6d6cd9dec6"
+        "edge_names": [
+          "e_045e78b3ff69a2d6",
+          "e_0aac05597afc500f",
+          "e_0aae27905dc8ce5c",
+          "e_4a81439ebf439bde",
+          "e_596fd0fa240f4c92",
+          "e_6c44d589c7b79ff1",
+          "e_81e66c1df95d35d9",
+          "e_911e9a054ecd4c30",
+          "e_9d644c281c17cc14",
+          "e_a80094f7ed715429",
+          "e_f573ef18deb125b3"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_015207f7932ade5b",
-          "gface_14fb82e70653ed9e",
-          "gface_300a1104dceeb326",
-          "gface_3cbbfb50d8ad0568",
-          "gface_da6a2e54b6841e67",
-          "gface_e2ccfe8e7b237a67"
+        "face_names": [
+          "u_311fdc315e13adf5",
+          "u_96f334bd7f8ea38c",
+          "u_a8079f9c73722716",
+          "u_c1e6262fbd91016d",
+          "u_e1df86b7dd8bb0af",
+          "u_f7164fd84cf53c3a"
         ],
         "id": "body_ex1_2",
         "mesh": {
@@ -89037,28 +89034,28 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_37bb2628d9c98657",
-          "gedge_433ebb0232b04ca5",
-          "gedge_515a57a69ff528d9",
-          "gedge_5335515f3076da2a",
-          "gedge_6bf48d1079937b6e",
-          "gedge_91730ab53d37c82e",
-          "gedge_957f4f10abd87a5f",
-          "gedge_b3996824ab91bc38",
-          "gedge_be3179e8aeed984c",
-          "gedge_c5fda47dfa6b6546",
-          "gedge_e06ab452e33d4bf7",
-          "gedge_e1f185faf8c117d4"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_9cc5e0e181099253",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_00ef4e265b30a589",
-          "gface_710814565472d762",
-          "gface_75fadfbf6ab2c4a3",
-          "gface_8b8c8355ba1124fe",
-          "gface_a7712d48256dad4c",
-          "gface_aea31c6106d1899c"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -90731,28 +90728,28 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_0013dd02e80bd620",
-          "gedge_0a5c091f6b330c7d",
-          "gedge_0b6a37dc9e3261c7",
-          "gedge_1e77d44af1428437",
-          "gedge_5d1c422fc709075e",
-          "gedge_91730ab53d37c82e",
-          "gedge_94e4812bd2dcc9af",
-          "gedge_b65b066277fd4861",
-          "gedge_bb9756e7148aba56",
-          "gedge_be932546bf075564",
-          "gedge_c0628552216ea9d1",
-          "gedge_d8a49adaa6333214"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_9cc5e0e181099253",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_1d01db5eadca7654",
-          "gface_3f83842468cac40d",
-          "gface_78fdc8668a389551",
-          "gface_ad32e83548f31b74",
-          "gface_ee192979a56cf94b",
-          "gface_f7ce6c062f4494ab"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -91666,28 +91663,28 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 12,
-        "edge_hashes": [
-          "gedge_0013dd02e80bd620",
-          "gedge_0a5c091f6b330c7d",
-          "gedge_0b6a37dc9e3261c7",
-          "gedge_1e77d44af1428437",
-          "gedge_5d1c422fc709075e",
-          "gedge_91730ab53d37c82e",
-          "gedge_94e4812bd2dcc9af",
-          "gedge_b65b066277fd4861",
-          "gedge_bb9756e7148aba56",
-          "gedge_be932546bf075564",
-          "gedge_c0628552216ea9d1",
-          "gedge_d8a49adaa6333214"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_581912f80769e2fd",
+          "e_6ad6abc6cf72ca1d",
+          "e_9cc5e0e181099253",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_f9b2d8d0c27580a1",
+          "e_fb4a03e9d9409eb2"
         ],
         "face_count": 6,
-        "face_hashes": [
-          "gface_1d01db5eadca7654",
-          "gface_3f83842468cac40d",
-          "gface_78fdc8668a389551",
-          "gface_ad32e83548f31b74",
-          "gface_ee192979a56cf94b",
-          "gface_f7ce6c062f4494ab"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -92756,16 +92753,16 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 3,
-        "edge_hashes": [
-          "gedge_433ebb0232b04ca5",
-          "gedge_e871a4b73de3dfa4",
-          "gedge_fdedd7977023dbcf"
+        "edge_names": [
+          "e_a6563e5796375702",
+          "e_bfd9988eb196d78a",
+          "e_d30a2bbf86396115"
         ],
         "face_count": 3,
-        "face_hashes": [
-          "gface_273be721171cf41f",
-          "gface_334e23455a687eda",
-          "gface_3bec25f8e0d4fd55"
+        "face_names": [
+          "u_42825f874782e937",
+          "u_b0a566fe2b7de773",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -98214,32 +98211,32 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 15,
-        "edge_hashes": [
-          "gedge_08d472688885a2d3",
-          "gedge_0b6a37dc9e3261c7",
-          "gedge_183f2c4b30d69940",
-          "gedge_1e77d44af1428437",
-          "gedge_42429a28864f6073",
-          "gedge_5d1c422fc709075e",
-          "gedge_94e4812bd2dcc9af",
-          "gedge_971c38d08cc5c80e",
-          "gedge_a0b4116818a322d8",
-          "gedge_b65b066277fd4861",
-          "gedge_bb9756e7148aba56",
-          "gedge_d8a49adaa6333214",
-          "gedge_e214012d75b7ce9b",
-          "gedge_f3afde108ab79996",
-          "gedge_faa7bde153411e34"
+        "edge_names": [
+          "e_0d02e2f4bb3eaed0",
+          "e_2a45636be3f3c69d",
+          "e_581912f80769e2fd",
+          "e_5a2b420299b80ce4",
+          "e_6ad6abc6cf72ca1d",
+          "e_8fc93838cd2ab569",
+          "e_9cc5e0e181099253",
+          "e_a91fbf020d6be442",
+          "e_de451d9580d77ce3",
+          "e_dee538ece92b3eb2",
+          "e_e7f92426cc3aa698",
+          "e_f153490a3410e893",
+          "e_f7089ca4c7229b50",
+          "e_fb4a03e9d9409eb2",
+          "e_ff0b8afd919ef357"
         ],
         "face_count": 7,
-        "face_hashes": [
-          "gface_3f83842468cac40d",
-          "gface_58e6d19b9ca020ab",
-          "gface_7f849a1cebd99dbe",
-          "gface_938a4a93330d3e77",
-          "gface_d4f7f9a986675dba",
-          "gface_e9d7cabe11ec764b",
-          "gface_ee192979a56cf94b"
+        "face_names": [
+          "u_0a3cb58fde38f980",
+          "u_0ce0f28b16d188e9",
+          "u_42825f874782e937",
+          "u_7212a00867d6d7db",
+          "u_932d212db340bde9",
+          "u_b79f0c6d8f895bc6",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {
@@ -100477,16 +100474,16 @@
       "body_ex1": {
         "created_by": "ex1",
         "edge_count": 3,
-        "edge_hashes": [
-          "gedge_6ace0b6fa6e01316",
-          "gedge_da3c1ebbbc1a0f55",
-          "gedge_fdedd7977023dbcf"
+        "edge_names": [
+          "e_a6563e5796375702",
+          "e_bfd9988eb196d78a",
+          "e_d30a2bbf86396115"
         ],
         "face_count": 3,
-        "face_hashes": [
-          "gface_10e58910688b78b4",
-          "gface_ca331d480966b86e",
-          "gface_ed4c4b7c39ac9046"
+        "face_names": [
+          "u_42825f874782e937",
+          "u_b0a566fe2b7de773",
+          "u_f38db052aaf9026c"
         ],
         "id": "body_ex1",
         "mesh": {

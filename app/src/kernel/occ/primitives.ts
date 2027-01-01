@@ -1107,9 +1107,9 @@ export function edgeToGeom(
   }
 
   if (t === oc.GeomAbs_CurveType.GeomAbs_Ellipse.value) {
-    // First-class elliptical edge. The matching `edgeGeometryHash` ellipse
-    // branch keeps distinct ellipses on distinct fingerprints (the parity
-    // baseline); see edgeGeomHashCoupling.test.ts.
+    // First-class elliptical edge. The full frame (center, semi-axes and plane
+    // axes) rides on the edge data so distinct ellipses never collapse to one
+    // tuple; see edgeGeomHashCoupling.test.ts.
     const el = scope.track(ad.Ellipse())
     const c = el.Location()
     const ax1 = el.Axis()
@@ -1129,13 +1129,13 @@ export function edgeToGeom(
     return {
       ed: { kind: 'ellipse', center, a, b, axis: ax, x_axis: xd, angle_start: u0, angle_end: u1 },
       // u0/u1 distinguish a partial elliptical arc from a full ellipse and keep
-      // two arcs of the same conic on distinct sort keys and fingerprints (mirrors the arc arm).
+      // two arcs of the same conic on distinct sort keys (mirrors the arc arm).
       sortKey: [1, 'ellipse', round6(center[0]), round6(center[1]), round6(center[2]), round6(a), round6(b), round6(u0), round6(u1), round6(xd[0]), round6(xd[1]), round6(xd[2])],
     }
   }
 
-  // Fallback: sample the curve into a polyline (matches the Python spline arm;
-  // NURBS curve_data extraction is a geom_hash concern deferred to 2c).
+  // Fallback: sample the curve into a polyline. NURBS curve_data is not
+  // extracted; the sampled polyline is the spline edge data.
   const N = 32
   const points: Vec3[] = []
   for (let i = 0; i <= N; i++) {
@@ -1212,8 +1212,7 @@ export function readSolidEdges(
       // The mesher polyline replaces `points` for the edge overlay only. Select
       // predicates read the published exact midpoint/midTangent/bounds, and the
       // anchors mate-anchor-axial-brep changes read axial_lo/axial_hi, so no
-      // predicate or anchor may read `points`; geometry hashes still read it
-      // until drop-geometry-hashes.
+      // predicate or anchor may read `points`; it is display data only.
       r.ed.points = orientLikeSample(meshed, r.ed.points)
     })
   }

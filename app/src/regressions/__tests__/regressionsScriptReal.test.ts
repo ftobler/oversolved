@@ -67,7 +67,7 @@ describe.skipIf(!ready)('regression corpus writer (real kernel)', () => {
   })
 
   it('add writes a case the meta-loader accepts and the real runner passes', { timeout: 120_000 }, async () => {
-    const added = await addCase(sourcePath, caseName, { root: workDir, snapshot: true, names: true })
+    const added = await addCase(sourcePath, caseName, { root: workDir, snapshot: true })
     expect(added.dir).toBe(caseDir)
     expect(existsSync(join(caseDir, 'recipe.yaml'))).toBe(true)
     expect(existsSync(join(caseDir, 'checks.json'))).toBe(true)
@@ -78,14 +78,26 @@ describe.skipIf(!ready)('regression corpus writer (real kernel)', () => {
     expect(loaded.checks.severity).toBe('hard')
     expect(loaded.checks.measures.bodies).toBe(1)
     expect(Object.keys(loaded.snapshot?.bodies ?? {})).toHaveLength(1)
-    // --names froze the cylinder's construction names beside the fingerprints.
+    // Names are always frozen beside the lineage; there is no opt-in names flag.
     const snapPart = Object.values(loaded.snapshot?.bodies ?? {})[0]
-    expect(snapPart?.face_names?.length).toBeGreaterThan(0)
-    expect(snapPart?.edge_names?.length).toBeGreaterThan(0)
+    expect(snapPart?.face_names.length).toBeGreaterThan(0)
+    expect(snapPart?.edge_names.length).toBeGreaterThan(0)
 
     const run = await runRegressionCase(loaded)
     expect(run.issues).toEqual([])
     expect(run.pass).toBe(true)
+  })
+
+  it('freezes construction names in a snapshot without any names flag', { timeout: 120_000 }, async () => {
+    const namesCase = 'names-default-case'
+    const added = await addCase(sourcePath, namesCase, { root: workDir, snapshot: true })
+    const loaded = loadRegressionCase(namesCase, workDir)
+    const snapPart = Object.values(loaded.snapshot?.bodies ?? {})[0]
+    expect(added.checks).not.toHaveProperty('names')
+    expect(snapPart?.face_names.length).toBeGreaterThan(0)
+    expect(snapPart?.edge_names.length).toBeGreaterThan(0)
+    const run = await runRegressionCase(loaded)
+    expect(run.issues).toEqual([])
   })
 
   it('refuses to overwrite an existing case', { timeout: 120_000 }, async () => {

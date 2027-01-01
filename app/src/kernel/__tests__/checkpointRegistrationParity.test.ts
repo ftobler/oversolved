@@ -117,8 +117,8 @@ interface HarnessOptions {
   metaOmits?: string[]
   // Part ids whose blob carries edges/vertices but no `edge_queries`/`vertex_queries`.
   queryless?: string[]
-  /** Part ids for which the face-hash diff throws, standing in for a throw from deep
-   *  inside the registrar (edgeGeometryHash on a malformed arc, a NaN sort key). */
+  /** Part ids for which the registrar throws, standing in for a throw from deep
+   *  inside it (a malformed arc, a NaN sort key). */
   registrarThrows?: string[]
   // Part ids for which the METADATA extractor throws outright instead of omitting.
   metaThrows?: string[]

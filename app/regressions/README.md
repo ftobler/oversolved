@@ -7,13 +7,12 @@ One directory per case: `app/regressions/<kebab-name>/`, no `NN-` prefix
   It loads through `partSpecFromText`, the same loader a stored part uses.
 - `checks.json` is the readable contract: where the case came from, its licence,
   whether it fails the gate, and what must hold.
-- `snapshot.json` is optional and generated. It freezes the sorted per-body
-  face/edge fingerprints, which catches a face split or a lost body that
-  measures alone miss. A body may also carry `face_names`/`edge_names`: the
-  sorted, non-null construction UUIDs of its faces and edges, for a case whose
-  point is the naming transfer (a modifier must not re-mint the names it healed
-  around). Those fields are optional, so a case that only wants fingerprints
-  stays as it was.
+- `snapshot.json` is optional and generated. It freezes each body's lineage
+  and the sorted, non-null construction UUIDs of its faces and edges
+  (`face_names`/`edge_names`), which catches a face split, a lost body or a
+  naming transfer shifting (a modifier must not re-mint the names it healed
+  around) that measures alone miss. Hash-bearing snapshots from older corpora
+  are rejected.
 
 A regression's truth is the kernel's own earlier output for a real document,
 which is why the folder lives beside the oracle (`app/oracle/`, closed-form
@@ -65,10 +64,8 @@ runner is `src/regressions/run.ts`; the loader/validator is
 - `topology`: `strict` enforces `faces`/`edges`; `report` compares them and
   warns without failing the case.
 - `snapshot`: `true` requires `snapshot.json`; the file is refused without it.
-- `names`: `true` freezes each body's construction names (`face_names` /
-  `edge_names`) in `snapshot.json`, for a case whose point is a naming transfer.
-  Requires `snapshot: true`; absent means fingerprints only, and a regen adds
-  names only for a case that asks here.
+  The snapshot always freezes construction names (`face_names` / `edge_names`)
+  and lineage; there is no separate names flag.
 - `heavy`: `true` builds the case in a forked node process (like
   `fullDocRegression`'s solve child) instead of the test's own. For a document
   whose single synchronous kernel call is longer than the suite's 30 s
@@ -93,13 +90,13 @@ npm run regressions:regen -- my-bug-name
 ```
 
 `regressions:add` copies the document, solves it once through the real kernel
-and writes a `checks.json` that already passes. Add `--names` to also freeze
-each body's construction names in `snapshot.json` (a case about a naming
-transfer); a regen keeps them only for a case whose `checks.json` says
-`names: true` and never adds them to one that does not. Then edit the defaults: set
-`origin.ref` to the bug report or commit, a one-line `what`, and decide whether
-the case is `hard` or `soft`. It refuses to overwrite an existing case; a bug
-case is evidence, so update it deliberately rather than replacing it.
+and writes a `checks.json` that already passes. With `--snapshot` it also
+freezes each body's lineage and construction names in `snapshot.json`; those
+names are part of the snapshot contract, with no opt-in flag. Then edit the
+defaults: set `origin.ref` to the bug report or commit, a one-line `what`, and
+decide whether the case is `hard` or `soft`. It refuses to overwrite an
+existing case; a bug case is evidence, so update it deliberately rather than
+replacing it.
 
 When a change to the kernel is intended, regenerate the affected cases with
 `npm run regressions:regen -- <name...>` (all cases when none are named). The
