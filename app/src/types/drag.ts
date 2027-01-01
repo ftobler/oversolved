@@ -24,6 +24,10 @@ export interface VertexOrEdgeDrag {
   currentWorld: [number, number]
   startClient: [number, number]  // screen coordinates at pointer-down (for click-vs-drag distinction)
   group?: DragMember[]
+  /** Every writable member of the pressed point's coordinate point group (the
+   *  anchor included when writable). This is a vertex gesture with a member
+   *  list, distinct from `group`'s multi-selection translation. */
+  pointMembers?: DragMember[]
 }
 
 /**

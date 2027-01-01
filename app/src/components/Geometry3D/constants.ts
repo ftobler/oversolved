@@ -437,8 +437,9 @@ export const POINT_VIS_PIXELS = 4
 // Radius of the dot a sketch point draws, in CSS pixels. The point layer marks
 // a single device pixel, so its ID window is the dot's whole catch radius; the
 // invariant test in picking/__tests__/pickReach.test.ts keeps this at or below
-// the pick reach, or the user aims at the rim and gets nothing.
-export const SKETCH_POINT_DOT_RADIUS_PX = 5
+// the pick reach, or the user aims at the rim and gets nothing. The value lives
+// with the shared sketch point table in the pure utils leaf.
+export { SKETCH_POINT_DOT_RADIUS_PX } from '@/utils/geometry/sketchPointGroups'
 
 // Click-vs-drag disambiguation: pointer moves smaller than this (in screen pixels)
 // are treated as pure clicks and do not emit geometry mutations. Defined in the

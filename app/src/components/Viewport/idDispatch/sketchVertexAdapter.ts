@@ -29,8 +29,8 @@ export const sketchVertexAdapter = {
     const s = useSketchEditorStore.getState()
     s.setHoveredVertex(entityKey, null, 'vertex')
   },
-  onClick(entityKey: string, clientX: number, clientY: number): void {
-    dispatchSketchClick(entityKey, undefined, clientX, clientY)
+  onClick(entityKey: string, clientX: number, clientY: number, toggleId?: string): void {
+    dispatchSketchClick(entityKey, undefined, clientX, clientY, toggleId)
   },
   onPointerDown(entityKey: string, clientX: number, clientY: number): void {
     const parsed = parseVertexKey(entityKey)

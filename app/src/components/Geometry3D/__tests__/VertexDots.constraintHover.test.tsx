@@ -10,8 +10,6 @@ import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { markColor } from '@/components/Viewport/markColor'
-import { editReferencesFor } from '@/components/editors/editReferences'
-import type { PartFeature } from '@/types/cad'
 
 vi.mock('@react-three/fiber', () => ({
   useThree: () => ({ camera: {} }),
@@ -36,12 +34,6 @@ function materialColor(container: HTMLElement): THREE.Color {
   return color as THREE.Color
 }
 
-function renderStartDot() {
-  return render(
-    <VertexDot x={0} y={0} px={4} baseColor="#aaaaaa" featureId="sk1" entityId="l1" vertexKey="start" />,
-  )
-}
-
 beforeEach(() => {
   useViewOptionsStore.setState({ brightness: 1 })
   usePartEditorStore.setState({ features: [], parts: {} })
@@ -61,68 +53,34 @@ afterEach(() => {
 
 describe('VertexDot constraint hover', () => {
   it('paints the mutation pink when a hovered constraint targets the vertex', () => {
-    useEditorState.setState({ hoveredConstraintEntityIds: new Set(['l1:start']) })
-    const { container } = renderStartDot()
+    const { container } = render(
+      <VertexDot x={0} y={0} px={4} baseColor="#aaaaaa" constraintHovered />,
+    )
     expect(materialColor(container).equals(markColor(COLOR_CONSTRAINT_HOVER))).toBe(true)
     // A mark, drawn past the output transform: a plain hex would tone-map to
     // another hue and stop matching the tile fill.
     expect(materialColor(container).equals(new THREE.Color(COLOR_CONSTRAINT_HOVER))).toBe(false)
   })
 
-  it('lights the drawn leader when the hover names a hidden coincident partner', () => {
-    useEditorState.setState({ hoveredConstraintEntityIds: new Set(['l2:end']) })
-    const standIns = new Map([['vertex:sk1:l1:start', ['l2:end']]])
-    const { container } = render(
-      <VertexDot x={0} y={0} px={4} baseColor="#aaaaaa" featureId="sk1" entityId="l1" vertexKey="start" vertexStandIns={standIns} />,
-    )
-    expect(materialColor(container).equals(markColor(COLOR_CONSTRAINT_HOVER))).toBe(true)
-  })
-
-  it('a line endpoint ignores its bare line id; a sketch point answers to its own id', () => {
-    useEditorState.setState({ hoveredConstraintEntityIds: new Set(['l1', 'p1']) })
-    const line = renderStartDot()
-    // The idle dot passes its base colour through as the plain hex string.
-    expect(rawColor(line.container)).toBe('#aaaaaa')
-    cleanup()
-    const { container } = render(
-      <VertexDot x={0} y={0} px={4} baseColor="#aaaaaa" featureId="sk1" entityId="p1" vertexKey="xy" />,
-    )
-    expect(materialColor(container).equals(markColor(COLOR_CONSTRAINT_HOVER))).toBe(true)
-  })
-
   it('keeps the selection violet when the vertex is selected under a hovered tile', () => {
     useEditorState.setState({
-      normalSelection: new Set(['vertex:sk1:l1:start']),
-      hoveredConstraintEntityIds: new Set(['l1:start']),
       editingFeatureId: 'sk1',
       activeSketchFeatureId: 'sk1',
     })
-    const { container } = renderStartDot()
+    const { container } = render(
+      <VertexDot x={0} y={0} px={4} baseColor="#aaaaaa" selected constraintHovered />,
+    )
     expect(materialColor(container).equals(markColor(COLOR_SELECTED_SKETCH))).toBe(true)
     expect(materialColor(container).equals(markColor(COLOR_CONSTRAINT_HOVER))).toBe(false)
   })
 
-  it('paints an open feature\'s stored absolute vertex ref with no chip armed', () => {
-    const sk1: PartFeature = { id: 'sk1', kind: 'sketch' }
-    const hole: PartFeature = {
-      id: 'h1', kind: 'hole',
-      hole: { sketch: ['@sk1/l1/start'], diameter: 10, depth_mode: 'blind', depth: 20, direction: 'reverse', style: 'simple' },
-    }
-    const features = [sk1, hole]
-    usePartEditorStore.setState({ features, parts: {} })
+  it('paints a feature-edit selection with the editing hue when resolved selected', () => {
     useEditorState.setState({
-      normalSelection: new Set(),
-      activePickField: null,
       editingFeatureId: 'h1',
       activeSketchFeatureId: null,
     })
-    const editReferences = editReferencesFor('h1', features)
     const { container } = render(
-      <VertexDot
-        x={0} y={0} px={4} baseColor="#aaaaaa"
-        featureId="sk1" entityId="l1" vertexKey="start"
-        editReferences={editReferences}
-      />,
+      <VertexDot x={0} y={0} px={4} baseColor="#aaaaaa" selected constraintHovered />,
     )
     expect(materialColor(container).equals(markColor(COLOR_SELECTED_EDITING))).toBe(true)
     expect(materialColor(container).equals(markColor(COLOR_CONSTRAINT_HOVER))).toBe(false)

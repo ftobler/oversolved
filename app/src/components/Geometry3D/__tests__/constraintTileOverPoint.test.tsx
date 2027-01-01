@@ -47,6 +47,7 @@ const constraints = {
 
 let pipeline: IdPipeline
 let canvas: HTMLCanvasElement
+let image: IdImage
 const pane = {
   down: vi.fn<(target: EventTarget, button: number) => void>(),
   up: vi.fn<(target: EventTarget, button: number) => void>(),
@@ -107,7 +108,7 @@ beforeEach(() => {
     x: 0, y: 0, top: 0, left: 0, right: 200, bottom: 200, width: 200, height: 200, toJSON: () => ({}),
   })
   pipeline = new IdPipeline({ width: 200, height: 200 })
-  const image = new IdImage(200, 200)
+  image = new IdImage(200, 200)
   const face = pipeline.registry.allocate(FACE_LAYER_NAME, '@face')
   const line = pipeline.registry.allocate(SKETCH_ENTITY_LAYER_NAME, LINE)
   const end = pipeline.registry.allocate(SKETCH_VERTEX_LAYER_NAME, END)
@@ -260,6 +261,25 @@ describe('constraint tile over a sketch point', () => {
     act(() => { useEditorState.setState({ activeTool: 'line' }) })
     fireEvent.pointerDown(tile, { ...MOUSE, ...POINT, button: 0, buttons: 1 })
     expect(pane.down).toHaveBeenCalledWith(canvas, 0)
+  })
+
+  it('a tile over a shared corner still hands the pixel to the canonical group anchor', async () => {
+    const ALIAS = 'vertex:S1:line2:end'
+    pipeline.sketchVertexLayer.registerPart({
+      partKey: 'S1',
+      vertices: [[0, 0, 0], [0, 0, 0]],
+      vertexQueries: [END, ALIAS],
+    })
+    const aliasId = pipeline.registry.lookupKey(SKETCH_VERTEX_LAYER_NAME, ALIAS)!
+    image.mark(100, 100, aliasId)
+    pipeline.target.markClean()
+    const { tile } = renderPane()
+    await moveOnTile(tile, POINT)
+    expect(store().hoveredVertexId).toBe(END)
+    expect(tile.style.background).toBe('transparent')
+    clickTile(tile, POINT)
+    expect([...store().normalSelection].sort()).toEqual([END, LINE].sort())
+    expect(store().normalSelection.has(ALIAS)).toBe(false)
   })
 
   it('a buffer in rebuild keeps the last answer instead of flipping to the tile', async () => {

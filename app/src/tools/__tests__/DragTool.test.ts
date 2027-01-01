@@ -2,6 +2,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createDragTool } from '@/tools/DragTool'
 import type { DragToolContext } from '@/tools/DragTool'
 import { setLastDragSolve } from '@/utils/geometry/dragSolveRegistry'
+import { setSketchCallback } from '@/stores/sketchEditorCallbacks'
+import type { PartDoc, Sketch } from '@/types/cad'
 
 function createMockContext(overrides: Partial<DragToolContext> = {}): DragToolContext {
   return {
@@ -28,6 +30,8 @@ function createMockContext(overrides: Partial<DragToolContext> = {}): DragToolCo
 
 afterEach(() => {
   setLastDragSolve(null)
+  setSketchCallback('getSketch', null)
+  setSketchCallback('getDoc', null)
 })
 
 describe('DragTool', () => {
@@ -133,6 +137,62 @@ describe('DragTool', () => {
           { entityId: 'L2', vertexKey: 'edge' },
           { entityId: 'L1', vertexKey: 'start' },
         ],
+      }))
+    })
+
+    it('carries the whole coordinate point group on the pending drag', () => {
+      const setDragPending = vi.fn()
+      const tool = createDragTool()
+      const sketch = {
+        L1: { start: [0, 0], end: [5, 0] },
+        L2: { start: [5, 0], end: [5, 5] },
+      } as unknown as Sketch
+      setSketchCallback('getSketch', () => sketch)
+      const context = createMockContext({
+        setDragPending,
+        activeFeatureId: 'S1',
+        hoveredVertexId: 'vertex:S1:L1:end',
+      })
+
+      tool.handlers.onPointerDown!({} as PointerEvent, [10, 10], context)
+
+      expect(setDragPending).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'vertex',
+        pointMembers: [
+          { entityId: 'L1', vertexKey: 'end' },
+          { entityId: 'L2', vertexKey: 'start' },
+        ],
+      }))
+    })
+
+    it('omits a held/projected member from the writable point list', () => {
+      const setDragPending = vi.fn()
+      const tool = createDragTool()
+      const sketch = {
+        L1: { start: [0, 0], end: [5, 0] },
+        L2: { start: [5, 0], end: [5, 5] },
+      } as unknown as Sketch
+      const doc = {
+        version: 1, kind: 'part',
+        features: [{
+          id: 'S1', kind: 'sketch',
+          entities: [{ id: 'L1', kind: 'line' }, { id: 'L2', kind: 'line' }],
+          constraints: [{ id: 'p', kind: 'projection', target: '$L2', source: '@S0/L1' }],
+        }],
+      } as unknown as PartDoc
+      setSketchCallback('getSketch', () => sketch)
+      setSketchCallback('getDoc', () => doc)
+      const context = createMockContext({
+        setDragPending,
+        activeFeatureId: 'S1',
+        hoveredVertexId: 'vertex:S1:L1:end',
+      })
+
+      tool.handlers.onPointerDown!({} as PointerEvent, [10, 10], context)
+
+      expect(setDragPending).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'vertex',
+        pointMembers: [{ entityId: 'L1', vertexKey: 'end' }],
       }))
     })
   })

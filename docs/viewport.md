@@ -92,6 +92,8 @@ Three classes of selection:
 
 Selection IDs: `entity:<feat>:<eid>`, `vertex:<feat>:<eid>:<key>`, `constraint:<feat>:<cid>`, `face:<feat>:<?query>`, `@builtin_*`, `@<body>/face/<n>` etc.
 
+Sketch points group by coordinate, not by constraint: `utils/geometry/sketchPointGroups.ts` buckets every vertex entry through the same 2D tolerance and cell math the ID mark index uses (`utils/geometry/pointCoincidence.ts`), so co-located vertices are one drawn point and one click target. Every member still registers its own query id with `sketchVertex`; the registry mark index recovers the members that lost the pixel, `resolveAllSync` returns the whole group with the first entry (the group anchor) leading, and the dispatcher's canonical point helper picks the anchor unless an already-selected alias is the toggle target. A rubber band collapses a shared corner to the anchor before `setNormalSelection`. One dot per group draws in `SketchVertexDots`, while `dragLogic` moves a group's writable member list together as one gesture and one undo batch; snapping skips the group's own vertices and owning entities.
+
 3D B-rep face selection: Three.js `faceIndex` → `triangle_to_face` → B-rep face index → `face_queries[faceIndex]` → stable query string.
 
 ### Layer 4: Tool Layer
@@ -109,7 +111,7 @@ Not every interaction is a registered tool:
 
 A wall separates testable logic from the untestable R3F zone. Only plain TypeScript primitives cross it (`string`, `number`, `boolean`, plain objects, tuples). No `THREE.*`, no refs, no R3F hooks.
 
-**Pure logic files**: `coordTransform.ts`, `pointerAbstraction.ts`, and the drag/draw/snap leaves in `utils/geometry/` (`dragLogic.ts`, `dragSolveRegistry.ts`, `snapDetection.ts`, `nearestPoint.ts`, `drawLogic.ts`, `drawFinish.ts`, `drawAutoConstraints.ts`, `drawGeometry.ts`, `bodySnapProjection.ts`), all registries, `stores/editorState.ts` (the L2 editor-state store: selection, active tool, draw state and the rollback/edit FSM, a vanilla zustand store with its React binding in `hooks/useEditorState.ts`), plus the picking pure (three-free, React-free) layer beside the R3F zone: `IdResolver.ts`, `markPosition.ts`, `IdRegistry.ts`, `layerNames.ts`, `pickKey.ts`, `idEncoding.ts`, `collectEntitiesFromPixels.ts`, `selectionHighlight.ts`, `HoverScheduler.ts`, `screenSpaceScale.ts`, `cameraPose.ts`, `sceneProbe.ts`, `probeMarks.ts`, `domHandles.ts`. `cameraPose.ts` imports three only as a type; `markPosition.ts`, `sceneProbe.ts` and `probeMarks.ts` carry the `PURE LOGIC` header. The `@/__tests__/importBoundary.test.ts` guard keeps `hooks/`, `tools/` and `stores/` importing these rather than reaching into `components/`.
+**Pure logic files**: `coordTransform.ts`, `pointerAbstraction.ts`, and the drag/draw/snap leaves in `utils/geometry/` (`dragLogic.ts`, `dragSolveRegistry.ts`, `snapDetection.ts`, `nearestPoint.ts`, `drawLogic.ts`, `drawFinish.ts`, `drawAutoConstraints.ts`, `drawGeometry.ts`, `bodySnapProjection.ts`, `pointCoincidence.ts`, `sketchPointGroups.ts`), all registries, `stores/editorState.ts` (the L2 editor-state store: selection, active tool, draw state and the rollback/edit FSM, a vanilla zustand store with its React binding in `hooks/useEditorState.ts`), plus the picking pure (three-free, React-free) layer beside the R3F zone: `IdResolver.ts`, `markPosition.ts`, `IdRegistry.ts`, `layerNames.ts`, `pickKey.ts`, `idEncoding.ts`, `collectEntitiesFromPixels.ts`, `sketchPick.ts`, `selectionHighlight.ts`, `HoverScheduler.ts`, `screenSpaceScale.ts`, `cameraPose.ts`, `sceneProbe.ts`, `probeMarks.ts`, `domHandles.ts`. `cameraPose.ts` imports three only as a type; `markPosition.ts`, `pointCoincidence.ts`, `sketchPointGroups.ts`, `sceneProbe.ts` and `probeMarks.ts` carry the `PURE LOGIC` header. The `@/__tests__/importBoundary.test.ts` guard keeps `hooks/`, `tools/` and `stores/` importing these rather than reaching into `components/`.
 
 **Viewport adapters** (~10 lines, no branching): `coordTransformAdapters.ts`, `pointerAbstractionAdapters.ts`.
 
@@ -280,7 +282,8 @@ plain, JSON-safe snapshot of the scene, readable without a devtools connection:
   pixels with `pickPixelRatio`), with the active tool's allowed layers. It is
   occlusion aware and covers every registered layer, which `hitTest` is not and
   does not. The resolver is registered by `SceneProbeDriver`, and null means no
-  pick pipeline is live.
+  pick pipeline is live. A sketch point exposes every member of its coordinate
+  point group as its own point pickable, with the anchor first.
 - `worldToScreen(probe, points)` and `sketchToScreen(probe, points)` project
   through the probe camera (orthographic viewport); `sketchToScreen` uses the
   published active sketch plane.

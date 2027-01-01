@@ -45,7 +45,9 @@ vi.mock('@/utils/geometry/sketchHelpers', async (importOriginal) => {
 
 import { ConstraintOverlays } from '@/components/Geometry3D/Constraints'
 import { EntityLines } from '@/components/Geometry3D/EntityLines'
+import { SketchVertexDots } from '@/components/Geometry3D/SketchVertexDots'
 import { deriveConstraints } from '@/utils/geometry/geometryMapping'
+import { sketchPointGroups } from '@/utils/geometry/sketchPointGroups'
 
 const FEATURE = 'sk'
 
@@ -54,7 +56,8 @@ function scene(sketch: Sketch, constraints: PartConstraint[]) {
   return render(
     <>
       <ConstraintOverlays constraints={deriveConstraints(feature, sketch)} sketch={sketch} extent={10} featureId={FEATURE} />
-      <EntityLines sketch={sketch} featureId={FEATURE} color="#aaaaaa" isEditing constraints={constraints} />
+      <EntityLines sketch={sketch} featureId={FEATURE} color="#aaaaaa" isEditing />
+      <SketchVertexDots pointGroups={sketchPointGroups(FEATURE, sketch)} color="#aaaaaa" isEditing />
     </>,
   )
 }

@@ -67,6 +67,19 @@ describe('probeMarks: sketch builders to pickables', () => {
     expect(pickables[0].kind).toBe('point')
   })
 
+  it('keeps every co-located point group member as its own pickable', () => {
+    const sketch = {
+      L1: { kind: 'line', start: [0, 0], end: [5, 0] },
+      L2: { kind: 'line', start: [5, 0], end: [5, 5] },
+    } as unknown as Sketch
+    const vtx = buildSketchVertices('F1', sketch, identity)
+    const pickables = pointPickables(SKETCH_VERTEX_LAYER_NAME, vtx.vertices, vtx.vertexQueries)
+    expect(pickables.map(p => p.entityKey)).toEqual([
+      'vertex:F1:L1:start', 'vertex:F1:L1:end',
+      'vertex:F1:L2:start', 'vertex:F1:L2:end',
+    ])
+  })
+
   it('applies the plane transform to vertex world positions', () => {
     const sketch = { e1: { kind: 'line', start: [0, 0], end: [10, 0] } } as unknown as Sketch
     const m = new THREE.Matrix4().makeTranslation(100, 200, 300)

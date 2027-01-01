@@ -1,18 +1,21 @@
 import type { Tool, ToolContext, ToolHandlers } from '@/registry/toolRegistry'
-import type { Point } from '@/types/cad'
+import type { Point, SketchFeature } from '@/types/cad'
 import type { DragState, DragPendingState } from '@/stores/sketchEditorStore'
+import { getSketchCallback } from '@/stores/sketchEditorStore'
 import type { DragMember } from '@/types/drag'
 import { shouldActivateDrag, computeDragMutations } from '@/utils/geometry/dragLogic'
 import type { RecordedProjection } from '@/tools/operandProjection'
 import { randomId } from '@/utils/yamlMutations'
 import { groupDragMembers } from '@/utils/geometry/groupDragMembers'
+import { sketchPointGroups } from '@/utils/geometry/sketchPointGroups'
+import { heldEntityIds } from '@/kernel/features/projectionMembers'
 import { getLastDragSolve } from '@/utils/geometry/dragSolveRegistry'
 import type { SnapTarget } from '@/utils/geometry/snapDetection'
 import { toolModeHandlers } from '@/tools/toolMode'
 
 export interface DragToolContext extends ToolContext {
-  drag: { type: 'vertex' | 'edge'; vertexId: string; featureId: string; entityId: string; vertexKey: string; startWorld: Point; currentWorld: Point; startClient: [number, number]; group?: DragMember[] } | null
-  dragPending: { type: 'vertex' | 'edge'; vertexId: string; featureId: string; entityId: string; vertexKey: string; startWorld: Point; group?: DragMember[] } | null
+  drag: { type: 'vertex' | 'edge'; vertexId: string; featureId: string; entityId: string; vertexKey: string; startWorld: Point; currentWorld: Point; startClient: [number, number]; group?: DragMember[]; pointMembers?: DragMember[] } | null
+  dragPending: { type: 'vertex' | 'edge'; vertexId: string; featureId: string; entityId: string; vertexKey: string; startWorld: Point; group?: DragMember[]; pointMembers?: DragMember[] } | null
   dragSnap: SnapTarget | null
   setDrag: (drag: DragToolContext['drag'], committed?: boolean) => void
   setDragPending: (pending: DragToolContext['dragPending']) => void
@@ -131,9 +134,24 @@ export function createDragTool(): DragTool {
         const featureId = parts[1]
         const entityId = parts.slice(2, -1).join(':')
         const vertexKey = parts[parts.length - 1]
+        const sketch = getSketchCallback('getSketch')?.(featureId)
+        const pointGroups = sketch ? sketchPointGroups(featureId, sketch) : undefined
         const group = groupDragMembers(context.normalSelection, featureId, {
           type: 'vertex', entityId, vertexKey,
-        })
+        }, pointGroups)
+        const pointGroup = pointGroups?.groupOf(hoveredId)
+        let pointMembers: DragMember[] | undefined
+        if (pointGroup) {
+          const feature = getSketchCallback('getDoc')?.()?.features?.find(f => f.id === featureId)
+          const held = feature ? heldEntityIds(feature as SketchFeature) : undefined
+          const realMembers = pointGroup.members.filter(m => !m.inferred)
+          const writable = realMembers
+            .filter(m => !held?.has(m.entityId))
+            .map(m => ({ entityId: m.entityId, vertexKey: m.vertexKey }))
+          // A single all-held point keeps the historical single-vertex gesture;
+          // a group with free members hands only those to the commit.
+          if (writable.length > 0 || realMembers.length > 1) pointMembers = writable
+        }
         const pending: DragToolContext['dragPending'] = {
           type: 'vertex',
           vertexId: hoveredId,
@@ -142,6 +160,7 @@ export function createDragTool(): DragTool {
           vertexKey,
           startWorld: worldPt,
           ...(group ? { group } : {}),
+          ...(pointMembers ? { pointMembers } : {}),
         }
         context.setDragPending(pending)
       } else if (hoveredId.startsWith('entity:')) {
@@ -194,6 +213,7 @@ export function createDragTool(): DragTool {
           currentWorld: worldPt,
           startClient: context.startClient,
           ...(pending.group ? { group: pending.group } : {}),
+          ...(pending.pointMembers ? { pointMembers: pending.pointMembers } : {}),
         }, false)
       }
       // No live-drag update here: the caller passes drag: null while activating,

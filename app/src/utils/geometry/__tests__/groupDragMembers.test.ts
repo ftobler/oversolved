@@ -2,6 +2,8 @@
 // moves. Pure, so the rule is testable without a viewport or the solver.
 import { describe, it, expect } from 'vitest'
 import { groupDragMembers } from '@/utils/geometry/groupDragMembers'
+import { sketchPointGroups } from '@/utils/geometry/sketchPointGroups'
+import type { Sketch } from '@/types/cad'
 
 const edgeStart = (entityId: string) => ({ type: 'edge' as const, entityId, vertexKey: '' })
 const vertexStart = (entityId: string, vertexKey: string) =>
@@ -78,5 +80,44 @@ describe('groupDragMembers', () => {
 
   it('is empty for an empty selection', () => {
     expect(groupDragMembers(new Set(), 'sk1', edgeStart('l1'))).toBeUndefined()
+  })
+
+  it('expands a selected shared point to its whole point group during a group translation', () => {
+    const sketch = {
+      l1: { start: [0, 0], end: [5, 0] },
+      l2: { start: [5, 0], end: [5, 5] },
+    } as unknown as Sketch
+    const pointGroups = sketchPointGroups('sk1', sketch)
+    const selection = new Set([
+      'entity:sk1:l3',
+      'vertex:sk1:l1:end',
+    ])
+    const members = groupDragMembers(selection, 'sk1', vertexStart('l1', 'end'), pointGroups)
+    expect(members).toEqual([
+      { entityId: 'l3', vertexKey: 'edge' },
+      { entityId: 'l1', vertexKey: 'end' },
+      { entityId: 'l2', vertexKey: 'start' },
+    ])
+  })
+
+  it('expands to the group only when the selected point is pressed', () => {
+    const sketch = {
+      l1: { start: [0, 0], end: [5, 0] },
+      l2: { start: [5, 0], end: [5, 5] },
+    } as unknown as Sketch
+    const pointGroups = sketchPointGroups('sk1', sketch)
+    const selection = new Set(['vertex:sk1:l1:start'])
+    // The shared corner was not selected; pressing l1:start is a single drag.
+    expect(groupDragMembers(selection, 'sk1', vertexStart('l1', 'start'), pointGroups)).toBeUndefined()
+  })
+
+  it('keeps a lone selected alias a point drag rather than a group translation', () => {
+    const sketch = {
+      l1: { start: [0, 0], end: [5, 0] },
+      l2: { start: [5, 0], end: [5, 5] },
+    } as unknown as Sketch
+    const pointGroups = sketchPointGroups('sk1', sketch)
+    const selection = new Set(['vertex:sk1:l2:start'])
+    expect(groupDragMembers(selection, 'sk1', vertexStart('l1', 'end'), pointGroups)).toBeUndefined()
   })
 })

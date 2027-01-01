@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type * as THREE from 'three'
 import { getLivePipeline } from '@/picking'
-import { collectEntitiesFromPixels } from '@/picking/collectEntitiesFromPixels'
+import {
+  canonicalizeBandMarks, collectEntityMarksFromPixels,
+} from '@/picking/collectEntitiesFromPixels'
+import type { CollectedMark } from '@/picking/collectEntitiesFromPixels'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { bandAllowedLayers, bandKeyAllowed, sketchEditOpen } from '@/registry/toolPickConfig'
 import { SWALLOW_ONLY_PICK_LAYERS } from '@/components/Viewport/idDispatch/useIdBufferPointerDispatch'
@@ -222,13 +225,13 @@ export function useRubberBandSelect(
     // row flip anywhere: collection yields a set of touched entities and is
     // indifferent to orientation, which is what keeps the chunked reads
     // equivalent to the old single flipped read.
-    const seen: { layer: string; entityKey: string }[] = []
+    const seen: CollectedMark[] = []
     for (const chunk of planBandReads(rw, rh)) {
       const buf = scratchFor(chunk.w * chunk.h * 4)
       const top = y0 + chunk.y
       const gy = Math.max(0, Math.min(h - chunk.h, h - top - chunk.h))
       gl.readRenderTargetPixels(pipeline.target.target, x0 + chunk.x, gy, chunk.w, chunk.h, buf)
-      seen.push(...collectEntitiesFromPixels(buf, chunk.w, chunk.h, pipeline.registry))
+      seen.push(...collectEntityMarksFromPixels(buf, chunk.w, chunk.h, pipeline.registry))
     }
     const entities = seen
 
@@ -243,14 +246,18 @@ export function useRubberBandSelect(
       && bandKeyAllowed(e.entityKey, activeSketchId)
       && !SWALLOW_ONLY_PICK_LAYERS.has(e.layer))
 
+    // A box over a shared sketch corner hands the selection one canonical
+    // point per coordinate cluster, not every co-located alias.
+    const canonical = canonicalizeBandMarks(filtered, pipeline.registry)
+
     // An empty or swallowed-only box commits nothing: replacing with the empty
     // set would wipe the selection on an accidental sweep across a feature
     // handle, so the current selection is left untouched.
-    if (filtered.length > 0) {
+    if (canonical.length > 0) {
       // A fresh box REPLACES the current selection with the boxed set. The box
       // resolves entities without pickKeys, so the set is query-only: every
       // sibling sharing a collected query highlights (the documented grouping).
-      const keys = filtered.map(e => e.entityKey)
+      const keys = canonical.map(e => e.entityKey)
       useSketchEditorStore.getState().setNormalSelection(new Set(keys))
     }
 

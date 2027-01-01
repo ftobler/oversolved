@@ -60,6 +60,16 @@ describe('sketchToVertexCandidates', () => {
     expect(candidates.some(t => t.id === 'vertex:S1:C1:center')).toBe(true)
   })
 
+  it('dedupes co-located vertices to their point-group anchor candidate', () => {
+    const sketch = {
+      lineA: { start: [0, 0], end: [5, 0] },
+      lineB: { start: [5, 0], end: [5, 5] },
+    } as unknown as Sketch
+    const candidates = sketchToVertexCandidates(sketch, FEATURE, 'active_sketch')
+    const atCorner = candidates.filter(t => t.position[0] === 5 && t.position[1] === 0)
+    expect(atCorner.map(t => t.id)).toEqual(['vertex:S1:lineA:end'])
+  })
+
   it('emits the spline endpoints and control points at their solved positions', () => {
     const candidates = sketchToVertexCandidates(makeSketch(), FEATURE, 'active_sketch')
     const at = (id: string) => candidates.find(t => t.id === id)?.position

@@ -2,7 +2,7 @@
 // This file must be importable in a plain vitest test without a DOM.
 // See docs/viewport.md "Layer Contracts" and feature/feature_headless_viewport.md.
 import type { Mutation } from '@/types/cad'
-import type { VertexOrEdgeDrag } from '@/types/drag'
+import type { DragMember, VertexOrEdgeDrag } from '@/types/drag'
 import type { SnapTarget, SnapCandidate, EntityCandidate } from '@/utils/geometry/snapDetection'
 import type { CircleDragMode } from '@/kernel/features/circleDragMode'
 import { findSnapTarget, collectEntityCandidatesFlat } from '@/utils/geometry/snapDetection'
@@ -10,6 +10,7 @@ import { isPureClick, CLICK_THRESHOLD_PX } from '@/utils/pointerAbstraction'
 import { planProjectedOperand, type PlannedProjection, type RecordedProjection } from '@/tools/operandProjection'
 import { brepOperandProblem } from '@/utils/constraintProblems'
 import { VERTEX_POINT_KEY_SUFFIXES } from '@/types/vertexKeys'
+import { resolveVertexRef } from '@/types/vertexRef'
 
 // Drag snap radii in screen pixels. The vertex pull zone is deliberately larger
 // than the entity body's: dragging near an endpoint must always catch the
@@ -24,14 +25,14 @@ export interface DragMoveResult {
   effectivePosition: [number, number]
 }
 
-/** The snap candidates one drag must ignore. A vertex drag's bonded cluster
- *  moves with the dragged vertex. An entity that owns one of those points passes
+/** The snap candidates one drag must ignore. A vertex drag's point group moves
+ *  with the dragged vertex. An entity that owns one of those points passes
  *  through the dragged point by construction (its partner coincides with it), so
  *  a snap onto that body pulls the point back onto a line it already lies on and
  *  only authors a rank-redundant point-on-line row (the twist-state bug). The
  *  same holds for an entity a constraint already pins the dragged point to. */
 export interface DragSnapSkips {
-  // Composite vertex ids that move with the dragged vertex (exact match).
+  // Composite vertex ids that move with the dragged point group (exact match).
   vertexIds: Set<string>
   // `featureId:entityId` values for the entity candidates.
   entityIds: Set<string>
@@ -47,87 +48,67 @@ type SnapConstraintRow = {
   point?: unknown
 }
 
-const COINCIDENT_VERTEX_KEYS = VERTEX_POINT_KEY_SUFFIXES
-
 const compositeVertexId = (featureId: string, entityId: string, vertexKey: string) =>
   `vertex:${featureId}:${entityId}:${vertexKey}`
 
-/** Parse a local vertex ref like "$<entityId>start" into its parts.
- *  Returns null for non-local refs (e.g. "@builtin_origin"). */
-function parseLocalVertexRef(ref: unknown): { entityId: string; vertexKey: string } | null {
-  if (typeof ref !== 'string' || !ref.startsWith('$')) return null
-  const bare = ref.slice(1)
-  for (const key of COINCIDENT_VERTEX_KEYS) {
-    if (bare.endsWith(key)) {
-      const entityId = bare.slice(0, bare.length - key.length)
-      if (entityId.length > 0) return { entityId, vertexKey: key }
-    }
-  }
-  return null
-}
+const isAnchorMember = (drag: VertexOrEdgeDrag, member: DragMember): boolean =>
+  member.entityId === drag.entityId && member.vertexKey === drag.vertexKey
 
-/** Composite vertex ids that are coincident-bonded (transitively) to the given
- *  vertex, including the vertex itself. These move together with the dragged
- *  vertex, so they must be excluded from drag-time snap targets -- otherwise the
- *  snap indicator locks onto a partner sitting on top of the dragged vertex. */
-export function collectCoincidentVertexIds(
-  constraints: ReadonlyArray<{ kind?: string; a?: unknown; b?: unknown }>,
+/** Collect the local entity ids a constraint row names so `resolveVertexRef` can
+ *  read both the object and string ref forms. A `$<eid><key>` string contributes
+ *  its stripped entity id (the same split the old string-only parser used); a
+ *  bare `$<eid>` contributes the whole id. */
+function knownEntityIds(
+  constraints: ReadonlyArray<SnapConstraintRow> | undefined,
   featureId: string,
-  entityId: string,
-  vertexKey: string,
+  drag: VertexOrEdgeDrag,
 ): Set<string> {
-  const result = new Set<string>([compositeVertexId(featureId, entityId, vertexKey)])
-  // \u0000 is a collision-proof separator (never appears in ids). Keep it as an
-  // escape sequence: a literal NUL byte makes git treat the file as binary.
-  const visited = new Set<string>([`${entityId}\u0000${vertexKey}`])
-  const queue: Array<{ entityId: string; vertexKey: string }> = [{ entityId, vertexKey }]
-  for (let head = 0; head < queue.length; head++) {
-    const v = queue[head]
-    const vref = `$${v.entityId}${v.vertexKey}`
-    for (const c of constraints) {
-      if (c.kind !== 'coincident') continue
-      const a = typeof c.a === 'string' ? c.a : null
-      const b = typeof c.b === 'string' ? c.b : null
-      const partnerRef = a === vref ? b : b === vref ? a : null
-      const partner = parseLocalVertexRef(partnerRef)
-      if (!partner) continue
-      const visitKey = `${partner.entityId}\u0000${partner.vertexKey}`
-      if (visited.has(visitKey)) continue
-      visited.add(visitKey)
-      result.add(compositeVertexId(featureId, partner.entityId, partner.vertexKey))
-      queue.push(partner)
+  const known = new Set<string>([drag.entityId])
+  for (const member of drag.pointMembers ?? []) {
+    if (member.vertexKey !== 'edge') known.add(member.entityId)
+  }
+  const addRef = (ref: unknown): void => {
+    if (ref && typeof ref === 'object') {
+      const entity = (ref as { entity?: unknown }).entity
+      if (typeof entity === 'string') known.add(entity)
+      return
+    }
+    if (typeof ref !== 'string' || !ref.startsWith('$')) return
+    const bare = ref.slice(1)
+    if (bare.length === 0) return
+    let matched = false
+    for (const key of VERTEX_POINT_KEY_SUFFIXES) {
+      if (bare.length > key.length && bare.endsWith(key)) {
+        known.add(bare.slice(0, bare.length - key.length))
+        matched = true
+      }
+    }
+    if (!matched) known.add(bare)
+  }
+  for (const c of constraints ?? []) {
+    addRef(c.a)
+    addRef(c.b)
+    addRef(c.line)
+    addRef(c.point)
+  }
+  // A constraint may also name an entity in a qualified composite form.
+  for (const c of constraints ?? []) {
+    for (const ref of [c.a, c.b, c.line, c.point]) {
+      if (typeof ref !== 'string') continue
+      const parts = ref.split(':')
+      if (parts[1] !== featureId) continue
+      if ((parts[0] === 'vertex' || parts[0] === 'entity') && parts[2] !== undefined) {
+        known.add(parts[2])
+      }
     }
   }
-  return result
-}
-
-/** A constraint ref as the local entity and optional vertex key it names. The
- *  stored form is `$eid` or `$eid<key>`; the qualified spellings are tolerated
- *  for a live pick. A ref to another sketch or to a builtin names no local
- *  entity and yields null. */
-function localEntityRef(
-  ref: unknown,
-  featureId: string,
-): { entityId: string; vertexKey?: string } | null {
-  if (typeof ref !== 'string') return null
-  if (ref.startsWith('$')) {
-    const vertex = parseLocalVertexRef(ref)
-    if (vertex) return vertex
-    return ref.length > 1 ? { entityId: ref.slice(1) } : null
-  }
-  const parts = ref.split(':')
-  if (parts[1] !== featureId) return null
-  if (parts[0] === 'vertex' && parts[2] !== undefined && parts[3] !== undefined) {
-    return { entityId: parts[2], vertexKey: parts[3] }
-  }
-  if (parts[0] === 'entity' && parts[2] !== undefined) return { entityId: parts[2] }
-  return null
+  return known
 }
 
 /** What a vertex drag must exclude from snapping. The dragged entity is always
- *  out; so is every entity owning a vertex bonded to the dragged one, because
+ *  out; so is every entity owning a vertex of the dragged point group, because
  *  that line passes through the dragged point and the snap would author a row
- *  already implied by the bond. */
+ *  already implied by the group's coincidence. */
 export function dragSnapSkips(
   constraints: ReadonlyArray<SnapConstraintRow> | undefined,
   featureId: string,
@@ -138,26 +119,26 @@ export function dragSnapSkips(
   // Edge drags never snap, so they have nothing to exclude.
   if (drag.type !== 'vertex') return { vertexIds, entityIds }
   entityIds.add(`${featureId}:${drag.entityId}`)
-  const bonded = collectCoincidentVertexIds(constraints ?? [], featureId, drag.entityId, drag.vertexKey)
-  for (const id of bonded) {
-    vertexIds.add(id)
-    // The composite id is `vertex:<featureId>:<entityId>:<key>`; entity ids are
-    // colon-free, so the slice recovers the owner.
-    const parts = id.split(':')
-    const entityId = parts.slice(2, -1).join(':')
-    if (entityId.length > 0) entityIds.add(`${featureId}:${entityId}`)
+  const anchorId = compositeVertexId(featureId, drag.entityId, drag.vertexKey)
+  vertexIds.add(anchorId)
+  const members = drag.pointMembers?.filter(m => m.vertexKey !== 'edge')
+    ?? [{ entityId: drag.entityId, vertexKey: drag.vertexKey }]
+  for (const member of members) {
+    vertexIds.add(compositeVertexId(featureId, member.entityId, member.vertexKey))
+    entityIds.add(`${featureId}:${member.entityId}`)
   }
   // A row that pins one point onto a whole entity means the dragged point is
   // already on that body, so snapping there adds nothing. `coincident` and
   // `colinear` (point + line) lower to the same point-on-line row; a midpoint's
   // line/point form pins the line's midpoint to the point, so the point is on
   // that line too. A line-on-line colinear names no point and is ignored.
+  const known = knownEntityIds(constraints, featureId, drag)
   const holdLineOf = (pointRef: unknown, lineRef: unknown) => {
-    const point = localEntityRef(pointRef, featureId)
-    const line = localEntityRef(lineRef, featureId)
-    if (point?.vertexKey === undefined || line === null || line.vertexKey !== undefined) return
-    if (!bonded.has(compositeVertexId(featureId, point.entityId, point.vertexKey))) return
-    entityIds.add(`${featureId}:${line.entityId}`)
+    const point = resolveVertexRef(known, pointRef)
+    const line = resolveVertexRef(known, lineRef)
+    if (point?.point === undefined || line === null || line.point !== undefined) return
+    if (!vertexIds.has(compositeVertexId(featureId, point.entity, point.point))) return
+    entityIds.add(`${featureId}:${line.entity}`)
   }
   for (const c of constraints ?? []) {
     if (c.kind === 'coincident' || c.kind === 'colinear') {
@@ -168,112 +149,6 @@ export function dragSnapSkips(
     }
   }
   return { vertexIds, entityIds }
-}
-
-/** Vertex composite ids that should NOT be drawn or registered for picking
- *  because another vertex in the same coincident-bonded cluster already stands
- *  in for that point. The leader (the kept vertex) is the lexicographically
- *  smallest composite id in the cluster, chosen deterministically so the render
- *  layer and the pick layer always agree on which one survives.
- *
- *  The merge is constraint-backed only: two points are collapsed solely because
- *  a `coincident` constraint (transitively) bonds them, never because they
- *  happen to overlap in space. Drop the constraint and both points come back as
- *  separate handles. Refs to non-local points (e.g. `@builtin_origin`) are
- *  ignored, so a point pinned to the origin keeps its own dot.
- *
- *  `present` is the vertex ids the shown sketch has. A constraint can name a
- *  point the sketch lacks, and such a point cannot stand in for a joint: the
- *  leader is the smallest id among the present ones. */
-export function suppressedCoincidentVertexIds(
-  constraints: ReadonlyArray<{ kind?: string; a?: unknown; b?: unknown }>,
-  featureId: string,
-  present?: ReadonlySet<string>,
-): Set<string> {
-  const suppressed = new Set<string>()
-  for (const members of coincidentClusters(constraints, featureId, present).values()) {
-    for (const m of members.slice(1)) suppressed.add(m.id)
-  }
-  return suppressed
-}
-
-/** For each drawn cluster leader (keyed by its composite vertex id), the hover
- *  keys (`entity:vertexKey`, the form `hoveredConstraintEntityIds` holds) of
- *  the suppressed partners it stands in for. A hover naming a hidden partner
- *  must light the one dot actually drawn at that point. A hidden sketch point
- *  (key `xy`) is the whole entity, so a constraint naming it bare (`$P1`) is
- *  listed too. */
-export function coincidentVertexStandIns(
-  constraints: ReadonlyArray<{ kind?: string; a?: unknown; b?: unknown }>,
-  featureId: string,
-  present?: ReadonlySet<string>,
-): Map<string, string[]> {
-  const standIns = new Map<string, string[]>()
-  for (const [leader, members] of coincidentClusters(constraints, featureId, present)) {
-    standIns.set(leader, members.slice(1).flatMap(m => m.vertexKey === 'xy'
-      ? [`${m.entityId}:xy`, m.entityId]
-      : [`${m.entityId}:${m.vertexKey}`]))
-  }
-  return standIns
-}
-
-/** Coincident-bonded vertex clusters keyed by their leader's composite id, the
- *  leader first in each member list. Only vertices a coincident row names
- *  appear. With `present`, a present vertex leads wherever the cluster has one. */
-function coincidentClusters(
-  constraints: ReadonlyArray<{ kind?: string; a?: unknown; b?: unknown }>,
-  featureId: string,
-  present?: ReadonlySet<string>,
-): Map<string, { id: string; entityId: string; vertexKey: string }[]> {
-  // Union-find over composite ids; the root is kept as the smallest id so the
-  // leader is stable regardless of constraint order.
-  const parent = new Map<string, string>()
-  const refs = new Map<string, { entityId: string; vertexKey: string }>()
-  const ensure = (x: string) => { if (!parent.has(x)) parent.set(x, x) }
-  const find = (x: string): string => {
-    let r = x
-    let next = parent.get(r)
-    while (next !== r) {
-      r = next as string
-      next = parent.get(r)
-    }
-    return r
-  }
-  const union = (a: string, b: string) => {
-    ensure(a); ensure(b)
-    const ra = find(a), rb = find(b)
-    if (ra === rb) return
-    if (ra < rb) parent.set(rb, ra)
-    else parent.set(ra, rb)
-  }
-  for (const c of constraints) {
-    if (c.kind !== 'coincident') continue
-    const pa = parseLocalVertexRef(typeof c.a === 'string' ? c.a : null)
-    const pb = parseLocalVertexRef(typeof c.b === 'string' ? c.b : null)
-    if (!pa || !pb) continue
-    const ia = compositeVertexId(featureId, pa.entityId, pa.vertexKey)
-    const ib = compositeVertexId(featureId, pb.entityId, pb.vertexKey)
-    refs.set(ia, pa)
-    refs.set(ib, pb)
-    union(ia, ib)
-  }
-  const byRoot = new Map<string, string[]>()
-  for (const id of parent.keys()) {
-    const root = find(id)
-    const ids = byRoot.get(root)
-    if (ids) ids.push(id)
-    else byRoot.set(root, [id])
-  }
-  const clusters = new Map<string, { id: string; entityId: string; vertexKey: string }[]>()
-  for (const [root, ids] of byRoot) {
-    let leader = root
-    if (present && !present.has(root)) {
-      leader = ids.reduce((best, id) => present.has(id) && (best === root || id < best) ? id : best, root)
-    }
-    const ordered = [leader, ...ids.filter(id => id !== leader)]
-    clusters.set(leader, ordered.map(id => ({ id, ...refs.get(id)! })))
-  }
-  return clusters
 }
 
 /** Determine whether a pending drag should transition to active drag.
@@ -304,9 +179,9 @@ export function dragIsHeld(drag: VertexOrEdgeDrag, held: ReadonlySet<string>): b
  *  a plain number so this function has zero Three.js dependencies.
  *
  *  vertexCandidates and entityCandidates are the pre-built flat arrays from the adapter layer.
- *  `skips` is dragSnapSkips' verdict: the bonded vertices and the entity bodies the drag
- *  must not latch onto. The dragged entity's own vertices stay out too, so a drag cannot
- *  snap onto the other end of the line it is moving. */
+ *  `skips` is dragSnapSkips' verdict: the point group's vertices and the entity
+ *  bodies the drag must not latch onto. The dragged entity's own vertices stay
+ *  out too, so a drag cannot snap onto the other end of the line it is moving. */
 export function computeDragMove(
   localPoint: readonly [number, number],
   vertexCandidates: SnapCandidate[],
@@ -349,16 +224,8 @@ export function computeDragMove(
   }
 }
 
-/** Determine the final mutation to emit on pointer-up.
- *  Returns null for a pure click (movement below CLICK_THRESHOLD_PX) or for dim_label drags
- *  (handled separately by the caller).
- *
- *  `lastDragSolve` is the last WASM drag-frame solve (from dragSolveRegistry,
- *  passed in to keep this module pure). When it belongs to this drag's
- *  feature, the per-entity solved params ride along on the vertex mutation so
- *  the commit hard solve seeds from the on-screen state, without it the
- *  solve seeds from pre-drag geometry + one teleported vertex and can land in
- *  a different solution basin (visible snap on release). */
+/** The single anchor mutation for one drag (no point-group siblings). Returns
+ *  null for a pure click or for a locked/radiusless edge outcome. */
 export function computeDragMutation(
   endClient: readonly [number, number],
   drag: VertexOrEdgeDrag,
@@ -478,22 +345,17 @@ export interface DragSnapPlanContext {
   newEntityId: () => string
 }
 
-/**
- * The mutations a drag release commits. A snap onto body geometry is the one
- * case that is more than one: the planned `add_projected_entity` then the move
- * constrained to the projection, one undo entry. A snap the applicability rule
- * refuses, or one the caller cannot plan, still moves the point (position only)
- * and authors nothing; a drag never fails.
- */
-export function computeDragMutations(
+/** The anchor mutation(s) a drag release commits, including the planned body
+ *  projection when the snap needs one. */
+function anchorDragMutations(
   endClient: readonly [number, number],
   drag: VertexOrEdgeDrag,
   snapTarget: SnapTarget | null,
-  lastDragSolve?: { featureId: string; geometry?: Record<string, number[]>; mode?: CircleDragMode } | null,
-  plan?: DragSnapPlanContext,
+  lastDragSolve: { featureId: string; geometry?: Record<string, number[]>; mode?: CircleDragMode } | null | undefined,
+  plan: DragSnapPlanContext | undefined,
 ): Mutation[] {
   const source = snapTarget?.partSource
-  if (!source || drag.type !== 'vertex' || drag.group || isPureClick(drag.startClient, endClient)) {
+  if (!source || drag.type !== 'vertex' || drag.group) {
     const single = computeDragMutation(endClient, drag, snapTarget, lastDragSolve)
     return single === null ? [] : [single]
   }
@@ -545,4 +407,76 @@ export function computeDragMutations(
     solvedGeometry,
   }
   return [...projected.mutations, move]
+}
+
+/**
+ * The mutations a drag release commits. A point-group drag moves every writable
+ * member to the same target: the anchor mutation (which may carry the one snap
+ * constraint) plus a plain `move_vertex` for every other member. A snap onto
+ * body geometry additionally plans its projection, one undo entry for the whole
+ * release. A snap the applicability rule refuses, or one the caller cannot plan,
+ * still moves the point (position only) and authors nothing; a drag never fails.
+ *
+ * The solved drag frame is attached to the first mutation that can adopt it
+ * (the anchor move), never to the later member moves: `adopt_solved_frame`
+ * rewrites every entity from the frame, so re-attaching it after a member's
+ * target was written would erase that target on the next mutation.
+ */
+export function computeDragMutations(
+  endClient: readonly [number, number],
+  drag: VertexOrEdgeDrag,
+  snapTarget: SnapTarget | null,
+  lastDragSolve?: { featureId: string; geometry?: Record<string, number[]>; mode?: CircleDragMode } | null,
+  plan?: DragSnapPlanContext,
+): Mutation[] {
+  if (isPureClick(drag.startClient, endClient)) return []
+  if (drag.group && drag.group.length > 1) {
+    return anchorDragMutations(endClient, drag, snapTarget, lastDragSolve, plan)
+  }
+  if (drag.type !== 'vertex') {
+    return anchorDragMutations(endClient, drag, snapTarget, lastDragSolve, plan)
+  }
+
+  const target: [number, number] = snapTarget ? snapTarget.position : drag.currentWorld
+  const hasPointList = drag.pointMembers !== undefined
+  const members: DragMember[] = hasPointList
+    ? drag.pointMembers!
+    : [{ entityId: drag.entityId, vertexKey: drag.vertexKey }]
+  const seen = new Set<string>()
+  const uniqueMembers: DragMember[] = []
+  for (const member of members) {
+    if (member.vertexKey === 'edge') continue
+    const key = `${member.entityId}\u0000${member.vertexKey}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    uniqueMembers.push(member)
+  }
+  const anchorIncluded = !hasPointList || uniqueMembers.some(m => isAnchorMember(drag, m))
+  const extras = uniqueMembers.filter(m => !isAnchorMember(drag, m))
+
+  const mutations: Mutation[] = []
+  if (anchorIncluded) {
+    mutations.push(...anchorDragMutations(endClient, drag, snapTarget, lastDragSolve, plan))
+  }
+  const solvedGeometry = lastDragSolve && lastDragSolve.featureId === drag.featureId
+    ? lastDragSolve.geometry
+    : undefined
+  let adoptedFrame = mutations.some(m =>
+    m.type === 'move_vertex' || m.type === 'move_vertex_with_constraint' || m.type === 'move_entity'
+    || m.type === 'resize_circle' || m.type === 'move_sketch_group')
+  for (const member of extras) {
+    const plain: Mutation = {
+      type: 'move_vertex',
+      featureId: drag.featureId,
+      entityId: member.entityId,
+      vertexKey: member.vertexKey,
+      to: target,
+    }
+    if (!adoptedFrame && solvedGeometry !== undefined) {
+      plain.solvedGeometry = solvedGeometry
+      adoptedFrame = true
+    }
+    mutations.push(plain)
+  }
+  return mutations
 }

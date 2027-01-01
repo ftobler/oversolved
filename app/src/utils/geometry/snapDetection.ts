@@ -1,11 +1,12 @@
 // PURE LOGIC -- no Three.js, no React refs, no R3F hooks.
 // This file must be importable in a plain vitest test without a DOM.
 // See docs/viewport.md "Layer Contracts" and feature/feature_headless_viewport.md.
-import type { Sketch, LineSegment, Circle, Arc, PointEntity, Spline, Entity, PartConstraint, PartEntityDef, Topology } from '@/types/cad'
+import type { Sketch, LineSegment, Circle, Arc, Entity, PartConstraint, PartEntityDef, Topology } from '@/types/cad'
 import { suggestConstraint, type DraggedElementType, type SnapKind } from '@/registry'
 import { nearestPointOnEntity } from '@/utils/geometry/nearestPoint'
 import { dockHostsOf } from '@/utils/geometry/dockHosts'
 import { curvesThroughPoint } from '@/utils/geometry/curvesThroughPoint'
+import { sketchPointGroups } from '@/utils/geometry/sketchPointGroups'
 import type { PartSnapSource } from '@/utils/geometry/partSnapProjection'
 
 // Coincidence tolerance for matching a topology intersection point against the
@@ -48,30 +49,21 @@ function partSourceOf(entity: Entity): PartSnapSource | undefined {
 }
 
 function collectFromSketch(sketch: Sketch, featureId: string, domain: SnapCandidate['domain']): SnapCandidate[] {
+  const index = sketchPointGroups(featureId, sketch)
   const targets: SnapCandidate[] = []
-  for (const [entityId, entity] of Object.entries(sketch)) {
-    const partSource = partSourceOf(entity)
+  for (const group of index.groups) {
+    if (group.kind === 'inferred') continue
+    const anchor = group.anchor
+    const entity = sketch[anchor.entityId]
+    const partSource = entity === undefined ? undefined : partSourceOf(entity)
     const source = partSource === undefined ? {} : { partSource }
-    if ('start' in entity && 'end' in entity) {
-      const l = entity as LineSegment | Arc
-      targets.push({ id: `vertex:${featureId}:${entityId}:start`, position: l.start, kind: 'vertex', domain, ...source })
-      targets.push({ id: `vertex:${featureId}:${entityId}:end`,   position: l.end,   kind: 'vertex', domain, ...source })
-      if ('radius' in l && 'angle_start' in l) {
-        targets.push({ id: `vertex:${featureId}:${entityId}:center`, position: (l as Arc).center, kind: 'vertex', domain, ...source })
-      }
-    } else if ('center' in entity && 'radius' in entity) {
-      const c = entity as Circle
-      targets.push({ id: `vertex:${featureId}:${entityId}:center`, position: c.center, kind: 'vertex', domain, ...source })
-    } else if ('p1' in entity) {
-      const sp = entity as Spline
-      targets.push({ id: `vertex:${featureId}:${entityId}:start`, position: sp.p1, kind: 'vertex', domain, ...source })
-      targets.push({ id: `vertex:${featureId}:${entityId}:c1`,    position: sp.p2, kind: 'vertex', domain, ...source })
-      targets.push({ id: `vertex:${featureId}:${entityId}:c2`,    position: sp.p3, kind: 'vertex', domain, ...source })
-      targets.push({ id: `vertex:${featureId}:${entityId}:end`,   position: sp.p4, kind: 'vertex', domain, ...source })
-    } else if ('x' in entity) {
-      const p = entity as PointEntity
-      targets.push({ id: `vertex:${featureId}:${entityId}:xy`, position: [p.x, p.y], kind: 'vertex', domain, ...source })
-    }
+    targets.push({
+      id: anchor.id,
+      position: [anchor.x, anchor.y],
+      kind: 'vertex',
+      domain,
+      ...source,
+    })
   }
   return targets
 }

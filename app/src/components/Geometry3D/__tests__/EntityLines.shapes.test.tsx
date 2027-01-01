@@ -72,13 +72,13 @@ beforeEach(() => {
 })
 
 describe('EntityItem shape dispatch', () => {
-  it('draws an arc as a sampled polyline and its three handles', () => {
+  it('draws an arc as a sampled polyline and no vertex dots', () => {
     renderItem(ARC as unknown as Entity)
 
     expect(MockLine).toHaveBeenCalledTimes(1)
     const pts = MockLine.mock.calls[0][0].points as unknown[]
     expect(pts.length).toBeGreaterThan(2)
-    expect(MockVertexDot.mock.calls.map(c => c[0].vertexKey)).toEqual(['start', 'end', 'center'])
+    expect(MockVertexDot).not.toHaveBeenCalled()
   })
 
   it('draws a construction arc dashed instead of solid', () => {
@@ -126,51 +126,47 @@ describe('EntityItem shape dispatch', () => {
     expect(MockLine.mock.calls[0][0]).not.toHaveProperty('dashPx')
   })
 
-  it('draws a line as two handles and a segment', () => {
+  it('draws a line as a segment with no vertex dots', () => {
     renderItem(LINE as Entity)
 
     expect(MockLine.mock.calls[0][0].points).toEqual([[0, 0, 0], [1, 1, 0]])
-    expect(MockVertexDot.mock.calls.map(c => c[0].vertexKey)).toEqual(['start', 'end'])
+    expect(MockVertexDot).not.toHaveBeenCalled()
   })
 
-  it('draws a point entity as a larger single handle', () => {
+  it('draws a point entity as no line and no dot in the line layer', () => {
     renderItem(POINT as Entity)
 
     expect(MockLine).not.toHaveBeenCalled()
-    expect(MockVertexDot.mock.calls[0][0]).toMatchObject({ x: 2, y: 3, px: 5, vertexKey: 'xy' })
+    expect(MockVertexDot).not.toHaveBeenCalled()
   })
 
-  it('draws an ellipse as a polyline with center and four axis handles', () => {
+  it('draws an ellipse as a polyline with no vertex dots', () => {
     renderItem(ELLIPSE as Entity)
 
     expect(MockLine).toHaveBeenCalledTimes(1)
-    expect(MockVertexDot.mock.calls.map(c => c[0].vertexKey)).toEqual(
-      ['center', 'major1', 'major2', 'minor1', 'minor2'],
-    )
+    expect(MockVertexDot).not.toHaveBeenCalled()
   })
 
-  it('draws a spline as a polyline through its four control handles', () => {
+  it('draws a spline as a polyline with no vertex dots', () => {
     renderItem(SPLINE as Entity)
 
     expect(MockLine).toHaveBeenCalledTimes(1)
-    expect(MockVertexDot.mock.calls.map(c => c[0].vertexKey)).toEqual(['start', 'c1', 'c2', 'end'])
+    expect(MockVertexDot).not.toHaveBeenCalled()
   })
 
-  it('draws a fit_spline as a polyline plus its handle lines and every fit point', () => {
+  it('draws a fit_spline as a polyline plus its two handle lines and no dots', () => {
     renderItem(FIT as Entity)
 
     // The curve and the two handle lines are three Line primitives.
     expect(MockLine).toHaveBeenCalledTimes(3)
-    expect(MockVertexDot.mock.calls.map(c => c[0].vertexKey)).toEqual([
-      'start', 'fit1', 'fit2', 'end', 'c1', 'c2',
-    ])
+    expect(MockVertexDot).not.toHaveBeenCalled()
   })
 
-  it('draws a circle as a closed polyline plus its center', () => {
+  it('draws a circle as a closed polyline with no vertex dots', () => {
     renderItem(CIRCLE as Entity)
 
     expect(MockLine).toHaveBeenCalledTimes(1)
-    expect(MockVertexDot.mock.calls.map(c => c[0].vertexKey)).toEqual(['center'])
+    expect(MockVertexDot).not.toHaveBeenCalled()
   })
 })
 

@@ -116,6 +116,9 @@ export function useWasmDragSolve(
   // the state object, so this array keeps its identity for the whole gesture.
   // A new list would mean a new gesture (or none).
   const dragGroup = isDragHere && drag && 'group' in drag ? drag.group : undefined
+  const dragPointMembers = isVertexDragHere && drag && 'pointMembers' in drag
+    ? drag.pointMembers
+    : undefined
   const isGroupDragHere = !!dragGroup && dragGroup.length > 1
   // Scalarised so a fresh array prop identity each render does not rebuild the
   // context mid-drag (the memo key must be stable across pointermove updates).
@@ -139,6 +142,12 @@ export function useWasmDragSolve(
       const variables = variableScopeAt(features, index, solveResults)
       solveContext = { variables, laterVariables: laterVariablesAt(features, index, variables) }
     }
+    if (dragPointMembers !== undefined) {
+      return prepareDragContext(
+        featureDef, dragEntityId, dragVertexKey, [originX, originY],
+        resolvedKinds, derivedMembers, dragGroup, solveContext, dragPointMembers,
+      )
+    }
     return solveContext === undefined
       ? prepareDragContext(
           featureDef, dragEntityId, dragVertexKey, [originX, originY],
@@ -148,7 +157,7 @@ export function useWasmDragSolve(
           featureDef, dragEntityId, dragVertexKey, [originX, originY],
           resolvedKinds, derivedMembers, dragGroup, solveContext,
         )
-  }, [featureDef, featureId, dragEntityId, dragVertexKey, dragGroup, originX, originY, resolvedKinds, derivedMembers])
+  }, [featureDef, featureId, dragEntityId, dragVertexKey, dragGroup, dragPointMembers, originX, originY, resolvedKinds, derivedMembers])
 
   // ─── Resolve the drag mode once per gesture ───
   // The mode is decided at activation by probing the real drag solver, then stays

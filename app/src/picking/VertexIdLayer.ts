@@ -17,7 +17,9 @@ import { applySectionClipping } from '@/viewport/sectionClipping'
  * Every mark's position is published to the registry, because a footprint this
  * small cannot share: two vertices at one place write one pixel and the later
  * draw erases the earlier rather than ranking above it. The published position
- * is what lets a resolve recover the ones that lost.
+ * is what lets a resolve recover the ones that lost. Sketch point-group members
+ * are all registered here (no suppression), so the recovery returns every member
+ * with the group anchor first.
  *
  * Two shapes, chosen by `cubePixels`:
  *

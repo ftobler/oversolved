@@ -23,6 +23,7 @@ import { createHandleGestureOwner } from './handleGestureOwner'
 import type { PointerClaims } from '@/viewport/pointerClaim'
 import { missClearsNormalSelection } from '@/components/Viewport/emptyClickClear'
 import { dimensionLabelDomHit } from '@/picking/dimensionLabelDom'
+import { expandSketchVertexHit, pickSketchPointGroup } from '@/picking/sketchPick'
 import { SECTION_HANDLE_FEATURE_ID } from '@/viewport/sectionHandle'
 import { sectionPickLayers } from '@/viewport/sectionPick'
 import {
@@ -197,15 +198,32 @@ export function resolvePickAtEvent(
   gl: THREE.WebGLRenderer,
   allowed: ReadonlySet<string>,
 ): ResolvedHit | null {
+  return resolvePickHitsAtEvent(e, canvas, gl, allowed)[0] ?? null
+}
+
+/**
+ * Every hit the pixel covers, from the same single resolve seam as
+ * `resolvePickAtEvent`. A sketch vertex hit expands to its whole co-located
+ * point group in registration order (anchor first); other layers stay single.
+ */
+export function resolvePickHitsAtEvent(
+  e: { clientX: number; clientY: number },
+  canvas: HTMLCanvasElement,
+  gl: THREE.WebGLRenderer,
+  allowed: ReadonlySet<string>,
+): ResolvedHit[] {
   const pipeline = getLivePipeline()
-  if (!pipeline || allowed.size === 0) return null
+  if (!pipeline || allowed.size === 0) return []
   if (allowed.has(DIMENSION_LABEL_LAYER_NAME)) {
     const label = dimensionLabelDomHit(e.clientX, e.clientY)
-    if (label) return label
+    if (label) return [label]
   }
   const hit = pipeline.resolveSync(gl, cursorFromEvent(e, canvas), { allowedLayers: allowed })
-  if (hit === null && pipeline.isDirty()) lastClickWasStale = true
-  return hit
+  if (hit === null) {
+    if (pipeline.isDirty()) lastClickWasStale = true
+    return []
+  }
+  return expandSketchVertexHit(pipeline.registry, hit, allowed)
 }
 
 // Map layer name → hover adapter. The optional second arg is the hovered
@@ -324,11 +342,13 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       return allowedCache
     }
 
-    const resolveSync = (e: { clientX: number; clientY: number }, canvas: HTMLCanvasElement): ResolvedHit | null => {
+    const resolveHitsSync = (e: { clientX: number; clientY: number }, canvas: HTMLCanvasElement): ResolvedHit[] => {
       const gl = glRef.current
-      if (!gl) return null
-      return resolvePickAtEvent(e, canvas, gl, computeAllowed())
+      if (!gl) return []
+      return resolvePickHitsAtEvent(e, canvas, gl, computeAllowed())
     }
+    const resolveSync = (e: { clientX: number; clientY: number }, canvas: HTMLCanvasElement): ResolvedHit | null =>
+      resolveHitsSync(e, canvas)[0] ?? null
 
     const applyHoverHit = (layer: string | null, entityKey: string | null, pickKey?: string) => {
       const pick = pickKey ?? null
@@ -365,6 +385,21 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       lastHoverPickKey = pick
     }
 
+    const applyHoverHits = (hits: readonly ResolvedHit[]) => {
+      const top = hits[0]
+      if (!top) {
+        applyHoverHit(null, null)
+        return
+      }
+      const store = useSketchEditorStore.getState()
+      const pick = pickSketchPointGroup(hits, store.normalSelection, store.activeFeatureId)
+      if (pick && top.layer === SKETCH_VERTEX_LAYER_NAME) {
+        applyHoverHit(top.layer, pick.anchorId)
+      } else {
+        applyHoverHit(top.layer, top.entityKey, top.pickKey)
+      }
+    }
+
     // One coalescing and cancellation owner for the hover resolve, shared with
     // the assembly viewport. The resolve wrapper turns the pipeline's single
     // hit into the scheduler's hit list; onHits applies it. The scheduler also
@@ -376,13 +411,11 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
         const gl = glRef.current
         if (!pipeline || !gl) return []
         const hit = await pipeline.resolveAsync(gl, q.cursor, { allowedLayers: q.allowed })
-        return hit ? [hit] : []
+        if (!hit) return []
+        return expandSketchVertexHit(pipeline.registry, hit, q.allowed)
       },
       isBufferStale: () => getLivePipeline()?.isDirty() ?? false,
-      onHits: (hits) => {
-        const top = hits[0]
-        applyHoverHit(top?.layer ?? null, top?.entityKey ?? null, top?.pickKey)
-      },
+      onHits: (hits) => applyHoverHits(hits),
     })
 
     // A4: after another writer changes the hover fields, the dedup cache no
@@ -440,8 +473,7 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
     if (hoverAtRef !== undefined) {
       hoverAtRef.current = (clientX: number, clientY: number) => {
         if (attached === null) return
-        const hit = resolveSync({ clientX, clientY }, attached)
-        applyHoverHit(hit?.layer ?? null, hit?.entityKey ?? null, hit?.pickKey)
+        applyHoverHits(resolveHitsSync({ clientX, clientY }, attached))
       }
     }
 
@@ -650,7 +682,8 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
         setLastClickIdHit(true)
         return
       }
-      const hit = resolveSync(e, attached)
+      const hits = resolveHitsSync(e, attached)
+      const hit = hits[0] ?? null
       if (!hit) {
         // Empty-space click during dimension placement -> finalise.
         // The store decides whether the current picks are enough to dispatch.
@@ -698,7 +731,11 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       } else if (hit.layer === SKETCH_ENTITY_LAYER_NAME) {
         sketchEntityAdapter.onClick(hit.entityKey, e.clientX, e.clientY)
       } else if (hit.layer === SKETCH_VERTEX_LAYER_NAME) {
-        sketchVertexAdapter.onClick(hit.entityKey, e.clientX, e.clientY)
+        const store = useSketchEditorStore.getState()
+        const pick = pickSketchPointGroup(hits, store.normalSelection, store.activeFeatureId)
+        sketchVertexAdapter.onClick(
+          pick?.anchorId ?? hit.entityKey, e.clientX, e.clientY, pick?.toggleId,
+        )
       } else if (hit.layer === SKETCH_SURFACE_LAYER_NAME) {
         // The sketch surface has no per-primitive identity (pickKey === query),
         // so toggle the query alone like a sketch entity/vertex. Falling into
@@ -770,7 +807,8 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       // stranded by a lost release. Clearing above the button guard would let a
       // right-button orbit press eat a live left-drag claim.
       pointerClaims?.clear()
-      const hit = resolveSync(e, attached)
+      const hits = resolveHitsSync(e, attached)
+      const hit = hits[0] ?? null
       // Hand the pane's band gate this press's owner. Only an answer that can be
       // trusted is recorded: a miss on a mid-rebuild buffer, or no renderer or
       // pipeline at all, leaves no record so the gate falls back to hover.
@@ -798,7 +836,9 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       } else if (hit.layer === DIMENSION_LABEL_LAYER_NAME) {
         dimensionLabelAdapter.onPointerDown(hit.entityKey, e.clientX, e.clientY)
       } else if (hit.layer === SKETCH_VERTEX_LAYER_NAME && (tool === 'drag' || tool === null)) {
-        sketchVertexAdapter.onPointerDown(hit.entityKey, e.clientX, e.clientY)
+        const store = useSketchEditorStore.getState()
+        const pick = pickSketchPointGroup(hits, store.normalSelection, store.activeFeatureId)
+        sketchVertexAdapter.onPointerDown(pick?.anchorId ?? hit.entityKey, e.clientX, e.clientY)
       } else if (hit.layer === SKETCH_ENTITY_LAYER_NAME && (tool === 'drag' || tool === null)) {
         sketchEntityAdapter.onPointerDown(hit.entityKey, e.clientX, e.clientY)
       }

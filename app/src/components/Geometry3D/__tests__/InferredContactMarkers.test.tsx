@@ -8,6 +8,8 @@ import {
 import { useEditorState } from '@/hooks/useEditorState'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import type { SnapCandidate } from '@/utils/geometry/snapDetection'
+import { sketchPointGroups } from '@/utils/geometry/sketchPointGroups'
+import type { Sketch } from '@/types/cad'
 
 const MockLine = vi.fn((_props: Record<string, unknown>) => null)
 const MockUseScreenScale = vi.fn((_px: number) => ({ current: null }))
@@ -82,5 +84,27 @@ describe('InferredContactMarkers hover size', () => {
     renderContact()
     expect(renderedPx()).toBe(4)
     expect(lineProps().lineWidth).toBe(2)
+  })
+
+  it('lights a ring sharing its place with a selected or hovered real vertex', () => {
+    const sketch = { P: { x: 1, y: 2 } } as unknown as Sketch
+    const pointGroups = sketchPointGroups('sk1', sketch, [
+      { id: CANDIDATE.id, position: [1, 2] },
+    ])
+    useEditorState.setState({
+      normalSelection: new Set(['vertex:sk1:P:xy']),
+      editingFeatureId: 'sk1',
+      activeSketchFeatureId: 'sk1',
+    })
+    render(<InferredContactMarkers candidates={[CANDIDATE]} pointGroups={pointGroups} />)
+    expect(lineProps().lineWidth).toBe(2)
+    cleanup()
+    MockLine.mockClear()
+    useEditorState.setState({
+      normalSelection: new Set(),
+      hoveredVertexId: 'vertex:sk1:P:xy',
+    })
+    render(<InferredContactMarkers candidates={[CANDIDATE]} pointGroups={pointGroups} />)
+    expect(lineProps().color).toBe(COLOR_HOVER)
   })
 })

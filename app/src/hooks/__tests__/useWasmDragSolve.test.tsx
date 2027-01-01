@@ -314,6 +314,23 @@ describe('useWasmDragSolve', () => {
     expect(mockPrepare).toHaveBeenCalledTimes(1)
   })
 
+  it('forwards a point group member list to prepareDragContext', () => {
+    const pointMembers = [
+      { entityId: 'L1', vertexKey: 'start' },
+      { entityId: 'L2', vertexKey: 'end' },
+    ]
+    renderHook(() =>
+      useWasmDragSolve({
+        featureId: 'S1', featureDef,
+        drag: { ...vertexDrag([3, 4]), pointMembers } as DragState,
+        isDraggingThis: true,
+      }))
+    expect(mockPrepare).toHaveBeenCalledTimes(1)
+    expect(mockPrepare).toHaveBeenCalledWith(
+      featureDef, 'L1', 'start', [0, 0], undefined, undefined, undefined, undefined, pointMembers,
+    )
+  })
+
   it('a group pressed on a vertex uses the same translation frame', () => {
     // The press is a vertex drag, but the member list is the gesture: the hook
     // must build the group context and solve it with the cursor delta, exactly

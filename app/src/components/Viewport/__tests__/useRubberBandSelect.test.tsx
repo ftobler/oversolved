@@ -299,6 +299,26 @@ describe('useRubberBandSelect replace semantics (Option A)', () => {
     }
   })
 
+  it('collapses a shared sketch corner to one canonical vertex key plus touched entities', () => {
+    const p = new IdPipeline({ width: PIPELINE_W, height: PIPELINE_H })
+    setLivePipeline(p)
+    try {
+      p.sketchVertexLayer.registerPart({
+        partKey: 'S1',
+        vertices: [[0, 0, 0], [0, 0, 0]],
+        vertexQueries: ['vertex:S1:L1:end', 'vertex:S1:L2:start'],
+      })
+      const aliasId = p.registry.lookupKey(SKETCH_VERTEX_LAYER_NAME, 'vertex:S1:L2:start')!
+      const entityId = p.registry.allocate(SKETCH_ENTITY_LAYER_NAME, 'entity:S1:L1')
+      const { gl } = glForPaint((_col, row) => (row < 8 ? entityId : aliasId))
+      sweepWith(gl)
+      expect(selectedKeys().sort()).toEqual(['entity:S1:L1', 'vertex:S1:L1:end'])
+    } finally {
+      setLivePipeline(null)
+      p.dispose()
+    }
+  })
+
   it('mints no pickKey: the boxed selection is query-only', () => {
     const p = new IdPipeline({ width: PIPELINE_W, height: PIPELINE_H })
     setLivePipeline(p)

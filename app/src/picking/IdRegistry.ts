@@ -82,6 +82,8 @@ export class IdRegistry {
   // pixel wide has no room to lose an argument, so when two land on the same
   // pixel the later draw does not rank above the earlier one, it ERASES it. The
   // buffer then answers WHERE the cursor is and this answers WHAT is there.
+  // Sketch registration no longer suppresses co-located partners: every member
+  // registers and this index recovers the whole coordinate group.
   //
   // Two maps rather than one: the id -> position direction is what a hit has in
   // hand, and the cell -> ids direction is the spatial index a lookup needs.
@@ -181,7 +183,8 @@ export class IdRegistry {
   /**
    * Every id whose mark shares a position with `id`'s, in registration order and
    * including `id` itself. One element means nothing was co-located; none means
-   * `id` marks no point at all.
+   * `id` marks no point at all. This is the registry side of a sketch point
+   * group: all co-located sketch vertex marks come back, anchor first.
    *
    * Grown transitively rather than as a flat "everything near `id`": a tolerance
    * is not transitive on its own, so a straight radius query would answer
