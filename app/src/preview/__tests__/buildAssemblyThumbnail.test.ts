@@ -23,7 +23,7 @@ vi.mock('@/kernel/worker/anchorSolverClient', () => ({
   clearRelayHandlers: h.clearRelayHandlers,
 }))
 vi.mock('@/utils/assemblySolveInputs', () => ({ assemblySolveInputs: h.assemblySolveInputs }))
-vi.mock('@/preview/headlessRender', () => ({ renderHeadlessBodies: h.render }))
+vi.mock('@/preview/headlessRender', () => ({ renderHeadlessMeshes: h.render }))
 vi.mock('@/kernel/worker/solverClient', () => ({ buildBundleViaWorker: h.buildBundle }))
 
 import {
@@ -219,9 +219,9 @@ describe('buildAssemblyThumbnail', () => {
 
     expect(result).toBe('data:image/png;base64,QVNN')
     expect(h.render).toHaveBeenCalledTimes(1)
-    const bodies = h.render.mock.calls[0][0]
-    expect(bodies).toHaveLength(1)
-    expect(bodies[0]).toMatchObject({
+    const meshes = h.render.mock.calls[0][0]
+    expect(meshes).toHaveLength(1)
+    expect(meshes[0]).toMatchObject({
       vertices: mesh('p1').vertices,
       indices: mesh('p1').indices,
       faceIdsPerTriangle: mesh('p1').faceIdsPerTriangle,

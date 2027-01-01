@@ -14,7 +14,7 @@ import { partSpecs } from '@/utils/assemblySolveInput'
 import type { EntryMeta } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
 import { currentHeadlessPreviewGeneration } from './headlessPreviewState'
-import { renderHeadlessBodies, type HeadlessBody } from './headlessRender'
+import { renderHeadlessMeshes, type HeadlessMesh } from './headlessRender'
 
 // Build one assembly's thumbnail from its stored document, without opening an
 // editor: register the anchor worker's relay handlers, solve the assembly, then
@@ -107,11 +107,11 @@ export async function buildAssemblyThumbnail(
       if (status && (status.verdict === 'failed' || status.verdict === 'unavailable')) return null
 
       const visible = new Map(partSpecs(doc).map(spec => [spec.handle, spec.visible !== false]))
-      const bodies: HeadlessBody[] = []
-      for (const [handle, meshes] of Object.entries(response.payload.bodies)) {
+      const meshes: HeadlessMesh[] = []
+      for (const [handle, payloadMeshes] of Object.entries(response.payload.bodies)) {
         if (visible.get(handle) !== true) continue
-        for (const mesh of meshes) {
-          bodies.push({
+        for (const mesh of payloadMeshes) {
+          meshes.push({
             vertices: mesh.vertices,
             indices: mesh.indices,
             faceIdsPerTriangle: mesh.faceIdsPerTriangle,
@@ -121,7 +121,7 @@ export async function buildAssemblyThumbnail(
           })
         }
       }
-      return await renderHeadlessBodies(bodies)
+      return await renderHeadlessMeshes(meshes)
     } catch {
       return null
     }

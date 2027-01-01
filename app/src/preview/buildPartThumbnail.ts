@@ -8,10 +8,10 @@ import { deriveEdgesOf, workspaceDeriveClosure } from '@/workspace/deriveSources
 import { hashRecord } from '@/workspace/contentHash'
 import type { EntryMeta } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
-import { renderHeadlessBodies, type HeadlessBody } from './headlessRender'
+import { renderHeadlessMeshes, type HeadlessMesh } from './headlessRender'
 
 // Build one part's thumbnail from its stored document text, without opening
-// an editor: solve in the bundle worker, flatten each PartMesh to a flat body,
+// an editor: solve in the bundle worker, flatten each PartMesh to a flat mesh,
 // and render through the headless scene. The caller owns the preview store
 // write; this function only returns the PNG data URL (or null on any miss).
 export async function buildPartThumbnail(
@@ -60,15 +60,15 @@ export async function buildPartThumbnail(
       return null
     }
     if (bundle === null || bundle.bodies.length === 0) return null
-    const bodies: HeadlessBody[] = bundle.bodies.map(body => ({
-      vertices: body.mesh.vertices,
-      indices: body.mesh.indices,
-      faceIdsPerTriangle: body.mesh.faceIdsPerTriangle,
-      edges: body.edges,
-      ...(body.hiddenEdges !== undefined && { hiddenEdges: body.hiddenEdges }),
-      ...(body.look !== undefined && { look: body.look }),
+    const meshes: HeadlessMesh[] = bundle.bodies.map(mesh => ({
+      vertices: mesh.mesh.vertices,
+      indices: mesh.mesh.indices,
+      faceIdsPerTriangle: mesh.mesh.faceIdsPerTriangle,
+      edges: mesh.edges,
+      ...(mesh.hiddenEdges !== undefined && { hiddenEdges: mesh.hiddenEdges }),
+      ...(mesh.look !== undefined && { look: mesh.look }),
     }))
-    return await renderHeadlessBodies(bodies)
+    return await renderHeadlessMeshes(meshes)
   } catch {
     return null
   }

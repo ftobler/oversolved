@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('@/kernel/worker/solverClient', () => ({ buildBundleViaWorker: h.buildBundle }))
-vi.mock('@/preview/headlessRender', () => ({ renderHeadlessBodies: h.render }))
+vi.mock('@/preview/headlessRender', () => ({ renderHeadlessMeshes: h.render }))
 vi.mock('@/persistence/fileRegistry', () => ({
   getFileRegistry: () => ({ getBytes: h.registryBytes }),
 }))
@@ -138,10 +138,10 @@ describe('buildPartThumbnail', () => {
     expect(h.deriveClosure).not.toHaveBeenCalled()
 
     expect(h.render).toHaveBeenCalledTimes(1)
-    const body = h.render.mock.calls[0][0][0]
-    expect(body.vertices).toEqual(bundleOf().bodies[0].mesh.vertices)
-    expect(body.indices).toEqual(bundleOf().bodies[0].mesh.indices)
-    expect(body.faceIdsPerTriangle).toEqual(bundleOf().bodies[0].mesh.faceIdsPerTriangle)
+    const mesh = h.render.mock.calls[0][0][0]
+    expect(mesh.vertices).toEqual(bundleOf().bodies[0].mesh.vertices)
+    expect(mesh.indices).toEqual(bundleOf().bodies[0].mesh.indices)
+    expect(mesh.faceIdsPerTriangle).toEqual(bundleOf().bodies[0].mesh.faceIdsPerTriangle)
   })
 
   it('falls back to the flat file registry when session.resolveFile has no bytes', async () => {

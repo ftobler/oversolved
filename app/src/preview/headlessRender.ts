@@ -12,14 +12,14 @@ import type { PartLook, PartResult } from '@/types/cad'
 import type { EdgeCurve } from '@/kernel/partBundle'
 
 // Render-only thumbnail scene with no React, no R3F and no mounted editor. It
-// builds one offscreen WebGLRenderer, draws flat solved bodies in their own
+// builds one offscreen WebGLRenderer, draws flat solved meshes in their own
 // look with B-rep edges, frames them through the same home-direction fit the
 // editor's thumbnail capture uses, and reuses captureThumbnail for the quarter
 // sized draw and MAX_SIZE cap. captureThumbnail toggles the section and AO
 // capture flags around the draw; those are its only editor-state touches and
 // are harmless with no scene component mounted.
 
-export interface HeadlessBody {
+export interface HeadlessMesh {
   vertices: Float32Array
   indices: Uint32Array
   faceIdsPerTriangle: Uint32Array
@@ -88,15 +88,15 @@ function cachedHdrSource(loadHdr: (url: string) => Promise<THREE.Texture>): Prom
   return pending
 }
 
-function fitPartsOf(bodies: readonly HeadlessBody[]): Record<string, PartResult> {
+function fitPartsOf(meshes: readonly HeadlessMesh[]): Record<string, PartResult> {
   const parts: Record<string, PartResult> = {}
-  bodies.forEach((body, index) => {
+  meshes.forEach((mesh, index) => {
     const id = `body_${index}`
     parts[id] = {
       id,
       created_by: '',
       modified_by: [],
-      mesh: { vertices: body.vertices, faces: body.indices },
+      mesh: { vertices: mesh.vertices, faces: mesh.indices },
     }
   })
   return parts
@@ -113,8 +113,8 @@ function addFallbackLights(scene: THREE.Scene): void {
   scene.add(new THREE.AmbientLight(0xffffff, 1.5))
 }
 
-export async function renderHeadlessBodies(
-  bodies: readonly HeadlessBody[],
+export async function renderHeadlessMeshes(
+  meshes: readonly HeadlessMesh[],
   options: HeadlessRenderOptions = {},
 ): Promise<string | null> {
   const createRenderer = options.createRenderer ?? defaultCreateRenderer
@@ -124,28 +124,28 @@ export async function renderHeadlessBodies(
   const scene = new THREE.Scene()
   const geometries: THREE.BufferGeometry[] = []
   const materials: THREE.Material[] = []
-  const renderable = bodies.filter(body => body.indices.length > 0)
+  const renderable = meshes.filter(mesh => mesh.indices.length > 0)
   if (renderable.length === 0) return null
 
   let canvas: HTMLCanvasElement | null = null
   let renderer: THREE.WebGLRenderer | null = null
   let environmentTarget: HeadlessEnvironmentTarget | null = null
   try {
-    for (const body of renderable) {
-      const geometry = buildPartSurfaceGeometry({ vertices: body.vertices, faces: body.indices })
+    for (const mesh of renderable) {
+      const geometry = buildPartSurfaceGeometry({ vertices: mesh.vertices, faces: mesh.indices })
       geometries.push(geometry)
       const material = new THREE.MeshPhysicalMaterial(
-        assemblyPartMaterialProps(partSurfaceLook({ ...body.look })),
+        assemblyPartMaterialProps(partSurfaceLook({ ...mesh.look })),
       )
       materials.push(material)
       scene.add(new THREE.Mesh(geometry, material))
 
-      const hidden = body.hiddenEdges && body.hiddenEdges.length > 0
-        ? new Set(body.hiddenEdges)
+      const hidden = mesh.hiddenEdges && mesh.hiddenEdges.length > 0
+        ? new Set(mesh.hiddenEdges)
         : null
       const edges = hidden === null
-        ? body.edges
-        : body.edges.filter((_edge, index) => !hidden.has(index))
+        ? mesh.edges
+        : mesh.edges.filter((_edge, index) => !hidden.has(index))
       const positions = buildCurveSegments(edges)
       if (positions.length > 0) {
         const edgeGeometry = new THREE.BufferGeometry()

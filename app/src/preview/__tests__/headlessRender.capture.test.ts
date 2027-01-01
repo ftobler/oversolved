@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as THREE from 'three'
-import { renderHeadlessBodies, resetHeadlessEnvironmentCacheForTest } from '@/preview/headlessRender'
+import { renderHeadlessMeshes, resetHeadlessEnvironmentCacheForTest } from '@/preview/headlessRender'
 import type { EdgeCurve } from '@/kernel/partBundle'
 
 // The real captureThumbnail runs here (no module mock): the offscreen scene
@@ -24,7 +24,7 @@ const EDGE: EdgeCurve = {
   endpoints: [[0, 0, 0], [0, 10, 0]],
 }
 
-function boxBody() {
+function boxMesh() {
   return {
     vertices: BOX_VERTICES,
     indices: BOX_INDICES,
@@ -109,7 +109,7 @@ describe('headlessRender offscreen capture canvas', () => {
     const target = { texture: new THREE.Texture(), dispose: vi.fn() }
     const pmrem = { fromEquirectangular: vi.fn(() => target), dispose: vi.fn() }
 
-    const result = await renderHeadlessBodies([boxBody()], {
+    const result = await renderHeadlessMeshes([boxMesh()], {
       createRenderer,
       loadHdr: vi.fn(async () => sourceTexture),
       createPmrem: () => pmrem,

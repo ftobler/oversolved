@@ -7,9 +7,9 @@ import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
 import { ENV_HDR_URL, ENV_INTENSITY } from '@/components/Viewport/envConstants'
 import { COLOR_PART_DEFAULT } from '@/components/Geometry3D/constants'
 import {
-  renderHeadlessBodies,
+  renderHeadlessMeshes,
   resetHeadlessEnvironmentCacheForTest,
-  type HeadlessBody,
+  type HeadlessMesh,
   type HeadlessPmrem,
   type HeadlessRenderOptions,
 } from '@/preview/headlessRender'
@@ -43,7 +43,7 @@ function lineEdge(id: string, a: [number, number, number], b: [number, number, n
   }
 }
 
-function boxBody(overrides: Partial<HeadlessBody> = {}): HeadlessBody {
+function boxMesh(overrides: Partial<HeadlessMesh> = {}): HeadlessMesh {
   return {
     vertices: BOX_VERTICES,
     indices: BOX_INDICES,
@@ -145,9 +145,9 @@ describe('headlessRender', () => {
   it('builds a box mesh and B-rep edges in the body look, defaulting a missing look', async () => {
     const { options } = optionsWithHdr()
     const look: PartLook = { color: '#ff0000', metalness: 1 }
-    const result = await renderHeadlessBodies([
-      boxBody({ look }),
-      boxBody(),
+    const result = await renderHeadlessMeshes([
+      boxMesh({ look }),
+      boxMesh(),
     ], options)
 
     expect(result).toBe('data:image/png;base64,AAAA')
@@ -177,7 +177,7 @@ describe('headlessRender', () => {
       lineEdge('hidden', [0, 0, 0], [10, 0, 0]),
       lineEdge('shown', [0, 0, 0], [0, 10, 0]),
     ]
-    await renderHeadlessBodies([boxBody({ edges, hiddenEdges: [0] })], options)
+    await renderHeadlessMeshes([boxMesh({ edges, hiddenEdges: [0] })], options)
 
     const lines = capturedScene().children.filter(
       (child): child is THREE.LineSegments => child instanceof THREE.LineSegments,
@@ -188,7 +188,7 @@ describe('headlessRender', () => {
 
   it('frames the camera through fitToHome at the thumbnail margin', async () => {
     const { options } = optionsWithHdr()
-    await renderHeadlessBodies([boxBody()], options)
+    await renderHeadlessMeshes([boxMesh()], options)
 
     const fitMock = vi.mocked(fitToHome)
     expect(fitMock).toHaveBeenCalledTimes(1)
@@ -219,11 +219,11 @@ describe('headlessRender', () => {
 
   it('returns null when there is no indexed body or the fit fails', async () => {
     const { options, fake } = optionsWithHdr()
-    expect(await renderHeadlessBodies([boxBody({ indices: new Uint32Array(0) })], options)).toBeNull()
+    expect(await renderHeadlessMeshes([boxMesh({ indices: new Uint32Array(0) })], options)).toBeNull()
     expect(fake.createRenderer).not.toHaveBeenCalled()
 
     vi.mocked(fitToHome).mockReturnValueOnce(false)
-    expect(await renderHeadlessBodies([boxBody()], options)).toBeNull()
+    expect(await renderHeadlessMeshes([boxMesh()], options)).toBeNull()
     expect(fake.createRenderer).not.toHaveBeenCalled()
     expect(h.capture).not.toHaveBeenCalled()
   })
@@ -238,7 +238,7 @@ describe('headlessRender', () => {
       return 'data:image/png;base64,AAAA'
     })
 
-    await renderHeadlessBodies([boxBody()], options)
+    await renderHeadlessMeshes([boxMesh()], options)
     expect(fake.renderers).toHaveLength(1)
     const renderer = fake.renderers[0]
     expect(renderer.setPixelRatio).toHaveBeenCalledWith(1)
@@ -276,7 +276,7 @@ describe('headlessRender', () => {
       return 'data:image/png;base64,AAAA'
     })
 
-    await renderHeadlessBodies([boxBody()], options)
+    await renderHeadlessMeshes([boxMesh()], options)
 
     expect(geometryDisposes.length).toBe(2)
     expect(materialDisposes.length).toBe(2)
@@ -305,7 +305,7 @@ describe('headlessRender', () => {
       throw new Error('context lost')
     })
 
-    await expect(renderHeadlessBodies([boxBody()], options)).resolves.toBeNull()
+    await expect(renderHeadlessMeshes([boxMesh()], options)).resolves.toBeNull()
     for (const dispose of geometryDisposes) expect(dispose).toHaveBeenCalled()
     expect(fake.renderers[0].dispose).toHaveBeenCalled()
     expect(fake.renderers[0].forceContextLoss).toHaveBeenCalled()
@@ -315,13 +315,13 @@ describe('headlessRender', () => {
   it('passes captureThumbnail null through unchanged', async () => {
     const { options } = optionsWithHdr()
     h.capture.mockResolvedValueOnce(null)
-    expect(await renderHeadlessBodies([boxBody()], options)).toBeNull()
+    expect(await renderHeadlessMeshes([boxMesh()], options)).toBeNull()
     expect(h.capture).toHaveBeenCalledTimes(1)
   })
 
   it('loads the HDR once and runs PMREM per renderer, disposing each target with its renderer', async () => {
     const { options, hdr, fake } = optionsWithHdr()
-    const result = await renderHeadlessBodies([boxBody()], options)
+    const result = await renderHeadlessMeshes([boxMesh()], options)
     expect(result).toBe('data:image/png;base64,AAAA')
     expect(hdr.loadHdr).toHaveBeenCalledWith(ENV_HDR_URL)
     expect(hdr.createPmrem).toHaveBeenCalledTimes(1)
@@ -340,7 +340,7 @@ describe('headlessRender', () => {
     expect(firstScene.environmentRotation.y).toBeCloseTo(euler.y, 12)
     expect(firstScene.environmentRotation.z).toBeCloseTo(euler.z, 12)
 
-    await renderHeadlessBodies([boxBody()], options)
+    await renderHeadlessMeshes([boxMesh()], options)
     expect(hdr.loadHdr).toHaveBeenCalledTimes(1)
     expect(hdr.createPmrem).toHaveBeenCalledTimes(2)
     expect(hdr.createPmrem).toHaveBeenLastCalledWith(fake.renderers[1])
@@ -384,7 +384,7 @@ describe('headlessRender', () => {
       return 'data:image/png;base64,AAAA'
     })
 
-    const result = await renderHeadlessBodies([boxBody()], {
+    const result = await renderHeadlessMeshes([boxMesh()], {
       createRenderer,
       loadHdr: vi.fn(async () => source),
       createPmrem: () => pmrem,
@@ -400,7 +400,7 @@ describe('headlessRender', () => {
     const fake = fakeRenderers()
     const loadHdr = vi.fn(async () => { throw new Error('404') })
     const createPmrem = vi.fn(() => { throw new Error('unused') })
-    const result = await renderHeadlessBodies([boxBody()], {
+    const result = await renderHeadlessMeshes([boxMesh()], {
       createRenderer: fake.createRenderer,
       loadHdr,
       createPmrem,
