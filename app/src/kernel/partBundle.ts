@@ -908,6 +908,12 @@ const FULL_TURN_TOL = 1e-4
  * The mid-sweep point of an open arc or ellipse edge, or null for an edge that
  * has none. A closed curve has no ends and so no middle; a line's own anchor
  * already is its midpoint.
+ *
+ * The raw angle mean is the sweep midpoint because OCC publishes an ascending
+ * contiguous range, even across the 2 pi seam (a 350 to 10 degree arc reads
+ * 6.108..6.458 rad, whose mean is 360 degrees). That ascending range contract
+ * is pinned by solveAssembly.arcMidpointRevealReal.test.ts; a wrapped
+ * [350, 10] range would put the mean on the complement instead.
  */
 function edgeMidSweepPoint(ed: EdgeData): Vec3 | null {
   switch (ed.kind) {
