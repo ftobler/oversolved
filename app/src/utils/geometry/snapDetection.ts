@@ -220,6 +220,11 @@ export function inferredContactCandidates(
   return [...free, ...deduped]
 }
 
+/** Pure render decision: whether there is any inferred contact to draw. */
+export function hasInferredContactMarkers(candidates: readonly SnapCandidate[]): boolean {
+  return candidates.length > 0
+}
+
 export function sketchToEntityCandidates(
   sketch: Sketch,
   featureId: string,

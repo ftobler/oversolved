@@ -4,7 +4,7 @@ import { useScreenScale } from '@/components/Geometry3D/useScreenScale'
 import { COLOR_SNAP, COLOR_HOVER, COLOR_CONSTRAINT_HOVER, highlightState } from '@/components/Geometry3D/constants'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { useMarkColor } from '@/components/Viewport/markColor'
-import type { SnapCandidate } from '@/utils/geometry/snapDetection'
+import { hasInferredContactMarkers, type SnapCandidate } from '@/utils/geometry/snapDetection'
 import type { SketchPointGroup, SketchPointGroupIndex } from '@/utils/geometry/sketchPointGroups'
 import { usePointGroupHighlight } from '@/components/Geometry3D/usePointGroupHighlight'
 import { useEditReferences } from '@/components/editors/useEditReferences'
@@ -63,12 +63,6 @@ function DockRing({ x, y, px, group, editReferences }: {
  *  an ordinary coincident, the real point's VertexDot standing in. Picking is via
  *  the vertex ID layer (`useSketchIdRegistration`), which carries the same
  *  `dock:`/`isect:` handles. */
-/** Pure render decision: whether there is any inferred contact to draw. Kept
- *  free of hooks so it can be called from the row without React. */
-export function hasInferredContactMarkers(candidates: readonly SnapCandidate[]): boolean {
-  return candidates.length > 0
-}
-
 /** Pure projection of a precomputed inferred-contact set. The candidate walk
  *  (docks x vertices plus pairwise proximity filters) is memoized at the call
  *  site, so it does not re-run on unrelated store churn. */

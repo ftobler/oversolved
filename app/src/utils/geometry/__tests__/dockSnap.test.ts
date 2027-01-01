@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import type { Sketch, PartConstraint } from '@/types/cad'
-import { sketchToDockCandidates, findSnapTarget, sketchToEntityCandidates, inferredContactCandidates } from '@/utils/geometry/snapDetection'
+import {
+  sketchToDockCandidates, findSnapTarget, sketchToEntityCandidates,
+  inferredContactCandidates, hasInferredContactMarkers,
+} from '@/utils/geometry/snapDetection'
 import { computeDragMutation } from '@/utils/geometry/dragLogic'
-import { hasInferredContactMarkers } from '@/components/Geometry3D/InferredContactMarkers'
 import type { VertexOrEdgeDrag } from '@/stores/sketchEditorStore'
 
 const FEATURE = 'S1'
