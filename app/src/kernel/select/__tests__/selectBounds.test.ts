@@ -116,6 +116,16 @@ describe('bboxOf: conic sweep bounds', () => {
     expect(bounds.max[1]).toBeCloseTo(5, 12)
   })
 
+  it('treats a circle kind with a near-zero parameter span as a full turn', () => {
+    const bounds = bboxOf(edgeCandidate(arc(0.75, 0.75 + 1e-6, 5, 'circle')))!
+    expect(bounds.min[0]).toBeCloseTo(-5, 12)
+    expect(bounds.max[0]).toBeCloseTo(5, 12)
+    expect(bounds.min[1]).toBeCloseTo(-5, 12)
+    expect(bounds.max[1]).toBeCloseTo(5, 12)
+    expect(bounds.min[2]).toBeCloseTo(0, 12)
+    expect(bounds.max[2]).toBeCloseTo(0, 12)
+  })
+
   it('treats a sweep within 1e-9 of a full turn as full', () => {
     const radius = 1e12
     const almostFull = bboxOf(edgeCandidate(arc(0.25e-9, TWO_PI - 0.25e-9, radius)))!

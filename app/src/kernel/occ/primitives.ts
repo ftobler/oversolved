@@ -34,7 +34,7 @@ import type { EdgeData } from '@/types/cad'
 import { swallowUnlessTrap } from '../errors'
 import { surfaceAreaOf, surfaceCentroidOf, volumeCentroidOf } from './volume'
 import { MESH_PURPOSE_NONE, noProgress } from './defaultArgs'
-import { adaptiveCurveBounds, type SplineBoundsLimits } from './curveBounds'
+import { adaptiveCurveBounds, CIRCLE_SPAN_TOL, type SplineBoundsLimits } from './curveBounds'
 import { timePhase } from './phaseTimer'
 
 // Re-exported so the topological-identity indexes keep their primitives.ts home
@@ -1010,7 +1010,6 @@ export function faceCylinderXDirection(oc: OccModule, scope: DisposeScope, face:
 // ─── edge / vertex geometry readers ───
 
 const TWO_PI = 2 * Math.PI
-const CIRCLE_TOL = 1e-4
 // Sort-key quantisation only; exact banker's-rounding parity with Python's
 // round() is unnecessary because the values compared are well-separated.
 export const round6 = (x: number): number => Math.round(x * 1e6) / 1e6
@@ -1097,7 +1096,7 @@ export function edgeToGeom(
     xax1.delete()
     c.delete()
     const span = u1 - u0
-    const isFull = Math.abs(Math.abs(span) - TWO_PI) < CIRCLE_TOL || Math.abs(span) < CIRCLE_TOL
+    const isFull = Math.abs(Math.abs(span) - TWO_PI) < CIRCLE_SPAN_TOL || Math.abs(span) < CIRCLE_SPAN_TOL
     const kind: 'circle' | 'arc' = isFull ? 'circle' : 'arc'
     return {
       ed: { kind, center, radius, axis: ax, x_axis: xd, angle_start: u0, angle_end: u1 },

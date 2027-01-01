@@ -7,7 +7,7 @@
 
 import type { PartResult, EdgeData, EdgeKind } from '@/types/cad'
 import type { SurfaceType } from '@/kernel/occ/primitives'
-import { conicBounds } from '@/kernel/occ/curveBounds'
+import { circleSweep, conicBounds, type Bounds3 } from '@/kernel/occ/curveBounds'
 import type { EdgeGeometry, FaceGeometry, SelectKind, Vec3, VertexGeometry } from './types'
 
 /** One selectable element, resolved to its owning body and index. */
@@ -265,11 +265,7 @@ export function convexityOf(c: Candidate): EdgeKind | null {
   return edgeData(c)?.convexity ?? null
 }
 
-/** The axis-aligned bounding box of an element, for the `within` range test. */
-export interface Bounds3 {
-  min: Vec3
-  max: Vec3
-}
+export type { Bounds3 }
 
 function boundsOfPoints(points: readonly Vec3[]): Bounds3 | null {
   if (points.length === 0) return null
@@ -307,7 +303,18 @@ export function bboxOf(c: Candidate): Bounds3 | null {
   switch (ed.kind) {
     case 'line':
       return boundsOfPoints([ed.start, ed.end])
-    case 'circle':
+    case 'circle': {
+      const sweep = circleSweep(ed.angle_start, ed.angle_end)
+      return conicBounds({
+        center: ed.center,
+        axis: ed.axis,
+        x_axis: ed.x_axis,
+        a: ed.radius,
+        b: ed.radius,
+        angle_start: sweep.angle_start,
+        angle_end: sweep.angle_end,
+      })
+    }
     case 'arc':
       return conicBounds({
         center: ed.center,

@@ -25,6 +25,7 @@ import {
   type Vec3,
 } from '../primitives'
 import { readShapeFaces, type RawFaceGeom } from '../tessellation'
+import { edgeBoundsExact } from '../faceBoundsExact'
 import { noProgress } from '../defaultArgs'
 import { buildCurveEdge } from '../helixEdge'
 import { helixFrame, resolveHelixParams, helixPoint, endParam, type HelixReference } from '../../features/helixMath'
@@ -387,6 +388,43 @@ describe.skipIf(!oc)('exact face bounds (real OCC)', () => {
     }
   })
 
+  it('reversed-parameter spline spans orient the midTangent from start to end', () => {
+    const point = (x: number) => ({ X: () => x, Y: () => 0, Z: () => 0, delete: () => {} })
+    class FakeAdaptor {
+      GetType() { return { value: 99 } }
+      FirstParameter() { return 1 }
+      LastParameter() { return 0 }
+      Value(u: number) { return point(u) }
+      delete() {}
+    }
+    const fakeOc = {
+      BRepAdaptor_Curve_2: FakeAdaptor,
+      GeomAbs_CurveType: {
+        GeomAbs_Line: { value: 0 },
+        GeomAbs_Circle: { value: 1 },
+        GeomAbs_Ellipse: { value: 2 },
+      },
+    } as unknown as OccModule
+    const scope = new DisposeScope()
+    try {
+      const { ed } = edgeToGeom(fakeOc, scope, { delete: () => {} } as OccShape)
+      expect(ed.kind).toBe('spline')
+      if (ed.kind !== 'spline') return
+      expect(ed.midTangent).toBeDefined()
+      expect(ed.midTangent![0]).toBeCloseTo(-1, 12)
+      expect(ed.midTangent![1]).toBeCloseTo(0, 12)
+      expect(ed.midTangent![2]).toBeCloseTo(0, 12)
+      expect(ed.midpoint![0]).toBeCloseTo(0.5, 12)
+      expect(ed.points[0][0]).toBeCloseTo(1, 12)
+      expect(ed.points[ed.points.length - 1][0]).toBeCloseTo(0, 12)
+      expect(ed.bounds).toBeDefined()
+      expect(ed.bounds!.min[0]).toBeLessThanOrEqual(0)
+      expect(ed.bounds!.max[0]).toBeGreaterThanOrEqual(1)
+    } finally {
+      scope.dispose()
+    }
+  })
+
   it('readSolidEdges publishes bounds and midTangent on real spline edges', () => {
     const scope = new DisposeScope()
     try {
@@ -400,6 +438,45 @@ describe.skipIf(!oc)('exact face bounds (real OCC)', () => {
       const len = Math.hypot(...spline!.midTangent!)
       expect(len).toBeCloseTo(1, 9)
       expect(spline!.bounds!.max[0]).toBeCloseTo(10, 5)
+    } finally {
+      scope.dispose()
+    }
+  })
+})
+
+describe('edgeBoundsExact near-zero circle span', () => {
+  it('treats a zero-span circle wire as a full turn', () => {
+    const xyz = (x: number, y: number, z: number) => ({
+      X: () => x, Y: () => y, Z: () => z, delete: () => {},
+    })
+    class FakeCircleAdaptor {
+      GetType() { return { value: 1 } }
+      FirstParameter() { return 0.5 }
+      LastParameter() { return 0.5 }
+      Circle() {
+        return {
+          Location: () => xyz(1, 2, 3),
+          Radius: () => 5,
+          Axis: () => ({ Direction: () => xyz(0, 0, 1), delete: () => {} }),
+          XAxis: () => ({ Direction: () => xyz(1, 0, 0), delete: () => {} }),
+          delete: () => {},
+        }
+      }
+      delete() {}
+    }
+    const fakeOc = {
+      BRep_Tool: { Degenerated: () => false },
+      BRepAdaptor_Curve_2: FakeCircleAdaptor,
+      GeomAbs_CurveType: {
+        GeomAbs_Line: { value: 0 },
+        GeomAbs_Circle: { value: 1 },
+        GeomAbs_Ellipse: { value: 2 },
+      },
+    } as unknown as OccModule
+    const scope = new DisposeScope()
+    try {
+      const bounds = edgeBoundsExact(fakeOc, scope, { delete: () => {} } as OccShape, null)
+      expect(bounds).toEqual({ min: [-4, -3, 3], max: [6, 7, 3] })
     } finally {
       scope.dispose()
     }

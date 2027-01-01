@@ -15,6 +15,23 @@ export interface Bounds3 {
 
 const TWO_PI = 2 * Math.PI
 const FULL_TURN_TOL = 1e-9
+/** The tolerance `edgeToGeom` uses to classify a circle edge as full when its
+ *  parameter span is near zero or near a full turn. */
+export const CIRCLE_SPAN_TOL = 1e-4
+
+/** The sweep to hand a conic bounds reader for a circle edge. A full circle
+ *  edge can arrive with a near-zero parameter span (edgeToGeom still calls it
+ *  `kind: 'circle'`); map that span to a full turn while passing real partial
+ *  synthetic sweeps through unchanged. */
+export function circleSweep(angleStart: number, angleEnd: number): {
+  angle_start: number
+  angle_end: number
+} {
+  if (Math.abs(angleEnd - angleStart) < CIRCLE_SPAN_TOL) {
+    return { angle_start: 0, angle_end: TWO_PI }
+  }
+  return { angle_start: angleStart, angle_end: angleEnd }
+}
 
 /** The adaptive spline bounds tolerance is the `within` predicate's absolute
  *  floor (1e-6): the resulting box is padded by it on every side, so a point

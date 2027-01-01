@@ -28,6 +28,7 @@ import { SubShapeDedup, SubShapeIndexMap } from './subshapeIdentity'
 import {
   adaptiveCurveBounds,
   boundsOfPoints,
+  circleSweep,
   conicBounds,
   unionBounds,
   type Bounds3,
@@ -166,14 +167,15 @@ export function edgeBoundsExact(
   }
   if (t === C.GeomAbs_Circle.value) {
     const c = readCircleFields(scope, scope.track(ad.Circle()))
+    const sweep = circleSweep(u0, u1)
     return conicBounds({
       center: c.center,
       axis: c.axis,
       x_axis: c.x_axis,
       a: c.radius,
       b: c.radius,
-      angle_start: u0,
-      angle_end: u1,
+      angle_start: sweep.angle_start,
+      angle_end: sweep.angle_end,
     })
   }
   if (t === C.GeomAbs_Ellipse.value) {
