@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { Sketch, PartConstraint } from '@/types/cad'
 import { sketchToDockCandidates, findSnapTarget, sketchToEntityCandidates, inferredContactCandidates } from '@/utils/geometry/snapDetection'
 import { computeDragMutation } from '@/utils/geometry/dragLogic'
-import { InferredContactMarkers } from '@/components/Geometry3D/InferredContactMarkers'
+import { hasInferredContactMarkers } from '@/components/Geometry3D/InferredContactMarkers'
 import type { VertexOrEdgeDrag } from '@/stores/sketchEditorStore'
 
 const FEATURE = 'S1'
@@ -119,15 +119,15 @@ describe('drag-snap to a dock contact yields a materializing constraint', () => 
 })
 
 describe('InferredContactMarkers render decision', () => {
-  it('renders nothing without any inferred contact', () => {
-    expect(InferredContactMarkers({ candidates: [] })).toBeNull()
+  it('draws nothing without any inferred contact', () => {
+    expect(hasInferredContactMarkers([])).toBe(false)
     const none = inferredContactCandidates(makeSketch(), FEATURE, [], undefined, 'active_sketch')
-    expect(InferredContactMarkers({ candidates: none })).toBeNull()
+    expect(hasInferredContactMarkers(none)).toBe(false)
   })
 
-  it('renders a marker tree when a tangent contact exists', () => {
+  it('draws a marker tree when a tangent contact exists', () => {
     const candidates = inferredContactCandidates(makeSketch(), FEATURE, tangent, undefined, 'active_sketch')
     expect(candidates.length).toBeGreaterThan(0)
-    expect(InferredContactMarkers({ candidates })).not.toBeNull()
+    expect(hasInferredContactMarkers(candidates)).toBe(true)
   })
 })

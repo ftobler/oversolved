@@ -65,6 +65,11 @@ afterEach(() => {
 })
 
 describe('InferredContactMarkers hover size', () => {
+  it('renders nothing when there are no inferred contacts', () => {
+    const { container } = render(<InferredContactMarkers candidates={[]} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
   it('draws the idle ring at 4 px with the resting stroke', () => {
     renderContact()
     expect(renderedPx()).toBe(4)

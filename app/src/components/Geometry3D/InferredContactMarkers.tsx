@@ -63,6 +63,12 @@ function DockRing({ x, y, px, group, editReferences }: {
  *  an ordinary coincident, the real point's VertexDot standing in. Picking is via
  *  the vertex ID layer (`useSketchIdRegistration`), which carries the same
  *  `dock:`/`isect:` handles. */
+/** Pure render decision: whether there is any inferred contact to draw. Kept
+ *  free of hooks so it can be called from the row without React. */
+export function hasInferredContactMarkers(candidates: readonly SnapCandidate[]): boolean {
+  return candidates.length > 0
+}
+
 /** Pure projection of a precomputed inferred-contact set. The candidate walk
  *  (docks x vertices plus pairwise proximity filters) is memoized at the call
  *  site, so it does not re-run on unrelated store churn. */
@@ -71,7 +77,7 @@ export function InferredContactMarkers({ candidates, pointGroups }: {
   pointGroups?: SketchPointGroupIndex
 }) {
   const editReferences = useEditReferences()
-  if (candidates.length === 0) return null
+  if (!hasInferredContactMarkers(candidates)) return null
   return (
     <>
       {candidates.map(c => {
