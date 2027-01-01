@@ -18,7 +18,15 @@ const h = vi.hoisted(() => ({
   buildBundleViaWorker: vi.fn(),
   exportAssemblyViaWorker: vi.fn(),
   downloadBlob: vi.fn(),
+  runAssemblyOperation: vi.fn(),
 }))
+
+vi.mock('@/utils/assemblyOperations', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/assemblyOperations')>()
+  h.runAssemblyOperation.mockImplementation((id, input, host) =>
+    actual.runAssemblyOperation(id, input, host))
+  return { ...actual, runAssemblyOperation: h.runAssemblyOperation }
+})
 
 vi.mock('@/adapters/backend', () => ({
   backendBundle: {
@@ -234,9 +242,11 @@ describe('AssemblyEditor part arrays', () => {
     expect(store().instances).toHaveLength(2)
     expect(store().instances[1].transform.tx).toBe(20)
     expect(store().undoStack).toHaveLength(1)
+    expect(h.runAssemblyOperation.mock.calls.map(call => call[0])).toEqual(['add_part'])
 
     act(() => { executeCommand('undo') })
     await tick()
+    h.runAssemblyOperation.mockClear()
     selectPart('left')
     openArray('Linear array')
     fireEvent.change(numberBox('Count'), { target: { value: '3' } })
@@ -244,6 +254,7 @@ describe('AssemblyEditor part arrays', () => {
     await tick()
     expect(store().instances).toHaveLength(3)
     expect(store().undoStack).toHaveLength(1)
+    expect(h.runAssemblyOperation.mock.calls.map(call => call[0])).toEqual(['add_parts'])
   })
 
   it('arrays multi-selected parts as a rigid group in document order', async () => {

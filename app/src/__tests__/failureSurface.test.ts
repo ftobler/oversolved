@@ -4,7 +4,7 @@
 //
 // The allow list is the review question, not a routine edit. Each entry is a
 // place that is not a second failure surface: the panel itself, the read-only
-// raw body it hosts, the loader's message builder, and the two dialogs whose
+// raw body it hosts, the loader's message builder, and the dialogs whose
 // `role="alert"` is inline field validation rather than a page failure.
 import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
@@ -20,6 +20,7 @@ const ALLOWED = new Map([
   ['persistence/docSchema.ts', 'the loader message builder, never rendered on its own'],
   ['components/dialogs/TilePickerDialog.tsx', 'inline field validation, not a failure surface'],
   ['components/dialogs/ContextMenuDialog.tsx', 'inline field validation, not a failure surface'],
+  ['components/dialogs/AssemblyArrayDialog.tsx', 'inline field validation, not a failure surface'],
 ])
 
 function relative(file: string): string {
