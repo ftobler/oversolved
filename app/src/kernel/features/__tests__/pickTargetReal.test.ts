@@ -20,7 +20,7 @@ import type { OccModule } from '../../occ/occTypes'
 import type { BuildResponse } from '../../builder'
 import type { PartSolid } from '../../types3d'
 import { resolvePickTarget, type PickTargetContext } from '../shared/pickTarget'
-import { bodyPointSites } from '../shared/bodyPointSites'
+import { partPointSites } from '../shared/partPointSites'
 import type { PartResult } from '@/types/cad'
 
 const oc = await loadOcc()
@@ -413,7 +413,7 @@ describe.skipIf(!oc || !solveBytes)('the instance pattern pick table', () => {
       const { r, body, repo } = buildPlate(style)
       const payload = h.part(r, 'body_exPlate') as unknown as Record<string, unknown>
       const partResult = { ...payload, id: 'body_exPlate' } as unknown as PartResult
-      const sites = bodyPointSites(partResult)
+      const sites = partPointSites(partResult)
       const kinds = new Set(sites.map(site => site.kind))
       expect(kinds.has('vertex'), style).toBe(true)
       expect(kinds.has('edge'), style).toBe(true)

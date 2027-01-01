@@ -12,7 +12,7 @@
 
 import type { PartResult } from '@/types/cad'
 import type { SheetResult } from '@/kernel/sheet/sheetState'
-import { bodyPointSiteOf } from '@/kernel/features/shared/bodyPointSites'
+import { partPointSiteOf } from '@/kernel/features/shared/partPointSites'
 import {
   PREDICATE_KEYS, selectByPredicate, SelectorError, validateSelector, type SelectItem, type SelectKind, type Selector,
 } from '@/kernel/select'
@@ -392,7 +392,7 @@ function resolvePick(
   if (rule.pointOnly === true) {
     for (const item of items) {
       const part = parts[item.part]
-      if (part !== undefined && bodyPointSiteOf(part, item.kind, item.index) !== null) continue
+      if (part !== undefined && partPointSiteOf(part, item.kind, item.index) !== null) continue
       return {
         ok: false,
         code: 'unresolved-ref',

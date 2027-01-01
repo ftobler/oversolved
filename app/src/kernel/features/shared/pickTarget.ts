@@ -33,7 +33,7 @@ import { buildFaceIndex, resolveFacesByQuery, type FaceIndex } from './faceResol
 import { resolveSketchPlane } from '../postRegister'
 import { sketchToWorld2d, type PlaneLike } from './planes'
 import { resolveAxisCarrier, type AxisSenseContext } from './axisSense'
-import { axialEndPointOf, outlinePointOfEdges } from './bodyPointSites'
+import { axialEndPointOf, outlinePointOfEdges } from './partPointSites'
 import { INSTANCE_SITE_WORDING, type SiteWording } from './drillSite'
 import {
   instanceEdgeNotPointRefusal,
@@ -168,7 +168,7 @@ function sketchVertexTarget(ctx: PickTargetContext, named: InstanceSketchVertexP
  *  gives the crossing of its diagonals. Both are read from the boundary edges,
  *  never from the area centroid, so a disc with a notch or a rounded corner
  *  has no answer instead of a near miss. The outline rule is shared with the
- *  payload site enumeration (bodyPointSites.ts). */
+ *  payload site enumeration (partPointSites.ts). */
 function faceOutlinePoint(oc: OccModule, scope: DisposeScope, face: OccShape): Vec3 | null {
   let geoms: EdgeData[]
   try {

@@ -51,8 +51,8 @@ describe('instancePatternSites', () => {
   })
 
   it('honours body visibility, hidden elements and the face/edge layers', () => {
-    const hiddenBody = instancePatternSites([item({ visible: false })], { showFaces: true, showEdges: true })
-    expect(hiddenBody.map(site => site.ref)).toEqual(['@builtin_origin'])
+    const hiddenPart = instancePatternSites([item({ visible: false })], { showFaces: true, showEdges: true })
+    expect(hiddenPart.map(site => site.ref)).toEqual(['@builtin_origin'])
 
     const noFaces = instancePatternSites([item()], { showFaces: false, showEdges: true })
     expect(noFaces.some(site => site.kind === 'face')).toBe(false)

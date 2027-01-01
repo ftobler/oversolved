@@ -90,7 +90,7 @@ vi.mock('@/components/Viewport/SceneController', () => ({
 const VERTEX_QUERY = '?1;@body_body1@u|v1:vertex'
 const ipFeature = { id: 'ip1', kind: 'instance_pattern', instance_pattern: { targets: [] } } as unknown as Feature
 
-function body(vertex: [number, number, number] = [5, 0, 0], query = VERTEX_QUERY): Record<string, PartResult> {
+function makePart(vertex: [number, number, number] = [5, 0, 0], query = VERTEX_QUERY): Record<string, PartResult> {
   return {
     body1: {
       id: 'body1',
@@ -116,7 +116,7 @@ function hoveredOrbKey(container: HTMLElement): string | null {
 beforeEach(() => {
   usePartEditorStore.setState({
     features: [ipFeature],
-    parts: body(),
+    parts: makePart(),
     pickParts: {},
     worldStatus: 'full',
     visibleFeatures: new Set(['ip1']),
@@ -176,7 +176,7 @@ describe('part viewport instance pattern checkerballs', () => {
 
   it('cycles a coincident orb cluster so the origin is reachable beside a vertex at the origin', () => {
     const originVertex = '?1;@body_body1@u|v0:vertex'
-    usePartEditorStore.setState({ parts: body([0, 0, 0], originVertex) })
+    usePartEditorStore.setState({ parts: makePart([0, 0, 0], originVertex) })
     useSketchEditorStore.setState({
       activePickField: { featureId: 'ip1', field: 'targets', multi: true },
     })
@@ -191,7 +191,7 @@ describe('part viewport instance pattern checkerballs', () => {
   it('points the hover cue at the orb the next click picks in a coincident cluster', () => {
     const originVertex = '?1;@body_body1@u|v0:vertex'
     const vertexKey = `body1:${originVertex}`
-    usePartEditorStore.setState({ parts: body([0, 0, 0], originVertex) })
+    usePartEditorStore.setState({ parts: makePart([0, 0, 0], originVertex) })
     useSketchEditorStore.setState({
       activePickField: { featureId: 'ip1', field: 'targets', multi: true },
     })
@@ -214,7 +214,7 @@ describe('part viewport instance pattern checkerballs', () => {
   it('resets the orb cycle on pointer leave, field change and disarm', () => {
     const originVertex = '?1;@body_body1@u|v0:vertex'
     const vertexKey = `body1:${originVertex}`
-    usePartEditorStore.setState({ parts: body([0, 0, 0], originVertex) })
+    usePartEditorStore.setState({ parts: makePart([0, 0, 0], originVertex) })
     useSketchEditorStore.setState({
       activePickField: { featureId: 'ip1', field: 'targets', multi: true },
     })
