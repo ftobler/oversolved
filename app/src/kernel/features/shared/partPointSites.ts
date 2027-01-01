@@ -17,7 +17,7 @@ import { TOL_TOPOLOGY_MERGE } from '../../solverConstants'
 export type Vec3 = [number, number, number]
 
 /** One point site on a body: the stored query and the point it resolves to. */
-export interface BodyPointSite {
+export interface PartPointSite {
   // The stored pick ref (the entity's ancestry query).
   ref: string
   // The element kind this site came from.
@@ -196,7 +196,7 @@ function axialFaceSite(
   faceIndex: number,
   fd: FaceDatum,
   edgeByQuery: Map<string, EdgeData>,
-): BodyPointSite | null {
+): PartPointSite | null {
   const frame = fd.surface_frame
   if (!frame) return null
   const origin: Vec3 = [frame.origin[0], frame.origin[1], frame.origin[2]]
@@ -255,7 +255,7 @@ function facePointSite(
   part: PartResult,
   faceIndex: number,
   edgeByQuery: Map<string, EdgeData>,
-): BodyPointSite | null {
+): PartPointSite | null {
   const fd = part.mesh?.face_data?.[faceIndex] as FaceDatum | undefined
   const query = part.mesh?.face_queries?.[faceIndex] ?? ''
   if (!fd || !query) return null
@@ -271,7 +271,7 @@ function facePointSite(
   return { ref: query, kind: 'face', point, normal }
 }
 
-function edgePointSite(part: PartResult, edgeIndex: number): BodyPointSite | null {
+function edgePointSite(part: PartResult, edgeIndex: number): PartPointSite | null {
   const query = part.edge_queries?.[edgeIndex] ?? ''
   if (!query || (part.hidden_edges ?? []).includes(edgeIndex)) return null
   const edge = edgeGeomFor(part, edgeIndex)
@@ -294,7 +294,7 @@ function edgePointSite(part: PartResult, edgeIndex: number): BodyPointSite | nul
   return null
 }
 
-function vertexPointSite(part: PartResult, vertexIndex: number): BodyPointSite | null {
+function vertexPointSite(part: PartResult, vertexIndex: number): PartPointSite | null {
   const query = part.vertex_queries?.[vertexIndex] ?? ''
   if (!query || (part.hidden_vertices ?? []).includes(vertexIndex)) return null
   const point = part.vertices?.[vertexIndex]
@@ -305,11 +305,11 @@ function vertexPointSite(part: PartResult, vertexIndex: number): BodyPointSite |
 /** One body point site for a selector item, or null when the element is not a
  *  point site. Used by the selection aid rule so a selector resolves to the
  *  same point-nameable body elements the viewport offers. */
-export function bodyPointSiteOf(
+export function partPointSiteOf(
   part: PartResult,
   kind: 'vertex' | 'edge' | 'face',
   index: number,
-): BodyPointSite | null {
+): PartPointSite | null {
   if (kind === 'vertex') return vertexPointSite(part, index)
   if (kind === 'edge') return edgePointSite(part, index)
   return facePointSite(part, index, edgeGeomsByQuery(part))
@@ -317,8 +317,8 @@ export function bodyPointSiteOf(
 
 /** Every body point site of one body, in a stable order: vertices, edges, then
  *  faces. */
-export function bodyPointSites(part: PartResult): BodyPointSite[] {
-  const out: BodyPointSite[] = []
+export function partPointSites(part: PartResult): PartPointSite[] {
+  const out: PartPointSite[] = []
   const edgeByQuery = edgeGeomsByQuery(part)
   const vertexCount = part.vertices?.length ?? 0
   for (let i = 0; i < vertexCount; i++) {

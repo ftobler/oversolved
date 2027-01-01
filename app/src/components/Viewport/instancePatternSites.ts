@@ -12,7 +12,7 @@
 
 import type { PartRenderItem } from '@/utils/partRender'
 import type { PartResult } from '@/types/cad'
-import { bodyPointSites } from '@/kernel/features/shared/bodyPointSites'
+import { partPointSites } from '@/kernel/features/shared/partPointSites'
 import { deriveAnchorFrame } from '@/utils/anchorGizmos'
 import type { Vec3 } from '@/utils/transform3d'
 
@@ -50,7 +50,7 @@ export function instancePatternSites(
   for (const item of items) {
     if (!item.visible) continue
     const part = partResultOf(item)
-    for (const site of bodyPointSites(part)) {
+    for (const site of partPointSites(part)) {
       if (site.kind === 'face' && !options.showFaces) continue
       if (site.kind === 'edge' && !options.showEdges) continue
       out.push({
