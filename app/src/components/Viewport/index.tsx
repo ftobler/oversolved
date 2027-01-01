@@ -203,9 +203,17 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   const activeFeatureId = useEditorState(s => s.activeSketchFeatureId) ?? undefined
   const editingFeatureId = useEditorState(s => s.editingFeatureId)
   const activePickField = useSketchEditorStore(s => s.activePickField)
-  const instancePatternPicking = activePickField !== null
-    && (activePickField.field === 'targets' || activePickField.field === 'reference')
-    && (features ?? []).some(f => f.id === activePickField.featureId && f.kind === 'instance_pattern')
+  const pointFieldPicking = activePickField !== null
+    && (features ?? []).some((feature) => {
+      if (feature.id !== activePickField.featureId) return false
+      if (feature.kind === 'instance_pattern') {
+        return activePickField.field === 'targets' || activePickField.field === 'reference'
+      }
+      if (feature.kind === 'transform') {
+        return activePickField.field === 'translation_from' || activePickField.field === 'translation_to'
+      }
+      return false
+    })
   const partSelectedColor = usePartSelectionColor()
   const [hoveredOrbKey, setHoveredOrbKey] = useState<string | null>(null)
   const orbClickRef = useRef(false)
@@ -757,14 +765,15 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // final model, never the truncated preview drawn as a solid.
   const partLayer = partLayerOf(ghostMode, worldStatus)
 
-  // While an instance pattern's Points or Reference field is the active pick,
-  // the pickable bodies (the ghost layer during an edit, the solid layer
-  // otherwise) offer their point sites as checkerballs, plus the origin.
+  // While an instance pattern's Points or Reference field, or a transform's
+  // reference/target point field, is the active pick, the pickable bodies (the
+  // ghost layer during an edit, the solid layer otherwise) offer their point
+  // sites as checkerballs, plus the origin.
   const orbSites = useMemo(() => {
-    if (!instancePatternPicking) return []
+    if (!pointFieldPicking) return []
     const items = partLayer === 'ghost' ? pickPartItems : partItems
     return instancePatternSites(items, { showFaces: shading, showEdges: edges })
-  }, [instancePatternPicking, partLayer, pickPartItems, partItems, shading, edges])
+  }, [pointFieldPicking, partLayer, pickPartItems, partItems, shading, edges])
 
   const orbViews = useMemo(
     () => orbSites.map(site => ({ ...site, aimed: editReferences.has(site.ref) })),
@@ -779,7 +788,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   useEffect(() => {
     orbCycleRef.current = null
     setHoveredOrbKey(null)
-  }, [instancePatternPicking, pickFieldKey])
+  }, [pointFieldPicking, pickFieldKey])
 
   const previewPartItems = useMemo(() => {
     if (partLayer === 'ghost') {

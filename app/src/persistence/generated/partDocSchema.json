@@ -2318,6 +2318,10 @@
         "operation": {
           "$ref": "#/$defs/TransformOperation"
         },
+        "kind": {
+          "description": "How the translation is chosen. Absent infers manual, or target when both\npoint refs are present, so saved documents do not move.",
+          "$ref": "#/$defs/TransformTranslationKind"
+        },
         "translation": {
           "type": "array",
           "items": {
@@ -2331,6 +2335,18 @@
         },
         "translation_to": {
           "$ref": "#/$defs/Ref"
+        },
+        "direction_query": {
+          "description": "Direction pick for direction_distance and directive_length.",
+          "$ref": "#/$defs/Ref"
+        },
+        "distance": {
+          "description": "Length along the direction in direction_distance mode.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "invert": {
+          "description": "Flip the picked direction's sense.",
+          "type": "boolean"
         },
         "rotation_angle": {
           "$ref": "#/$defs/NumberOrExpr"
@@ -2388,6 +2404,16 @@
       "enum": [
         "new",
         "replace"
+      ]
+    },
+    "TransformTranslationKind": {
+      "description": "How a transform's translation is chosen.",
+      "type": "string",
+      "enum": [
+        "manual",
+        "target",
+        "direction_distance",
+        "directive_length"
       ]
     },
     "MirrorFeature": {

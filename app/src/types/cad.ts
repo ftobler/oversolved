@@ -173,6 +173,7 @@ export type {
   Transform3D,
   TransformFeature,
   TransformFeatureDef,
+  TransformTranslationKind,
   VariableFeature,
   VariableFeatureDef,
   ViewBlock,
@@ -1341,10 +1342,11 @@ export type Mutation =
   | { type: 'set_surface_mark_field'; featureId: string; field: keyof SurfaceMarkFeatureDef; value: unknown }
   | { type: 'add_surface_mark_face'; featureId: string; faceQuery: string | SelectorRef }
   | { type: 'remove_surface_mark_face'; featureId: string; index: number }
-  | ({ type: 'add_transform'; featureId: string; label?: string } & Omit<Partial<TransformFeatureDef>, 'rotation_axis' | 'translation_from' | 'translation_to' | 'scale_center_from'> & {
+  | ({ type: 'add_transform'; featureId: string; label?: string } & Omit<Partial<TransformFeatureDef>, 'rotation_axis' | 'translation_from' | 'translation_to' | 'direction_query' | 'scale_center_from'> & {
     rotation_axis?: PickInput
     translation_from?: PickInput
     translation_to?: PickInput
+    direction_query?: PickInput
     scale_center_from?: PickInput
   } & FeatureInsertion)
   | { type: 'set_transform_field'; featureId: string; field: keyof TransformFeatureDef; value: unknown }

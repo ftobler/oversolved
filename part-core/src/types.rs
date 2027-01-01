@@ -118,6 +118,7 @@ mod tests {
             MirrorSubject,
             SplitKeep,
             TransformOperation,
+            TransformTranslationKind,
             HelixRadiusMode,
             HelixMode,
             HelixHand,

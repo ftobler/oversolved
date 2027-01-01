@@ -281,4 +281,21 @@ describe('part viewport instance pattern checkerballs', () => {
     })
     expect(useSketchEditorStore.getState().normalSelection.size).toBe(0)
   })
+
+  it('offers the same point orbs while a transform target point field is armed', () => {
+    const transformFeature = {
+      id: 'tr1', kind: 'transform', transform: { bodies: [], kind: 'target' },
+    } as unknown as Feature
+    usePartEditorStore.setState({ features: [transformFeature], visibleFeatures: new Set(['tr1']) })
+    act(() => {
+      useSketchEditorStore.setState({
+        activePickField: { featureId: 'tr1', field: 'translation_to', multi: false },
+      })
+    })
+    const { container } = render(<Viewport />)
+    expect(orbKeys(container)).toEqual([`body1:${VERTEX_QUERY}`, '@builtin_origin'])
+    const root = container.firstElementChild!
+    fireEvent.pointerDown(root, { button: 0, clientX: 50, clientY: 50, pointerId: 1, isPrimary: true })
+    expect(useSketchEditorStore.getState().normalSelection.has('@builtin_origin')).toBe(true)
+  })
 })

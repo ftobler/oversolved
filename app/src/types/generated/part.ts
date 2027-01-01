@@ -98,6 +98,11 @@ export type SplitKeep = "above" | "below" | "both";
 
 export type TransformOperation = "new" | "replace";
 
+/**
+ * How a transform's translation is chosen.
+ */
+export type TransformTranslationKind = "manual" | "target" | "direction_distance" | "directive_length";
+
 export type HelixRadiusMode = "derived" | "entered";
 
 export type HelixMode = "pitch_turns" | "pitch_height" | "turns_height" | "angle_turns" | "angle_height";
@@ -660,7 +665,24 @@ export type TransformFeatureDef = {
 /**
  * One reference per body to move; the same transform applies to each.
  */
-bodies: Array<Ref>, operation?: TransformOperation, translation?: [number, number, number], translation_from?: Ref, translation_to?: Ref, rotation_angle?: NumberOrExpr,
+bodies: Array<Ref>, operation?: TransformOperation,
+/**
+ * How the translation is chosen. Absent infers manual, or target when both
+ * point refs are present, so saved documents do not move.
+ */
+kind?: TransformTranslationKind, translation?: [number, number, number], translation_from?: Ref, translation_to?: Ref,
+/**
+ * Direction pick for direction_distance and directive_length.
+ */
+direction_query?: Ref,
+/**
+ * Length along the direction in direction_distance mode.
+ */
+distance?: NumberOrExpr,
+/**
+ * Flip the picked direction's sense.
+ */
+invert?: boolean, rotation_angle?: NumberOrExpr,
 /**
  * Extrinsic XYZ degrees, applied X then Y then Z.
  */

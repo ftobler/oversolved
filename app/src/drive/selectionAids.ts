@@ -211,8 +211,9 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   add_curve_pattern: [pick('normal_ref', 'single', EDGE_OR_FACE_PICK)],
   add_transform: [
     pick('rotation_axis', 'single', EDGE_OR_FACE_PICK),
-    pick('translation_from', 'single', VERTEX_PICK),
-    pick('translation_to', 'single', VERTEX_PICK),
+    pick('translation_from', 'single', INSTANCE_POINT_PICK),
+    pick('translation_to', 'single', INSTANCE_POINT_PICK),
+    pick('direction_query', 'single', EDGE_OR_FACE_PICK),
     pick('scale_center_from', 'single', VERTEX_PICK),
   ],
   add_shell_face: [pick('faceQuery', 'single', FACE_PICK)],
@@ -246,8 +247,9 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   set_curve_pattern_field: [setter('normal_ref', 'single', EDGE_OR_FACE_PICK)],
   set_transform_field: [
     setter('rotation_axis', 'single', EDGE_OR_FACE_PICK),
-    setter('translation_from', 'single', VERTEX_PICK),
-    setter('translation_to', 'single', VERTEX_PICK),
+    setter('translation_from', 'single', INSTANCE_POINT_PICK),
+    setter('translation_to', 'single', INSTANCE_POINT_PICK),
+    setter('direction_query', 'single', EDGE_OR_FACE_PICK),
     setter('scale_center_from', 'single', VERTEX_PICK),
   ],
   set_move_face_field: [setter('faces', 'list', FACE_LIST)],

@@ -514,3 +514,190 @@ describe('solveMirror plane payloads and operation selection', () => {
     })
   })
 })
+
+describe('solveTransform translation kinds', () => {
+  function translate(transform: Record<string, unknown>, repo: Repository, featuresById: Record<string, Record<string, unknown>> = {}): unknown {
+    trsfOps.length = 0
+    solveTransform(oc, scope, table, {
+      id: 't1',
+      transform: { bodies: ['body_a'], ...transform },
+    }, repo, { body_a: part() }, featuresById)
+    // The identity / zero translation is still recorded: the composition
+    // multiplies every non-null translation, matching the old manual path.
+    return trsfOps.find(op => op.tag === 'translate')
+  }
+
+  it('leaves manual translation unchanged with or without an explicit kind', () => {
+    expect(translate({ translation: [1, 2, 3] }, new Repository())).toEqual({
+      tag: 'translate', dx: 1, dy: 2, dz: 3,
+    })
+    expect(translate({ kind: 'manual', translation: [4, 5, 6] }, new Repository())).toEqual({
+      tag: 'translate', dx: 4, dy: 5, dz: 6,
+    })
+  })
+
+  it('ignores a lone legacy point ref and keeps the manual vector', () => {
+    const repo = new Repository()
+    repo.register('v0', { type: 'vertex', origin: [9, 9, 9] })
+    expect(translate({ translation: [1, 2, 3], translation_from: '@v0' }, repo))
+      .toEqual({ tag: 'translate', dx: 1, dy: 2, dz: 3 })
+  })
+
+  it('resolves target picks with the point picker and defaults missing ends to the origin', () => {
+    const repo = new Repository()
+    repo.register('from', { type: 'vertex', origin: [1, 1, 1] })
+    repo.register('to', { type: 'vertex', origin: [4, 6, 9] })
+    expect(translate({ kind: 'target', translation_from: '@from', translation_to: '@to' }, repo))
+      .toEqual({ tag: 'translate', dx: 3, dy: 5, dz: 8 })
+    // Target with no reference moves by the target's own coordinates.
+    expect(translate({ kind: 'target', translation_to: '@to' }, repo))
+      .toEqual({ tag: 'translate', dx: 4, dy: 6, dz: 9 })
+    // A reference with no target moves by the negated reference.
+    expect(translate({ kind: 'target', translation_from: '@from' }, repo))
+      .toEqual({ tag: 'translate', dx: -1, dy: -1, dz: -1 })
+    // Both empty is a zero move, not a missing pick.
+    expect(translate({ kind: 'target' }, repo)).toEqual({ tag: 'translate', dx: 0, dy: 0, dz: 0 })
+  })
+
+  it('resolves a sketch vertex target point through its sketch plane', () => {
+    const repo = new Repository()
+    repo.elements.set('_pt_sk1', {
+      origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1],
+    })
+    const features = {
+      sk1: {
+        id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front',
+        entities: [{ id: 'p1', kind: 'point' }], initial: { p1: [7, 2] },
+      },
+    }
+    expect(translate({
+      kind: 'target', translation_from: '@builtin_origin', translation_to: '@sk1/p1/xy',
+    }, repo, features)).toEqual({ tag: 'translate', dx: 7, dy: 2, dz: 0 })
+  })
+
+  it('refuses a whole sketch in target mode with pick one of its points', () => {
+    const repo = new Repository()
+    const features = {
+      sk1: { id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front', entities: [{ id: 'p1', kind: 'point' }] },
+    }
+    expect(() => translate({ kind: 'target', translation_to: '@sk1' }, repo, features))
+      .toThrow(/transform: the target pick.*is a whole sketch.*pick one of its points/)
+  })
+
+  it('refuses a target ref that names no point site by name', () => {
+    const repo = new Repository()
+    repo.register('missing', { type: 'vertex', origin: [0, 0, 0] })
+    expect(() => translate({ kind: 'target', translation_to: '@nope' }, repo))
+      .toThrow(/transform: the translation to pick.*no longer resolves/)
+  })
+
+  it('reads a direction_distance pick with the typed length and invert', () => {
+    const repo = new Repository()
+    repo.register('edge', { start: [0, 0, 0], end: [3, 4, 0] })
+    expect(translate({
+      kind: 'direction_distance', direction_query: '@edge', distance: 10,
+    }, repo)).toEqual({ tag: 'translate', dx: 6, dy: 8, dz: 0 })
+    expect(translate({
+      kind: 'direction_distance', direction_query: '@edge', distance: 10, invert: true,
+    }, repo)).toEqual({ tag: 'translate', dx: -6, dy: -8, dz: 0 })
+  })
+
+  it('reads a direction_distance pick along a sketch line and a plane normal', () => {
+    const repo = new Repository()
+    repo.elements.set('_pt_sk', {
+      origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1],
+    })
+    repo.register('sk/l1', { external_params: [0, 0, 5, 0], kind: 'line', sketch_id: 'sk' })
+    expect(translate({
+      kind: 'direction_distance', direction_query: '@sk/l1', distance: 6,
+    }, repo)).toEqual({ tag: 'translate', dx: 6, dy: 0, dz: 0 })
+    expect(translate({
+      kind: 'direction_distance', direction_query: '@builtin_plane_front', distance: 7,
+    }, initGlobalRepo())).toEqual({ tag: 'translate', dx: 0, dy: 0, dz: 7 })
+  })
+
+  it('refuses a missing direction_distance pick as needs_pick and a zero-length edge pick', () => {
+    const repo = new Repository()
+    expect(() => translate({ kind: 'direction_distance', distance: 5 }, repo))
+      .toThrow(/transform: direction is required/)
+    repo.register('zero', { start: [1, 1, 1], end: [1, 1, 1] })
+    expect(() => translate({ kind: 'direction_distance', direction_query: '@zero', distance: 5 }, repo))
+      .toThrow(/transform: .*is not an edge, sketch line, face or plane/)
+  })
+
+  it('refuses a negative distance and a non-finite one', () => {
+    const repo = new Repository()
+    repo.register('edge', { start: [0, 0, 0], end: [1, 0, 0] })
+    expect(() => translate({ kind: 'direction_distance', direction_query: '@edge', distance: -1 }, repo))
+      .toThrow(/distance must be 0 or more/)
+    expect(() => translate({ kind: 'direction_distance', direction_query: '@edge', distance: NaN }, repo))
+      .toThrow(/distance must be a finite number/)
+  })
+
+  it('reads directive_length from a straight edge and a sketch line, ignoring distance', () => {
+    const repo = new Repository()
+    repo.register('edge', { start: [0, 0, 0], end: [0, 12, 0] })
+    expect(translate({
+      kind: 'directive_length', direction_query: '@edge', distance: 99,
+    }, repo)).toEqual({ tag: 'translate', dx: 0, dy: 12, dz: 0 })
+    expect(translate({
+      kind: 'directive_length', direction_query: '@edge', distance: 99, invert: true,
+    }, repo)).toEqual({ tag: 'translate', dx: 0, dy: -12, dz: 0 })
+    repo.elements.set('_pt_sk', {
+      origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1],
+    })
+    repo.register('sk/l1', { external_params: [0, 0, 10, 0], kind: 'line', sketch_id: 'sk' })
+    expect(translate({ kind: 'directive_length', direction_query: '@sk/l1' }, repo))
+      .toEqual({ tag: 'translate', dx: 10, dy: 0, dz: 0 })
+  })
+
+  it('refuses an empty directive_length with the directive-specific pick hint', () => {
+    expect(() => translate({ kind: 'directive_length' }, new Repository()))
+      .toThrow(/transform: direction needs a pick with a length in directive_length mode; pick a straight edge, sketch line, cylinder or cone/)
+  })
+
+  it('falls back to the point picker for a legacy pair ref getPoint3d cannot read', () => {
+    const repo = new Repository()
+    repo.register('from', { origin: [0, 0, 0] })
+    repo.register('to', { type: 'straightedge', kind: 'line', start: [4, 4, 0], end: [4, 8, 0] })
+    expect(translate({
+      translation_from: '@from', translation_to: '@to',
+    }, repo)).toEqual({ tag: 'translate', dx: 4, dy: 6, dz: 0 })
+  })
+
+  it('refuses directive_length picks that carry no length, each by name', () => {
+    const repo = new Repository()
+    repo.register('circleEdge', { center: [0, 0, 0], axis: [0, 0, 1], radius: 5 })
+    expect(() => translate({ kind: 'directive_length', direction_query: '@circleEdge' }, repo))
+      .toThrow(/directive length needs a pick with a length.*a circle has none/)
+    repo.register('planeFace', { type: 'flatface', normal: [0, 0, 1], centroid: [0, 0, 0] })
+    expect(() => translate({ kind: 'directive_length', direction_query: '@planeFace' }, repo))
+      .toThrow(/directive length needs a pick with a length.*a planar face has none/)
+    expect(() => translate({ kind: 'directive_length', direction_query: '@builtin_plane_front' }, initGlobalRepo()))
+      .toThrow(/directive length needs a pick with a length.*a plane has none/)
+    const sketchRepo = new Repository()
+    sketchRepo.elements.set('_pt_sk', {
+      origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1],
+    })
+    sketchRepo.register('sk/c1', { external_params: [0, 0, 5], kind: 'circle', sketch_id: 'sk' })
+    expect(() => translate({ kind: 'directive_length', direction_query: '@sk/c1' }, sketchRepo))
+      .toThrow(/directive length needs a pick with a length.*a circle has none/)
+    sketchRepo.register('sk/zero', { external_params: [0, 0, 0, 0], kind: 'line', sketch_id: 'sk' })
+    // A zero-length sketch line does not resolve a direction at all; it is not
+    // silently treated as a stored vector.
+    expect(() => translate({ kind: 'directive_length', direction_query: '@sk/zero' }, sketchRepo))
+      .toThrow(/is not an edge, sketch line, face or plane/)
+  })
+
+  it('matches the linear pattern step for the same direction pick', () => {
+    const repo = new Repository()
+    repo.register('edge', { start: [0, 0, 0], end: [3, 4, 0] })
+    const step = translate({
+      kind: 'direction_distance', direction_query: '@edge', distance: 7, invert: true,
+    }, repo) as { tag: string; dx: number; dy: number; dz: number }
+    expect(step.tag).toBe('translate')
+    expect(step.dx).toBeCloseTo(-4.2, 12)
+    expect(step.dy).toBeCloseTo(-5.6, 12)
+    expect(step.dz).toBe(0)
+  })
+})

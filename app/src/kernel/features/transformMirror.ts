@@ -13,7 +13,14 @@ import type { PartSolid } from '../types3d'
 import { getPoint3d, type Repository } from '../query'
 import { lookupPlaneRecord, resolvePlaneRef } from './shared/planes'
 import { resolveAxisQueryStrict } from './shared/directionQuery'
+import { resolveDirectionStep } from './shared/directionStep'
 import { resolvePart, resolvePartRefList } from './shared/partResolution'
+import {
+  axisSenseContext, faceIndexCache, resolvePickTarget, type PickTargetContext,
+} from './shared/pickTarget'
+import { TRANSFORM_SITE_WORDING } from './shared/drillSite'
+import { isTransformTranslationKind } from '@/utils/core/transformTranslationKinds'
+import type { TransformTranslationKind } from '@/types/cad'
 import { makeMirrorTrsf, makeTranslationTrsf, makeRotationTrsf, makeScaleTrsf } from '../occ/transforms'
 import { booleanWithDiff, booleanWithHistory } from '../occ/booleans'
 import { volumeOf } from '../occ/volume'
@@ -93,22 +100,93 @@ export function solveTransform(
   let translation = (cfg.translation as number[] | undefined) ?? null
   const trFrom = cfg.translation_from as string | undefined
   const trTo = cfg.translation_to as string | undefined
-  if (trFrom && trTo) {
-    const p0Ref = globalRepo.query(trFrom, null, partStore) as Dict | null
-    const p1Ref = globalRepo.query(trTo, null, partStore) as Dict | null
-    if (p0Ref === null) {
-      throw new Error(
-        `transform: ${pickPhrase('translation from', trFrom, { featuresById })} no longer resolves`,
-      )
+  const kindRaw = cfg.kind
+  const legacyPair = (kindRaw === undefined || kindRaw === null)
+    && typeof trFrom === 'string' && trFrom !== ''
+    && typeof trTo === 'string' && trTo !== ''
+  let kind: TransformTranslationKind
+  if (kindRaw === undefined || kindRaw === null) {
+    kind = legacyPair ? 'target' : 'manual'
+  } else if (isTransformTranslationKind(kindRaw)) {
+    kind = kindRaw
+  } else {
+    throw new Error(
+      `transform: kind must be manual, target, direction_distance or directive_length, got ${JSON.stringify(kindRaw)}`,
+    )
+  }
+  const ctx: PickTargetContext = {
+    oc, scope, table, globalRepo, partStore, featuresById,
+    leaf: 'transform', wording: TRANSFORM_SITE_WORDING, allowWholeSketch: false,
+  }
+  const sense = axisSenseContext(ctx)
+  const indexFor = faceIndexCache(ctx)
+  const pointOf = (ref: string, role: 'reference' | 'target', field: string): number[] => {
+    if (!ref) return [0, 0, 0]
+    const target = resolvePickTarget(ctx, ref, sense, indexFor, role)
+    if (target === null) {
+      throw new Error(`transform: ${pickPhrase(field, ref, { featuresById })} no longer resolves`)
     }
-    if (p1Ref === null) {
-      throw new Error(
-        `transform: ${pickPhrase('translation to', trTo, { featuresById })} no longer resolves`,
-      )
+    return [...target.point]
+  }
+  if (legacyPair) {
+    // Old documents without kind keep the old getPoint3d pair first, so a
+    // stored payload that predates the point-site picker does not start
+    // refusing; a point-site pick getPoint3d cannot read falls back to the
+    // shared point picker.
+    const legacyPoint = (ref: string, role: 'reference' | 'target', field: string): number[] => {
+      const payload = globalRepo.query(ref, null, partStore) as Dict | null
+      if (payload !== null) {
+        try {
+          return getPoint3d(payload, globalRepo)
+        } catch {
+          // Not a legacy point payload; read it as a point-site pick below.
+        }
+      }
+      return pointOf(ref, role, field)
     }
-    const p0 = getPoint3d(p0Ref, globalRepo)
-    const p1 = getPoint3d(p1Ref, globalRepo)
+    const p0 = legacyPoint(trFrom, 'reference', 'translation from')
+    const p1 = legacyPoint(trTo, 'target', 'translation to')
     translation = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]
+  } else if (kind === 'target') {
+    const from = pointOf(trFrom ?? '', 'reference', 'translation from')
+    const to = pointOf(trTo ?? '', 'target', 'translation to')
+    translation = [to[0] - from[0], to[1] - from[1], to[2] - from[2]]
+  } else if (kind === 'direction_distance' || kind === 'directive_length') {
+    let distance = 0
+    if (kind === 'direction_distance') {
+      const raw = cfg.distance
+      const value = Number(raw ?? 20)
+      if (!Number.isFinite(value)) {
+        throw new Error(`transform: distance must be a finite number, got ${raw}`)
+      }
+      if (value < 0) {
+        throw new Error(`transform: distance must be 0 or more, got ${value}`)
+      }
+      distance = value
+    }
+    translation = resolveDirectionStep(
+      {
+        mode: kind,
+        query: (cfg.direction_query as string | undefined) ?? '',
+        storedDirection: undefined,
+        invert: cfg.invert === true,
+        pitch: distance,
+      },
+      {
+        leaf: 'transform',
+        label: 'direction',
+        globalRepo,
+        partStore,
+        occ: { oc, scope, table },
+        featuresById,
+        missingHint: 'pick a straight edge, sketch line, face or plane',
+        directiveLengthHint: 'pick a straight edge, sketch line, cylinder or cone',
+      },
+    )
+  } else if (kind !== 'manual') {
+    // transformTranslationKindOf only returns a kind the branch above handled;
+    // this guard keeps a future variant from silently falling back to manual.
+    throw new Error(`transform: unsupported translation kind ${JSON.stringify(kind)}`)
   }
 
   const rotationAngle = Number(cfg.rotation_angle ?? 0.0)

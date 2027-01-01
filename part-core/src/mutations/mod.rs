@@ -1378,11 +1378,19 @@ pub enum PartMutation {
         #[serde(default, skip_serializing_if = "Given::absent")]
         operation: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]
+        kind: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
         translation: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]
         translation_from: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]
         translation_to: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        direction_query: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        distance: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        invert: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]
         rotation_angle: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]

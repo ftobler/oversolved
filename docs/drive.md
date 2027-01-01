@@ -1246,7 +1246,13 @@ banner on stdout, so a client config must use the direct node invocation.
   refused and the message names `direction: "reverse"` for the other way round.
   `add_transform` takes `bodies` and every `set_transform_field` field inline,
   so one call replaces the add plus one setter per field; the transform itself
-  applies scale first, then rotation, then translation. The rotation is either
+  applies scale first, then rotation, then translation. Its `kind` chooses the
+  translation: `manual` (default) uses `translation`, `target` uses
+  `translation_from`/`translation_to` point picks (default origin, whole sketch
+  refused), `direction_distance` uses `direction_query` and `distance`, and
+  `directive_length` uses the pick's own direction and length; a field outside
+  the active kind is refused, and an old document without `kind` keeps the
+  legacy behavior. The rotation is either
   about exactly one axis given as `rotation_axis` (a ref) or as
   `rotation_axis_origin` plus `rotation_axis_direction`, or about one
   `rotation_euler` triple of extrinsic XYZ degrees (world X first, then world Y,

@@ -338,12 +338,15 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     steps: [
       'Pick one or more Parts.',
       'Choose Operation: New adds a transformed copy, Replace rewrites the source part in place.',
-      'Enter translation X/Y/Z, a rotation Angle about a picked Axis or the Euler X/Y/Z triple, and a scale Factor with an optional Origin.',
+      'Choose the translation kind: Manual enters X/Y/Z, Target picks a Reference point and a Target point, Direction + Distance picks a Direction and enters Distance, and Directive length takes the direction and length from its pick.',
+      'Optionally set a rotation Angle about a picked Axis or the Euler X/Y/Z triple, and a scale Factor with an optional Origin.',
     ],
     notes: [
+      'Target points use the checkerballs on body points and the origin, or sketch vertices; a whole sketch is refused, pick one of its points.',
+      'In Direction + Distance the pick gives the direction and Distance the length; Directive length uses the pick\'s own length and ignores Distance. Invert flips the direction.',
+      'Leave Origin empty to scale about the world origin.',
       'Use either the axis-angle Angle with a picked Axis or the Euler triple, never both.',
       'A face pick counts as an axis too: a cylinder face\'s axis or a flat face\'s normal.',
-      'Leave Origin empty to scale about the world origin.',
     ],
   },
   split: {

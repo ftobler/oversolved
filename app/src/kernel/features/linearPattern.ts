@@ -16,8 +16,8 @@
 // Instance i translates by i * step (the second direction by j * step2), and the
 // instance model and its keys are unchanged whichever mode produced the step.
 //
-// Direction resolution lives here because it is this kind's only geometric
-// question; the shared subject dispatch and instance filtering are pattern.ts.
+// The direction-step law is shared with the transform (shared/directionStep.ts);
+// the shared subject dispatch and instance filtering are pattern.ts.
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule } from '../occ/occTypes'
@@ -26,10 +26,8 @@ import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
 import { makeTranslationTrsf } from '../occ/transforms'
 import {
-  resolveAxisCarrierRef, resolveCircularReference, resolveDirectionQueryStrict,
-} from './shared/directionQuery'
-import { isPlaneRecord, lookupPlaneRecord, type PlaneRecord } from './shared/planes'
-import { resolveAxisCarrier, type AxisSenseContext } from './shared/axisSense'
+  resolveDirectionStep, resolvePatternDirection, type DirectionStepOcc, type DirectionStepSpec,
+} from './shared/directionStep'
 import type { LinearDirectionMode } from '@/types/cad'
 import { isLinearDirectionMode } from '@/utils/core/linearPatternModes'
 import {
@@ -42,14 +40,14 @@ import {
 import type { PatternResult } from './patternFeature'
 import type { PartPatternResult } from './patternPart'
 import { linearHandle } from './featureHandles'
-import { pickPhrase } from '@/utils/query/pickName'
-import { NeedsPickError } from '../errors'
+
+export { resolvePatternDirection, lengthPickRefusal } from './shared/directionStep'
 
 /** What resolving a direction's pick needs from the OCC side, beyond the repo.
  *  Optional so a pure caller of the copy builders keeps working: without it an
  *  axis carrier keeps its raw OCC axis sense, and a directive-length pick on a
  *  face is refused because its extent cannot be read. */
-export type LinearOccContext = AxisSenseContext
+export type LinearOccContext = DirectionStepOcc
 
 /** The stored keys one direction owns. */
 interface DirectionSide {
@@ -89,70 +87,16 @@ function invertOf(sub: Dict, side: DirectionSide): boolean {
   return (sub[side.invert] as boolean) ?? false
 }
 
-/** `c === 0 ? 0 : -c` keeps the negated zero components as +0, not -0. */
-function flipped(vector: number[], invert: boolean): number[] {
-  return invert ? vector.map((c) => (c === 0 ? 0 : -c)) : vector
-}
-
-/**
- * Resolve a required linear direction, applying an invert toggle. An explicit
- * pick query wins. Without one, a stored vector is honoured as a unit world
- * vector: the schema accepted it but the leaf used to ignore it and report the
- * direction as missing. With neither, the solve fails rather than falling back
- * to a world axis, so a user cannot accidentally repeat geometry along an
- * arbitrary direction.
- *
- * An axis carrier pick (cylindrical or conical face, circular edge, sketch
- * circle) resolves to its own axis, with the free-end sense when an OCC context
- * is supplied. A plane pick resolves to its normal through its origin.
- */
-export function resolvePatternDirection(
-  query: string,
-  stored: unknown,
-  invert: boolean,
-  field: string,
-  globalRepo: Repository,
-  partStore: Record<string, unknown> | null,
-  occ: LinearOccContext | null = null,
-  featuresById: Record<string, Dict> = {},
-): number[] {
-  let dir: number[]
-  if (query) {
-    const resolved = resolveDirectionQueryStrict(query, globalRepo, partStore, occ)
-    if (!resolved) {
-      throw new Error(
-        `pattern: ${pickPhrase(field, query, { featuresById })} is not an edge, sketch line, face or plane`,
-      )
-    }
-    dir = resolved
-  } else {
-    if (stored === undefined || stored === null) {
-      throw new NeedsPickError(`pattern: ${field} is required; pick an edge, face or plane, or store a direction vector`)
-    }
-    if (!Array.isArray(stored) || stored.length !== 3 || !stored.every((c) => typeof c === 'number' && Number.isFinite(c))) {
-      throw new Error(`pattern: ${field} must be three finite numbers, got ${JSON.stringify(stored)}`)
-    }
-    const len = Math.hypot(stored[0], stored[1], stored[2])
-    if (len < 1e-12) throw new Error(`pattern: ${field} must be a non-zero vector`)
-    dir = (stored as number[]).map((c) => c / len)
+/** The stored keys one direction owns, folded into the shared step descriptor. */
+function linearStepSpec(sub: Dict, keys: DirectionSide): DirectionStepSpec {
+  const mode = directionModeOf(sub, keys)
+  return {
+    mode,
+    query: (sub[keys.query] as string) ?? '',
+    storedDirection: sub[keys.stored],
+    invert: invertOf(sub, keys),
+    pitch: mode === 'direction_distance' ? patternNumber(sub, keys.pitch, 20) : 0,
   }
-  return flipped(dir, invert)
-}
-
-/** Why a directive-length pick cannot give a length, or null when it can. */
-function lengthPickRefusal(query: string, globalRepo: Repository, partStore: Dict | null): string | null {
-  // One lookup names both the shape and the reason. A plane is asked as a
-  // RECORD, not through planeAsAxis: a plane whose normal is zero still has to
-  // read as a plane here instead of falling through to the flat-face noun.
-  const data = lookupPlaneRecord(globalRepo, query, partStore as Record<string, PartSolid> | null) as (PlaneRecord & Dict) | null
-  if (data !== null && isPlaneRecord(data)) return 'a plane has none'
-  const start = data?.start as number[] | undefined
-  const end = data?.end as number[] | undefined
-  if (Array.isArray(start) && Array.isArray(end)) {
-    return 'a zero-length edge has none'
-  }
-  if (data !== null && 'normal' in data) return 'a planar face has none'
-  return 'a circle has none'
 }
 
 /**
@@ -168,85 +112,16 @@ export function resolveLinearStep(
   featuresById: Record<string, Dict> = {},
 ): number[] {
   const keys = SIDES[side]
-  const mode = directionModeOf(sub, keys)
-  const invert = invertOf(sub, keys)
-  const query = (sub[keys.query] as string) ?? ''
-
-  if (mode === 'direction_distance') {
-    const pitch = patternNumber(sub, keys.pitch, 20)
-    const dir = resolvePatternDirection(
-      query, sub[keys.stored], invert, keys.label, globalRepo, partStore, occ, featuresById,
-    )
-    return dir.map((c) => c * pitch)
-  }
-
-  if (mode === 'manual') {
-    const stored = sub[keys.stored]
-    if (
-      !Array.isArray(stored) || stored.length !== 3
-      || !stored.every((c) => typeof c === 'number' && Number.isFinite(c))
-    ) {
-      throw new Error(
-        `pattern: ${keys.label} must be three finite numbers as a step vector in manual mode, got ${JSON.stringify(stored)}`,
-      )
-    }
-    const step = stored as number[]
-    if (Math.hypot(step[0], step[1], step[2]) < 1e-12) {
-      throw new Error(`pattern: ${keys.label} must be a non-zero step vector in manual mode`)
-    }
-    return flipped(step, invert)
-  }
-
-  // directive_length: the pick's own direction and length are the step.
-  if (!query) {
-    throw new Error(
-      `pattern: ${keys.label} needs a pick with a length in directive_length mode; a stored vector has none`,
-    )
-  }
-  const carrier = resolveAxisCarrierRef(query, globalRepo, partStore)
-  if (carrier !== null) {
-    if (carrier.kind === 'circular_edge' || carrier.kind === 'sketch_circle') {
-      throw new Error(
-        `pattern: directive length needs a pick with a length (a straight edge, cylinder or cone); ${lengthPickRefusal(query, globalRepo, partStore)}`,
-      )
-    }
-    const resolved = occ === null
-      ? null
-      : resolveAxisCarrier(
-        carrier.kind, query,
-        carrier.axis === null ? null : carrier.axis as [number, number, number],
-        occ, globalRepo, partStore,
-      )
-    const extent = resolved?.extent ?? null
-    if (resolved === null || extent === null) {
-      throw new Error(
-        `pattern: directive length could not read the picked face's length; pick a straight edge, cylinder or cone`,
-      )
-    }
-    return flipped(resolved.direction, invert).map((c) => c * extent)
-  }
-
-  const line = resolveCircularReference(query, globalRepo, partStore)
-  const extent = line?.extent
-  if (line !== null && (line.kind === 'straight_edge' || line.kind === 'sketch_line') && extent !== undefined) {
-    return flipped(line.axis, invert).map((c) => c * extent)
-  }
-  if (line !== null) {
-    throw new Error(
-      `pattern: directive length needs a pick with a length (a straight edge, cylinder or cone); ${lengthPickRefusal(query, globalRepo, partStore)}`,
-    )
-  }
-  // A pick the circular reference skipped may still be a face or an edge too
-  // short to carry a direction: say which, instead of "did not resolve". The
-  // plane spelling path names a bare plane id here too.
-  const data = lookupPlaneRecord(globalRepo, query, partStore as Record<string, PartSolid> | null) as Dict | null
-  if (data !== null && ('normal' in data || Array.isArray(data.start))) {
-    throw new Error(
-      `pattern: directive length needs a pick with a length (a straight edge, cylinder or cone); ${lengthPickRefusal(query, globalRepo, partStore)}`,
-    )
-  }
-  throw new Error(
-    `pattern: ${pickPhrase(keys.label, query, { featuresById })} is not an edge, sketch line, face or plane`,
+  return resolveDirectionStep(
+    linearStepSpec(sub, keys),
+    {
+      leaf: 'pattern',
+      label: keys.label,
+      globalRepo,
+      partStore,
+      occ,
+      featuresById,
+    },
   )
 }
 

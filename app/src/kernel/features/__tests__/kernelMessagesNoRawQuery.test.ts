@@ -15,6 +15,8 @@ const FILES = [
   'circularPattern.ts',
   'curvePattern.ts',
   'transformMirror.ts',
+  'shared/directionStep.ts',
+  'shared/pickTarget.ts',
   'instancePattern.ts',
   'wrap.ts',
   'extrude.ts',

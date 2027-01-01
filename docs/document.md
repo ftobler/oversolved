@@ -793,9 +793,13 @@ pick proposes the nearest bore or shaft size from the face diameter.
   transform:
     bodies: ["@body_ex1"]
     operation: new               # new | replace
-    translation: [20, 0, 0]      # or translation_from + translation_to picks
-    translation_from: "@pts/p1"
-    translation_to: "@pts/p2"
+    kind: manual                 # manual | target | direction_distance | directive_length
+    translation: [20, 0, 0]      # manual: X/Y/Z vector
+    translation_from: "@pts/p1"  # target: reference point, default origin
+    translation_to: "@pts/p2"    # target: target point, default origin
+    direction_query: "@sk1/line1"   # direction_distance / directive_length pick
+    distance: 10.0               # direction_distance: non-negative length
+    invert: false                # flip the picked direction
     rotation_angle: 90.0
     rotation_axis: "@sk1/axisLine"   # a feature-level pick, or a select body straight/circular edge, cylinder face or a plane (its normal through its origin); a flat face is refused (it gives a direction, not an axis); or rotation_axis_origin + rotation_axis_direction
     rotation_axis_origin: [0, 0, 0]
@@ -804,6 +808,23 @@ pick proposes the nearest bore or shaft size from the face diameter.
     scale_center: [0, 0, 0]
     scale_center_from: "@pts/p1"
 ```
+
+`kind` picks how the translation is computed. `manual` (a new transform's
+default) uses `translation`; `target` subtracts `translation_from` from
+`translation_to`, each a single point pick (a body point site, a sketch vertex
+or `@builtin_origin`) and an absent end is the origin, while a whole sketch is
+refused with "pick one of its points"; `direction_distance` takes the direction
+from `direction_query` (a straight edge, sketch line, cylinder or cone face, a
+circular/sketch circle axis, a planar face normal or a plane's normal) and the
+length from `distance` (number or expression, non-negative); `directive_length`
+uses the pick's own direction and length, so only a straight edge, sketch line,
+cylinder or cone face is accepted and `distance` is not read. `invert` flips the
+picked direction in both direction kinds. Each kind reads only its own
+translation fields (rotation and scale stay valid in every kind), so a setter or
+drive for another kind's field is refused by name while the stored values stay
+in the document. An old document with no `kind` keeps its exact path: both point
+refs present uses the legacy point pair, otherwise the manual vector and a lone
+point ref is ignored.
 
 Note: the pick is a list; a document that still says `body:` (the pre-plural
 form) is migrated to `bodies:` on load by `migrateLegacyBodyPicks`. Write the

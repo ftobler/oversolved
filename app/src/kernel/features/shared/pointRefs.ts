@@ -10,7 +10,7 @@ import { isFaceRestriction } from '@/kernel/faceTypes'
 import { pickPhrase } from '@/utils/query/pickName'
 import { stripSelectionWrapper } from '@/utils/query/selectionId'
 import { parseSketchVertexRef } from './partRef'
-import { INSTANCE_SITE_WORDING } from './drillSite'
+import { INSTANCE_SITE_WORDING, type SiteWording } from './drillSite'
 import { pickedVertexSiteReason } from './sketchPointSites'
 import { featureRows, sketchDisplayName, type NamingRow } from '@/utils/core/displayNames'
 
@@ -87,14 +87,20 @@ export function instanceFaceNotPointRefusal(
     'pick a vertex, a sketch point or a circular edge'
 }
 
+function pointPickRemedy(allowWholeSketch: boolean): string {
+  return allowWholeSketch
+    ? 'pick a vertex, a sketch point, a whole sketch or the origin'
+    : 'pick a vertex, a sketch point or the origin'
+}
+
 export function instancePlaneNotPointRefusal(
   role: Role,
   ref: string,
   featuresById?: Readonly<Record<string, PointRefRow>>,
+  allowWholeSketch = true,
 ): string {
   const { context } = namingOf(featuresById)
-  return `${pickPhrase(role, ref, context)} is a plane, not a point; ` +
-    'pick a vertex, a sketch point, a whole sketch or the origin'
+  return `${pickPhrase(role, ref, context)} is a plane, not a point; ${pointPickRemedy(allowWholeSketch)}`
 }
 
 export function instanceEdgeNotPointRefusal(
@@ -111,10 +117,10 @@ export function instanceSolidNotPointRefusal(
   role: Role,
   ref: string,
   featuresById?: Readonly<Record<string, PointRefRow>>,
+  allowWholeSketch = true,
 ): string {
   const { context } = namingOf(featuresById)
-  return `${pickPhrase(role, ref, context)} is a part, not a point; ` +
-    'pick a vertex, a sketch point, a whole sketch or the origin'
+  return `${pickPhrase(role, ref, context)} is a part, not a point; ${pointPickRemedy(allowWholeSketch)}`
 }
 
 export function instanceWholeSketchRefusal(
@@ -135,6 +141,7 @@ export function instanceSketchVertexProblem(
   entityId: string,
   sub: string,
   features: readonly (PartFeature | PointRefRow)[],
+  wording: SiteWording = INSTANCE_SITE_WORDING,
 ): string | null {
   const entities = (sketch?.entities as SketchEntityRow[] | undefined) ?? []
   return pickedVertexSiteReason(
@@ -142,7 +149,7 @@ export function instanceSketchVertexProblem(
     sketchId,
     entityId,
     sub,
-    INSTANCE_SITE_WORDING,
+    wording,
     { sketch: sketch ?? { id: sketchId }, features: features as NamingRow[] },
   )
 }
@@ -153,6 +160,7 @@ function sketchVertexProblemForFeatures(
   featuresById: Readonly<Record<string, PointRefRow>>,
   role: Role,
   ref: string,
+  wording: SiteWording,
 ): string | null {
   const sketch = featuresById[pick.sketchId]
   if (sketch === undefined) {
@@ -160,7 +168,7 @@ function sketchVertexProblemForFeatures(
     return `${sketchDisplayName(pick.sketchId, featuresRows)} has no such entity; pick the point again`
   }
   if (sketch.kind !== 'sketch') return instanceNotPointRefusal(role, ref, featuresById)
-  return instanceSketchVertexProblem(sketch, pick.sketchId, pick.entityId, pick.sub, features)
+  return instanceSketchVertexProblem(sketch, pick.sketchId, pick.entityId, pick.sub, features, wording)
 }
 
 const POINT_RESTRICTIONS: ReadonlySet<string> = new Set([
@@ -215,6 +223,8 @@ export function instancePointPickRefusal(
   role: Role,
   selectionId: string,
   features?: readonly PartFeature[],
+  allowWholeSketch: boolean = role !== 'reference',
+  wording: SiteWording = INSTANCE_SITE_WORDING,
 ): string | null {
   if (!selectionId) return null
   let ref = selectionId
@@ -225,9 +235,21 @@ export function instancePointPickRefusal(
       return instanceNotPointRefusal(role, selectionId)
     }
   }
+<<<<<<< HEAD
   const featuresById: Record<string, PointRefRow> = features === undefined
     ? {}
     : Object.fromEntries(features.map((feature) => [feature.id, feature as PointRefRow]))
+=======
+  const featuresById: Record<string, Dict> = {}
+  for (const feature of features ?? []) {
+    featuresById[feature.id] = {
+      id: feature.id,
+      kind: feature.kind,
+      label: feature.label,
+      ...('entities' in feature ? { entities: feature.entities } : {}),
+    }
+  }
+>>>>>>> origin/feature/transform-translation-kind
   const featureList = features ?? []
 
   if (ref === '@builtin_origin') return null
@@ -246,7 +268,7 @@ export function instancePointPickRefusal(
       : featuresById[vertexPick.sketchId]
     if (ref.startsWith('vertex:')) {
       if (features === undefined) return null
-      return sketchVertexProblemForFeatures(vertexPick, featureList, featuresById, role, ref)
+      return sketchVertexProblemForFeatures(vertexPick, featureList, featuresById, role, ref, wording)
     }
     if (knownSketch === undefined) {
       return features === undefined ? null : instanceNotPointRefusal(role, ref, featuresById)
@@ -258,6 +280,7 @@ export function instancePointPickRefusal(
       vertexPick.entityId,
       vertexPick.sub,
       featureList,
+      wording,
     )
   }
   const legacyPoint = parseLegacySketchPointRef(ref)
@@ -283,15 +306,15 @@ export function instancePointPickRefusal(
   const bare = ref.replace(/^[@$]/, '')
   if (bare.startsWith('builtin_plane_') || resolveBarePlaneId(ref) !== null
     || resolveBarePlaneId(bare) !== null) {
-    return instancePlaneNotPointRefusal(role, ref, featuresById)
+    return instancePlaneNotPointRefusal(role, ref, featuresById, allowWholeSketch)
   }
   const feature = featuresById[bare]
   if (feature !== undefined) {
     if (feature.kind === 'sketch') {
       if (ref.includes('/')) return instanceNotPointRefusal(role, ref, featuresById)
-      return role === 'reference' ? instanceWholeSketchRefusal(role, ref, featuresById) : null
+      return allowWholeSketch ? null : instanceWholeSketchRefusal(role, ref, featuresById)
     }
-    if (feature.kind === 'plane') return instancePlaneNotPointRefusal(role, ref, featuresById)
+    if (feature.kind === 'plane') return instancePlaneNotPointRefusal(role, ref, featuresById, allowWholeSketch)
     return instanceNotPointRefusal(role, ref, featuresById)
   }
   return instanceNotPointRefusal(role, ref, featuresById)

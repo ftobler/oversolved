@@ -539,6 +539,21 @@ const PLANE_AS_AXIS_NOTE =
 // because a document that says both cannot mean one placement.
 const TRANSFORM_NOTE =
   'One transform applies scale first, then rotation, then translation, equally to every part in `bodies`. ' +
+  '`kind` selects how the translation is chosen: `manual` (the default for a new transform: `translation` X/Y/Z), ' +
+  '`target` (point-to-point from `translation_from`, the reference point, to `translation_to`, the target point; ' +
+  'both are single point picks - a body point site, a sketch vertex or `@builtin_origin` - and a missing end is ' +
+  'the origin, so a target alone moves by its coordinates; a whole sketch is refused, pick one of its points), ' +
+  '`direction_distance` (a `direction_query` pick and a non-negative `distance` length along it), or ' +
+  '`directive_length` (the pick supplies both direction and length; it must be a straight edge, sketch line, ' +
+  'cylinder or cone face, so a circular edge, sketch circle, plane or planar face is refused by name). `invert` ' +
+  'flips the picked direction in both direction kinds, and `distance` is not read in directive_length mode. On a ' +
+  'saved document with no `kind`, both `translation_from` and `translation_to` present keep the legacy point-pair ' +
+  'path, and otherwise the translation is manual and a lone ref is ignored. A kind reads only its own translation ' +
+  'fields: `translation` in manual; `translation_from` and `translation_to` in target; `direction_query`, ' +
+  '`distance` and `invert` in direction_distance; `direction_query` and `invert` in directive_length; another ' +
+  'translation field is refused by name, while rotation and scale are valid in every kind. `direction_query` ' +
+  'accepts a straight edge, sketch line, cylinder or cone face (its axis with the free-end sense), a circular ' +
+  'edge or sketch circle axis, a planar face normal or a plane (its normal through its origin). ' +
   'For the rotation, name either `rotation_euler` (three numbers in degrees, extrinsic XYZ: rotate about world X first, ' +
   'then world Y, then world Z) or a single axis: `rotation_axis` (a feature-level ref such as @<sketchId>/<entityId>, ' +
   'or a `select` query naming a body edge or face: a straight or circular edge, a cylinder face on its own ' +
@@ -2573,15 +2588,19 @@ export const MUTATION_CATALOG = {
     fields: { featureId: str(), index: num() },
   },
   add_transform: {
-    summary: 'Add a transform feature, optionally with its parts, operation, translation, rotation and scale in the same call.',
+    summary: 'Add a transform feature, optionally with its parts, operation, translation kind, rotation and scale in the same call.',
     note: TRANSFORM_NOTE,
     fields: {
       ...featureAddFields(),
       bodies: optArr('Part refs to move (stored as `bodies`, the same array the document stores as transform.bodies). May be empty and edited with add_transform_body later.'),
       operation: optStr('new | replace; absent means new.'),
-      translation: optPoint(),
-      translation_from: optQueryOrSelector('A point ref for the translation start. ' + SINGLE_PICK_SELECTOR_NOTE),
-      translation_to: optQueryOrSelector('A point ref for the translation end. ' + SINGLE_PICK_SELECTOR_NOTE),
+      kind: optStr('manual | target | direction_distance | directive_length; absent means manual, or target when a saved document has both translation_from and translation_to (the legacy point pair).'),
+      translation: optPoint('Manual mode X/Y/Z translation vector in document units.'),
+      translation_from: optQueryOrSelector('Target mode reference point: a body point site, a sketch vertex or @builtin_origin; absent is the origin. With no kind and both point refs present it keeps the legacy point-pair path. ' + SINGLE_PICK_SELECTOR_NOTE),
+      translation_to: optQueryOrSelector('Target mode target point: a body point site, a sketch vertex or @builtin_origin; absent is the origin. With no kind and both point refs present it keeps the legacy point-pair path. ' + SINGLE_PICK_SELECTOR_NOTE),
+      direction_query: optQueryOrSelector('Direction pick for direction_distance and directive_length: a straight edge, sketch line, cylinder or cone face, circular or sketch circle axis, planar face normal, or a plane (its normal through its origin). ' + PLANE_AS_AXIS_NOTE + ' ' + SINGLE_PICK_SELECTOR_NOTE),
+      distance: optScalar('Length along the direction in direction_distance mode, a non-negative number or expression.'),
+      invert: optBool('Flip the picked direction sense in direction_distance and directive_length modes.'),
       rotation_angle: optScalar('Degrees; a number or an expression string.'),
       rotation_euler: optPoint(
         'Extrinsic XYZ degrees as three numbers, e.g. [10, 20, 300]: rotate about world X first, then world Y, then world Z. ' +
