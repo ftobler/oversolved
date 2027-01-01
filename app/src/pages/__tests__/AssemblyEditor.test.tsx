@@ -419,6 +419,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     refusing.register({
       id: 'add_part',
       label: 'Add part',
+      category: 'assembly',
       params: objectParams({ docId: Field.string(), docRev: Field.number() }),
       enabled: () => true,
       run: () => errorResult('refused', 'Part is not a live entry in this workspace'),

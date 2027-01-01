@@ -6,7 +6,16 @@ import { useSketchUiStore } from '@/stores/sketchEditorStore'
 import { evalExpr } from '@/kernel/evalExpr'
 import { refusalText } from '@/utils/core/statusMark'
 import { expressionRefusal } from '@/utils/core/valueRules'
+import type { CommandDialogKey } from '@/utils/core/commandSpec'
 import { parsePatternInput } from '@/session/partCommandSpecs'
+
+// Every default input lives here: the keyed adapters below and the toolbar
+// both open dialogs through this one table rather than rebuilding payloads.
+export const COMMAND_DIALOG_DEFAULTS: Readonly<Record<CommandDialogKey, string>> = {
+  fillet: '5',
+  pattern: '3 10',
+  offset: '5',
+}
 
 function dialogPoint(): [number, number] {
   const cx = typeof window !== 'undefined' ? window.innerWidth / 2 : 200
@@ -21,7 +30,7 @@ export function openFilletDialog(onRadius: (radius: number) => void): void {
   st.openDialog({
     position: dialogPoint(),
     label: 'Fillet radius',
-    defaultValue: '5',
+    defaultValue: COMMAND_DIALOG_DEFAULTS.fillet,
     quantity: 'length',
     validate: (input) => refusalText('Value', expressionRefusal(input)),
     onConfirm: (input) => {
@@ -38,7 +47,7 @@ export function openPatternDialog(onValues: (count: number, pitch: number) => vo
   st.openDialog({
     position: dialogPoint(),
     label: 'Pattern count and pitch along X',
-    defaultValue: '3 10',
+    defaultValue: COMMAND_DIALOG_DEFAULTS.pattern,
     validate: (input) => {
       const parsed = parsePatternInput(input)
       return refusalText('Value', 'reason' in parsed ? parsed.reason : null)
@@ -61,7 +70,7 @@ export function openOffsetDialog(onDistance: (distance: number) => void): void {
   st.openDialog({
     position: dialogPoint(),
     label: 'Offset distance',
-    defaultValue: '5',
+    defaultValue: COMMAND_DIALOG_DEFAULTS.offset,
     quantity: 'length',
     validate: (input) => refusalText('Value', expressionRefusal(input)),
     onConfirm: (input) => {
@@ -70,4 +79,40 @@ export function openOffsetDialog(onDistance: (distance: number) => void): void {
     },
     onCancel: () => st.closeDialog(),
   })
+}
+
+export interface CommandDialogParams {
+  fillet: { radius: number }
+  pattern: { count: number; pitch: number }
+  offset: { distance: number }
+}
+
+export interface CommandDialogAdapter<P> {
+  defaultValue: string
+  open(onConfirm: (params: P) => void): void
+}
+
+// The keyed page adapters named by a spec's `dialog` field. A palette or
+// toolbar passes the spec's dialog key and receives the parsed payload, so no
+// caller builds a default input or a field name of its own.
+export const COMMAND_DIALOGS: { [K in CommandDialogKey]: CommandDialogAdapter<CommandDialogParams[K]> } = {
+  fillet: {
+    defaultValue: COMMAND_DIALOG_DEFAULTS.fillet,
+    open: onConfirm => openFilletDialog(radius => onConfirm({ radius })),
+  },
+  pattern: {
+    defaultValue: COMMAND_DIALOG_DEFAULTS.pattern,
+    open: onConfirm => openPatternDialog((count, pitch) => onConfirm({ count, pitch })),
+  },
+  offset: {
+    defaultValue: COMMAND_DIALOG_DEFAULTS.offset,
+    open: onConfirm => openOffsetDialog(distance => onConfirm({ distance })),
+  },
+}
+
+export function openCommandDialog<K extends CommandDialogKey>(
+  dialog: K,
+  onConfirm: (params: CommandDialogParams[K]) => void,
+): void {
+  COMMAND_DIALOGS[dialog].open(onConfirm)
 }

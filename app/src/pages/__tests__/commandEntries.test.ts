@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { PART_COMMAND_SPECS } from '@/pages/commandEntries'
-import { KEYMAP, FEATURE_KEYMAP, SKETCH_KEYMAP } from '@/hooks/commandRegistry'
+import { keybindingsFor } from '@/utils/core/keybindings'
 import { CONSTRAINTS } from '@/registry'
 import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
 import { NO_SHEET_TO_TOGGLE } from '@/utils/sheetView'
@@ -57,11 +57,11 @@ describe('PART_COMMAND_SPECS', () => {
     expect(new Set(ids).size).toBe(ids.length)
   })
 
-  it('every id is in KEYMAP/FEATURE_KEYMAP/SKETCH_KEYMAP values or is a known programmatic-only command', () => {
-    const keymapValues = new Set([...Object.values(KEYMAP), ...Object.values(FEATURE_KEYMAP), ...Object.values(SKETCH_KEYMAP)])
+  it('every id is in the part keybindings or is a known programmatic-only command', () => {
+    const bound = new Set(keybindingsFor('part').map(b => b.command))
     for (const { id } of PART_COMMAND_SPECS) {
-      const ok = keymapValues.has(id) || PROGRAMMATIC_ONLY.has(id)
-      expect(ok, `"${id}" not in KEYMAP/FEATURE_KEYMAP and not in PROGRAMMATIC_ONLY`).toBe(true)
+      const ok = bound.has(id) || PROGRAMMATIC_ONLY.has(id)
+      expect(ok, `"${id}" not in the part keybindings and not in PROGRAMMATIC_ONLY`).toBe(true)
     }
   })
 

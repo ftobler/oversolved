@@ -1,6 +1,6 @@
 import { CONSTRAINTS, ENTITIES, DIMENSION_RULES, SNAP_KINDS } from '@/registry'
 import { KERNEL_PAIR_RULES, PAIR_RULES, SINGLE_RULES } from '@/utils/measure/rules'
-import { KEYMAP } from '@/hooks/commandRegistry'
+import { keybindingsFor } from '@/utils/core/keybindings'
 import '@/pages/Registry.css'
 import { ConstraintsTable } from './registry/ConstraintsTable'
 import { DimensionRulesTable } from './registry/DimensionRulesTable'
@@ -46,7 +46,7 @@ export default function Registry() {
             <div>{buildCommandRows().length} commands</div>
             <div>{CONSTRAINTS.length} constraints</div>
             <div>{ENTITIES.length} entity types</div>
-            <div>{Object.keys(KEYMAP).length} keybindings</div>
+            <div>{keybindingsFor().length} keybindings</div>
           </div>
         </nav>
 
@@ -125,10 +125,11 @@ export default function Registry() {
           </section>
 
           <section id="keybindings">
-            <h2>Keybindings <span className="reg-count">({Object.keys(KEYMAP).length})</span></h2>
+            <h2>Keybindings <span className="reg-count">({keybindingsFor().length})</span></h2>
             <p>
-              Global keyboard shortcuts. Constraint shortcuts are derived automatically from the constraint registry;
-              core shortcuts are defined statically in <code>commandRegistry.ts</code>.
+              Keyboard shortcuts across the part, assembly and drawing editors. Base shortcuts are defined in
+              <code>utils/core/keybindings.ts</code>; constraint and entity shortcuts are derived automatically from
+              their registries.
             </p>
             <div className="reg-table-wrap">
               <KeybindingsTable />

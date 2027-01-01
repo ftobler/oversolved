@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
-import { executeCommand, CORE_KEYBINDINGS } from '@/hooks/commandRegistry'
+import { executeCommand } from '@/hooks/commandRegistry'
+import { shortcutFor } from '@/utils/core/keybindings'
 import { useSketchToolGate } from '@/hooks/useSketchToolGate'
 import { toolButtonState } from '@/utils/toolGate'
 import ToolbarButton from '@/components/Toolbar/ToolbarButton'
@@ -21,7 +22,7 @@ export function ToolItem({ def, isActive, isDisabled, children }: {
   const gate = useSketchToolGate()
 
   const shortcutKey = def.shortcutCommand
-    ? CORE_KEYBINDINGS.find(b => b.command === def.shortcutCommand)?.key.toUpperCase()
+    ? shortcutFor('part', def.shortcutCommand)?.toUpperCase()
     : undefined
   const title = shortcutKey ? `${def.label} (${shortcutKey})` : def.label
   const state = toolButtonState(title, gate)

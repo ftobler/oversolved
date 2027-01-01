@@ -161,6 +161,7 @@ describe('the action-matrix entry classification', () => {
     const failingSpec = (harness: MatrixHarness): PartCommandSpec => ({
       id: 'apply_horizontal',
       label: 'contract failing command',
+      category: 'constraints',
       params: noParams(),
       enabled: () => true,
       undoable: true,

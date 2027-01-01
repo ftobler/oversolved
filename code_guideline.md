@@ -181,22 +181,20 @@ Do not use a raw `setState` to change `doc`, `features`, `instances`, or any
 other persisted-document field; route that through the funnel so undo, redo, and
 the save path see it.
 
-**Keymap construction** (`app/src/utils/core/keymaps.ts`):
+**Key registry** (`app/src/utils/core/keybindings.ts`):
 ```ts
-// Core bindings are data so the Registry page can render them.
-export const CORE_KEYBINDINGS: readonly CoreKeybinding[] = [
-  { key: 'ctrl+z', command: 'undo', label: 'Undo', description: '...' },
+// One row per dispatched binding, scoped base / part / sketch / feature /
+// assembly / drawing. Constraint and entity shortcuts generate part rows from
+// their registry defs; native clipboard bindings stay a separate list.
+export const BASE_KEYBINDINGS: readonly Keybinding[] = [
+  { key: 'ctrl+z', command: 'undo', label: 'Undo', description: '...', scope: 'base' },
 ]
 
-// Derived flat key->command record (module-private).
-const CORE_KEYMAP = Object.fromEntries(CORE_KEYBINDINGS.map(b => [b.key, b.command]))
-
-// Constraint shortcuts take precedence over core bindings (last wins).
-export const KEYMAP: Record<string, string> = {
-  ...CORE_KEYMAP,
-  ...Object.fromEntries(CONSTRAINT_SHORTCUTS),
-  ...Object.fromEntries(ENTITY_SHORTCUTS),
-}
+// The one place that knows the editor and mode split.
+resolveKeybinding(key, editor, inSketchEdit) // { command, scope } | undefined
+shortcutFor(editor, command)                 // canonical key for a spec
+keybindingsFor(editor?)                      // effective rows, deduped
+validateKeybindings(bindings)                // conflict guard at module load
 ```
 
 ### Where a failure goes
@@ -457,7 +455,7 @@ manifest) and differ in what makes their expectation true:
 ### Command Registry
 
 **Location:** `app/src/utils/core/commandSpec.ts` (specs + registry),
-`app/src/utils/core/keymaps.ts` (key binding data),
+`app/src/utils/core/keybindings.ts` (key registry and resolution),
 `app/src/hooks/commandRegistry.ts` (module-level dispatch)
 
 **Core API:**
@@ -465,7 +463,10 @@ manifest) and differ in what makes their expectation true:
 interface CommandSpec<Ctx, P> {
   id: CommandName
   label: string
-  shortcut?: string
+  category: CommandCategory                 // menu display grouping
+  description?: string                      // only where a source owns prose
+  dialog?: 'fillet' | 'pattern' | 'offset'  // keyed page adapter
+  shortcut?: string                         // derived via shortcutFor
   params: ParamsSpec<P>                       // noParams | valueParam | objectParams
   enabled(ctx: Ctx): true | string            // string is the disabled reason
   run(ctx: Ctx, params: P): CommandResult     // ok (+ createdIds) or an error
@@ -476,6 +477,7 @@ class CommandRegistry<Ctx> {
   register(spec): () => void                  // identity-guarded unregister
   execute(id, params?): CommandResult         // unknown-command / invalid-params
   enabled(id): true | string
+  specs(): readonly ErasedCommandSpec<Ctx>[]  // copy in registration order
   subscribe(listener): () => void             // a registration changed the table
   revision(): number                          // bumps with each such change
 }
@@ -487,8 +489,9 @@ export function dispatchKeyOutcome(e: KeyboardEvent): DispatchOutcome
 ```
 
 Spec tables live in `app/src/session/partCommandSpecs.ts`
-(`PART_COMMAND_SPECS`) and `app/src/session/assemblyCommandSpecs.ts`
-(`ASSEMBLY_COMMAND_SPECS`); pages install them through
+(`PART_COMMAND_SPECS`), `app/src/session/assemblyCommandSpecs.ts`
+(`ASSEMBLY_COMMAND_SPECS`) and `app/src/session/drawingCommandSpecs.ts`
+(`DRAWING_COMMAND_SPECS`); pages install them through
 `useCommandRegistration(kind, registry, specs)` with a page-built
 `CommandContext`. The legacy `registerCommand`/`clearAllHandlers` pair remains
 as a fallback seam for tests only. A toolbar reads `enabled` during render and
@@ -516,7 +519,7 @@ that first render; without it a verdict would keep the empty table's
 | Serve the drive surface over MCP | `npm run mcp` | `app/scripts/mcpServer.ts` |
 | Run linter | `npm run lint` | `app/` |
 | Run type checker | `just mypy` | root |
-| Add new command | add a `CommandSpec` to the editor's table | `app/src/session/partCommandSpecs.ts` / `assemblyCommandSpecs.ts` |
+| Add new command | add a `CommandSpec` to the editor's table | `app/src/session/partCommandSpecs.ts` / `assemblyCommandSpecs.ts` / `drawingCommandSpecs.ts` |
 | Add new feature kind | the compile-time tethers, in order: `PartFeature` (`types/cad.ts`) -> `FEATURE_SCHEMA_BY_KIND` (`persistence/partDocSchema.ts`) -> `FEATURE_DEF_SUBKEY` (`kernel/features/shared/featureParams.ts`) -> `KIND_SOLVER` (`kernel/solverRegistry.ts`); then the runtime tables: `FEATURE_DEF_CHECKS` (`persistence/docSchema.ts`), `IDEMPOTENT_MUTATION`, `FIELD_SETTER_KIND` and the `MUTATION_VALUE_RULES` row, `mutationExamples`, and the editor schema; the untyped lists a solid producer also joins: `consumedSketchIds` (`utils/query/consumedSketches.ts`), `NO_FALLBACK_BREP_KINDS` (`session/sessionDiff.ts`), the icon switch and edit label (`components/layout/featureIcons.ts`, `featureItemKinds.ts`), the command spec + `COMMAND_NAMES` + `npm run docs:commands`, and, for a pattern/mirror source, `TOOL_LEAVES` (`kernel/features/patternFeature.ts`) with `PATTERN_SOURCE_KINDS` and the shared "extrude, revolve, sweep or wrap" sentence; then the ratchets: `npm run regen:action-matrix`, `featureUnionRatchet` counts and the solver-registry kind list | `app/src/` |
 | Add new tool | `app/src/registry/entityRegistry.ts` | `app/src/registry/` |
 | Add new constraint | `app/src/registry/constraintRegistry.ts` | `app/src/registry/` |

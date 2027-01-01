@@ -44,6 +44,7 @@ function spec(id: CommandName, ctx: FixtureContext, run?: () => void): CommandSp
   return {
     id,
     label: id,
+    category: 'edit',
     params: noParams(),
     enabled: () => true,
     undoable: false,

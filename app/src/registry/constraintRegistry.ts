@@ -241,8 +241,9 @@ export const CONSTRAINTS: readonly ConstraintDef[] = [
     symbolIcon: 'constraint-parallel',
     toolbarIcon: 'constraint-parallel',
     // No shortcut on purpose: `p` is toggle_plane_visibility. Do not put it back.
-    // CONSTRAINT_SHORTCUTS is spread after CORE_KEYMAP when KEYMAP is built, so a
-    // `shortcut: 'p'` here would not be harmlessly ignored, it would take the key
+    // Constraint shortcuts generate part-scoped keys in the key registry and may
+    // not shadow a base or part binding, so a `shortcut: 'p'` here would not be
+    // harmlessly ignored, it would take the key
     // away from plane visibility. Parallel stays toolbar-only until a free
     // mnemonic is picked for it.
     showInToolbar: true,

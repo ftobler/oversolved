@@ -15,6 +15,7 @@ function spec(id: string, patch: Partial<ErasedCommandSpec<CommandContext>> = {}
   return {
     id: id as CommandName,
     label: `label ${id}`,
+    category: 'edit',
     params: noParams(),
     enabled: () => true,
     run: () => ({ ok: true, createdIds: [] }),

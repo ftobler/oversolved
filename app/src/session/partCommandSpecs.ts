@@ -1,11 +1,11 @@
-import { CONSTRAINTS, ENTITIES, CONSTRAINT_SHORTCUTS, ENTITY_SHORTCUTS } from '@/registry'
+import { CONSTRAINTS, ENTITIES } from '@/registry'
 import type { ConstraintDef } from '@/registry'
 import type { DocSession } from '@/session/DocSession'
 import { errorResult, okResult, type Result, type SessionFailure } from '@/session/result'
 import type { ActiveTool } from '@/types/cad'
 import { filletSelectionPlan, mirrorSelectionPlan, patternSelectionPlan } from '@/utils/geometry/selectionPlans'
 import { modalOwnsEscape } from '@/utils/core/modalEscape'
-import { CORE_KEYBINDINGS, SKETCH_KEYBINDINGS } from '@/utils/core/keymaps'
+import { shortcutFor } from '@/utils/core/keybindings'
 import { canFinishDraw } from '@/utils/geometry/drawFinish'
 import { narrowCommandName } from '@/utils/core/commandNames'
 import { cannotEvaluate } from '@/utils/core/valueRules'
@@ -169,27 +169,6 @@ export interface PartCommandContext {
 
 export type PartCommandSpec = ErasedCommandSpec<PartCommandContext>
 
-// The canonical shortcut per command, first binding wins. The keymaps stay the
-// single source; the specs mirror them for the docs table and tooltips.
-function firstShortcut(pairs: readonly (readonly [string, CommandName])[]): Map<CommandName, string> {
-  const map = new Map<CommandName, string>()
-  for (const [key, command] of pairs) {
-    if (!map.has(command)) map.set(command, key)
-  }
-  return map
-}
-
-const PART_SHORTCUTS = firstShortcut([
-  ...CORE_KEYBINDINGS.map(b => [b.key, b.command] as const),
-  ...SKETCH_KEYBINDINGS.map(b => [b.key, b.command] as const),
-  ...CONSTRAINT_SHORTCUTS,
-  ...ENTITY_SHORTCUTS,
-])
-
-function partShortcut(id: CommandName): string | undefined {
-  return PART_SHORTCUTS.get(id)
-}
-
 function hasEntitySelection(st: PartCommandState): boolean {
   return Array.from(st.normalSelection).some(id => id.startsWith('entity:'))
 }
@@ -252,11 +231,13 @@ function partFeatureOnly(spec: PartCommandSpec): PartCommandSpec {
 }
 
 // A tool activation: disarm (null) or arm the tool id.
-function toolSpec(id: CommandName, label: string, tool: ActiveTool): PartCommandSpec {
+function toolSpec(id: CommandName, label: string, tool: ActiveTool, description?: string): PartCommandSpec {
   return {
     id,
     label,
-    shortcut: partShortcut(id),
+    category: 'tools',
+    ...(description !== undefined ? { description } : {}),
+    shortcut: shortcutFor('part', id),
     params: noParams(),
     enabled: () => true,
     undoable: false,
@@ -281,7 +262,8 @@ function placementOpen(st: {
 const undoSpec: PartCommandSpec = {
   id: 'undo',
   label: 'Undo',
-  shortcut: partShortcut('undo'),
+  category: 'edit',
+  shortcut: shortcutFor('part', 'undo'),
   params: noParams(),
   undoable: false,
   // The session owns the floor: inside a sketch with nothing of its own left to
@@ -327,7 +309,8 @@ const undoSpec: PartCommandSpec = {
 const redoSpec: PartCommandSpec = {
   id: 'redo',
   label: 'Redo',
-  shortcut: partShortcut('redo'),
+  category: 'edit',
+  shortcut: shortcutFor('part', 'redo'),
   params: noParams(),
   undoable: false,
   enabled: ctx => (!ctx.session || !ctx.session.canRedo() ? 'nothing to redo' : true),
@@ -348,7 +331,8 @@ const redoSpec: PartCommandSpec = {
 const deleteSelectedSpec: PartCommandSpec = {
   id: 'delete_selected',
   label: 'Delete selection',
-  shortcut: partShortcut('delete_selected'),
+  category: 'edit',
+  shortcut: shortcutFor('part', 'delete_selected'),
   params: noParams(),
   undoable: true,
   enabled: () => true,
@@ -364,7 +348,8 @@ const deleteSelectedSpec: PartCommandSpec = {
 const toggleSketchPlaneVisibilitySpec: PartCommandSpec = {
   id: 'toggle_sketch_plane_visibility',
   label: 'Toggle reference geometry',
-  shortcut: partShortcut('toggle_sketch_plane_visibility'),
+  category: 'view',
+  shortcut: shortcutFor('part', 'toggle_sketch_plane_visibility'),
   params: noParams(),
   undoable: true,
   enabled: () => true,
@@ -377,7 +362,8 @@ const toggleSketchPlaneVisibilitySpec: PartCommandSpec = {
 const togglePlaneVisibilitySpec: PartCommandSpec = {
   id: 'toggle_plane_visibility',
   label: 'Toggle planes',
-  shortcut: partShortcut('toggle_plane_visibility'),
+  category: 'view',
+  shortcut: shortcutFor('part', 'toggle_plane_visibility'),
   params: noParams(),
   undoable: true,
   enabled: () => true,
@@ -393,7 +379,8 @@ const togglePlaneVisibilitySpec: PartCommandSpec = {
 const viewHomeSpec: PartCommandSpec = {
   id: 'view_home',
   label: 'Home view',
-  shortcut: partShortcut('view_home'),
+  category: 'view',
+  shortcut: shortcutFor('part', 'view_home'),
   params: noParams(),
   undoable: false,
   enabled: () => true,
@@ -415,7 +402,8 @@ const viewHomeSpec: PartCommandSpec = {
 const toggleSheetViewSpec: PartCommandSpec = {
   id: 'toggle_sheet_view',
   label: 'Toggle flat view',
-  shortcut: partShortcut('toggle_sheet_view'),
+  category: 'view',
+  shortcut: shortcutFor('part', 'toggle_sheet_view'),
   params: noParams(),
   undoable: true,
   enabled: toggleSheetVerdict,
@@ -437,7 +425,7 @@ const dragToolSpec = toolSpec('set_tool_drag', 'Drag tool', 'drag')
 // silently makes the tool unclickable.
 const entityToolSpecs: PartCommandSpec[] = ENTITIES
   .filter(e => e.activeTool && e.activeTool !== 'project')
-  .map(e => toolSpec(narrowCommandName('set_tool_' + e.activeTool), `${e.label} tool`, e.activeTool!))
+  .map(e => toolSpec(narrowCommandName('set_tool_' + e.activeTool), `${e.label} tool`, e.activeTool!, e.description))
 
 // Project is a selection action first, a pick tool second: with something
 // already selected it projects the whole selection and consumes it, so the
@@ -446,7 +434,8 @@ const entityToolSpecs: PartCommandSpec[] = ENTITIES
 const projectToolSpec: PartCommandSpec = {
   id: 'set_tool_project',
   label: 'Project tool',
-  shortcut: partShortcut('set_tool_project'),
+  category: 'tools',
+  shortcut: shortcutFor('part', 'set_tool_project'),
   params: noParams(),
   undoable: false,
   enabled: () => true,
@@ -474,7 +463,8 @@ const extendToolSpec = toolSpec('set_tool_extend', 'Extend tool', 'extend')
 const toggleConstructionSpec: PartCommandSpec = {
   id: 'toggle_construction',
   label: 'Toggle construction (draw or selection)',
-  shortcut: partShortcut('toggle_construction'),
+  category: 'edit',
+  shortcut: shortcutFor('part', 'toggle_construction'),
   params: noParams(),
   undoable: true,
   enabled: () => true,
@@ -500,7 +490,8 @@ const freezeModeField: FieldSpec<FreezeProjectionMode> = {
 const freezeProjectionSpec: CommandSpec<PartCommandContext, { mode: FreezeProjectionMode }> = {
   id: 'freeze_projection',
   label: 'Convert projection to fixed',
-  shortcut: partShortcut('freeze_projection'),
+  category: 'constraints',
+  shortcut: shortcutFor('part', 'freeze_projection'),
   params: objectParams({ mode: freezeModeField }),
   undoable: true,
   enabled: ctx => {
@@ -532,7 +523,9 @@ export function constraintCommandSpec(c: ConstraintDef): CommandSpec<PartCommand
   return {
     id: narrowCommandName(`apply_${c.kind}`),
     label: `Apply ${c.label}`,
-    shortcut: partShortcut(narrowCommandName(`apply_${c.kind}`)),
+    category: 'constraints',
+    description: c.description,
+    shortcut: shortcutFor('part', narrowCommandName(`apply_${c.kind}`)),
     params: noParams(),
     undoable: true,
     enabled: () => true,
@@ -556,7 +549,8 @@ const constraintSpecs: PartCommandSpec[] = CONSTRAINTS.map(constraintCommandSpec
 const finishDrawSpec: PartCommandSpec = {
   id: 'finish_draw',
   label: 'Finish drawing',
-  shortcut: partShortcut('finish_draw'),
+  category: 'edit',
+  shortcut: shortcutFor('part', 'finish_draw'),
   params: noParams(),
   undoable: true,
   enabled: ctx => (canFinishDraw(ctx.state().activeTool, ctx.state().drawPoints) ? true : 'nothing to finish'),
@@ -569,7 +563,8 @@ const finishDrawSpec: PartCommandSpec = {
 const cancelDrawSpec: PartCommandSpec = {
   id: 'cancel_draw',
   label: 'Cancel',
-  shortcut: partShortcut('cancel_draw'),
+  category: 'edit',
+  shortcut: shortcutFor('part', 'cancel_draw'),
   params: noParams(),
   undoable: false,
   enabled: () => true,
@@ -626,7 +621,8 @@ const cancelDrawSpec: PartCommandSpec = {
 const mirrorSpec: PartCommandSpec = {
   id: 'mirror_entities',
   label: 'Mirror selection',
-  shortcut: partShortcut('mirror_entities'),
+  category: 'edit',
+  shortcut: shortcutFor('part', 'mirror_entities'),
   params: noParams(),
   undoable: true,
   enabled: ctx => {
@@ -649,7 +645,9 @@ const mirrorSpec: PartCommandSpec = {
 const filletCornersSpec: CommandSpec<PartCommandContext, { radius: number }> = {
   id: 'fillet_corners',
   label: 'Fillet corners',
-  shortcut: partShortcut('fillet_corners'),
+  category: 'edit',
+  dialog: 'fillet',
+  shortcut: shortcutFor('part', 'fillet_corners'),
   params: objectParams({ radius: Field.number() }),
   undoable: true,
   enabled: ctx => {
@@ -671,7 +669,9 @@ const filletCornersSpec: CommandSpec<PartCommandContext, { radius: number }> = {
 const patternEntitiesSpec: CommandSpec<PartCommandContext, { count: number; pitch: number }> = {
   id: 'pattern_entities',
   label: 'Pattern entities',
-  shortcut: partShortcut('pattern_entities'),
+  category: 'edit',
+  dialog: 'pattern',
+  shortcut: shortcutFor('part', 'pattern_entities'),
   params: objectParams({ count: Field.number(), pitch: Field.number() }),
   undoable: true,
   enabled: ctx => {
@@ -724,7 +724,9 @@ export function parsePatternInput(input: string): { count: number; pitch: number
 const offsetSpec: CommandSpec<PartCommandContext, { distance: number }> = {
   id: 'apply_offset',
   label: 'Offset selection',
-  shortcut: partShortcut('apply_offset'),
+  category: 'edit',
+  dialog: 'offset',
+  shortcut: shortcutFor('part', 'apply_offset'),
   params: objectParams({ distance: Field.number() }),
   undoable: true,
   enabled: ctx => (hasEntitySelection(ctx.state()) ? true : 'no entities selected'),
@@ -778,7 +780,8 @@ function derivePartSpec(): PartCommandSpec {
   return {
     id: 'derive_part',
     label: 'Derive Part',
-    shortcut: partShortcut('derive_part'),
+    category: 'features',
+    shortcut: shortcutFor('part', 'derive_part'),
     params: noParams(),
     undoable: true,
     enabled: ctx => deriveFeatureVerdict(ctx),
@@ -797,7 +800,8 @@ function addFeatureSpec(id: CommandName, label: string, kind: string, extra?: Re
   return {
     id,
     label,
-    shortcut: partShortcut(id),
+    category: 'features',
+    shortcut: shortcutFor('part', id),
     params: noParams(),
     undoable: true,
     enabled: () => true,

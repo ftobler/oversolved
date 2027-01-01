@@ -28,6 +28,7 @@ function fixtureSpec<P = null>(
   return {
     id: 'undo',
     label: 'Undo',
+    category: 'edit',
     params: noParams() as unknown as CommandSpec<FixtureContext, P>['params'],
     enabled: () => true,
     run: () => okResult(),
@@ -40,6 +41,12 @@ describe('params schemas', () => {
   it('noParams accepts undefined and any legacy payload', () => {
     expect(noParams().parse(undefined)).toEqual({ ok: true, value: null })
     expect(noParams().parse({ legacy: true })).toEqual({ ok: true, value: null })
+  })
+
+  it('marks noParams as accepting no payload and leaves objectParams unmarked', () => {
+    expect(noParams().acceptsNoPayload).toBe(true)
+    expect('acceptsNoPayload' in objectParams({})).toBe(false)
+    expect('acceptsNoPayload' in objectParams({ distance: Field.number() })).toBe(false)
   })
 
   it('valueParam parses the raw payload itself', () => {
@@ -228,5 +235,43 @@ describe('CommandRegistry', () => {
     const afterClear = registry.revision()
     registry.clear()
     expect(registry.revision()).toBe(afterClear)
+  })
+
+  it('specs returns registered specs in insertion order as a copy', () => {
+    const registry = new CommandRegistry(fixture)
+    const undo = fixtureSpec({ id: 'undo' })
+    const redo = fixtureSpec({ id: 'redo' })
+    registry.register(undo)
+    registry.register(redo)
+
+    const specs = registry.specs()
+    expect(specs).toEqual([undo, redo])
+    expect(specs).not.toBe(registry.specs())
+    const mutable = specs as unknown as unknown[]
+    mutable.push(undo)
+    expect(registry.specs()).toEqual([undo, redo])
+  })
+
+  it('specs reflects unregisters and clear', () => {
+    const registry = new CommandRegistry(fixture)
+    const undo = registry.register(fixtureSpec({ id: 'undo' }))
+    registry.register(fixtureSpec({ id: 'redo' }))
+    undo()
+    expect(registry.specs().map(s => s.id)).toEqual(['redo'])
+    registry.clear()
+    expect(registry.specs()).toEqual([])
+  })
+
+  it('an overwritten id keeps its original spec position', () => {
+    const registry = new CommandRegistry(fixture)
+    registry.register(fixtureSpec({ id: 'undo', label: 'first' }))
+    registry.register(fixtureSpec({ id: 'redo', label: 'redo' }))
+    registry.register(fixtureSpec({ id: 'undo', label: 'second' }))
+    expect(registry.specs().map(s => `${s.id}:${s.label}`)).toEqual(['undo:second', 'redo:redo'])
+  })
+
+  it('legacySpec carries the edit category', () => {
+    const spec = CommandRegistry.legacySpec('undo', () => {})
+    expect(spec.category).toBe('edit')
   })
 })

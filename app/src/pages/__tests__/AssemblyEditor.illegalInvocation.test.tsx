@@ -151,6 +151,7 @@ describe('AssemblyEditor with a receiver-checking structuredClone', () => {
     refusing.register({
       id: 'set_builtin_visible',
       label: 'Set builtin visibility',
+      category: 'assembly',
       params: objectParams({ id: Field.string(), visible: Field.boolean() }),
       enabled: () => true,
       run: () => errorResult('refused', 'Cannot change this reference plane'),

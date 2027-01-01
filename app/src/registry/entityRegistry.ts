@@ -77,7 +77,7 @@ export interface EntityDef {
 
   /**
    * Keyboard shortcut key string for activating this tool (e.g. "l" for line).
-   * Must not conflict with constraint shortcuts or CORE_KEYMAP entries.
+   * Must not conflict with constraint shortcuts or base/part keybindings.
    * Omit for entities that should not have a keyboard shortcut.
    */
   shortcut?: string

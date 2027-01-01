@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
-import { CORE_KEYBINDINGS } from '@/hooks/commandRegistry'
+import { shortcutFor } from '@/utils/core/keybindings'
 import { useCommandRegistry, useCommandRevision } from '@/contexts/CommandRegistryContext'
 import { useSketchToolGate } from '@/hooks/useSketchToolGate'
-import { openFilletDialog, openOffsetDialog, openPatternDialog } from '@/pages/commandEntries'
+import { openCommandDialog } from '@/pages/commandEntries'
 import { toolButtonState } from '@/utils/toolGate'
 import ToolbarButton from '@/components/Toolbar/ToolbarButton'
 import { iconUrl } from '@/components/Toolbar/tools/toolUtils'
@@ -22,10 +22,10 @@ interface SketchToolbarProps {
   canImportDxf: boolean
 }
 
-const mirrorKey = CORE_KEYBINDINGS.find(b => b.command === 'mirror_entities')?.key.toUpperCase()
-const filletKey = CORE_KEYBINDINGS.find(b => b.command === 'fillet_corners')?.key.toUpperCase()
-const patternKey = CORE_KEYBINDINGS.find(b => b.command === 'pattern_entities')?.key.toUpperCase()
-const constructionKey = CORE_KEYBINDINGS.find(b => b.command === 'toggle_construction')?.key.toUpperCase()
+const mirrorKey = shortcutFor('part', 'mirror_entities')?.toUpperCase()
+const filletKey = shortcutFor('part', 'fillet_corners')?.toUpperCase()
+const patternKey = shortcutFor('part', 'pattern_entities')?.toUpperCase()
+const constructionKey = shortcutFor('part', 'toggle_construction')?.toUpperCase()
 
 export default function SketchToolbar({ onImportDxf, canImportDxf }: SketchToolbarProps) {
   const registry = useCommandRegistry()
@@ -131,7 +131,7 @@ export default function SketchToolbar({ onImportDxf, canImportDxf }: SketchToolb
         title={fillet.title}
         icon={iconUrl('feature-fillet')}
         disabled={fillet.disabled}
-        onClick={() => openFilletDialog(radius => { registry.execute('fillet_corners', { radius }) })}
+        onClick={() => openCommandDialog('fillet', params => { registry.execute('fillet_corners', params) })}
         handle="toolbar:fillet_corners"
       />
 
@@ -143,7 +143,7 @@ export default function SketchToolbar({ onImportDxf, canImportDxf }: SketchToolb
         title={pattern.title}
         icon={iconUrl('feature-linear-pattern')}
         disabled={pattern.disabled}
-        onClick={() => openPatternDialog((count, pitch) => { registry.execute('pattern_entities', { count, pitch }) })}
+        onClick={() => openCommandDialog('pattern', params => { registry.execute('pattern_entities', params) })}
         handle="toolbar:pattern_entities"
       />
 
@@ -151,7 +151,7 @@ export default function SketchToolbar({ onImportDxf, canImportDxf }: SketchToolb
         title={offset.title}
         icon={iconUrl('toolbar-offset')}
         disabled={offset.disabled}
-        onClick={() => openOffsetDialog(distance => { registry.execute('apply_offset', { distance }) })}
+        onClick={() => openCommandDialog('offset', params => { registry.execute('apply_offset', params) })}
         handle="toolbar:apply_offset"
       />
 

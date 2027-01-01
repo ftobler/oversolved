@@ -46,6 +46,10 @@ export interface ParamFieldInfo {
 // argument (undefined for a no-params command) and returns the typed params.
 export interface ParamsSpec<P> {
   fields: readonly ParamFieldInfo[]
+  // Set only by noParams(): consumers ask this marker instead of inferring a
+  // no-payload command from fields.length === 0, which objectParams({}) also
+  // satisfies.
+  acceptsNoPayload?: true
   parse: (raw: unknown) => ParseOutcome<P>
 }
 
@@ -112,7 +116,7 @@ export const Field = {
 // A command that takes no payload. It accepts and ignores whatever raw value a
 // legacy call site passes, matching the old handlers' tolerance for undefined.
 export function noParams(): ParamsSpec<null> {
-  return { fields: [], parse: () => ({ ok: true, value: null }) }
+  return { fields: [], acceptsNoPayload: true, parse: () => ({ ok: true, value: null }) }
 }
 
 // A command whose payload is the whole value (the tree rows pass a bare handle
@@ -153,10 +157,14 @@ export interface CommandContext {
 // toolbar context need. The class satisfies it for every context type, which is
 // what lets a CommandRegistry<PartCommandContext> be handed around as a plain
 // command table without leaking its context parameter.
-export interface CommandTableView {
+export interface CommandTableView<Ctx extends CommandContext = never> {
   has(id: CommandName): boolean
   enabled(id: CommandName): true | string
   execute(id: CommandName, rawParams?: unknown): CommandResult
+  // A copy of the registered specs in Map insertion order. The default
+  // `never` context lets any editor's CommandRegistry fit the context-free
+  // view without leaking one editor's context type.
+  specs(): readonly ErasedCommandSpec<Ctx>[]
   // Registration changes bump the revision and notify subscribers. A toolbar
   // reads `enabled` during render, while the page installs the spec table from
   // an effect after that first render, so without this announcement a verdict
@@ -166,10 +174,37 @@ export interface CommandTableView {
   revision(): number
 }
 
+export type CommandCategory =
+  | 'edit'
+  | 'view'
+  | 'tools'
+  | 'constraints'
+  | 'features'
+  | 'assembly'
+  | 'drawing'
+
+// The page-owned dialog adapters keyed in pages/commandDialogs.ts. Core spec
+// metadata names only these keys, never page functions.
+export type CommandDialogKey = 'fillet' | 'pattern' | 'offset'
+
+// A command that opens a page flow instead of mutating the document is a
+// noParams, non-undoable spec whose run calls a context port. Exemplars:
+// export_assembly and insert_part_instance (assembly); derive_part is the
+// documented exception (undoable: true and refusal checks before its page
+// picker port). Drawing's UI-only ports are onExportSvg and onFit, not
+// openExport.
 export interface CommandSpec<Ctx extends CommandContext = CommandContext, P = unknown> {
   id: CommandName
   label: string
-  // Canonical key string from the owning editor's keymap, when one exists.
+  // Menu display grouping beside label and shortcut.
+  category: CommandCategory
+  // Prose only where a source registry already owns it (constraint and entity
+  // defs); hand-written specs carry none.
+  description?: string
+  // Page dialog adapter key for a command whose values come from a page
+  // dialog rather than hand-written fields.
+  dialog?: CommandDialogKey
+  // Canonical key string derived from the key registry, when one exists.
   shortcut?: string
   params: ParamsSpec<P>
   // True when the action can run; a string is the reason it cannot, which the
@@ -193,6 +228,9 @@ export interface CommandSpec<Ctx extends CommandContext = CommandContext, P = un
 export interface ErasedCommandSpec<Ctx extends CommandContext = CommandContext> {
   id: CommandName
   label: string
+  category: CommandCategory
+  description?: string
+  dialog?: CommandDialogKey
   shortcut?: string
   params: ParamsSpec<unknown>
   enabled: (ctx: Ctx) => true | string
@@ -201,7 +239,7 @@ export interface ErasedCommandSpec<Ctx extends CommandContext = CommandContext> 
 }
 
 export class CommandRegistry<Ctx extends CommandContext = CommandContext> {
-  private readonly specs = new Map<CommandName, ErasedCommandSpec<Ctx>>()
+  private readonly byId = new Map<CommandName, ErasedCommandSpec<Ctx>>()
   private contextSource: () => Ctx
   private readonly listeners = new Set<() => void>()
   private revisionCount = 0
@@ -216,30 +254,36 @@ export class CommandRegistry<Ctx extends CommandContext = CommandContext> {
   // parameter is the erased form, so a fully typed CommandSpec<Ctx, P> is
   // accepted without a cast (its run is assignable to the never-param form).
   register(spec: ErasedCommandSpec<Ctx>): () => void {
-    if (import.meta.env.DEV && this.specs.has(spec.id)) {
+    if (import.meta.env.DEV && this.byId.has(spec.id)) {
       console.warn(`CommandRegistry: overwriting existing spec for "${spec.id}"`)
     }
-    this.specs.set(spec.id, spec)
+    this.byId.set(spec.id, spec)
     this.announce()
     return () => {
-      if (this.specs.get(spec.id) !== spec) return
-      this.specs.delete(spec.id)
+      if (this.byId.get(spec.id) !== spec) return
+      this.byId.delete(spec.id)
       this.announce()
     }
   }
 
   clear(): void {
-    if (this.specs.size === 0) return
-    this.specs.clear()
+    if (this.byId.size === 0) return
+    this.byId.clear()
     this.announce()
   }
 
   has(id: CommandName): boolean {
-    return this.specs.has(id)
+    return this.byId.has(id)
   }
 
   ids(): CommandName[] {
-    return [...this.specs.keys()]
+    return [...this.byId.keys()]
+  }
+
+  // A copy of the registered specs in Map insertion order: an overwritten id
+  // keeps its original position and an unregister removes it.
+  specs(): readonly ErasedCommandSpec<Ctx>[] {
+    return [...this.byId.values()]
   }
 
   revision(): number {
@@ -274,7 +318,7 @@ export class CommandRegistry<Ctx extends CommandContext = CommandContext> {
   // callers disable on anything that is not `true`, so a missing spec can never
   // read as runnable.
   enabled(id: CommandName): true | string {
-    const spec = this.specs.get(id)
+    const spec = this.byId.get(id)
     if (!spec) return `unknown command "${id}"`
     return spec.enabled(this.contextSource())
   }
@@ -283,7 +327,7 @@ export class CommandRegistry<Ctx extends CommandContext = CommandContext> {
   // params never reach a run body; both come back as error Results instead of
   // throwing, so a headless caller can observe them.
   execute(id: CommandName, rawParams?: unknown): CommandResult {
-    const spec = this.specs.get(id)
+    const spec = this.byId.get(id)
     if (!spec) {
       return { ok: false, code: 'unknown-command', message: `unknown command "${id}"` }
     }
@@ -302,6 +346,7 @@ export class CommandRegistry<Ctx extends CommandContext = CommandContext> {
     return {
       id,
       label: id,
+      category: 'edit',
       params: { fields: [], parse: raw => ({ ok: true, value: raw }) },
       enabled: () => true,
       run: (_ctx, payload) => {

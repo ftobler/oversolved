@@ -29,13 +29,13 @@ interface AssemblyToolbarProps {
 // the same titlebar as the part editor. The undo/redo group mirrors the part
 // toolbar, gated on the assembly store's stacks.
 
-// dispatchKey resolves a key through ASSEMBLY_KEYMAP only while the assembly
+// dispatchKey resolves a key through the assembly scope only while the assembly
 // editor is the active one; a button click has no such routing, so the toolbar
 // has to take the same gate or a co-mount (split view, staged navigation) would
 // run whichever engine registered `undo` last while the disabled state below
-// reads the assembly store. The gate is strict here, exactly as dispatchKey's
-// assembly branch is. Read through a subscription so a mode change re-renders
-// the gate, which is the whole point of it.
+// reads the assembly store. The gate is strict here, exactly as resolveKeybinding
+// treats the assembly editor. Read through a subscription so a mode change
+// re-renders the gate, which is the whole point of it.
 
 export default function AssemblyToolbar({
   docName,
