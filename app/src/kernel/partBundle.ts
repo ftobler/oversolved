@@ -793,15 +793,26 @@ export function partViewOfBundle(bundle: PartBundle, partId?: string): PartViewR
       anchors: bundle.anchors,
     }
   }
-  const legacyWithoutOwnership = bundle.partAnchors === undefined && bundle.frameAnchors === undefined
+  const legacyWithoutOwnership = bundle.partAnchors === undefined
+    && bundle.frameAnchors === undefined
+    && bundle.bodies.length <= 1
   const frame: Record<string, Anchor> = {}
   for (const id of bundle.frameAnchors ?? []) {
     const anchor = bundle.anchors[id]
     if (anchor !== undefined) frame[id] = anchor
   }
+  const ownedFor = (id: string): readonly string[] => {
+    if (bundle.partAnchors !== undefined) return bundle.partAnchors[id] ?? []
+    // A malformed multi-body bundle without ownership still must not leak a
+    // sibling's anchors: derive one body's owned ids from its entity slots.
+    const body = bundle.bodies.find(candidate => candidate.partId === id)
+    if (body?.entityAnchors === undefined) return []
+    const slots = body.entityAnchors
+    return [...new Set([...slots.faces.flat(), ...slots.edges.flat(), ...slots.vertices.flat()])]
+  }
   const anchorsFor = (id: string): Record<string, Anchor> => {
     if (legacyWithoutOwnership) return { ...bundle.anchors }
-    const owned = bundle.partAnchors?.[id] ?? []
+    const owned = ownedFor(id)
     const out: Record<string, Anchor> = { ...frame }
     let live = 0
     for (const anchorId of owned) {
@@ -810,10 +821,10 @@ export function partViewOfBundle(bundle: PartBundle, partId?: string): PartViewR
       live++
       out[anchorId] = anchor
     }
-    // A fixture whose anchors were replaced while the ownership list still
-    // names the old ids has no live owned anchor at all: keep the legacy whole
-    // dictionary view instead of reporting the part anchorless.
-    if (owned.length > 0 && live === 0) return { ...bundle.anchors }
+    // A single-body fixture whose anchors were replaced while the ownership
+    // list still names the old ids keeps the legacy whole dictionary view. On a
+    // multi-body bundle a stale ownership list never leaks sibling anchors.
+    if (owned.length > 0 && live === 0 && bundle.bodies.length === 1) return { ...bundle.anchors }
     return out
   }
   if (partId !== undefined) {

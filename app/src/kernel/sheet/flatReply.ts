@@ -317,6 +317,29 @@ export function flattenPart(
   }
   parts = selectedParts
   partResults = selectedResults
+  // A scoped tracked part with no face query flattens straight from its own
+  // recognized sheet state, which is what keeps the selected part independent
+  // of a sibling in the same document.
+  if (args.partId !== undefined && args.face === '') {
+    const chosen = parts[args.partId]
+    if (chosen?.sheet !== undefined) {
+      const tracked = chosen.sheet
+      return flatReply(
+        {
+          ok: true,
+          model: tracked.model,
+          flat: tracked.flat,
+          notes: tracked.notes,
+          roles: tracked.roles,
+          face_uuids: tracked.face_uuids,
+          edge_uuids: tracked.edge_uuids,
+        },
+        args.partId,
+        partResults?.[args.partId],
+        args.outline === true,
+      )
+    }
+  }
   const found = resolveSheetFixedFace(oc, scope, table, parts, args.face, globalRepo)
   if (found === null || found.faceUuid === null) {
     const refusal = {

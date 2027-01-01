@@ -335,7 +335,52 @@ describe('AssemblyEditor export (Stage 9)', () => {
       expect(blob.type).toBe('application/zip')
       expect(blob.size).toBeGreaterThan(0)
       const zip = await JSZip.loadAsync(blob)
-      expect(Object.keys(zip.files).sort()).toEqual(['Bracket (2).step', 'Bracket.step'])
+      expect(Object.keys(zip.files).sort()).toEqual(['Bracket.step', 'Bracket_(2).step'])
+    })
+
+    it('names multi-part export entries with the part name and keeps missing parts distinct', async () => {
+      const TWO_PARTS = [
+        'kind: assembly',
+        'features:',
+        '  - id: f1',
+        '    kind: part_instance',
+        '    instance:',
+        '      handle: hA',
+        '      doc_id: part-multi',
+        '      part_id: body_a',
+        '      doc_rev: 1',
+        '      transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }',
+        '  - id: f2',
+        '    kind: part_instance',
+        '    instance:',
+        '      handle: hB',
+        '      doc_id: part-multi',
+        '      part_id: body_b',
+        '      doc_rev: 1',
+        '      transform: { tx: 5, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }',
+      ].join('\n')
+      h.loadContent = TWO_PARTS
+      h.partContent = 'features:\n  - id: ex1\n    kind: extrude'
+      h.list = [{ uuid: 'part-multi', name: 'Kit', kind: 'part', meta: { rev: 1 } }]
+      installSessionFromList(h)
+      h.solveAssemblyViaWorker.mockResolvedValue({
+        payload: { transforms: { hA: SOLVED_TRANSFORM, hB: SOLVED_TRANSFORM }, bodies: SOLVED_PARTS },
+      })
+      renderEditor(async (docId: string) => [
+        { docId, partId: 'body_a', name: 'Bracket', index: 0 },
+        { docId, partId: 'body_b', name: 'Plate', index: 1 },
+      ])
+      await tick()
+      await tick()
+      await waitFor(() => expect(useAssemblyStore.getState().transforms.hA).toBeTruthy())
+      fireEvent.click(screen.getByLabelText('Export assembly'))
+      await waitFor(() => screen.getByText('Export Model'))
+      fireEvent.click(screen.getByLabelText('ZIP archive'))
+      download()
+      await waitFor(() => expect(h.downloadBlob).toHaveBeenCalledTimes(1))
+      const [blob] = h.downloadBlob.mock.calls[0]
+      const zip = await JSZip.loadAsync(blob)
+      expect(Object.keys(zip.files).sort()).toEqual(['Kit:_Bracket.step', 'Kit:_Plate.step'])
     })
 
     it('zip still makes one archive when only one part is selected', async () => {

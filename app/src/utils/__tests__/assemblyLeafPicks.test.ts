@@ -109,6 +109,30 @@ describe('resolveLeafPick', () => {
     expect(workerPickOf(resolved)).toEqual({ kind: 'group', handles: ['sub/left', 'sub/right'] })
   })
 
+  it('carries part_id through direct, composite element and group leaf picks', () => {
+    const ctx = context({
+      leaves: {
+        direct: [{ ...leaf('doc-direct', at(40)), part_id: 'body_a' }],
+        sub: [
+          { ...leaf('doc-left', at(100), 'left'), part_id: 'body_left' },
+          { ...leaf('doc-right', at(200), 'right'), part_id: 'body_right' },
+        ],
+        top: [],
+      },
+    })
+    expect(resolveLeafPick({ handle: 'direct', kind: 'body' }, ctx)).toMatchObject({
+      doc_id: 'doc-direct', part_id: 'body_a',
+    })
+    expect(resolveLeafPick({ handle: 'sub', partIndex: 0, kind: 'face', index: 0 }, ctx))
+      .toMatchObject({ doc_id: 'doc-left', part_id: 'body_left' })
+    expect(resolveLeafPick({ handle: 'sub', kind: 'body' }, ctx)).toMatchObject({
+      leaves: [
+        expect.objectContaining({ doc_id: 'doc-left', part_id: 'body_left' }),
+        expect.objectContaining({ doc_id: 'doc-right', part_id: 'body_right' }),
+      ],
+    })
+  })
+
   it('keeps a direct part body pick as a direct leaf', () => {
     expect(resolveLeafPick({ handle: 'direct', kind: 'body' }, context())).toEqual({
       handle: 'direct',

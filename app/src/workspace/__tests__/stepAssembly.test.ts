@@ -11,6 +11,7 @@ import { resetWorkspaceIdb } from './idbHarness'
 import { getFileRegistry } from '@/persistence/fileRegistry'
 import { buildStepContent } from '@/persistence/stepImport'
 import { CURRENT_DOC_VERSION } from '@/persistence/docSchema'
+import { NO_PARTS_TO_PLACE } from '@/utils/partRefs'
 
 const STEP_A = new Uint8Array([0x49, 0x53, 0x4f, 0x2d, 0x31, 0x30, 0x33, 0x30, 0x33])
 const STEP_B = new Uint8Array([0x49, 0x53, 0x4f, 0x2d, 0x31, 0x30, 0x33, 0x30, 0x33, 0x21])
@@ -87,6 +88,7 @@ describe('addStepAssembly mode B1', () => {
 
     const second = await addStepAssembly(workspace, STEP_A, {
       fileName: 'bracket.step', mode: 'assembly_one_part',
+      partRefsOf: async () => first.parts[0].partIds,
     }, store)
 
     expect(second.parts[0]).toEqual(first.parts[0])
@@ -113,6 +115,65 @@ describe('addStepAssembly mode B1', () => {
     expect(doc.version).toBe(CURRENT_DOC_VERSION)
     const feature = doc.features.find(f => f.kind === 'import_step')!
     expect(text).toBe(buildStepContent(imported.parts[0].fileId, feature.id, 'bracket.step'))
+  })
+
+  it('expands a multi-solid B1 document into one fixed-first instance per part', async () => {
+    const store = new IdbWorkspaceStore()
+    const workspace = await newWorkspace(store)
+    const save = vi.spyOn(store, 'save')
+
+    const imported = await addStepAssembly(workspace, STEP_A, {
+      fileName: 'bracket.step', mode: 'assembly_one_part', solidCount: 3,
+    }, store)
+
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(imported.parts).toHaveLength(1)
+    const part = imported.parts[0]
+    expect(part.partIds).toHaveLength(3)
+    expect(part.partIds[0]).toMatch(/^body_/)
+    expect(part.partIds[1]).toBe(`${part.partIds[0]}_1`)
+    expect(part.partIds[2]).toBe(`${part.partIds[0]}_2`)
+    const features = await assemblyOf(store, workspace, imported.assemblyId) as Array<Feature & {
+      instance: Feature['instance'] & { part_id?: string }
+    }>
+    expect(features.map(feature => feature.instance.doc_id)).toEqual([part.id, part.id, part.id])
+    expect(features.map(feature => feature.instance.part_id)).toEqual(part.partIds)
+    expect(features.map(feature => feature.instance.fixed)).toEqual([true, undefined, undefined])
+    expect(features.map(feature => feature.instance.transform)).toEqual([
+      { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
+      { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
+      { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
+    ])
+  })
+
+  it('accepts a zero-solid B1 probe as one whole-shape part', async () => {
+    const store = new IdbWorkspaceStore()
+    const workspace = await newWorkspace(store)
+    const imported = await addStepAssembly(workspace, STEP_A, {
+      fileName: 'sheet.step', mode: 'assembly_one_part', solidCount: 0,
+    }, store)
+    expect(imported.parts[0].partIds).toHaveLength(1)
+    const features = await assemblyOf(store, workspace, imported.assemblyId)
+    expect(features).toHaveLength(1)
+  })
+
+  it('reuses a multi-part document through the injected manifest and byte-identical file', async () => {
+    const store = new IdbWorkspaceStore()
+    const workspace = await newWorkspace(store)
+    const first = await addStepAssembly(workspace, STEP_A, {
+      fileName: 'bracket.step', mode: 'assembly_one_part', solidCount: 2,
+    }, store)
+    const second = await addStepAssembly(workspace, STEP_A, {
+      fileName: 'bracket.step', mode: 'assembly_one_part',
+      partRefsOf: async () => [first.parts[0].partIds[0]],
+    }, store)
+    expect(second.parts[0].partIds).toEqual([first.parts[0].partIds[0]])
+    const features = await assemblyOf(store, workspace, second.assemblyId)
+    expect(features).toHaveLength(1)
+    await expect(addStepAssembly(workspace, STEP_A, {
+      fileName: 'bracket.step', mode: 'assembly_one_part',
+      partRefsOf: async () => [],
+    }, store)).rejects.toThrow(NO_PARTS_TO_PLACE)
   })
 
   it('fills an existing document row instead of adding a second one', async () => {
@@ -154,8 +215,18 @@ describe('addStepAssembly mode B2', () => {
     expect(files.map(file => file.name).sort()).toEqual(['bracket_1.step', 'bracket_2.step', 'bracket_3.step'])
     expect(files.map(file => file.id).sort()).toEqual([...imported.fileIds].sort())
 
-    const features = await assemblyOf(store, workspace, imported.assemblyId)
+    const features = await assemblyOf(store, workspace, imported.assemblyId) as Array<Feature & {
+      instance: Feature['instance'] & { part_id?: string }
+    }>
+    expect(imported.parts.map(part => part.partIds)).toEqual([
+      [expect.stringMatching(/^body_/)],
+      [expect.stringMatching(/^body_/)],
+      [expect.stringMatching(/^body_/)],
+    ])
     expect(features.map(feature => feature.instance!.doc_id)).toEqual(imported.parts.map(part => part.id))
+    expect(features.map(feature => feature.instance.part_id)).toEqual(
+      imported.parts.map(part => part.partIds[0]),
+    )
     // Only the first instance anchors the assembly; the rest keep their seed
     // pose and must not be pinned by the import.
     expect(features.map(feature => feature.instance!.fixed)).toEqual([true, undefined, undefined])

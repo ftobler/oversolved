@@ -47,6 +47,46 @@ function bundle(docId: string): InjectedBundle {
   return { bundle: part, bodies: { body_ex1: PART } }
 }
 
+// A STEP document's body ids follow its import_step feature id: read it from the
+// synthesized document so the injected multi-body bundle agrees with the solve.
+function stepBodyIds(doc: PartDoc, count: number): string[] {
+  const feature = (doc.features ?? []).find(candidate => candidate.kind === 'import_step')
+  if (feature === undefined) throw new Error('no import_step feature')
+  const base = `body_${feature.id}`
+  return Array.from({ length: count }, (_, index) => index === 0 ? base : `${base}_${index}`)
+}
+
+function multiBundle(docId: string, doc: PartDoc, count: number): InjectedBundle {
+  const ids = stepBodyIds(doc, count)
+  const part: PartBundle = {
+    doc_id: docId,
+    content_hash: 'h',
+    schema: BUNDLE_SCHEMA,
+    bodies: ids.map(partId => ({
+      partId,
+      mesh: { vertices: new Float32Array(0), indices: new Uint32Array(0), faceIdsPerTriangle: new Uint32Array(0) },
+      edges: [],
+      entityAnchors: { faces: [], edges: [], vertices: [] },
+    })),
+    anchors: {},
+    partAnchors: Object.fromEntries(ids.map(id => [id, []])),
+    frameAnchors: [],
+  }
+  return {
+    bundle: part,
+    bodies: Object.fromEntries(ids.map(id => [id, { ...PART, id }])),
+  }
+}
+
+function multiSession(count: number, doc: AssemblyDoc = emptyDriveAssemblyDoc(), fileId = 'f-multi') {
+  return createHeadlessAssembly({
+    doc,
+    parts: new Map(),
+    files: new Map([[fileId, STEP_BYTES]]),
+    bundleSource: async (docId, partDoc) => multiBundle(docId, partDoc, count),
+  })
+}
+
 function authoredPart(id: string): PartDoc {
   return { version: 1, kind: 'part', features: [{ id, kind: 'sketch' }] } as PartDoc
 }
@@ -160,6 +200,61 @@ describe('add_step_part', () => {
 
     expect(outcome.ok).toBe(false)
     expect(outcome.steps[0].error?.message).toContain('does not import')
+  })
+
+  it('expands a multi-body non-split import into one handle per part with part ids', async () => {
+    const run = multiSession(3)
+    const outcome = await run.run([
+      { mutation: { type: 'add_step_part', handle: 'a', file: 'f-multi', name: 'Housing' } },
+    ])
+    expect(outcome.ok).toBe(true)
+    const step = outcome.steps[0] as ScriptStepOutcome
+    const bound = run.boundParts()['step_f-multi'] as PartDoc
+    const ids = stepBodyIds(bound, 3)
+    expect(step.handles).toEqual(['a_1', 'a_2', 'a_3'])
+    expect(step.partIds).toEqual(ids)
+    expect(step.part).toMatchObject({ docId: 'step_f-multi', fileId: 'f-multi', partIds: ids })
+    expect(step.createdIds).toEqual(['inst_a_1', 'inst_a_2', 'inst_a_3'])
+    const instances = partInstances(run.getDoc())
+    expect(instances.map(inst => [inst.handle, inst.part_id, inst.fixed])).toEqual([
+      ['a_1', ids[0], true],
+      ['a_2', ids[1], undefined],
+      ['a_3', ids[2], undefined],
+    ])
+    expect(run.history.undoLength()).toBe(1)
+  })
+
+  it('refuses a derived handle collision and a failed multi-body build by name', async () => {
+    const existing = emptyDriveAssemblyDoc()
+    existing.features = [
+      ...(existing.features ?? []),
+      {
+        id: 'inst_a_2', kind: 'part_instance',
+        instance: {
+          handle: 'a_2', doc_id: 'other', doc_rev: 0,
+          transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
+        },
+      },
+    ] as AssemblyDoc['features']
+    const collision = multiSession(2, existing, 'f-collide')
+    const hit = await collision.run([
+      { mutation: { type: 'add_step_part', handle: 'a', file: 'f-collide' } },
+    ])
+    expect(hit.ok).toBe(false)
+    expect(hit.steps[0].error?.message).toContain('a_2')
+
+    const failed = createHeadlessAssembly({
+      doc: emptyDriveAssemblyDoc(),
+      parts: new Map(),
+      files: new Map([['f-fail', STEP_BYTES]]),
+      bundleSource: async () => { throw new Error('synthesized part build exploded') },
+    })
+    const broke = await failed.run([
+      { mutation: { type: 'add_step_part', handle: 'a', file: 'f-fail' } },
+    ])
+    expect(broke.ok).toBe(false)
+    expect(broke.steps[0].error?.message).toContain('synthesized part build exploded')
+    expect(partInstances(failed.getDoc())).toEqual([])
   })
 
   it('mints the same part document for the same document and step', async () => {

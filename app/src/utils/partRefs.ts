@@ -12,18 +12,26 @@ export interface PartRef {
   index: number
 }
 
+/** The named refusal for a bundle body carrying no part id. */
+export const PART_WITHOUT_ID = 'This part document has a body without a part id.'
+
 /** The part list of a built document, in bundle body order (the Parts card's
- *  order). A zero-part bundle returns an empty list and callers refuse it. */
+ *  order). A zero-part bundle returns an empty list and callers refuse it; a
+ *  body missing its part id refuses by name rather than passing an empty id on. */
 export function partRefsFromBundle(
   bundle: PartBundle,
   spec?: { part_style?: unknown },
 ): PartRef[] {
-  const partIds = bundle.bodies.map(body => body.partId ?? '')
+  const partIds = bundle.bodies.map(body => body.partId)
+  if (partIds.some(id => typeof id !== 'string' || id === '')) {
+    throw new Error(PART_WITHOUT_ID)
+  }
+  const ids = partIds as string[]
   const labels = storedPartNames(spec ?? {})
   return bundle.bodies.map((_body, index) => ({
     docId: bundle.doc_id,
-    partId: partIds[index],
-    name: partDisplayName(partIds[index], labels, partIds),
+    partId: ids[index],
+    name: partDisplayName(ids[index], labels, ids),
     index,
   }))
 }

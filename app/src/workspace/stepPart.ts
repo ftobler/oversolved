@@ -31,7 +31,7 @@ import type { StepImportMode } from './stepImportMode'
 import { randomId } from '@/utils/yamlMutations'
 import { randomUuid } from '@/utils/randomUuid'
 import { appendPartInstance, emptyAssemblyDoc } from '@/utils/assemblyMutations'
-import { importStepBodyIds } from '@/utils/partRefs'
+import { importStepBodyIds, NO_PARTS_TO_PLACE, PART_WITHOUT_ID } from '@/utils/partRefs'
 import { loadPartRefs } from '@/workspace/partBundleLookup'
 
 /** The real part list of a reused workspace document, for tests injectable. */
@@ -145,8 +145,18 @@ export async function addStepPart(
   }
 
   const part = await ensureStepPart(ctx, fileId, requestedName, fileName, opts.solidCount ?? 0, opts.partRefsOf)
+  const partIds = placeablePartIds(part.partIds)
   await store.save(workspace, ctx.tree)
-  return { partId: part.id, fileId, name: part.name, reused: false, partIds: part.partIds }
+  return { partId: part.id, fileId, name: part.name, reused: false, partIds }
+}
+
+// The ids a fresh or reused document must have before it can be placed. A
+// failed build or unparsable reused document propagates its own named error;
+// it is never guessed into a single body id or an empty placement.
+function placeablePartIds(partIds: readonly string[]): string[] {
+  if (partIds.length === 0) throw new Error(NO_PARTS_TO_PLACE)
+  if (partIds.some(id => typeof id !== 'string' || id === '')) throw new Error(PART_WITHOUT_ID)
+  return [...partIds]
 }
 
 // A reused document's part list comes from its real build: its solid count may
@@ -157,32 +167,20 @@ async function resolvePartIds(
   resolver: StepPartRefsResolver | undefined,
 ): Promise<string[]> {
   const minted = ctx.partIds.get(docId)
-  if (minted !== undefined) return minted
-  if (resolver !== undefined) {
-    const refs = await resolver(docId)
-    ctx.partIds.set(docId, refs)
-    return refs
-  }
-  try {
-    const session = {
-      listEntries: () => ctx.store.listEntries(ctx.workspace),
-      readEntry: (id: string) => ctx.store.readEntry(ctx.workspace, id),
-      resolveFile: async (id: string) => (await ctx.store.readEntry(ctx.workspace, id)).bytes,
-    }
-    const refs = (await loadPartRefs(docId, session)).map(ref => ref.partId)
-    ctx.partIds.set(docId, refs)
-    return refs
-  } catch {
-    // A kernel-free caller with no resolver: read the document's import_step
-    // feature to derive its one body id.
-    const text = ctx.tree.contents.get(docId)?.text ?? ''
-    const match = /id:\s*(\S+)\s*\n\s*kind:\s*import_step/.exec(text)
-      ?? /kind:\s*import_step[\s\S]{0,120}?id:\s*(\S+)/.exec(text)
-    const featureId = match?.[1]
-    const refs = featureId !== undefined ? importStepBodyIds(featureId, 1) : []
-    ctx.partIds.set(docId, refs)
-    return refs
-  }
+  if (minted !== undefined) return placeablePartIds(minted)
+  const refs = resolver !== undefined
+    ? await resolver(docId)
+    : await (async () => {
+      const session = {
+        listEntries: () => ctx.store.listEntries(ctx.workspace),
+        readEntry: (id: string) => ctx.store.readEntry(ctx.workspace, id),
+        resolveFile: async (id: string) => (await ctx.store.readEntry(ctx.workspace, id)).bytes,
+      }
+      return (await loadPartRefs(docId, session)).map(ref => ref.partId)
+    })()
+  const checked = placeablePartIds(refs)
+  ctx.partIds.set(docId, checked)
+  return checked
 }
 
 /**
@@ -241,6 +239,7 @@ export async function addStepAssembly(
     }
   }
 
+  for (const part of parts) placeablePartIds(part.partIds)
   if (opts.intoAssembly !== undefined) {
     // The open assembly is the caller's document: no assembly row is written
     // here, and no edge either. The next document save derives the

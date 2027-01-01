@@ -106,6 +106,25 @@ describe('solveAssembly part references', () => {
     expect(result.leaves?.['bad']).toEqual([])
   })
 
+  it('shares one build through the in-solve memo when the content hash is absent', async () => {
+    const { relay, partDocs } = makeRelay()
+    partDocs.set('doc', { kind: 'part', features: [] })
+    const originalBuild = relay.requestBuildBundle
+    let builds = 0
+    relay.requestBuildBundle = async (doc_id, content_hash) => {
+      builds++
+      return frameBundle(doc_id, content_hash)
+    }
+    const result = await solveAssembly([
+      { handle: 'p1', doc_id: 'doc', part_id: 'body_a', transform: identityTransform() },
+      { handle: 'p2', doc_id: 'doc', part_id: 'body_b', transform: identityTransform() },
+    ], {}, [], relay, makeEchoSolver())
+    expect(builds).toBe(1)
+    expect(result.bodies['p1'][0].partId).toBe('body_a')
+    expect(result.bodies['p2'][0].partId).toBe('body_b')
+    void originalBuild
+  })
+
   it('refuses a legacy whole-document binding over a multi-part document', async () => {
     const { relay, partDocs } = makeRelay()
     partDocs.set('doc', { kind: 'part', features: [] })

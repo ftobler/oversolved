@@ -85,6 +85,30 @@ describe('BUNDLE_SCHEMA 14 part ownership', () => {
     if (zeroView.ok) expect(Object.keys(zeroView.anchors).sort()).toEqual([...frameIds].sort())
   })
 
+  it('partViewOfBundle never leaks a sibling anchor through stale multi-body ownership', () => {
+    const { anchors: frame, ids: frameIds } = frameAnchors()
+    const a1: Anchor = { kind: 'plane', point: [0, 0, 0], axis: [0, 0, 1], geom_hash: '@u|a', created_by: 'ex' }
+    const b1: Anchor = { kind: 'plane', point: [5, 0, 0], axis: [0, 0, 1], geom_hash: '@u|b', created_by: 'ex' }
+    const mesh = (partId: string) => ({
+      partId,
+      mesh: { vertices: new Float32Array(0), indices: new Uint32Array(0), faceIdsPerTriangle: new Uint32Array(0) },
+      edges: [],
+    })
+    const stale: PartBundle = {
+      doc_id: 'doc', content_hash: 'h', schema: BUNDLE_SCHEMA,
+      bodies: [mesh('body_a'), mesh('body_b')],
+      anchors: { ...frame, a1, b1 },
+      partAnchors: { body_a: ['old_a'], body_b: ['old_b'] },
+      frameAnchors: frameIds,
+    }
+    const view = partViewOfBundle(stale, 'body_a')
+    expect(view.ok).toBe(true)
+    if (!view.ok) return
+    expect(view.anchors.a1).toBeUndefined()
+    expect(view.anchors.b1).toBeUndefined()
+    expect(view.anchors[frameIds[0]]).toBeDefined()
+  })
+
   it('partViewOfBundle refuses a part id on an assembly bundle', () => {
     const bundle = { ...toPartBundle('doc', 'h', {}), leaves: [] } as PartBundle & { leaves: [] }
     expect(partViewOfBundle(bundle, 'body_1')).toMatchObject({ ok: false, reason: 'assembly-target' })

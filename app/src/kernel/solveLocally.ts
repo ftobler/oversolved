@@ -964,6 +964,35 @@ function refuseEndedSheetFlat(spec: { features?: unknown; rollback_position?: un
   if (isEndedSheetMetal(all.slice(0, limit))) throw new Error(ENDED_SHEET_FLAT_REFUSAL)
 }
 
+// One selected part's sheet state after a build: the body store is authoritative
+// for a tracked sheet; the feature results say whether an End closed it.
+function partSheetState(
+  response: BuildResponse,
+  spec: { features?: unknown; rollback_position?: unknown },
+  partId: string,
+  parts: Record<string, PartSolid>,
+): 'tracked' | 'ended' | 'none' {
+  if (parts[partId]?.sheet !== undefined) return 'tracked'
+  const all = Array.isArray(spec.features) ? spec.features as (SheetFeatureLike & { id?: string })[] : []
+  const limit = typeof spec.rollback_position === 'number'
+    ? Math.max(0, Math.min(Math.trunc(spec.rollback_position), all.length))
+    : all.length
+  let touched: 'tracked' | 'ended' | 'none' = 'none'
+  for (const feature of all.slice(0, limit)) {
+    if (feature.kind !== 'sheet_metal_start' && feature.kind !== 'sheet_metal_end') continue
+    const result = response.result[String(feature.id ?? '')] as
+      | { body_id?: unknown; body_ids?: unknown }
+      | undefined
+    if (result === undefined) continue
+    const bodyIds = Array.isArray(result.body_ids)
+      ? result.body_ids.filter((id): id is string => typeof id === 'string')
+      : typeof result.body_id === 'string' ? [result.body_id] : []
+    if (!bodyIds.includes(partId)) continue
+    touched = feature.kind === 'sheet_metal_end' ? 'ended' : 'tracked'
+  }
+  return touched
+}
+
 /** A flat export request: the sheet body, or a fixed face on an untracked one. */
 export interface LocalFlatExportOptions {
   bodyId?: string | null
@@ -1906,7 +1935,9 @@ export async function buildAndMeasureLocally(
   const table = new HandleTable()
   let faulted = false
   try {
-    if (flatArgs !== undefined) refuseEndedSheetFlat(spec)
+    // A selected part's sheet state is checked after its own build; only the
+    // whole-document legacy path refuses from the authored features up front.
+    if (flatArgs !== undefined && flatArgs.partId === undefined) refuseEndedSheetFlat(spec)
     // The stepper yields a macrotask between features, so a heavy document does
     // not hold this thread for the whole build (a long kernel call is one
     // feature; everything around it can breathe). The result is the
@@ -1920,6 +1951,19 @@ export async function buildAndMeasureLocally(
     const order = response._build_state.feature_order
     const lastCp = order.length > 0 ? response._build_state.checkpoints[order[order.length - 1]] : undefined
     const parts = lastCp?.body_store_snapshot ?? {}
+    if (flatArgs?.partId !== undefined) {
+      const chosen = parts[flatArgs.partId]
+      if (chosen === undefined || chosen.shape == null) {
+        throw new Error('The chosen part is no longer in this part document.')
+      }
+      const state = partSheetState(response, spec, flatArgs.partId, parts)
+      if (state === 'ended') {
+        throw new Error('this part is not a tracked sheet: its sheet has ended; convert it again to flatten')
+      }
+      if (state === 'none' && flatArgs.face === '') {
+        throw new Error('this part is not a tracked sheet; pass flat.face')
+      }
+    }
     // Keep ids parallel to shapes so the record can carry one entry per body;
     // the map iteration order is the body set's own order.
     const shapes: OccShape[] = []

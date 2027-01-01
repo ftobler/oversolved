@@ -111,6 +111,18 @@ describe('assembly operation coverage', () => {
     }
   })
 
+  it('carries partId through the add_part and set_part_doc command payloads', () => {
+    const d = deps()
+    expect(d.registry.execute('add_part', { docId: 'part-1', docRev: 1, partId: 'body_1' }).ok).toBe(true)
+    expect(d.runOperation).toHaveBeenCalledWith('add_part', {
+      docId: 'part-1', docRev: 1, partId: 'body_1',
+    })
+    expect(d.registry.execute('set_part_doc', { handle: 'handle-1', docId: 'part-1', partId: 'body_2' }).ok).toBe(true)
+    expect(d.runOperation).toHaveBeenCalledWith('set_part_doc', {
+      handle: 'handle-1', docId: 'part-1', partId: 'body_2',
+    })
+  })
+
   it('each mutating command runs the operation the map names', () => {
     for (const [command, operation] of Object.entries(ASSEMBLY_OPERATION_BY_COMMAND)) {
       const d = deps()

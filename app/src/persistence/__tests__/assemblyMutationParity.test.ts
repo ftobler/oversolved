@@ -65,10 +65,22 @@ const solved: Record<string, Transform3D> = {
   p2: { ...IDENTITY, tx: 8 },
 }
 
-const cases: Array<{ name: string; mutation: AssemblyMutationWire }> = [
+function docWithPartId(partId: string, docRev: number): AssemblyDoc {
+  const doc = baseDoc()
+  doc.features![0].instance = { ...doc.features![0].instance!, part_id: partId, doc_rev: docRev }
+  return doc
+}
+
+const cases: Array<{ name: string; mutation: AssemblyMutationWire; start?: AssemblyDoc }> = [
   {
     name: 'add_part',
     mutation: { type: 'add_part', docId: 'part-c', docRev: 2, handle: 'p3', featureId: 'fp3', fixed: true },
+  },
+  {
+    name: 'add_part with partId',
+    mutation: {
+      type: 'add_part', docId: 'part-c', docRev: 2, partId: 'body_c', handle: 'p3', featureId: 'fp3',
+    },
   },
   {
     name: 'add_parts',
@@ -77,6 +89,16 @@ const cases: Array<{ name: string; mutation: AssemblyMutationWire }> = [
       parts: [
         { docId: 'part-c', docRev: 2, handle: 'p3', featureId: 'fp3' },
         { docId: 'part-d', docRev: 1, handle: 'p4', featureId: 'fp4' },
+      ],
+    },
+  },
+  {
+    name: 'add_parts with partId',
+    mutation: {
+      type: 'add_parts',
+      parts: [
+        { docId: 'part-c', docRev: 2, partId: 'body_1', handle: 'p3', featureId: 'fp3' },
+        { docId: 'part-c', docRev: 2, partId: 'body_2', handle: 'p4', featureId: 'fp4' },
       ],
     },
   },
@@ -99,8 +121,24 @@ const cases: Array<{ name: string; mutation: AssemblyMutationWire }> = [
     },
   },
   {
+    name: 'paste_parts with partId',
+    mutation: {
+      type: 'paste_parts',
+      parts: [
+        { docId: 'd-p1', docRev: 1, partId: 'body_a', handle: 'q1', featureId: 'fq1' },
+        { docId: 'd-p1', docRev: 1, partId: 'body_b', handle: 'q2', featureId: 'fq2' },
+      ],
+      mates: [],
+    },
+  },
+  {
     name: 'duplicate_part',
     mutation: { type: 'duplicate_part', handle: 'p1', newHandle: 'p3', featureId: 'fp3' },
+  },
+  {
+    name: 'duplicate_part copies partId',
+    mutation: { type: 'duplicate_part', handle: 'p1', newHandle: 'p3', featureId: 'fp3' },
+    start: docWithPartId('body_a', 0),
   },
   { name: 'delete_part', mutation: { type: 'delete_part', handle: 'p2' } },
   { name: 'set_part_visible', mutation: { type: 'set_part_visible', handle: 'p1', visible: false } },
@@ -133,6 +171,25 @@ const cases: Array<{ name: string; mutation: AssemblyMutationWire }> = [
   {
     name: 'set_part_doc',
     mutation: { type: 'set_part_doc', handle: 'p1', docId: 'new-part' },
+  },
+  {
+    name: 'set_part_doc with partId',
+    mutation: { type: 'set_part_doc', handle: 'p1', docId: 'new-part', partId: 'body_new' },
+  },
+  {
+    name: 'set_part_doc clears partId',
+    mutation: { type: 'set_part_doc', handle: 'p1', docId: 'new-part' },
+    start: docWithPartId('body_old', 0),
+  },
+  {
+    name: 'set_part_doc same doc and part resets a nonzero doc_rev',
+    mutation: { type: 'set_part_doc', handle: 'p1', docId: 'd-p1', partId: 'body_a' },
+    start: docWithPartId('body_a', 3),
+  },
+  {
+    name: 'set_part_doc same doc and part at zero rev is a no-op',
+    mutation: { type: 'set_part_doc', handle: 'p1', docId: 'd-p1', partId: 'body_a' },
+    start: docWithPartId('body_a', 0),
   },
   {
     name: 'set_part_transform',
@@ -180,8 +237,8 @@ const cases: Array<{ name: string; mutation: AssemblyMutationWire }> = [
 ]
 
 describeReal('assembly reducer parity', () => {
-  it.each(cases)('$name ends at the same document hash', ({ mutation }) => {
-    const start = baseDoc()
+  it.each(cases)('$name ends at the same document hash', ({ mutation, start: fixture }) => {
+    const start = fixture ?? baseDoc()
     const ts = applyAssemblyWire(start, mutation)
     const engine = Engine!.open(JSON.stringify(start), assemblySeedBytes(0), 50)
     try {

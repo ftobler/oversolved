@@ -182,7 +182,10 @@ export function buildAssemblyBundle(
       }
     }
     const childLeaves = child.leaves?.[handle]
-    if (childLeaves) {
+    // A failed child solve reports an empty leaf list (or none): emit the
+    // fallback leaf with its part id so export/measure/drawing refuse by name
+    // instead of silently dropping the nested instance.
+    if (childLeaves !== undefined && childLeaves.length > 0) {
       for (const leaf of childLeaves) {
         leaves.push({
           ...leaf,

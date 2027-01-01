@@ -3,6 +3,7 @@
 
 import Dialog from '@/components/dialogs/Dialog'
 import type { PartRef } from '@/utils/partRefs'
+import '@/components/dialogs/PartChooserDialog.css'
 
 export interface PartChooserDialogProps {
   isOpen: boolean

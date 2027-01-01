@@ -993,26 +993,31 @@ export async function measureAssemblyFlatHeadless(
     ? Math.max(0, Math.min(Math.trunc(partDoc.rollback), allFeatures.length))
     : allFeatures.length
   const features = allFeatures.slice(0, rollback)
-  if (isEndedSheetMetal(features)) {
-    throw new Error(`instance "${request.instance}" is not a tracked sheet: its sheet has ended`)
-  }
-  if (request.face === undefined && !hasSheetMetal(features)) {
-    throw new Error(`instance "${request.instance}" is not a tracked sheet; pass flat.face`)
-  }
-  const start = features.find(feature => feature.kind === 'sheet_metal_start')
-  const sheetFace = start?.kind === 'sheet_metal_start' ? start.sheet_metal_start.fixed_face : ''
-  const face = request.face ?? (sheetFace !== '' ? sheetFace : undefined)
-  if (face === undefined) {
-    throw new Error(`instance "${request.instance}" is not a tracked sheet; pass flat.face`)
+  const selectedPartId = request.partId ?? instance.part_id
+  let face = request.face
+  if (selectedPartId === undefined) {
+    // Legacy whole-document path: the authored feature log decides.
+    if (isEndedSheetMetal(features)) {
+      throw new Error(`instance "${request.instance}" is not a tracked sheet: its sheet has ended`)
+    }
+    if (request.face === undefined && !hasSheetMetal(features)) {
+      throw new Error(`instance "${request.instance}" is not a tracked sheet; pass flat.face`)
+    }
+    const start = features.find(feature => feature.kind === 'sheet_metal_start')
+    const sheetFace = start?.kind === 'sheet_metal_start' ? start.sheet_metal_start.fixed_face : ''
+    face = request.face ?? (sheetFace !== '' ? sheetFace : undefined)
+    if (face === undefined) {
+      throw new Error(`instance "${request.instance}" is not a tracked sheet; pass flat.face`)
+    }
   }
   const measured = await measureHeadless(partDoc, {
     docId: instance.doc_id,
     ...(opts.files !== undefined && { files: opts.files }),
     flat: {
-      face,
-      ...(request.partId !== undefined
-        ? { partId: request.partId }
-        : instance.part_id !== undefined && { partId: instance.part_id }),
+      // A selected part without a face query lets the build's own sheet state
+      // answer for that part only.
+      face: face ?? '',
+      ...(selectedPartId !== undefined && { partId: selectedPartId }),
       ...(request.k !== undefined && { k: request.k }),
       ...(request.thickness !== undefined && { thickness: request.thickness }),
       ...(request.outline === true && { outline: true }),

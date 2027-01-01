@@ -10,6 +10,7 @@ import { addStepPart } from '../stepPart'
 import { resetWorkspaceIdb } from './idbHarness'
 import { getFileRegistry } from '@/persistence/fileRegistry'
 import { CURRENT_DOC_VERSION } from '@/persistence/docSchema'
+import { NO_PARTS_TO_PLACE, PART_WITHOUT_ID } from '@/utils/partRefs'
 
 const STEP_A = new Uint8Array([0x49, 0x53, 0x4f, 0x2d, 0x31, 0x30, 0x33, 0x30, 0x33])
 const STEP_B = new Uint8Array([0x49, 0x53, 0x4f, 0x2d, 0x31, 0x30, 0x33, 0x30, 0x33, 0x21])
@@ -57,13 +58,52 @@ describe('addStepPart', () => {
     const first = await addStepPart(workspace, STEP_A, { fileName: 'bracket.step' }, store)
     const before = await store.listEntries(workspace)
 
-    const again = await addStepPart(workspace, STEP_A, { fileName: 'bracket.step' }, store)
+    const again = await addStepPart(workspace, STEP_A, {
+      fileName: 'bracket.step',
+      partRefsOf: async () => first.partIds,
+    }, store)
 
     expect(again).toEqual({
       partId: first.partId, fileId: first.fileId, name: 'bracket', reused: true,
       partIds: first.partIds,
     })
     expect(await store.listEntries(workspace)).toHaveLength(before.length)
+  })
+
+  it('returns one part id per solid for a fresh multi-solid import', async () => {
+    const store = new IdbWorkspaceStore()
+    const workspace = await newWorkspace(store)
+
+    const imported = await addStepPart(workspace, STEP_A, {
+      fileName: 'bracket.step', solidCount: 3,
+    }, store)
+
+    expect(imported.partIds).toEqual([
+      expect.stringMatching(/^body_/),
+      expect.stringMatching(/^body_.+_1$/),
+      expect.stringMatching(/^body_.+_2$/),
+    ])
+  })
+
+  it('propagates a reused document resolver failure and refuses empty or malformed part ids', async () => {
+    const store = new IdbWorkspaceStore()
+    const workspace = await newWorkspace(store)
+    const first = await addStepPart(workspace, STEP_A, { fileName: 'bracket.step' }, store)
+
+    await expect(addStepPart(workspace, STEP_A, {
+      fileName: 'bracket.step',
+      partRefsOf: async () => { throw new Error('the reused part failed to build') },
+    }, store)).rejects.toThrow('the reused part failed to build')
+
+    await expect(addStepPart(workspace, STEP_A, {
+      fileName: 'bracket.step',
+      partRefsOf: async () => [],
+    }, store)).rejects.toThrow(NO_PARTS_TO_PLACE)
+
+    await expect(addStepPart(workspace, STEP_A, {
+      fileName: 'bracket.step',
+      partRefsOf: async () => [first.partIds[0], ''],
+    }, store)).rejects.toThrow(PART_WITHOUT_ID)
   })
 
   it('shares the stored bytes when the same file is imported under another name', async () => {

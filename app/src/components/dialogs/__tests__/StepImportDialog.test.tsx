@@ -105,6 +105,21 @@ describe('StepImportDialog', () => {
     expect(screen.getByLabelText('One part')).toBeChecked()
   })
 
+  it('names the one-document multi-part placement in both B1 hints', () => {
+    const { rerender } = render(
+      <StepImportDialog isOpen fileName="bracket.step" onImport={vi.fn()} onCancel={vi.fn()} />,
+    )
+    expect(cardOf('Assembly with one part')).toHaveTextContent(
+      'One part document holding all the parts in the file, each placed as its own part in a new assembly.',
+    )
+    rerender(
+      <StepImportDialog isOpen fileName="bracket.step" variant="assembly" onImport={vi.fn()} onCancel={vi.fn()} />,
+    )
+    expect(cardOf('Add as one part')).toHaveTextContent(
+      'One part document holding one body per solid, each added to this assembly as its own part.',
+    )
+  })
+
   it('cancels through the shared shell', () => {
     const onCancel = vi.fn()
     render(<StepImportDialog isOpen fileName="bracket.step" onImport={vi.fn()} onCancel={onCancel} />)

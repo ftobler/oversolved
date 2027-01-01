@@ -390,13 +390,14 @@ export default function AssemblyEditor({
     const cached = partRefCache.current.get(docId)
     if (cached !== undefined) return cached
     const generation = partRefGeneration.current
-    const pending = refsResolver(docId).then(refs => {
+    const pending: Promise<PartRef[]> = refsResolver(docId).then(refs => {
       if (generation === partRefGeneration.current) {
         setPartRefs(prev => ({ ...prev, [docId]: refs }))
         setPartRefsLoaded(prev => (prev[docId] ? prev : { ...prev, [docId]: true }))
       }
       return refs
     }).catch(e => {
+      if (partRefCache.current.get(docId) === pending) partRefCache.current.delete(docId)
       if (generation === partRefGeneration.current) {
         setPartRefsLoaded(prev => (prev[docId] ? prev : { ...prev, [docId]: true }))
       }
@@ -898,10 +899,8 @@ export default function AssemblyEditor({
         solidCount: count,
         partRefsOf: async docId => (await loadRefs(docId)).map(ref => ref.partId),
       })
-      const partIds = imported.partIds
-        ?? (await loadRefs(imported.partId).catch(() => [] as PartRef[])).map(ref => ref.partId)
       registerImportedParts([{ id: imported.partId, name: imported.name }])
-      insertParts(partIds.map(partId => ({ docId: imported.partId, docRev: 0, partId })))
+      insertParts(imported.partIds.map(partId => ({ docId: imported.partId, docRev: 0, partId })))
     }
     try {
       if (mode === 'part') {
@@ -933,9 +932,7 @@ export default function AssemblyEditor({
       // must reach this tick's insert before the refreshed list can land.
       const batch: AddPartInput[] = []
       for (const part of imported.parts) {
-        const partIds = part.partIds
-          ?? (await loadRefs(part.id).catch(() => [] as PartRef[])).map(ref => ref.partId)
-        for (const partId of partIds) {
+        for (const partId of part.partIds) {
           batch.push({ docId: part.id, docRev: 0, partId })
         }
       }

@@ -80,7 +80,9 @@ vi.mock('@/components/Viewport/assembly/TriadGizmo', () => ({
 }))
 
 import { executeCommand } from '@/hooks/commandRegistry'
-import { tick, renderEditor, installSessionFromList, insertPart } from './AssemblyEditor.harness'
+import { tick, renderEditor, installSessionFromList, insertPart, pickerItem } from './AssemblyEditor.harness'
+import type { PartRef } from '@/utils/partRefs'
+import { NO_PARTS_TO_PLACE } from '@/utils/partRefs'
 
 // One placed part to be selected or edited before the insert.
 const ONE_PART = [
@@ -248,6 +250,157 @@ describe('AssemblyEditor insert selects what it placed', () => {
     await importStep('Add a part per solid')
     expectSelected([handleOf('step-1'), handleOf('step-2')])
     expect(store().undoStack).toHaveLength(1)
+  })
+
+  it('expands a multi-part insert into one selected row per part with the first fixed', async () => {
+    h.loadContent = 'kind: assembly\nfeatures: []'
+    h.list = [{ uuid: 'part-multi', name: 'Kit', kind: 'part', meta: { rev: 1 } }]
+    installSessionFromList(h)
+    const refs = (docId: string): PartRef[] => [
+      { docId, partId: 'body_a', name: 'Bracket', index: 0 },
+      { docId, partId: 'body_b', name: 'Plate', index: 1 },
+    ]
+    renderEditor(async docId => refs(docId))
+    await tick()
+    await tick()
+
+    act(() => { executeCommand('insert_part_instance') })
+    await waitFor(() => expect(pickerItem('Kit')).toBeTruthy())
+    fireEvent.click(pickerItem('Kit')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+    await tick()
+
+    const instances = store().instances
+    expect(instances.map(inst => inst.part_id)).toEqual(['body_a', 'body_b'])
+    expect(instances.map(inst => inst.fixed === true)).toEqual([true, false])
+    expect(selectedRows()).toEqual(instances.map(inst => inst.handle))
+    expect(store().undoStack).toHaveLength(1)
+  })
+
+  it('rejects a zero-part document and a failed manifest read with named toasts', async () => {
+    h.loadContent = 'kind: assembly\nfeatures: []'
+    h.list = [
+      { uuid: 'part-zero', name: 'Empty', kind: 'part', meta: { rev: 1 } },
+      { uuid: 'part-fail', name: 'Broken', kind: 'part', meta: { rev: 1 } },
+    ]
+    installSessionFromList(h)
+    renderEditor(async (docId) => {
+      if (docId === 'part-zero') return []
+      throw new Error('manifest build exploded')
+    })
+    await tick()
+    await tick()
+
+    act(() => { executeCommand('insert_part_instance') })
+    await waitFor(() => expect(pickerItem('Empty')).toBeTruthy())
+    fireEvent.click(pickerItem('Empty')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+    await waitFor(() => expect(screen.getByText(NO_PARTS_TO_PLACE)).toBeTruthy())
+    expect(store().instances).toHaveLength(0)
+
+    act(() => { executeCommand('insert_part_instance') })
+    await waitFor(() => expect(pickerItem('Broken')).toBeTruthy())
+    fireEvent.click(pickerItem('Broken')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+    await waitFor(() => expect(screen.getByText(/manifest build exploded/)).toBeTruthy())
+    expect(store().instances).toHaveLength(0)
+  })
+
+  it('opens the part chooser for a same-document rebind and writes the chosen part', async () => {
+    h.loadContent = [
+      'kind: assembly',
+      'features:',
+      '  - id: inst_left',
+      '    kind: part_instance',
+      '    instance:',
+      '      handle: left',
+      '      doc_id: part-multi',
+      '      part_id: body_a',
+      '      doc_rev: 1',
+      '      transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }',
+      '',
+    ].join('\n')
+    h.list = [{ uuid: 'part-multi', name: 'Kit', kind: 'part', meta: { rev: 1 } }]
+    installSessionFromList(h)
+    renderEditor(async docId => [
+      { docId, partId: 'body_a', name: 'Bracket', index: 0 },
+      { docId, partId: 'body_b', name: 'Plate', index: 1 },
+    ])
+    await tick()
+    await tick()
+
+    fireEvent.click(screen.getByLabelText('Edit part instance'))
+    await waitFor(() => expect(screen.getByLabelText(/Part document:/)).toBeTruthy())
+    fireEvent.click(screen.getByLabelText(/Part document:/))
+    await waitFor(() => expect(pickerItem('Kit')).toBeTruthy())
+    fireEvent.click(pickerItem('Kit')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Choose a part in Kit' })).toBeTruthy())
+    fireEvent.click(screen.getByRole('radio', { name: 'Plate' }))
+    await waitFor(() => expect(store().instances[0].part_id).toBe('body_b'))
+  })
+
+  it('clears the part reference when rebinding to an assembly', async () => {
+    h.loadContent = [
+      'kind: assembly',
+      'features:',
+      '  - id: inst_left',
+      '    kind: part_instance',
+      '    instance:',
+      '      handle: left',
+      '      doc_id: part-multi',
+      '      part_id: body_a',
+      '      doc_rev: 1',
+      '      transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }',
+      '',
+    ].join('\n')
+    h.list = [
+      { uuid: 'part-multi', name: 'Kit', kind: 'part', meta: { rev: 1 } },
+      { uuid: 'sub', name: 'Stand', kind: 'assembly', meta: { rev: 1 } },
+    ]
+    installSessionFromList(h)
+    renderEditor(async docId => [{ docId, partId: 'body_a', name: 'Bracket', index: 0 }])
+    await tick()
+    await tick()
+
+    fireEvent.click(screen.getByLabelText('Edit part instance'))
+    await waitFor(() => expect(screen.getByLabelText(/Part document:/)).toBeTruthy())
+    fireEvent.click(screen.getByLabelText(/Part document:/))
+    await waitFor(() => expect(pickerItem('Stand')).toBeTruthy())
+    fireEvent.click(pickerItem('Stand')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+    await waitFor(() => expect(store().instances[0].doc_id).toBe('sub'))
+    expect(store().instances[0].part_id).toBeUndefined()
+  })
+
+  it('opens the repair picker when an existing part_id is missing and repairs it', async () => {
+    h.loadContent = [
+      'kind: assembly',
+      'features:',
+      '  - id: inst_left',
+      '    kind: part_instance',
+      '    instance:',
+      '      handle: left',
+      '      doc_id: part-multi',
+      '      part_id: body_gone',
+      '      doc_rev: 1',
+      '      transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }',
+      '',
+    ].join('\n')
+    h.list = [{ uuid: 'part-multi', name: 'Kit', kind: 'part', meta: { rev: 1 } }]
+    installSessionFromList(h)
+    renderEditor(async docId => [
+      { docId, partId: 'body_a', name: 'Bracket', index: 0 },
+    ])
+    await tick()
+    await tick()
+
+    fireEvent.click(screen.getByLabelText('Edit part instance'))
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Replace part' })).toBeTruthy())
+    await waitFor(() => expect(pickerItem('Kit')).toBeTruthy())
+    fireEvent.click(pickerItem('Kit')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+    await waitFor(() => expect(store().instances[0].part_id).toBe('body_a'))
   })
 
   it('mounts the triad on the inserted part once the solve has delivered it', async () => {

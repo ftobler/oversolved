@@ -199,7 +199,7 @@ const PART_PARAMS: Readonly<Record<string, unknown>> = {
 }
 
 const ASSEMBLY_PARAMS: Readonly<Record<string, unknown>> = {
-  add_part: { docId: 'part-1', docRev: 1 },
+  add_part: { docId: 'part-1', docRev: 1, partId: 'body_1' },
   duplicate_part: 'handle-1',
   delete_part: 'handle-1',
   set_part_visible: { handle: 'handle-1', visible: true },
@@ -209,7 +209,7 @@ const ASSEMBLY_PARAMS: Readonly<Record<string, unknown>> = {
   set_part_fixed_oneshot: { handle: 'handle-1', fixed: false },
   set_part_position: { handle: 'handle-1', pos: { tx: 0, ty: 0, tz: 0 } },
   set_part_rotation: { handle: 'handle-1', euler: { rx: 0, ry: 0, rz: 0 } },
-  set_part_doc: { handle: 'handle-1', docId: 'part-1' },
+  set_part_doc: { handle: 'handle-1', docId: 'part-1', partId: 'body_2' },
   delete_mate: 'mate-1',
   update_mate: { id: 'mate-1', patch: { flip: true } },
   reorder_part: { movingHandle: 'handle-1', beforeHandle: null },

@@ -8,7 +8,7 @@ import { beforeAll, expect, it } from 'vitest'
 import { describeReal } from '@/testing/realKernel'
 import { projectViews } from '../projectViews'
 import { decodeDvp, type DvpProjection } from '../dvpCodec'
-import { boxDoc, FRAMES, installProjectionKernel, oc, solveBytes } from './projectTestUtils'
+import { boxDoc, extrude, FRAMES, installProjectionKernel, oc, rectSketch, solveBytes } from './projectTestUtils'
 import { makeTransform } from '@/utils/transform3d'
 import type { AssemblyProjectionPart } from '../types'
 
@@ -71,6 +71,40 @@ describeReal('an assembly view (real OCC)', { deps: { oc, solver: solveBytes } }
       .map((segment, index) => ({ segment, path: segmentPaths(projection)[index] }))
       .filter(entry => entry.path === 'far' && (entry.segment.cls & 0x01) === 0)
     expect(farHidden.length).toBeGreaterThan(0)
+  }, 180_000)
+
+  it('projects only the selected part of a multi-part document', async () => {
+    const TWO_BOXES = {
+      version: 12,
+      kind: 'part',
+      features: [
+        rectSketch('sk1', 10, 10),
+        extrude('sk1', 'ex1', 10, 'new'),
+        rectSketch('sk2', 10, 10, '@builtin_plane_front', { offsetX: 30 }),
+        extrude('sk2', 'ex2', 10, 'new'),
+      ],
+    }
+    const result = await projectViews({}, undefined, [FRAMES.front], [], 1, {
+      kind: 'assembly',
+      parts: [{
+        path: 'leaf',
+        partId: 'body_ex2',
+        spec: TWO_BOXES,
+        transform: makeTransform([0, 0, 0], [0, 0, 0, 1]),
+      }],
+    })
+    expect(result).not.toBeNull()
+    const projection = decodeDvp(result!.projections[0]!)
+    expect(projection.bodies.map(body => body.instancePath)).toEqual(['leaf'])
+    const xs: number[] = []
+    for (const segment of projection.segments) {
+      if (segment.curve !== 0) continue
+      const [x0, , x1] = segment.params
+      xs.push(x0, x1)
+    }
+    // Only body_ex2 (x 30..40) is drawn; the sibling box at 0..10 is absent.
+    expect(Math.min(...xs)).toBeGreaterThan(29)
+    expect(Math.max(...xs)).toBeLessThan(41)
   }, 180_000)
 
   it('draws the shared face once, not doubled as two visible edges', async () => {

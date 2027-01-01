@@ -502,6 +502,9 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     if (!bound) {
       return failure('unknown-target', `part "${docId}" is not bound; bound parts: ${[...binding.keys()].sort().join(', ') || 'none'}`)
     }
+    if (partId !== undefined && partId === '') {
+      return failure('invalid-mutation', 'A part reference needs a non-empty part id')
+    }
     if (isAssemblyDoc(bound)) {
       if (partId !== undefined) {
         return failure('invalid-mutation', 'An assembly instance cannot carry a part id')
@@ -512,7 +515,12 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     if (entry.outcome.error !== undefined) {
       return failure('unresolved-ref', `could not build part "${docId}": ${entry.outcome.error}`)
     }
-    const refs = partRefsFromBundle(entry.bundle, bound)
+    let refs
+    try {
+      refs = partRefsFromBundle(entry.bundle, bound)
+    } catch (e) {
+      return failure('invalid-mutation', e instanceof Error ? e.message : String(e))
+    }
     if (refs.length === 0) return failure('invalid-mutation', NO_PARTS_TO_PLACE)
     if (partId !== undefined) {
       if (!refs.some(ref => ref.partId === partId)) return failure('unknown-target', MISSING_PART_ERROR)
@@ -970,7 +978,12 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     if (entry.outcome.error !== undefined) {
       return failure('unresolved-ref', `could not build part "${docId}": ${entry.outcome.error}`)
     }
-    const refs = partRefsFromBundle(entry.bundle, part)
+    let refs
+    try {
+      refs = partRefsFromBundle(entry.bundle, part)
+    } catch (e) {
+      return failure('invalid-mutation', e instanceof Error ? e.message : String(e))
+    }
     if (refs.length === 0) return failure('invalid-mutation', NO_PARTS_TO_PLACE)
     const partIds = refs.map(ref => ref.partId)
     let handles: string[]

@@ -95,6 +95,35 @@ describe('useAssemblyKernelMeasure', () => {
     )
   })
 
+  it('sends and keys by the direct leaf part_id, re-asking after a same-document part rebind', async () => {
+    measureMock.mockResolvedValue({ value: 42 })
+    useAssemblyStore.setState({
+      leaves: {
+        direct: [{ doc_id: 'doc-part', part_id: 'body_a', transform: at(5), visible: true }],
+      },
+      parts: {},
+    })
+    const ask = { op: 'volume' as const, picks: [{ handle: 'direct', kind: 'body' as const }] }
+    renderHook(() =>
+      useAssemblyKernelMeasure(ask, DOC, { direct: at(5) }),
+    )
+    await afterDebounce()
+    expect(measureMock).toHaveBeenCalledTimes(1)
+    expect(measureMock.mock.calls[0][0][0]).toMatchObject({ handle: 'direct', partId: 'body_a' })
+    expect(JSON.stringify(measureMock.mock.calls[0][0][0].spec)).toContain('doc-part')
+
+    act(() => {
+      useAssemblyStore.setState({
+        leaves: {
+          direct: [{ doc_id: 'doc-part', part_id: 'body_b', transform: at(5), visible: true }],
+        },
+      })
+    })
+    await afterDebounce()
+    expect(measureMock).toHaveBeenCalledTimes(2)
+    expect(measureMock.mock.calls[1][0][0]).toMatchObject({ handle: 'direct', partId: 'body_b' })
+  })
+
   it('sends a composite body volume as one group over its visible leaves', async () => {
     measureMock.mockResolvedValue({ value: 123, extra: [{ kind: 'area', value: 60, label: 'area' }] })
     useAssemblyStore.setState({

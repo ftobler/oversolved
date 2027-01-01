@@ -120,6 +120,24 @@ describe('flattenExportLeaves', () => {
     expect(leaves).toEqual([{ doc_id: 'doc_a', transform: MOVED }])
   })
 
+  it('preserves part_id on fallback and solved leaves and forwards it to export specs', () => {
+    const seed = flattenExportLeaves(
+      [instance('h1', 'doc_a', { transform: MOVED, part_id: 'body_a' })],
+      {},
+    )
+    expect(seed).toEqual([{ doc_id: 'doc_a', part_id: 'body_a', transform: MOVED }])
+    const solved = flattenExportLeaves(
+      [instance('sub', 'asm-child')],
+      { sub: [{ doc_id: 'doc_a', part_id: 'body_b', transform: MOVED, visible: true, path: 'c' }] },
+    )
+    expect(solved).toEqual([{ doc_id: 'doc_a', part_id: 'body_b', transform: MOVED }])
+    const contents = { doc_a: { features: [{ id: 'ex1' }] } }
+    expect(buildExportPartsFromLeaves(solved, contents)[0].partId).toBe('body_b')
+    expect(buildExportParts(
+      [instance('h1', 'doc_a', { part_id: 'body_a' })], {}, contents,
+    )[0].partId).toBe('body_a')
+  })
+
   it('emits one export spec per leaf, even for two leaves of the same document', () => {
     const contents = { part_left: { features: [{ id: 'Origin' }, { id: 'ex1' }] } }
     const parts = buildExportPartsFromLeaves(
