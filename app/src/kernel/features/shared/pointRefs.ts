@@ -225,9 +225,15 @@ export function instancePointPickRefusal(
       return instanceNotPointRefusal(role, selectionId)
     }
   }
-  const featuresById: Record<string, Dict> = features === undefined
-    ? {}
-    : Object.fromEntries(features.map((feature) => [feature.id, feature as unknown as Dict]))
+  const featuresById: Record<string, Dict> = {}
+  for (const feature of features ?? []) {
+    featuresById[feature.id] = {
+      id: feature.id,
+      kind: feature.kind,
+      label: feature.label,
+      ...('entities' in feature ? { entities: feature.entities } : {}),
+    }
+  }
   const featureList = features ?? []
 
   if (ref === '@builtin_origin') return null

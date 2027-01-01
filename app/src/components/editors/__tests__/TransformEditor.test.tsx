@@ -307,10 +307,10 @@ describe('TransformEditor translation kinds', () => {
   })
 
   it('authors kind target beside a ref edit on an unkinded legacy pair and clears one end safely', () => {
-    const legacyFeature = {
+    const legacyFeature: PartFeature = {
       id: 'tr1', kind: 'transform', label: 'Transform',
       transform: { bodies: ['body_ex1'], translation_from: '@a', translation_to: '@b' },
-    } as unknown as PartFeature
+    }
     const onMutation = vi.fn()
     const onMutationBatch = vi.fn()
     render(

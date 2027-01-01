@@ -37,10 +37,17 @@ export function isTransformTranslationKind(value: unknown): value is TransformTr
   return typeof value === 'string' && (TRANSFORM_TRANSLATION_KINDS as readonly string[]).includes(value)
 }
 
+/** The fields the kind inference reads from a stored or authored transform. */
+export interface TransformTranslationKindInput {
+  kind?: unknown
+  translation_from?: unknown
+  translation_to?: unknown
+}
+
 /** The kind a stored or authored transform means. An absent kind is inferred
  *  so old documents do not move: both point refs present is the legacy target
  *  pair, anything else is manual (a lone ref is ignored, as before). */
-export function transformTranslationKindOf(def: Record<string, unknown>): TransformTranslationKind {
+export function transformTranslationKindOf(def: TransformTranslationKindInput): TransformTranslationKind {
   const kind = def.kind
   if (isTransformTranslationKind(kind)) return kind
   const from = typeof def.translation_from === 'string' && def.translation_from !== ''
