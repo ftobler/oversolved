@@ -457,7 +457,11 @@ export interface SketchEditorState {
   setTrimPreview: (preview: TrimPreview | null) => void
   setExtendPreview: (preview: ExtendPreview | null) => void
   finalizeDimensionPlacement: (clientPos: [number, number]) => void
-  setActivePickField: (field: ActivePickField | null) => void
+  // `seedSelection` is the insert-time exception to arming's clear rule: a
+  // fresh add hands the user's standing selection to the new first chip, which
+  // consumes it through usePickField once the editor mounts. A null field
+  // ignores the seed.
+  setActivePickField: (field: ActivePickField | null, seedSelection?: readonly string[]) => void
   // Clear the armed field only when it is still the named one, taking its
   // selection, mode entry and drag gesture with it. An unmounting row or a
   // hide calls this so a hidden chip cannot stay armed in the viewport.

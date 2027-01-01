@@ -12,7 +12,7 @@
 // hooks/useEditorState.ts, and the historical name `useSketchEditorStore` is a
 // re-export of that binding from stores/sketchEditorStore.ts.
 import { createStore } from 'zustand/vanilla'
-import type { LinearAxis, Mutation, PartDoc, PartStyleEntry, SelectionDomain } from '@/types/cad'
+import type { LinearAxis, Mutation, PartDoc, PartStyleEntry } from '@/types/cad'
 import type { DimensionPick } from '@/registry'
 import { resolveDimension, CONSTRAINT_BY_KIND, constraintOperandProblem } from '@/registry'
 import { tangentKindProblem } from '@/utils/constraintApplicability'
@@ -1517,7 +1517,11 @@ export const editorState = createStore<EditorState>((set, get) => ({
     // button), matching standard CAD behaviour.
   },
 
-  setActivePickField: (field) => {
+  setActivePickField: (field, seedSelection) => {
+    // Capture the standing chip mirror before any prior-field teardown clears
+    // it: a direct arm must still exclude ids owned by the previous chip, which
+    // are its highlight mirror rather than the user's selection.
+    const chipOwnedAtEntry = get().chipOwnedSelection
     // Leaving any prior pick: drop its mode and chip-owned mirror. The field is
     // cleared before the pop for the same reason deactivateTool clears the tool:
     // popMode revalidates on an empty stack and an armed pick field with no
@@ -1557,17 +1561,26 @@ export const editorState = createStore<EditorState>((set, get) => ({
     deactivateTool(get, set, get().activeTool)
 
     // Activating a pick field clears the existing normal selection so a stray
-    // prior selection is not instantly consumed as a pick.
+    // prior selection is not instantly consumed as a pick. An insert seed is the
+    // one exception: write it in the same set as the arm so no subscriber sees
+    // the field armed without the selection it is about to consume. Duplicates
+    // collapse in first-seen order, and the domain is derived from the seed.
+    const seed = new Set<string>()
+    if (seedSelection !== undefined) {
+      for (const id of seedSelection) {
+        if (!chipOwnedAtEntry.has(id)) seed.add(id)
+      }
+    }
     set({
       activePickField: field,
       activeTool: null,
       drawPoints: [],
       drawHover: null,
       drawSnapRefs: [],
-      normalSelection: new Set<string>(),
+      normalSelection: seed,
       selectedPicks: new Map<string, Set<string>>(),
       chipOwnedSelection: new Set<string>(),
-      selectionDomain: 'sketch_2d' as SelectionDomain,
+      selectionDomain: deriveSelectionDomain(seed),
     })
     get().pushMode('pick')
 

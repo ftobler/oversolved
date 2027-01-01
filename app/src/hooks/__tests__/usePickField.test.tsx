@@ -15,6 +15,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import { ToastProvider } from '@/contexts/ToastContext'
+import { PlaneSelector } from '@/components/sketch/PlaneSelector'
 import { MIRROR_SCHEMA } from '@/components/editors/featureEditorSchemas'
 import { partsWantKey, type WantKeyOf } from '@/utils/query/pickIntake'
 import { EXTRUDE_SCHEMA, REVOLVE_SCHEMA } from '@/components/editors/featureEditorSchemas'
@@ -31,7 +32,9 @@ const PARTS: Record<string, PartResult> = {
 beforeEach(() => {
   useEditorState.setState({
     normalSelection: new Set(),
+    selectedPicks: new Map(),
     chipOwnedSelection: new Set(),
+    selectionDomain: 'sketch_2d',
     activePickField: null,
     activeTool: null,
     modeStack: [],
@@ -987,6 +990,128 @@ describe('usePickField  -  a refusal keeps the chip mirror', () => {
   })
 })
 
+
+describe('usePickField  -  seeded insert arm', () => {
+  const EDGE_1 = '?9;@body_ex1:straightedge'
+  const EDGE_2 = '?4;@body_ex1:straightedge'
+
+  it('multi field consumes a two-id seed as one batch and stays armed', () => {
+    const onPick = vi.fn()
+    const onPickBatch = vi.fn()
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField(
+        { featureId: 'fi1', field: 'edges', multi: true }, [EDGE_1, EDGE_2],
+      )
+    })
+    mountPickField('fi1', 'edges', onPick, { multi: true, onPickBatch })
+
+    expect(onPickBatch).toHaveBeenCalledTimes(1)
+    expect(onPickBatch).toHaveBeenCalledWith({ add: [EDGE_1, EDGE_2], remove: [] })
+    expect(onPick).not.toHaveBeenCalled()
+    expect(useSketchEditorStore.getState().activePickField).not.toBeNull()
+    expect(useSketchEditorStore.getState().normalSelection.size).toBe(0)
+  })
+
+  it('single field takes only the first seeded id and disarms', () => {
+    const onPick = vi.fn()
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField(
+        { featureId: 'sk1', field: 'plane' }, ['@builtin_plane_top', '@builtin_plane_front'],
+      )
+    })
+    mountPickField('sk1', 'plane', onPick)
+
+    expect(onPick).toHaveBeenCalledTimes(1)
+    expect(onPick).toHaveBeenCalledWith('@builtin_plane_top')
+    expect(useSketchEditorStore.getState().activePickField).toBeNull()
+    expect(useSketchEditorStore.getState().normalSelection.size).toBe(0)
+  })
+
+  it('a seed refused by validatePick does not dispatch, keeps the field armed and drops the seed', () => {
+    const onPick = vi.fn()
+    const validatePick = (id: string) => (id.endsWith(':flatface') ? null : 'pick a face')
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField(
+        { featureId: 'mf1', field: 'faces', multi: true }, ['?9;@body_ex1:cylinderface'],
+      )
+    })
+    mountPickField('mf1', 'faces', onPick, { multi: true, validatePick })
+
+    expect(onPick).not.toHaveBeenCalled()
+    expect(useSketchEditorStore.getState().activePickField).not.toBeNull()
+    expect(useSketchEditorStore.getState().normalSelection.size).toBe(0)
+  })
+
+  it('a seed naming a later feature is refused by the build-order guard', () => {
+    const onPick = vi.fn()
+    const features: PartFeature[] = [
+      { id: 'ex1', kind: 'extrude', extrude: { sketch: [], distance: 1 } },
+      { id: 'sk2', kind: 'sketch' },
+    ]
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField(
+        { featureId: 'ex1', field: 'edges' }, ['@sk2'],
+      )
+    })
+    const spy = mountPickField('ex1', 'edges', onPick, { features })
+
+    expect(onPick).not.toHaveBeenCalled()
+    expect(spy.refusal).toBe('Pick refused: can only reference earlier features')
+    expect(useSketchEditorStore.getState().normalSelection.size).toBe(0)
+  })
+
+  it('filters a chip-owned id out of the seed before mount', () => {
+    const chipOwned = '?4;@body_ex1:flatface'
+    const user = '?9;@body_ex1:straightedge'
+    useEditorState.setState({
+      normalSelection: new Set([chipOwned, user]),
+      selectedPicks: new Map(),
+      chipOwnedSelection: new Set([chipOwned]),
+    })
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField(
+        { featureId: 'fi1', field: 'edges', multi: true }, [chipOwned, user],
+      )
+    })
+    expect([...useSketchEditorStore.getState().normalSelection]).toEqual([user])
+
+    const onPickBatch = vi.fn()
+    mountPickField('fi1', 'edges', vi.fn(), { multi: true, onPickBatch })
+    expect(onPickBatch).toHaveBeenCalledTimes(1)
+    expect(onPickBatch).toHaveBeenCalledWith({ add: [user], remove: [] })
+  })
+
+  it('PlaneSelector mounted with a seed present consumes it exactly once', () => {
+    const onMutation = vi.fn()
+    const sketch: PartFeature = { id: 'sk1', kind: 'sketch', label: 'Sketch 1' }
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField(
+        { featureId: 'sk1', field: 'plane' }, ['@builtin_plane_top'],
+      )
+    })
+    const tree = (
+      <ToastProvider>
+        <PlaneSelector
+          feature={sketch}
+          onMutation={onMutation}
+          features={[sketch]}
+          partLabels={{}}
+        />
+      </ToastProvider>
+    )
+    const result = render(tree)
+
+    expect(onMutation).toHaveBeenCalledTimes(1)
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_feature_plane', featureId: 'sk1', plane: '@builtin_plane_top',
+    })
+    expect(useSketchEditorStore.getState().normalSelection.size).toBe(0)
+    expect(useSketchEditorStore.getState().activePickField).toBeNull()
+
+    result.rerender(tree)
+    expect(onMutation).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe('usePickField  -  toggle', () => {
   it('toggle activates the field when it is not active', () => {

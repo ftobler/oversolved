@@ -85,6 +85,21 @@ export function firstPickField(kind: string, data?: SchemaBag): FirstPickField |
   }
 }
 
+/** Whether a fresh add should seed the kind's first pick field from the
+ *  selection it was added from. An add that already carries a value for that
+ *  field (a seeded mutation or a command extra) must skip the chip seed: a
+ *  single incoming id on a held value is a removal pick, so the seed would
+ *  unseed the feature it was meant to fill. */
+export function shouldSeedFirstPick(firstPick: FirstPickField, addExtra?: SchemaBag): boolean {
+  if (addExtra === undefined) return true
+  const value = addExtra[firstPick.field]
+  if (typeof value === 'string') return value === ''
+  if (Array.isArray(value)) {
+    return !value.some(entry => typeof entry === 'string' && entry !== '')
+  }
+  return true
+}
+
 /**
  * The two kinds whose first pick value sits outside a schema field bag, with
  * the table field each one reads. The pair is checked against the table before

@@ -23,6 +23,7 @@ import { useSketchEditorStore, useSketchUiStore, setSketchCallback, clearSketchC
 import { useSketchClipboard } from '@/hooks/useSketchClipboard'
 import { useEditorState, editorState } from '@/hooks/useEditorState'
 import { syncRollbackFromDoc } from '@/stores/editorState'
+import { isRefusedResult } from '@/stores/sketchEditorCallbacks'
 import { usePartDoc } from '@/hooks/usePartDoc'
 import { useViewOptionsDocument } from '@/hooks/useViewOptionsDocument'
 import { capturePreview } from '@/persistence/previewStore/capture'
@@ -84,7 +85,7 @@ import MessageDialog from '@/components/dialogs/MessageDialog'
 import DxfLayerDialog from '@/components/dialogs/DxfLayerDialog'
 import { useEditFeature } from '@/pages/useEditFeature'
 import { usePartToolbarMode } from '@/pages/usePartToolbarMode'
-import { firstPickField } from '@/pages/firstPickField'
+import { firstPickField, shouldSeedFirstPick } from '@/pages/firstPickField'
 import measurementIcon from '@/assets/icons/measurement.svg'
 import ViewOptionsButton from '@/components/Viewport/ViewOptionsButton'
 import { showGroupStates, showGroupToggleMutations, type ShowGroup } from '@/components/Viewport/viewOptionsShow'
@@ -930,6 +931,15 @@ export default function Part() {
     if (!doc) return
     const refused = partEditRefusal()
     if (refused !== null) return refused
+    // One pre-arm snapshot of the user's selection: closeOpenEditorForAdd tears
+    // down a previous chip and setActivePickField clears the store selection, so
+    // both the direct seeds below and the new feature's chip seed read this
+    // rather than the render closure. Chip-owned ids belong to the previous chip,
+    // not to the user's selection.
+    const preArm = editorState.getState()
+    const rawSelection = [...preArm.normalSelection]
+    const chipOwned = new Set(preArm.chipOwnedSelection)
+    const chipSeed = rawSelection.filter(id => !chipOwned.has(id))
     closeOpenEditorForAdd()
     const fid = randomId(18)
     // A snake_case kind reads poorly as a tree row; the shared prefix table in
@@ -962,12 +972,12 @@ export default function Part() {
     // the same convenience handleAddPlane gives the on-face plane. Other kinds
     // that take their faces as a list seed nothing.
     const seedFaces = kind === 'delete_face'
-      ? [...selection].map(faceSelectionQuery).filter((q): q is string => q !== null)
+      ? rawSelection.map(faceSelectionQuery).filter((q): q is string => q !== null)
       : []
     // Convert starts from an armed face: the picked face is the one that stays
     // fixed. With nothing picked the form opens waiting for it.
     const seedFixedFace = kind === 'sheet_metal_start'
-      ? [...selection].map(faceSelectionQuery).find((q) => q !== null)
+      ? rawSelection.map(faceSelectionQuery).find((q) => q !== null)
       : undefined
     // An add extrude extends an existing body, so on an empty part the editor
     // would seed a feature that cannot solve. Start the part with `new`; once a
@@ -989,7 +999,7 @@ export default function Part() {
     // from the selection. A non-flat pick cannot be pre-filled (planarity is a
     // kernel classification), so it is simply left for the pick field.
     if (kind === 'move_face') {
-      for (const id of selection) {
+      for (const id of rawSelection) {
         if (!id.startsWith('?')) continue
         try {
           const q = parseQuery(id)
@@ -1007,11 +1017,21 @@ export default function Part() {
     // cancel, so unlike the old no-session path Cancel now removes the add.
     store.setEditingFeatureId(fid)
     const firstPick = firstPickField(kind, addExtra)
-    if (firstPick) setActivePickField({ featureId: fid, ...firstPick })
+    if (firstPick) {
+      // The three kinds seeded inside the handler already hold their first pick;
+      // a command extra can pre-seed one too, and a refused add has no editor to
+      // consume a seed. Every other fresh add hands the user's selection to its
+      // new chip through the ordinary intake.
+      const seededByAdd = kind === 'delete_face' || kind === 'move_face' || kind === 'sheet_metal_start'
+      const seed = !seededByAdd && shouldSeedFirstPick(firstPick, addExtra) && !isRefusedResult(result)
+        ? chipSeed
+        : undefined
+      setActivePickField({ featureId: fid, ...firstPick }, seed)
+    }
     // The Result rides back to the command spec so a programmatic caller sees
     // the created feature id.
     return result
-  }, [doc, features, handleMutation, bodies, setActivePickField, startEditSession, closeOpenEditorForAdd, partEditRefusal, selection])
+  }, [doc, features, handleMutation, bodies, setActivePickField, startEditSession, closeOpenEditorForAdd, partEditRefusal])
 
   const handleOpenDerivePicker = useCallback(() => {
     if (!docRef.current) return
@@ -1076,14 +1096,19 @@ export default function Part() {
   const handleAddSketch = useCallback(() => {
     if (!doc) return
     if (partEditRefusal() !== null) return
+    // Capture the user's selection before closeOpenEditorForAdd / the arm wipe
+    // it; a picked plane becomes the new sketch's plane through the chip intake.
+    const preArm = editorState.getState()
+    const chipOwned = new Set(preArm.chipOwnedSelection)
+    const chipSeed = [...preArm.normalSelection].filter(id => !chipOwned.has(id))
     closeOpenEditorForAdd()
     const featureId = randomId(18)
     const sketchCount = (doc.features ?? []).filter(f => f.kind === 'sketch').length
     const label = `sketch ${sketchCount + 1}`
     const insertAt = newFeatureInsertIndex(features, editorState.getState().rollbackPosition)
     setRollbackAfterInsertions(insertAt)
-    handleMutation({ type: 'add_sketch', featureId, label, insertAt })
-    setActivePickField({ featureId, field: 'plane' })
+    const result = handleMutation({ type: 'add_sketch', featureId, label, insertAt })
+    setActivePickField({ featureId, field: 'plane' }, isRefusedResult(result) ? undefined : chipSeed)
   }, [doc, features, handleMutation, setActivePickField, closeOpenEditorForAdd, partEditRefusal])
 
   const handleNewSketchOnPlane = useCallback((plane: string) => {
