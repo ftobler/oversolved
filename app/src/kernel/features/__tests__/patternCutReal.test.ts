@@ -132,7 +132,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern cut through the real kerne
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_ex1', operation: 'cut', target_body: '@body_exPlate',
-            targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed', ...extra,
+            targets: ['@skPts'], reference: '@skRef/p0/xy', orientation: 'fixed', ...extra,
           },
         },
       ],
@@ -166,7 +166,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern cut through the real kerne
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_ex1', operation: 'cut', target_body: '@body_ex1',
-            targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed',
+            targets: ['@skPts'], reference: '@skRef/p0/xy', orientation: 'fixed',
           },
         },
       ],
@@ -204,7 +204,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern cut through the real kerne
             id: 'ip1', kind: 'instance_pattern',
             instance_pattern: {
               subject: 'body', source_body: '@body_ex1', operation: 'cut', target_body: target,
-              targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed',
+              targets: ['@skPts'], reference: '@skRef/p0/xy', orientation: 'fixed',
             },
           },
         ],
@@ -241,7 +241,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern cut through the real kerne
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_ex1', operation: 'cut', target_body: '@body_exPlate',
-            targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed',
+            targets: ['@skPts'], reference: '@skRef/p0/xy', orientation: 'fixed',
           },
         },
       ],
@@ -280,7 +280,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern cut through the real kerne
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_ex1', operation: 'cut', target_body: '@body_exPlate',
-            targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed', ...extra,
+            targets: ['@skPts'], reference: '@skRef/p0/xy', orientation: 'fixed', ...extra,
           },
         },
       ],
@@ -318,7 +318,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern cut through the real kerne
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_ex1', operation: 'cut', target_body: '@body_exPlate',
-            targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed',
+            targets: ['@skPts'], reference: '@skRef/p0/xy', orientation: 'fixed',
           },
         },
       ],
@@ -362,7 +362,7 @@ describe.skipIf(!oc || !solveBytes)('instance pattern cut through the real kerne
           id: 'ip1', kind: 'instance_pattern',
           instance_pattern: {
             subject: 'body', source_body: '@body_ex1', operation: 'cut', target_body: '@body_exPlate',
-            targets: ['@skPts'], reference: 'entity:skRef:p0', orientation: 'fixed',
+            targets: ['@skPts'], reference: '@skRef/p0/xy', orientation: 'fixed',
           },
         },
       ],
