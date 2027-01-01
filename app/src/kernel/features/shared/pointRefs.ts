@@ -14,7 +14,17 @@ import { INSTANCE_SITE_WORDING } from './drillSite'
 import { pickedVertexSiteReason } from './sketchPointSites'
 import { featureRows, sketchDisplayName, type NamingRow } from '@/utils/core/displayNames'
 
-type Dict = Record<string, unknown>
+/** The fields a refusal reads off one feature row: its kind for the pick rule
+ *  and, for a sketch, its entity list. A typed feature and a raw document row
+ *  both narrow to this, so no loose record is needed at the boundary. */
+export interface PointRefRow {
+  id?: unknown
+  kind?: unknown
+  entities?: unknown
+}
+
+type SketchEntityRow = { id?: unknown; kind?: unknown; construction?: unknown }
+
 type Role = 'target' | 'reference'
 
 export interface InstanceSketchVertexPick {
@@ -48,7 +58,7 @@ export function parseLegacySketchPointRef(ref: string): { sketchId: string; enti
   return { sketchId, entityId }
 }
 
-function namingOf(featuresById: Readonly<Record<string, Dict>> | undefined): {
+function namingOf(featuresById: Readonly<Record<string, PointRefRow>> | undefined): {
   features: NamingRow[]
   context: { featuresById: Readonly<Record<string, NamingRow>> }
 } {
@@ -61,7 +71,7 @@ function namingOf(featuresById: Readonly<Record<string, Dict>> | undefined): {
 export function instanceNotPointRefusal(
   role: Role,
   ref: string,
-  featuresById?: Readonly<Record<string, Dict>>,
+  featuresById?: Readonly<Record<string, PointRefRow>>,
 ): string {
   const { context } = namingOf(featuresById)
   return `${pickPhrase(role, ref, context)} is not a point`
@@ -70,7 +80,7 @@ export function instanceNotPointRefusal(
 export function instanceFaceNotPointRefusal(
   role: Role,
   ref: string,
-  featuresById?: Readonly<Record<string, Dict>>,
+  featuresById?: Readonly<Record<string, PointRefRow>>,
 ): string {
   const { context } = namingOf(featuresById)
   return `${pickPhrase(role, ref, context)} is a face, not a point; ` +
@@ -80,7 +90,7 @@ export function instanceFaceNotPointRefusal(
 export function instancePlaneNotPointRefusal(
   role: Role,
   ref: string,
-  featuresById?: Readonly<Record<string, Dict>>,
+  featuresById?: Readonly<Record<string, PointRefRow>>,
 ): string {
   const { context } = namingOf(featuresById)
   return `${pickPhrase(role, ref, context)} is a plane, not a point; ` +
@@ -90,7 +100,7 @@ export function instancePlaneNotPointRefusal(
 export function instanceEdgeNotPointRefusal(
   role: Role,
   ref: string,
-  featuresById?: Readonly<Record<string, Dict>>,
+  featuresById?: Readonly<Record<string, PointRefRow>>,
 ): string {
   const { context } = namingOf(featuresById)
   return `${pickPhrase(role, ref, context)} is an edge, not a point; ` +
@@ -100,7 +110,7 @@ export function instanceEdgeNotPointRefusal(
 export function instanceSolidNotPointRefusal(
   role: Role,
   ref: string,
-  featuresById?: Readonly<Record<string, Dict>>,
+  featuresById?: Readonly<Record<string, PointRefRow>>,
 ): string {
   const { context } = namingOf(featuresById)
   return `${pickPhrase(role, ref, context)} is a part, not a point; ` +
@@ -110,7 +120,7 @@ export function instanceSolidNotPointRefusal(
 export function instanceWholeSketchRefusal(
   role: Role,
   ref: string,
-  featuresById?: Readonly<Record<string, Dict>>,
+  featuresById?: Readonly<Record<string, PointRefRow>>,
 ): string {
   const { context } = namingOf(featuresById)
   return `${pickPhrase(role, ref, context)} is a whole sketch, which names no single point; ` +
@@ -120,13 +130,13 @@ export function instanceWholeSketchRefusal(
 /** Why a sketch vertex pick names no point site, or null when it can. The
  *  sketch row and the document features drive the naming in the refusal. */
 export function instanceSketchVertexProblem(
-  sketch: Dict | undefined,
+  sketch: PointRefRow | undefined,
   sketchId: string,
   entityId: string,
   sub: string,
-  features: readonly (PartFeature | Dict)[],
+  features: readonly (PartFeature | PointRefRow)[],
 ): string | null {
-  const entities = (sketch?.entities as Dict[] | undefined) ?? []
+  const entities = (sketch?.entities as SketchEntityRow[] | undefined) ?? []
   return pickedVertexSiteReason(
     entities,
     sketchId,
@@ -139,8 +149,8 @@ export function instanceSketchVertexProblem(
 
 function sketchVertexProblemForFeatures(
   pick: InstanceSketchVertexPick,
-  features: readonly (PartFeature | Dict)[],
-  featuresById: Readonly<Record<string, Dict>>,
+  features: readonly (PartFeature | PointRefRow)[],
+  featuresById: Readonly<Record<string, PointRefRow>>,
   role: Role,
   ref: string,
 ): string | null {
@@ -160,7 +170,7 @@ const POINT_RESTRICTIONS: ReadonlySet<string> = new Set([
 function partQueryProblem(
   ref: string,
   role: Role,
-  featuresById: Readonly<Record<string, Dict>>,
+  featuresById: Readonly<Record<string, PointRefRow>>,
 ): string | null {
   let restriction: string | null = null
   let ancestorIds: readonly string[] = []
@@ -215,9 +225,9 @@ export function instancePointPickRefusal(
       return instanceNotPointRefusal(role, selectionId)
     }
   }
-  const featuresById: Record<string, Dict> = features === undefined
+  const featuresById: Record<string, PointRefRow> = features === undefined
     ? {}
-    : Object.fromEntries(features.map((feature) => [feature.id, feature as Dict]))
+    : Object.fromEntries(features.map((feature) => [feature.id, feature as PointRefRow]))
   const featureList = features ?? []
 
   if (ref === '@builtin_origin') return null
@@ -255,7 +265,7 @@ export function instancePointPickRefusal(
     if (features === undefined) return null
     const sketch = featuresById[legacyPoint.sketchId]
     if (sketch?.kind !== 'sketch') return instanceNotPointRefusal(role, ref, featuresById)
-    const entities = (sketch.entities as Dict[] | undefined) ?? []
+    const entities = (sketch.entities as SketchEntityRow[] | undefined) ?? []
     const entity = entities.find((row) => row.id === legacyPoint.entityId)
     if (entity?.kind !== 'point') return instanceNotPointRefusal(role, ref, featuresById)
     return instanceSketchVertexProblem(
