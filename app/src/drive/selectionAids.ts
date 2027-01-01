@@ -12,6 +12,7 @@
 
 import type { PartResult } from '@/types/cad'
 import type { SheetResult } from '@/kernel/sheet/sheetState'
+import { bodyPointSiteOf } from '@/kernel/features/shared/bodyPointSites'
 import {
   PREDICATE_KEYS, selectByPredicate, SelectorError, validateSelector, type SelectItem, type SelectKind, type Selector,
 } from '@/kernel/select'
@@ -105,6 +106,9 @@ interface PickRefusal {
 export interface PickRule {
   kinds: readonly SelectKind[] | null
   oneOnly: string | null
+  // Each matched body element must be a point-nameable site (the instance
+  // pattern target list), not a face or edge with no point on it.
+  pointOnly?: boolean
 }
 
 /** How a pick field holds its selector: a list expands in place to every match,
@@ -149,6 +153,8 @@ const PROJECTION_SOURCE_PICK: PickRule = {
 const FACE_LIST: PickRule = { kinds: ['face'], oneOnly: null }
 const EDGE_LIST: PickRule = { kinds: ['edge'], oneOnly: null }
 const ANY_LIST: PickRule = { kinds: null, oneOnly: null }
+const INSTANCE_POINT_PICK: PickRule = { ...ANY_PICK, pointOnly: true }
+const INSTANCE_POINT_LIST: PickRule = { ...ANY_LIST, pointOnly: true }
 // A constraint's targets hold sketch refs (already strings) and body edges or
 // vertices, which the drive expands into a projection plus the row.
 const PART_PICK_LIST: PickRule = { kinds: ['edge', 'vertex'], oneOnly: null }
@@ -182,7 +188,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   add_delete_face: [pick('faces', 'list', FACE_LIST)],
   add_move_face: [pick('faces', 'list', FACE_LIST)],
   add_surface_mark: [pick('faces', 'list', FACE_LIST)],
-  add_instance_pattern: [pick('targets', 'list', ANY_LIST)],
+  add_instance_pattern: [pick('targets', 'list', INSTANCE_POINT_LIST)],
   add_wrap: [pick('target', 'single', FACE_PICK)],
   add_extrude: [pick('up_to', 'single', FACE_OR_VERTEX_PICK)],
   add_revolve: [pick('axis', 'single', EDGE_OR_FACE_PICK)],
@@ -216,7 +222,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   add_delete_face_ref: [pick('faceQuery', 'single', FACE_PICK)],
   add_move_face_ref: [pick('faceQuery', 'single', FACE_PICK)],
   add_surface_mark_face: [pick('faceQuery', 'single', FACE_PICK)],
-  add_instance_pattern_target: [pick('targetQuery', 'single', ANY_PICK)],
+  add_instance_pattern_target: [pick('targetQuery', 'single', INSTANCE_POINT_PICK)],
 
   set_wrap_field: [setter('target', 'single', FACE_PICK)],
   set_extrude_field: [setter('up_to', 'single', FACE_OR_VERTEX_PICK)],
@@ -245,7 +251,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
     setter('scale_center_from', 'single', VERTEX_PICK),
   ],
   set_move_face_field: [setter('faces', 'list', FACE_LIST)],
-  set_instance_pattern_field: [setter('targets', 'list', ANY_LIST)],
+  set_instance_pattern_field: [setter('targets', 'list', INSTANCE_POINT_LIST)],
   set_shell_field: [setter('faces', 'list', FACE_LIST)],
   set_surface_mark_field: [setter('faces', 'list', FACE_LIST)],
   set_fillet_field: [setter('edges', 'list', EDGE_LIST)],
@@ -381,6 +387,17 @@ function resolvePick(
       }
     }
   }
+  if (rule.pointOnly === true) {
+    for (const item of items) {
+      const part = parts[item.part]
+      if (part !== undefined && bodyPointSiteOf(part, item.kind, item.index) !== null) continue
+      return {
+        ok: false,
+        code: 'unresolved-ref',
+        message: pointSiteRefusal(label, item),
+      }
+    }
+  }
   return { ok: true, queries: items.map(item => item.query), items }
 }
 
@@ -395,6 +412,23 @@ function onlyPhrase(kinds: readonly SelectKind[]): string {
   return kinds.length === 1
     ? `only ${kinds[0]}s are picks here`
     : `only ${kinds.join(' or ')} picks are accepted here`
+}
+
+/** The refusal for a selector item with no point site on the body: names the
+ *  element kind and the accepted point sites, the same rule the pick table
+ *  reads. */
+function pointSiteRefusal(label: string, item: SelectItem): string {
+  if (item.kind === 'edge') {
+    const kind = item.geometry.kind
+    return `${label}: the matched ${kind} edge is not a point; ` +
+      'pick a vertex, a straight edge, or a circular, arc or ellipse edge'
+  }
+  if (item.kind === 'face') {
+    const surface = (item.geometry as { surface_type?: string }).surface_type ?? 'face'
+    return `${label}: the matched ${surface} face is not a point; ` +
+      'pick a vertex, a circular edge, a cylinder or cone face, or a flat face with one full circle or clean rectangle'
+  }
+  return `${label}: the matched ${item.kind} is not a point`
 }
 
 function withValueAt(raw: RawStep, path: readonly string[], value: unknown): RawStep {

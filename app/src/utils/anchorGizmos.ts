@@ -200,13 +200,13 @@ export const ANCHOR_GIZMO_PX = ANCHOR_BALL_PX + 6
 /** The screen point of a drawn orb under the cursor, if any. Nearest wins and
  *  a tie keeps the earlier gizmo, which is the candidate order a hidden orb
  *  behind another at the same location is reached in. */
-export function orbAtCursor(
-  gizmos: readonly AnchorGizmo[],
+export function orbAtCursor<T extends { key: string; point: Vec3 }>(
+  gizmos: readonly T[],
   toScreen: (point: Vec3) => readonly [number, number] | null,
   cursor: { x: number; y: number },
   radiusPx: number,
-): AnchorGizmo | null {
-  let best: AnchorGizmo | null = null
+): T | null {
+  let best: T | null = null
   let bestDist = radiusPx * radiusPx
   const limit = bestDist
   for (const gizmo of gizmos) {

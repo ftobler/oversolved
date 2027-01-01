@@ -20,6 +20,8 @@ import type { OccModule } from '../../occ/occTypes'
 import type { BuildResponse } from '../../builder'
 import type { PartSolid } from '../../types3d'
 import { resolvePickTarget, type PickTargetContext } from '../shared/pickTarget'
+import { bodyPointSites } from '../shared/bodyPointSites'
+import type { PartResult } from '@/types/cad'
 
 const oc = await loadOcc()
 const solveBytes = loadSolver()
@@ -65,6 +67,8 @@ const SKETCH_ENTITIES: Dict[] = [
   { id: 'el', kind: 'ellipse' },
   { id: 'sp', kind: 'spline' },
   { id: 'fs', kind: 'fit_spline', handles: 'both' },
+  { id: 'cp', kind: 'point', construction: true },
+  { id: 'cl', kind: 'line', construction: true },
 ]
 
 const SKETCH_INITIAL: Record<string, number[]> = {
@@ -76,6 +80,8 @@ const SKETCH_INITIAL: Record<string, number[]> = {
   sp: [0, 0, 1, 2, 3, 2, 4, 0],
   // Four fit points, then the start and end handles.
   fs: [0, 0, 2, 2, 4, 2, 6, 0, 1, 1, 5, 1],
+  cp: [7, 7],
+  cl: [0, 10, 4, 10],
 }
 
 const TILTED = {
@@ -292,35 +298,69 @@ describe.skipIf(!oc || !solveBytes)('the instance pattern pick table', () => {
     }
   })
 
-  it('resolves a datum plane to its origin and normal', () => {
+  it('refuses a datum plane as not a point', () => {
     const { body, repo } = buildPlate()
     const ctx = context(repo, body)
     try {
-      const target = resolvePickTarget(ctx, '@builtin_plane_front')!
-      expect(target.point).toEqual([0, 0, 0])
-      expect(target.normal).toEqual([0, 0, 1])
+      expect(() => resolvePickTarget(ctx, '@builtin_plane_front')).toThrow(/is a plane, not a point/)
     } finally {
       ctx.scope.dispose()
     }
   })
 
-  it('takes every sketch entity point from its kind on the tilted sketch plane', () => {
+  it('resolves the explicit origin point with no normal', () => {
     const { body, repo } = buildPlate()
     const ctx = context(repo, body)
     try {
-      const expected: [string, [number, number, number]][] = [
-        ['pt', lift(2, 3)],
-        ['ln', lift(2, 0)],
-        ['ci', lift(1, 1)],
-        ['ar', lift(2, 1)],
-        ['el', lift(3, 2)],
-        // Cubic Bezier middle station: (P1 + 3 P2 + 3 P3 + P4) / 8.
-        ['sp', lift(2, 1.5)],
-        ['fs', lift(2, 2)],
+      const target = resolvePickTarget(ctx, '@builtin_origin')!
+      expect(target.point).toEqual([0, 0, 0])
+      expect(target.normal).toBeNull()
+    } finally {
+      ctx.scope.dispose()
+    }
+  })
+
+  it('refuses a spline edge and a body ref as not points', () => {
+    const { body, repo } = buildPlate()
+    const ctx = context(repo, body)
+    const splineQuery = '?e;@u|spline-edge:edge'
+    try {
+      repo.registerAncestor(['@u|spline-edge'], {
+        type: 'edge', body_id: 'body_exPlate', created_by: 'exPlate',
+        edge_index: 0, kind: 'spline',
+      }, 'spline-edge')
+      expect(() => resolvePickTarget(ctx, splineQuery)).toThrow(/is an edge, not a point/)
+      expect(() => resolvePickTarget(ctx, '@body_exPlate')).toThrow(/is a part, not a point/)
+    } finally {
+      ctx.scope.dispose()
+    }
+  })
+
+  it('resolves every allowed sketch vertex sub on the tilted sketch plane', () => {
+    const { body, repo } = buildPlate()
+    const ctx = context(repo, body)
+    try {
+      const expected: [string, [number, number, number], string][] = [
+        ['pt/xy', lift(2, 3), 'pt:xy'],
+        ['ln/start', lift(0, 0), 'ln:start'],
+        ['ln/end', lift(4, 0), 'ln:end'],
+        ['ci/center', lift(1, 1), 'ci:center'],
+        ['ar/start', lift(5, 1), 'ar:start'],
+        ['ar/end', lift(2, 4), 'ar:end'],
+        ['ar/center', lift(2, 1), 'ar:center'],
+        ['el/center', lift(3, 2), 'el:center'],
+        ['sp/start', lift(0, 0), 'sp:start'],
+        ['sp/end', lift(4, 0), 'sp:end'],
+        ['fs/start', lift(0, 0), 'fs:start'],
+        ['fs/end', lift(6, 0), 'fs:end'],
+        // A vertex on a construction curve is allowed.
+        ['cl/start', lift(0, 10), 'cl:start'],
+        ['cl/end', lift(4, 10), 'cl:end'],
       ]
-      for (const [entity, point] of expected) {
-        const target = resolvePickTarget(ctx, `entity:skT:${entity}`)!
-        expect(target.key).toBe(entity)
+      for (const [ref, point, key] of expected) {
+        const target = resolvePickTarget(ctx, `@skT/${ref}`)!
+        expect(target.key).toBe(key)
+        expect(target.identity).toBe(`skT:${key}`)
         expect(target.point[0]).toBeCloseTo(point[0], 6)
         expect(target.point[1]).toBeCloseTo(point[1], 6)
         expect(target.point[2]).toBeCloseTo(point[2], 6)
@@ -328,6 +368,18 @@ describe.skipIf(!oc || !solveBytes)('the instance pattern pick table', () => {
         expect(target.normal![1]).toBeCloseTo(TILTED.normal[1], 6)
         expect(target.normal![2]).toBeCloseTo(TILTED.normal[2], 6)
       }
+    } finally {
+      ctx.scope.dispose()
+    }
+  })
+
+  it('refuses a construction point vertex and an unsupported vertex sub by name', () => {
+    const { body, repo } = buildPlate()
+    const ctx = context(repo, body)
+    try {
+      expect(() => resolvePickTarget(ctx, '@skT/cp/xy')).toThrow(/construction geometry/)
+      expect(() => resolvePickTarget(ctx, '@skT/ln/center')).toThrow(/has no such vertex/)
+      expect(() => resolvePickTarget(ctx, 'entity:skT:ci')).toThrow(/is not a point/)
     } finally {
       ctx.scope.dispose()
     }
@@ -341,8 +393,39 @@ describe.skipIf(!oc || !solveBytes)('the instance pattern pick table', () => {
     const ctx = context(repo, body)
     try {
       expect(() => resolvePickTarget(ctx, '@skT')).toThrow(/is a whole sketch.*pick one of its points/)
+      expect(() => resolvePickTarget(ctx, 'skT')).toThrow(/is a whole sketch.*pick one of its points/)
     } finally {
       ctx.scope.dispose()
+    }
+  })
+
+  it('enumerates body point sites whose points match resolvePickTarget', () => {
+    for (const style of ['plain', 'simple', 'countersink'] as const) {
+      const { r, body, repo } = buildPlate(style)
+      const payload = h.part(r, 'body_exPlate') as unknown as Record<string, unknown>
+      const partResult = { ...payload, id: 'body_exPlate' } as unknown as PartResult
+      const sites = bodyPointSites(partResult)
+      const kinds = new Set(sites.map(site => site.kind))
+      expect(kinds.has('vertex'), style).toBe(true)
+      expect(kinds.has('edge'), style).toBe(true)
+      expect(kinds.has('face'), style).toBe(true)
+      if (style !== 'plain') {
+        const bore = sites.find(site =>
+          site.ref.includes('cylinderface') || site.ref.includes('coneface'))
+        expect(bore, style).toBeDefined()
+      }
+      const ctx = context(repo, body)
+      try {
+        for (const site of sites) {
+          const target = resolvePickTarget(ctx, site.ref)!
+          expect(target, `${style}: ${site.ref}`).not.toBeNull()
+          expect(target.point[0], `${style}: ${site.ref}`).toBeCloseTo(site.point[0], 5)
+          expect(target.point[1], `${style}: ${site.ref}`).toBeCloseTo(site.point[1], 5)
+          expect(target.point[2], `${style}: ${site.ref}`).toBeCloseTo(site.point[2], 5)
+        }
+      } finally {
+        ctx.scope.dispose()
+      }
     }
   })
 })

@@ -717,29 +717,32 @@ const INSTANCE_PATTERN_NOTE =
   'exactly one part is refused, and `operation: new` ignores a stored target. On a `feature` subject `target_body` ' +
   'chooses the part when a source touched more than one. There is no ' +
   'count and no centered option: the target list is the instance list. ' +
-  'The copies go onto `targets`, ONE list of points: a sketch row expands to its points, and any other ' +
-  'ref is one pick. A ref that names a sketch feature row (`@sk1`) stands for that sketch\'s ' +
-  'non-construction POINTs, the same site rule a hole drills ' +
-  '(construction points are skipped, line endpoints are not targets, projected points count), and its ' +
-  'points carry the sketch plane normal. Every other ref is one pick: any face, edge, vertex, sketch point ' +
-  'or plane. A face is not a point: a flat face gives a point only from an outline with one obvious centre, ' +
-  'a single full circle (its centre) or a clean rectangle (the crossing of its diagonals), and any other ' +
-  'face refuses with a sentence naming a vertex, a sketch point or a circular edge. A cylindrical or conical ' +
-  'face gives the axis point at its free end, with the axis pointing out of ' +
-  'the material, so a blind hole\'s mouth and a boss top are right; another curved face refuses (a point at ' +
-  'its (u, v) centre is a parameter value, not a feature of the face). A circular part edge its centre with ' +
-  'the normal of its planar neighbour (else its curved neighbour\'s free-end sense), a sketch entity its ' +
-  'own point (line midpoint, circle/arc/ellipse centre, spline middle station) with the sketch plane normal, ' +
-  'and a part vertex or straight edge a point with NO normal. A sketch row and a pick mix freely. A point ' +
-  'reached twice is kept once with a warning naming the dropped row. ' +
+  'The copies go onto `targets`, ONE list of points where a sketch row expands to its points in place. ' +
+  'Four stored point refs are accepted. A body point site is the underlying query string a checkerball orb ' +
+  'or `select` returns: a vertex (its origin), a straight edge (its midpoint), a circular, arc or ellipse ' +
+  'edge (its centre), a cylindrical or conical face (the axis point at its free end, with the axis pointing ' +
+  'out of the material, so a blind hole\'s mouth and a boss top are right), or a flat face with one obvious ' +
+  'outline point (a single full circle\'s centre or a clean rectangle\'s diagonal crossing); another face, ' +
+  'edge, plane or body is not a point and refuses. A single sketch vertex is stored as ' +
+  '`@<sketchId>/<entityId>/<sub>` (the viewport selection id `vertex:<sketchId>:<entityId>:<sub>` with the ' +
+  'wrapper stripped); allowed subs are a point\'s `xy`, a line\'s `start`/`end`, an arc\'s ' +
+  '`start`/`end`/`center`, a circle\'s or ellipse\'s `center`, and a spline\'s `start`/`end`. A vertex on a ' +
+  'construction curve is allowed; a construction point entity is refused by name. A whole sketch row ' +
+  '(`@sk1`, or the bare id, with no `/`) stands for that sketch\'s non-construction POINT entities, the ' +
+  'same site rule a hole drills (construction points are skipped, line endpoints and arc centres are not ' +
+  'expanded, projected points count), and its points carry the sketch plane normal. `@builtin_origin` is ' +
+  'the origin `[0, 0, 0]` with no normal; an empty `targets` list is refused as `no target resolved; the ' +
+  'list is empty`, never treated as the origin. A sketch row and a pick mix freely. A point reached twice ' +
+  'is kept once with a warning naming the dropped row. ' +
   '`sketch` is the retired spelling of a sketch row: an add carrying it, or a setter naming it, is ' +
   'rewritten into the leading `targets` entry and the reply says so. Targets ' +
   'are numbered 1..N in list order with each sketch expanded where it stands, so `skip` addresses those ' +
   'numbers, but the ' +
-  'construction name key is the sketch entity id or a short hash of the pick, so deleting an earlier ' +
-  'target never renames a later copy\'s faces. `reference` is the point the copies are measured from: any ' +
-  'pick the target table accepts. Absent, it is the source sketch\'s only non-construction point when the ' +
-  'first source feature has one; otherwise the feature refuses with ' +
+  'construction name key is the sketch point entity id, a vertex pick\'s full `eid:sub`, or a short hash ' +
+  'of the body pick, so deleting an earlier target never renames a later copy\'s faces. `reference` is the ' +
+  'point the copies are measured from: a body point site, a sketch vertex or `@builtin_origin`; a whole ' +
+  'sketch row is refused with `pick one of its points`. Absent, it is the source sketch\'s only ' +
+  'non-construction point when the first source feature has one; otherwise the feature refuses with ' +
   '`no reference point; pick a reference, or give the source sketch exactly one point`. There is no ' +
   'centroid default, on purpose: a copy measured from a volume centroid is a placement nobody asked for ' +
   'and one that moves whenever the source\'s shape changes. `orientation: "normal"` (the default) turns ' +
@@ -752,12 +755,12 @@ const INSTANCE_PATTERN_NOTE =
   'warning.'
 
 const INSTANCE_TARGET_NOTE =
-  'One target pick per call (`add_instance_pattern_target`). The pick may be an edge or vertex query ' +
-  'from `select`, a sketch entity (`entity:<sketchId>:<entityId>`), a plane, or a whole sketch row ' +
-  '(`@<sketchId>`), which stands for every non-construction point of that sketch. A face query is accepted ' +
-  'only when the face has one obvious point: a single full circle (its centre) or a clean rectangle (the ' +
-  'crossing of its diagonals), plus a cylindrical or conical face (its free-end axis point). Any other face ' +
-  'is refused, because a face is not a point.'
+  'One point pick per call (`add_instance_pattern_target`). The pick may be a body point-site query ' +
+  '(a vertex, a straight edge, a circular/arc/ellipse edge, a cylinder or cone face, or a flat face with ' +
+  'one full circle or clean rectangle outline), a sketch vertex `@<sketchId>/<entityId>/<sub>`, a whole ' +
+  'sketch row `@<sketchId>` (or the bare id), which stands for every non-construction point of that ' +
+  'sketch, or `@builtin_origin` for the origin. A face, edge, plane or body with no point site is refused, ' +
+  'because it is not a point; a construction point vertex is refused by name.'
 
 // The path law an author cannot infer from the field list: where the copies are
 // anchored, how the two spacing modes read, and what each orientation turns
@@ -2400,8 +2403,8 @@ export const MUTATION_CATALOG = {
       source_feature: optStr('Feature subject: the legacy single-source form of source_features, e.g. @ex1. Still accepted; a list or the singular key, not both.'),
       target_body: optStr('The part the pattern lands in (stored as `target_body`): a Part subject with Add fuses the source and every copy into it and consumes the source (empty fuses into the source), while a Feature subject applies every source to it instead of the part each source shaped.'),
       sketch: optStr('Deprecated one release: the retired sketch-only form, e.g. @sk1. Rewritten into the leading `targets` entry; send `targets` instead.'),
-      targets: optArr('The points, e.g. ["@sk1", "?@body_ex1@u|...:flatface", "entity:sk2:p1"]. A sketch row stands for all its non-construction points. ' + LIST_PICK_SELECTOR_NOTE),
-      reference: optStr('The point the copies are measured from: any pick the target table accepts. Absent, the source sketch\'s only point; with neither the feature refuses (there is no centroid default).'),
+      targets: optArr('The points, e.g. ["@sk1", "@builtin_origin", "@sk2/p1/xy", "?@body_ex1@u|...:vertex"]. A body point query, a sketch vertex, a whole sketch row (all its non-construction points) or `@builtin_origin`; a face, edge, plane or body with no point site is refused. ' + LIST_PICK_SELECTOR_NOTE),
+      reference: optStr('The point the copies are measured from: a body point site, a sketch vertex or `@builtin_origin`; a whole sketch row is refused with `pick one of its points`. Absent, the source sketch\'s only point; with neither the feature refuses (there is no centroid default).'),
       orientation: optStr('normal | fixed; defaults to normal (turn each copy onto its target\'s normal).'),
       reverse_normal: optBool('Flip every target normal, not the source normal.'),
       skip: optAny(

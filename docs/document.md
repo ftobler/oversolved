@@ -1022,7 +1022,7 @@ part's material without renaming it.
     source_body: "@body_ex1"
     operation: add
     targets: ["@sk_points"]      # one list: a sketch row stands for all its points
-    reference: "entity:sk_points:p1"  # needed unless the source sketch holds one point
+    reference: "@sk_points/p1/xy"  # needed unless the source sketch holds one point
     orientation: normal          # normal (default) | fixed
     reverse_normal: false        # flip every target normal, not the source normal
     skip: [2]                    # positional, 1..N in list order with each sketch expanded
@@ -1033,49 +1033,58 @@ part's material without renaming it.
     source_body: "@body_ex1"
     targets:                     # a face only when it is one circle or one clean rectangle
       - "?@ex1@u|...:flatface"
-      - "entity:sk_points:p2"
+      - "@sk_points/p2/xy"
+      - "@builtin_origin"
 ```
 
 What is repeated is the shared pattern subject: a whole body (`operation: add`
 or `new`), or one or more earlier features' own add or cut. There is no count
 and no centered option: the target list is the instance list.
 
-`targets` is ONE list of points. A ref naming a sketch feature row (`@sk1`)
-expands in place to every non-construction POINT of that sketch, the same site
-rule a hole drills: construction points are skipped, line endpoints are not
-targets, and a projected point counts; its points carry the sketch plane normal.
-Every other ref is one pick, and every pick resolves to a point and a normal: a
-planar face gives a point only from an outline with one obvious centre, a
-single full circle (its centre) or a clean rectangle (the crossing of its
-diagonals), and any other face refuses (a face is not a point; pick a vertex, a
-sketch point or a circular edge); a cylindrical or conical face
-the axis point at its free end and the
-axis pointing out of the material (a blind hole's mouth, a boss's top, a
-countersink's wide end; a through hole falls back to the surface's own axis
-sense); a circular body edge its centre and its planar neighbour's outward
-normal (else its curved neighbour's free-end sense); another curved face
-refuses, because a surface point at its (u, v) centre is a parameter value and
-not a feature of the face; a sketch entity
-its own point (line midpoint, circle/arc/ellipse centre, spline middle station)
-with the sketch plane normal; a datum plane its origin and normal. A body vertex
-or a straight body edge carries a point and NO normal: under `normal` it is
-moved only, quietly.
+`targets` is ONE list of points and accepts four stored ref kinds. A body point
+site is the underlying query string a checkerball or `select` returns: a body
+vertex (its origin), a straight edge (its midpoint), a circular, arc or ellipse
+edge (its centre), a cylindrical or conical face (the axis point at its free
+end, the axis pointing out of the material: a blind hole's mouth, a boss's top,
+a countersink's wide end, with a through hole falling back to the surface's own
+axis sense), or a flat face with one obvious outline point (a single full
+circle's centre, or a clean rectangle's diagonal crossing); another face, edge,
+plane or body is not a point and refuses. A single sketch vertex is stored as
+`@<sketchId>/<entityId>/<sub>` (the viewport selection id
+`vertex:<sketchId>:<entityId>:<sub>` with its wrapper stripped): allowed subs
+are a point's `xy`, a line's `start`/`end`, an arc's
+`start`/`end`/`center`, a circle's or ellipse's `center`, and a spline's
+`start`/`end`; a vertex on a construction curve is allowed, while a construction
+point entity is refused by name. A whole sketch row (`@sk1`, or the bare id,
+with no `/`) expands in place to that sketch's non-construction POINT entities,
+the same site rule a hole drills: construction points are skipped, line
+endpoints and arc centres are not expanded, and a projected point counts; its
+points carry the sketch plane normal. `@builtin_origin` is the origin
+`[0, 0, 0]` with no normal. An empty `targets` list is refused as `no target
+resolved; the list is empty`, never treated as the origin. A body vertex, a
+straight body edge and the origin carry a point and NO normal: under `normal`
+they are moved only, quietly.
 
 Targets are numbered 1..N in list order with each sketch expanded where it
-stands, so `skip: [2]` leaves the second target out. A point reached twice (a
-sketch row plus one of its own point picks, or the same pick twice) is kept once
-with a warning naming the dropped row. The construction naming key is NOT the
-position: it is the target's sketch entity id, or a short hash of the pick ref,
-so deleting an earlier point or pick never renames a later copy's faces. A
-target on the reference point is the source's own slot and makes no copy,
-quietly.
+stands, so `skip: [2]` leaves the second target out. A point reached twice (the
+same whole-sketch row twice, or the same vertex ref twice) is kept once with a
+warning naming the dropped row; a sketch point's identity is
+`<sketchId>:<entityId>` and a vertex pick's is
+`<sketchId>:<entityId>:<sub>`, so two vertices of one entity and a point entity
+and its own vertex never collide. The construction naming key is NOT the
+position: it is the target's sketch entity id (a vertex pick's full `eid:sub`,
+such as `l1:end`), or a short hash of the body pick ref, so deleting an earlier
+point or pick never renames a later copy's faces. A target on the reference
+point is the source's own slot and makes no copy, quietly.
 
-`reference` is the point the copies are measured from; any pick the target table
-accepts. Absent, it is the source sketch's only non-construction point when the
-first source feature has one. There is no centroid default: a document with no
-reference pick and no single-point source sketch refuses, naming both ways to
-give one, because a copy measured from a volume centroid is a placement nobody
-asked for and one that moves whenever the source's shape changes.
+`reference` is the point the copies are measured from: a body point site, a
+sketch vertex or `@builtin_origin`; a whole sketch row is refused with `pick
+one of its points`. Absent, it is the source sketch's only non-construction
+point when the first source feature has one. There is no centroid default: a
+document with no reference pick and no single-point source sketch refuses,
+naming both ways to give one, because a copy measured from a volume centroid is
+a placement nobody asked for and one that moves whenever the source's shape
+changes.
 
 `orientation: normal` (the default) turns each copy so the source normal maps
 onto its target normal with the minimal rotation, then translates the reference

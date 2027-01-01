@@ -183,7 +183,27 @@ export function vertexPoint(
   kind: string,
   params: readonly number[],
   vertexKey: string,
+  handles?: 'start' | 'end' | 'both',
 ): [number, number] | null {
+  if (kind === 'point') {
+    return vertexKey === 'xy' ? [params[0] ?? 0, params[1] ?? 0] : null
+  }
+  if (kind === 'circle' || kind === 'ellipse') {
+    return vertexKey === 'center' ? [params[0] ?? 0, params[1] ?? 0] : null
+  }
+  if (kind === 'arc' && vertexKey === 'center') {
+    return [params[0] ?? 0, params[1] ?? 0]
+  }
+  if (kind === 'fit_spline') {
+    // The flat block is fit points followed by the optional start/end handles;
+    // start is the first fit point and end the last.
+    const handleCount = handles === 'both' ? 2 : handles === 'start' || handles === 'end' ? 1 : 0
+    const count = Math.max(0, Math.floor((params.length - 2 * handleCount) / 2))
+    if (count === 0) return null
+    if (vertexKey === 'start') return [params[0] ?? 0, params[1] ?? 0]
+    if (vertexKey === 'end') return [params[2 * (count - 1)] ?? 0, params[2 * (count - 1) + 1] ?? 0]
+    return null
+  }
   return endpointVertices(kind, params).find(v => v.vertexKey === vertexKey)?.point ?? null
 }
 

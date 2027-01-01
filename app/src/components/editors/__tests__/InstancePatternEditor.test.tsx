@@ -2,7 +2,8 @@
 // no target-form select and no separate sketch field. A sketch row is a target
 // that expands to its points, and a picked vertex joins the same list.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, fireEvent, act, cleanup } from '@testing-library/react'
+import { render, fireEvent, act, cleanup, screen } from '@testing-library/react'
+import { ToastProvider } from '@/contexts/ToastContext'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import { INSTANCE_PATTERN_SCHEMA, PATTERN_SOURCE_FIELDS } from '@/components/editors/featureEditorSchemas'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
@@ -18,6 +19,7 @@ const FEATURES: PartFeature[] = [
       { id: 'c1', kind: 'circle' },
       { id: 'p2', kind: 'point' },
       { id: 'p3', kind: 'point', construction: true },
+      { id: 'l1', kind: 'line' },
     ],
     initial: {},
   },
@@ -118,9 +120,10 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
   it('dispatches a vertex pick to the same list, with no mode switch', () => {
     const onMutation = renderEditor(makeFeature())
     fireEvent.click(pointsChip())
-    pick('?@body_ex1@u|v1:vertex')
+    const query = '?9,5;@body_ex1@u|v1:vertex'
+    pick(query)
     expect(onMutation).toHaveBeenCalledWith({
-      type: 'add_instance_pattern_target', featureId: 'ip1', targetQuery: '?@body_ex1@u|v1:vertex',
+      type: 'add_instance_pattern_target', featureId: 'ip1', targetQuery: query,
     })
   })
 
@@ -129,6 +132,42 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
     const chip = pointsChip()
     const chips = [...chip.querySelectorAll('.feature-pick-chip-item-text')].map((n) => n.textContent)
     expect(chips).toEqual(['Sketch 1', 'Entity of Sketch 1'])
+  })
+
+  it('accepts the four point ref kinds and refuses non-points at the pick rule', () => {
+    const points = INSTANCE_PATTERN_SCHEMA.fields.find((f) => f.key === 'targets') as PickFieldDef
+    const reference = INSTANCE_PATTERN_SCHEMA.fields.find((f) => f.key === 'reference') as PickFieldDef
+    expect(points.validatePick!('@sk1', FEATURES)).toBeNull()
+    expect(points.validatePick!('@sk1/l1/end', FEATURES)).toBeNull()
+    expect(points.validatePick!('vertex:sk1:p1:xy', FEATURES)).toBeNull()
+    expect(points.validatePick!('@builtin_origin', FEATURES)).toBeNull()
+    expect(points.validatePick!('?9,5;@body_ex1@u|v1:vertex', FEATURES)).toBeNull()
+    expect(points.validatePick!('?9,5;@body_ex1@u|v1:flatface', FEATURES)).toBeNull()
+    expect(points.validatePick!('@builtin_plane_top', FEATURES)).toContain('is a plane, not a point')
+    expect(points.validatePick!('?9,5;@body_ex1@u|v1:face', FEATURES)).toContain('is a face, not a point')
+    expect(points.validatePick!('entity:sk1:p1', FEATURES)).toContain('is not a point')
+    expect(points.validatePick!('vertex:sk1:p3:xy', FEATURES)).toContain('construction geometry')
+    expect(reference.validatePick!('@sk1', FEATURES)).toContain('is a whole sketch')
+    expect(reference.validatePick!('@sk1', FEATURES)).toContain('pick one of its points')
+    expect(reference.validatePick!('@builtin_origin', FEATURES)).toBeNull()
+  })
+
+  it('toasts a non-point pick instead of storing it', () => {
+    const onMutation = vi.fn()
+    render(
+      <ToastProvider>
+        <FeatureEditor
+          feature={makeFeature()}
+          onMutation={onMutation}
+          features={FEATURES}
+          schema={INSTANCE_PATTERN_SCHEMA}
+        />
+      </ToastProvider>,
+    )
+    fireEvent.click(pointsChip())
+    pick('@builtin_plane_top')
+    expect(onMutation).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toContain('is a plane, not a point')
   })
 })
 

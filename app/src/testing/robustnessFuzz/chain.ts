@@ -1065,7 +1065,7 @@ function applyStep(
       id: step.id,
       instance_pattern: {
         subject: 'body', source_body: step.target, operation: 'add',
-        targets: ['@' + sketchId], reference: `entity:${sketchId}:p0`, orientation: 'fixed',
+        targets: ['@' + sketchId], reference: `@${sketchId}/p0/xy`, orientation: 'fixed',
       },
     } as Dict, repoForLeaves, partStore, {
       [sketchId]: { id: sketchId, kind: 'sketch', entities, initial, constraints: [] },
