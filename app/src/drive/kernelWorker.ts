@@ -9,6 +9,7 @@
  * respawns on).
  */
 
+import { deflateSync } from 'node:zlib'
 import { setOccLoader, kernelReloadRequired } from '@/kernel/solveLocally'
 import { loadOcc, resetOcc } from '@/kernel/occ/loadOcc'
 import { loadSolverFresh } from '@/wasm-kernel/loadSolver'
@@ -26,6 +27,8 @@ import type { TranslationReference } from '@/translations/corpus'
 import type { ScriptStep } from '@/drive/scriptRunner'
 import { createDriveJournal } from '@/drive/journal'
 import { runHeadless, measureHeadless, measureBetweenHeadless, compareHeadless, exportHeadless, exportFlatDxfHeadless, exportFlatStepHeadless, selectHeadless, runAssemblyHeadless, measureAssemblyHeadless, measureAssemblyBetweenHeadless, measureAssemblyFlatHeadless, compareAssemblyHeadless, exportAssemblyHeadless, runDrawing, measureDrawing, exportDrawing, selectDrawingAnchors } from '@/drive/headlessOps'
+import { renderHeadless, renderAssemblyHeadless } from '@/drive/renderOps'
+import type { RenderView } from '@/drive/renderPng'
 import type { AssemblyScriptStep } from '@/drive/headlessAssembly'
 import type { DrawingScriptStep } from '@/drive/headlessDrawing'
 import type { DrawingDoc } from '@/types/generated/drawing'
@@ -67,6 +70,11 @@ function boundSourcesOf(args: { sources?: Record<string, PartDoc> }): { sources?
     : {}
 }
 
+/** Node's zlib compressor for the render PNG's IDAT stream. */
+function zlibCompress(raw: Uint8Array): Uint8Array {
+  return new Uint8Array(deflateSync(raw))
+}
+
 export interface KernelRunArgs extends DocArgs {
   steps: ScriptStep[]
   featureDeltas?: 'all'
@@ -100,10 +108,22 @@ export interface KernelSelectArgs extends DocArgs {
   selector: Selector
 }
 
+export interface KernelRenderArgs extends DocArgs {
+  view: RenderView
+  width: number
+  height: number
+}
+
 interface AssemblyDocArgs {
   doc: AssemblyDoc
   parts: Record<string, BoundDoc>
   files?: ReadonlyMap<string, Uint8Array>
+}
+
+export interface KernelAssemblyRenderArgs extends AssemblyDocArgs {
+  view: RenderView
+  width: number
+  height: number
 }
 export interface KernelAssemblyRunArgs extends AssemblyDocArgs {
   steps: AssemblyScriptStep[]
@@ -208,6 +228,18 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
       const a = req.args as KernelSelectArgs
       return selectHeadless(a.doc, a.selector, { docId: a.docId, files: a.files, ...boundSourcesOf(a) })
     }
+    case 'render': {
+      const a = req.args as KernelRenderArgs
+      return renderHeadless(a.doc, {
+        docId: a.docId,
+        files: a.files,
+        ...boundSourcesOf(a),
+        view: a.view,
+        width: a.width,
+        height: a.height,
+        compress: zlibCompress,
+      })
+    }
     case 'assemblyRun': {
       const a = req.args as KernelAssemblyRunArgs
       // The live session holds a History and a command registry, neither of
@@ -249,6 +281,16 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
         format: a.format,
         bodyId: a.bodyId,
         ...(a.files && { files: a.files }),
+      })
+    }
+    case 'assemblyRender': {
+      const a = req.args as KernelAssemblyRenderArgs
+      return renderAssemblyHeadless(a.doc, new Map(Object.entries(a.parts)), {
+        ...(a.files && { files: a.files }),
+        view: a.view,
+        width: a.width,
+        height: a.height,
+        compress: zlibCompress,
       })
     }
     case 'drawingRun': {

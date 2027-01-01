@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
+import { INITIAL_CAMERA } from '@/utils/cameraConstants'
 
 // The first-frame clip planes. Large models are fitToContent's problem (it
 // resizes both planes); what matters here is that the near plane reaches behind

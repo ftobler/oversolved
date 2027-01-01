@@ -7,7 +7,7 @@
 //
 // The feature log still owns rollback (`isInActiveRange`), never visibility: a
 // body is shown or hidden by `part_style` alone (the Parts card eye).
-import type { Feature, PartLook, PartResult, EdgeData } from '@/types/cad'
+import type { Feature, PartLook, PartResult, PartStyleEntry, EdgeData } from '@/types/cad'
 
 export interface PartRenderItem {
   key: string
@@ -68,6 +68,29 @@ function isInActiveRange(id: string, features: Feature[] | undefined, rollbackPo
   // the viewport despite valid body meshes.
   if (idx < 0) return true
   return rollbackPos === undefined || idx < rollbackPos
+}
+
+/**
+ * Computes which bodies should be visible given explicit user overrides.
+ *
+ * Returns undefined when there are no overrides (show everything).
+ * Returns a Set (possibly empty) when at least one body has been explicitly
+ * hidden, so that hidden bodies stay hidden instead of snapping back.
+ */
+export function computeEffectiveVisibleParts(
+  parts: Record<string, PartResult> | undefined,
+  partStyle: Record<string, PartStyleEntry>,
+): Set<string> | undefined {
+  const visible = new Set<string>()
+  let anyExplicitHide = false
+  for (const partId of Object.keys(parts || {})) {
+    if (partStyle[partId]?.visible === false) {
+      anyExplicitHide = true
+      continue
+    }
+    visible.add(partId)
+  }
+  return (visible.size > 0 || anyExplicitHide) ? visible : undefined
 }
 
 /**

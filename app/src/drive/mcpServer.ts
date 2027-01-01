@@ -27,6 +27,7 @@ import { DOC_HANDLE_CAPACITY } from '@/drive/docHandleStore'
 import { worldFrameSentence, REFERENCE_FRAME_SENTENCE } from '@/drive/worldFrame'
 import { MCP_DOC_RESOURCE_TEMPLATE, SERVER_INSTRUCTIONS } from '@/drive/mcpInstructions'
 export { MCP_DOC_RESOURCE_TEMPLATE } from '@/drive/mcpInstructions'
+import { RENDER_VIEWS, type RenderView } from '@/drive/renderPng'
 import { McpToolError } from '@/drive/toolError'
 
 // The protocol revisions whose initialize handshake this server accepts. The
@@ -147,6 +148,15 @@ export interface McpCompareRequest extends McpDocArguments {
   files: McpFileRef[]
 }
 
+export interface McpRenderRequest extends McpDocArguments {
+  view: RenderView
+  width: number
+  height: number
+  out?: string
+  docId?: string
+  files?: McpFileRef[]
+}
+
 // A tool payload: JSON-safe, carrying `ok` like every other Result in the
 // project. `ok: false` means the tool ran and failed (a bad document, no
 // solid, an unavailable kernel) and the server sets the MCP isError flag; an
@@ -154,6 +164,20 @@ export interface McpCompareRequest extends McpDocArguments {
 export interface McpToolPayload {
   ok: boolean
   [key: string]: unknown
+}
+
+// One MCP image content block. Only `render` returns one; the base64 data
+// stays out of the text payload so `tools/call` replies with two blocks.
+export interface McpToolImage {
+  data: string
+  mimeType: 'image/png'
+}
+
+// Every tool's internal result: the JSON payload plus an optional image block.
+// Existing tools return a payload only; render uses the image on success.
+export interface McpToolResult {
+  payload: McpToolPayload
+  image?: McpToolImage
 }
 
 export interface McpCadOps {
@@ -168,10 +192,21 @@ export interface McpCadOps {
   partDocSchema(): string
   assemblyDocSchema(): string
   select(req: McpSelectRequest): Promise<McpToolPayload>
+  render(req: McpRenderRequest): Promise<McpToolResult>
   // A stored document as JSON text, addressed by the docHash a reply returned.
   // Null when the handle is unknown (evicted or never seen). This is the
   // out-of-band way to fetch the full document without inflating `run`.
   documentText(docHash: string): string | null
+}
+
+/** The optional protocol configuration a second surface (the live bridge)
+ *  overrides; the defaults serve the headless tool set unchanged. */
+export interface McpServerConfig<O = McpCadOps> {
+  tools?: readonly McpToolDefinition[]
+  dispatch?: (ops: O, name: string, args: unknown) => Promise<McpToolResult>
+  resources?: 'headless' | 'none'
+  instructions?: string
+  serverName?: string
 }
 
 export interface McpToolDefinition {
@@ -207,7 +242,7 @@ const KIND_SCHEMA = {
   type: 'string',
   enum: ['part', 'assembly', 'drawing'],
   description: 'The document kind. On run it is used only with neither doc nor docHash: the kind of fresh document '
-    + 'to start (default part); "drawing" starts one A3 landscape sheet. On measure, export and select it may name the kind '
+    + 'to start (default part); "drawing" starts one A3 landscape sheet. On measure, export, render and select it may name the kind '
     + 'when a doc payload is passed.',
 }
 
@@ -695,6 +730,57 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
+    name: 'render',
+    description: 'Render a part or assembly document to a PNG image from a named orthographic view '
+      + '(home, front, back, top, bottom, right, left or iso; default home) and return it as an MCP image content block '
+      + 'after the text JSON payload. The payload carries ok, docHash, kind, view, width, height, bodies, bytes and the '
+      + 'build verdict: features for a part, or solve (summary form), mates, parts and summary for an assembly. '
+      + 'ok follows measure, not export: a part with a failed feature whose other bodies built still draws with the '
+      + 'failure in features; ok is false when no body qualifies (error "no solid to render"), the solve gives no '
+      + 'verdict or the kernel is unavailable, and an ok: false call has no image block. '
+      + 'width and height default to 800 x 600, each 1..1600, product at most 1600000. '
+      + 'Optionally pass out to write a copy of the PNG to a project path; the image is still returned inline and '
+      + 'the payload adds file. A drawing has no 3D solid to render: export its svg, pdf or dxf instead.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        doc: DOC_SCHEMA,
+        docHash: DOC_HASH_SCHEMA,
+        kind: KIND_SCHEMA,
+        parts: PARTS_SCHEMA,
+        sources: SOURCES_SCHEMA,
+        view: {
+          type: 'string',
+          enum: [...RENDER_VIEWS],
+          default: 'home',
+          description: 'Named orthographic view: home (default) or one of front, back, top, bottom, right, left, iso.',
+        },
+        width: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 1600,
+          default: 800,
+          description: 'Image width in pixels (1..1600); width * height must be at most 1600000.',
+        },
+        height: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 1600,
+          default: 600,
+          description: 'Image height in pixels (1..1600); width * height must be at most 1600000.',
+        },
+        out: {
+          type: 'string',
+          description: 'Optional file to write the PNG to as well; the image still returns inline. The path must resolve '
+            + 'inside tmp/ or bugreports/ (relative paths resolve against the repo root). A missing parent directory is created.',
+        },
+        docId: { type: 'string' },
+        files: FILE_LIST_SCHEMA,
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'compare',
     description: 'Measure a document and compare it against a reference at the reference\'s tolerance. '
       + 'Pass the reference inline or as referencePath (a project file under tmp/, bugreports/ or scratch/). '
@@ -1136,6 +1222,57 @@ export function parseMeasureArgs(raw: unknown): McpMeasureRequest {
   }
 }
 
+/** The `render` arguments: a document and its kind, the named view, the pixel
+ *  size and an optional output copy. Defaults land in the parsed request so the
+ *  op always reads concrete view, width and height. */
+export function parseRenderArgs(raw: unknown): McpRenderRequest {
+  const record = asObject(raw ?? {}, 'arguments')
+  rejectUnknown(record, [
+    'doc', 'docHash', 'kind', 'parts', 'sources', 'docId', 'files', 'view', 'width', 'height', 'out',
+  ])
+  const docArguments = readDocArguments(record, 'exactly-one')
+  const parts = readParts(record.parts)
+  const sources = readSources(record.sources)
+  const kind = readKind(record.kind)
+  let view: RenderView = 'home'
+  if (record.view !== undefined) {
+    if (typeof record.view !== 'string' || !(RENDER_VIEWS as readonly unknown[]).includes(record.view)) {
+      throw new McpInvalidParams(
+        `field "view" must be one of ${RENDER_VIEWS.map(name => `"${name}"`).join(', ')}`,
+      )
+    }
+    view = record.view as RenderView
+  }
+  const readSize = (value: unknown, name: 'width' | 'height', fallback: number): number => {
+    if (value === undefined) return fallback
+    if (typeof value !== 'number' || !Number.isInteger(value)) {
+      throw new McpInvalidParams(`field "${name}" must be an integer`)
+    }
+    if (value < 1 || value > 1600) {
+      throw new McpInvalidParams(`field "${name}" must be between 1 and 1600`)
+    }
+    return value
+  }
+  const width = readSize(record.width, 'width', 800)
+  const height = readSize(record.height, 'height', 600)
+  if (width * height > 1_600_000) {
+    throw new McpInvalidParams('field "width" * "height" must be at most 1600000')
+  }
+  const out = optionalString(record.out, 'out')
+  return {
+    ...docArguments,
+    ...(kind !== undefined && { kind }),
+    ...(parts !== undefined && { parts }),
+    ...(sources !== undefined && { sources }),
+    view,
+    width,
+    height,
+    ...(out !== undefined && { out }),
+    ...(optionalString(record.docId, 'docId') !== undefined && { docId: record.docId as string }),
+    files: readFiles(record.files),
+  }
+}
+
 /** The `flat` argument: a part body by `face`, or an assembly instance by
  *  `instance` (its `face` names an untracked imported body), plus optional K,
  *  thickness and outline. It cannot be combined with `between`. */
@@ -1376,12 +1513,12 @@ function readDrawingPredicate(record: { [key: string]: unknown }): DrawingAnchor
   }
 }
 
-async function callTool(ops: McpCadOps, name: string, args: unknown): Promise<McpToolPayload> {
+async function callTool(ops: McpCadOps, name: string, args: unknown): Promise<McpToolResult> {
   switch (name) {
     case 'commands': {
       const record = asObject(args ?? {}, 'arguments')
       rejectUnknown(record, ['kind'])
-      return ops.commands(readKind(record.kind) ?? 'part')
+      return { payload: await ops.commands(readKind(record.kind) ?? 'part') }
     }
     case 'mutations': {
       const record = asObject(args ?? {}, 'arguments')
@@ -1404,7 +1541,7 @@ async function callTool(ops: McpCadOps, name: string, args: unknown): Promise<Mc
           ...(detail !== undefined && { detail }),
         })
         if (!drawing.ok) throw new McpInvalidParams(drawing.error)
-        return { ok: true, ...drawing.payload }
+        return { payload: { ok: true, ...drawing.payload } }
       }
       const filtered = filterMutationCatalog(mutationCatalogPayload(), {
         ...(kind && { kind }),
@@ -1413,13 +1550,14 @@ async function callTool(ops: McpCadOps, name: string, args: unknown): Promise<Mc
         ...(detail !== undefined && { detail }),
       })
       if (!filtered.ok) throw new McpInvalidParams(filtered.error)
-      return { ok: true, ...filtered.payload }
+      return { payload: { ok: true, ...filtered.payload } }
     }
-    case 'run': return ops.run(parseRunArgs(args))
-    case 'measure': return ops.measure(parseMeasureArgs(args))
-    case 'compare': return ops.compare(parseCompareArgs(args))
-    case 'export': return ops.export(parseExportArgs(args))
-    case 'select': return ops.select(parseSelectArgs(args))
+    case 'run': return { payload: await ops.run(parseRunArgs(args)) }
+    case 'measure': return { payload: await ops.measure(parseMeasureArgs(args)) }
+    case 'compare': return { payload: await ops.compare(parseCompareArgs(args)) }
+    case 'export': return { payload: await ops.export(parseExportArgs(args)) }
+    case 'select': return { payload: await ops.select(parseSelectArgs(args)) }
+    case 'render': return ops.render(parseRenderArgs(args))
     default: throw new McpInvalidParams(`unknown tool "${name}"`)
   }
 }
@@ -1431,7 +1569,13 @@ function negotiatedProtocolVersion(params: unknown): string {
     : DEFAULT_PROTOCOL_VERSION
 }
 
-export function createMcpServer(ops: McpCadOps): McpServer {
+export function createMcpServer<O = McpCadOps>(ops: O, config: McpServerConfig<O> = {}): McpServer {
+  const tools = config.tools ?? MCP_TOOLS
+  const resourcesMode = config.resources ?? 'headless'
+  const instructions = config.instructions ?? SERVER_INSTRUCTIONS
+  const serverName = config.serverName ?? SERVER_NAME
+  const dispatch = config.dispatch
+    ?? ((o: O, name: string, args: unknown) => callTool(o as McpCadOps, name, args))
   async function handle(message: unknown): Promise<JsonRpcResponse | null> {
     if (typeof message !== 'object' || message === null || Array.isArray(message)) {
       return failure(null, -32600, 'invalid request: expected a JSON-RPC object')
@@ -1445,24 +1589,28 @@ export function createMcpServer(ops: McpCadOps): McpServer {
     }
     const id = request.id === undefined ? null : request.id
     const isNotification = request.id === undefined
+    const methodNotFound = (): JsonRpcResponse | null =>
+      isNotification ? null : failure(id, -32601, `unknown method "${request.method}"`)
     try {
       switch (request.method) {
         case 'initialize':
           return isNotification ? null : success(id, {
             protocolVersion: negotiatedProtocolVersion(request.params),
-            capabilities: { tools: {}, resources: {} },
-            serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-            instructions: SERVER_INSTRUCTIONS,
+            capabilities: resourcesMode === 'none' ? { tools: {} } : { tools: {}, resources: {} },
+            serverInfo: { name: serverName, version: SERVER_VERSION },
+            instructions,
           })
         case 'notifications/initialized':
           return null
         case 'ping':
           return isNotification ? null : success(id, {})
         case 'tools/list':
-          return isNotification ? null : success(id, { tools: MCP_TOOLS })
+          return isNotification ? null : success(id, { tools })
         case 'resources/list':
+          if (resourcesMode === 'none') return methodNotFound()
           return isNotification ? null : success(id, { resources: MCP_RESOURCES })
         case 'resources/templates/list':
+          if (resourcesMode === 'none') return methodNotFound()
           return isNotification ? null : success(id, {
             resourceTemplates: [{
               uriTemplate: MCP_DOC_RESOURCE_TEMPLATE,
@@ -1472,6 +1620,7 @@ export function createMcpServer(ops: McpCadOps): McpServer {
             }],
           })
         case 'resources/read': {
+          if (resourcesMode === 'none') return methodNotFound()
           if (isNotification) return null
           const params = asObject(request.params ?? {}, 'params')
           const uri = params.uri
@@ -1481,7 +1630,7 @@ export function createMcpServer(ops: McpCadOps): McpServer {
             if (docHash.length === 0) {
               throw new McpInvalidParams(`document resource needs a hash: ${MCP_DOC_RESOURCE_TEMPLATE}`)
             }
-            const text = ops.documentText(docHash)
+            const text = (ops as McpCadOps).documentText(docHash)
             if (text === null) {
               throw new McpInvalidParams(
                 `unknown docHash "${docHash}" (the server keeps the last ${DOC_HANDLE_CAPACITY} documents; run again to mint one)`,
@@ -1517,11 +1666,11 @@ export function createMcpServer(ops: McpCadOps): McpServer {
           }
           if (uri === ASSEMBLY_DOC_SCHEMA_URI) {
             return success(id, {
-              contents: [{ uri, mimeType: 'application/schema+json', text: ops.assemblyDocSchema() }],
+              contents: [{ uri, mimeType: 'application/schema+json', text: (ops as McpCadOps).assemblyDocSchema() }],
             })
           }
           return success(id, {
-            contents: [{ uri, mimeType: 'application/schema+json', text: ops.partDocSchema() }],
+            contents: [{ uri, mimeType: 'application/schema+json', text: (ops as McpCadOps).partDocSchema() }],
           })
         }
         case 'tools/call': {
@@ -1529,19 +1678,28 @@ export function createMcpServer(ops: McpCadOps): McpServer {
           const params = asObject(request.params ?? {}, 'params')
           const name = params.name
           if (typeof name !== 'string') throw new McpInvalidParams('tools/call needs a tool name')
-          let payload: McpToolPayload
+          let result: McpToolResult
           try {
-            payload = await callTool(ops, name, params.arguments)
+            result = await dispatch(ops, name, params.arguments)
           } catch (e) {
             // A user error the op raised (a bad body id, an unreadable input
             // path) is a tool failure, not a server bug: answer it in the
             // payload so the client sees isError and a fixable message.
             if (!(e instanceof McpToolError)) throw e
-            payload = { ok: false, error: e.message }
+            result = { payload: { ok: false, error: e.message } }
+          }
+          const content: Array<Record<string, unknown>> = [{
+            type: 'text',
+            text: JSON.stringify(result.payload, null, 1),
+          }]
+          // An image block rides only a successful payload, after the text
+          // block; existing tools never produce one.
+          if (result.image !== undefined && result.payload.ok === true) {
+            content.push({ type: 'image', data: result.image.data, mimeType: result.image.mimeType })
           }
           return success(id, {
-            content: [{ type: 'text', text: JSON.stringify(payload, null, 1) }],
-            ...(payload.ok === false && { isError: true }),
+            content,
+            ...(result.payload.ok === false && { isError: true }),
           })
         }
         default:

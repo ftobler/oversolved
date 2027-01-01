@@ -6,6 +6,81 @@
 import type { Mesh3D } from '@/types/cad'
 
 /**
+ * Validate and copy a tessellated mesh into flat typed arrays, skipping no
+ * checks: coordinates must be finite and every index an integer below the
+ * vertex count. The copy is deliberate (a render result never aliases a cached
+ * mesh), unlike `buildPartGeometry`'s fast path, which hands its typed-array
+ * inputs straight through for the viewport's hot path.
+ */
+export function flattenMesh(mesh: Mesh3D): { vertices: Float32Array; indices: Uint32Array } {
+  let vertices: Float32Array
+  if (mesh.vertices instanceof Float32Array) {
+    vertices = new Float32Array(mesh.vertices)
+    if (vertices.length % 3 !== 0) {
+      throw new Error(`Mesh vertex data length ${vertices.length} is not a multiple of 3`)
+    }
+    for (let i = 0; i < vertices.length / 3; i++) {
+      for (let j = 0; j < 3; j++) {
+        const coord = vertices[i * 3 + j]
+        if (!Number.isFinite(coord)) {
+          throw new Error(`Mesh vertex ${i} has invalid coordinate [${j}]: ${coord}`)
+        }
+      }
+    }
+  } else {
+    const tuples = mesh.vertices as [number, number, number][]
+    vertices = new Float32Array(tuples.length * 3)
+    for (let i = 0; i < tuples.length; i++) {
+      const v = tuples[i]
+      if (!Array.isArray(v) || v.length !== 3) {
+        throw new Error(`Mesh vertex ${i} is not a 3-element array: ${JSON.stringify(v)}`)
+      }
+      for (let j = 0; j < 3; j++) {
+        const coord = v[j]
+        if (typeof coord !== 'number' || Number.isNaN(coord) || !Number.isFinite(coord)) {
+          throw new Error(`Mesh vertex ${i} has invalid coordinate [${j}]: ${coord}`)
+        }
+        vertices[i * 3 + j] = coord
+      }
+    }
+  }
+
+  const vertCount = vertices.length / 3
+  let indices: Uint32Array
+  if (mesh.faces instanceof Uint32Array) {
+    indices = new Uint32Array(mesh.faces)
+    if (indices.length % 3 !== 0) {
+      throw new Error(`Mesh face index data length ${indices.length} is not a multiple of 3`)
+    }
+    for (let i = 0; i < indices.length / 3; i++) {
+      for (let j = 0; j < 3; j++) {
+        const idx = indices[i * 3 + j]
+        if (idx < 0 || idx >= vertCount || !Number.isInteger(idx)) {
+          throw new Error(`Mesh face ${i} has invalid index [${j}]: ${idx} (vertCount=${vertCount})`)
+        }
+      }
+    }
+  } else {
+    const tuples = mesh.faces as [number, number, number][]
+    indices = new Uint32Array(tuples.length * 3)
+    for (let i = 0; i < tuples.length; i++) {
+      const f = tuples[i]
+      if (!Array.isArray(f) || f.length !== 3) {
+        throw new Error(`Mesh face ${i} is not a 3-element array: ${JSON.stringify(f)}`)
+      }
+      for (let j = 0; j < 3; j++) {
+        const idx = f[j]
+        if (typeof idx !== 'number' || idx < 0 || idx >= vertCount || !Number.isInteger(idx)) {
+          throw new Error(`Mesh face ${i} has invalid index [${j}]: ${idx} (vertCount=${vertCount})`)
+        }
+        indices[i * 3 + j] = idx
+      }
+    }
+  }
+  return { vertices, indices }
+}
+
+/**
  * Expand an indexed mesh into the triangle soup the ID layers register: one
  * triangle is three unique vertices, so a per-triangle colour can carry a face
  * id. Both the part editor's face registration and the assembly's pick geometry

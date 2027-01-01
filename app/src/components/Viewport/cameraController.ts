@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { PartResult, PlaneTransform } from '@/types/cad'
 import { computeVertexBounds } from '@/utils/geometry/vertexBounds'
-import { INITIAL_CAMERA, INITIAL_ZOOM } from './cameraConstants'
+import { INITIAL_CAMERA, INITIAL_ZOOM } from '@/utils/cameraConstants'
 import type { TurntableControls } from './turntable'
 import {
   anglesFromDirection,

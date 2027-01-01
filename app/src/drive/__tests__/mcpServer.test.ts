@@ -35,6 +35,10 @@ function fakeOps(answer: (tool: string, args: unknown) => McpToolPayload = () =>
       partDocSchema: () => '{"title":"Oversolved part document"}',
       assemblyDocSchema: () => '{"$schema":"http://json-schema.org/draft-07/schema#","title":"Oversolved assembly document"}',
       select: record('select') as McpCadOps['select'],
+      render: async (args) => {
+        calls.push({ tool: 'render', args })
+        return { payload: answer('render', args) }
+      },
       documentText: (docHash: string) => (docHash === 'known' ? '{"version":1}' : null),
     },
   }
@@ -107,7 +111,7 @@ describe('createMcpServer', () => {
     const server = createMcpServer(fakeOps().ops)
     const response = await request(server, 2, 'tools/list', {})
     const tools = (response as { result: { tools: typeof MCP_TOOLS } }).result.tools
-    expect(tools.map(t => t.name).sort()).toEqual(['commands', 'compare', 'export', 'measure', 'mutations', 'run', 'select'])
+    expect(tools.map(t => t.name).sort()).toEqual(['commands', 'compare', 'export', 'measure', 'mutations', 'render', 'run', 'select'])
     for (const tool of tools) expect(tool.inputSchema).toMatchObject({ type: 'object' })
   })
 
@@ -547,6 +551,7 @@ describe('createMcpServer', () => {
       ['compare', { reference }],
       ['export', { format: 'step', out: 'x.step' }],
       ['select', { selector: { kind: 'edge' } }],
+      ['render', {}],
     ]
     let id = 50
     for (const [name, extra] of docTools) {

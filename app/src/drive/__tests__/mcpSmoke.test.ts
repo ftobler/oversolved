@@ -39,7 +39,7 @@ describe.skipIf(driveUnavailable)('MCP server (real OCC + Rust solver)', () => {
 
       const list = await client.request('tools/list', {})
       const tools = (list.result as { tools: Array<{ name: string; inputSchema: unknown }> }).tools
-      expect(tools.map(t => t.name).sort()).toEqual(['commands', 'compare', 'export', 'measure', 'mutations', 'run', 'select'])
+      expect(tools.map(t => t.name).sort()).toEqual(['commands', 'compare', 'export', 'measure', 'mutations', 'render', 'run', 'select'])
 
       const built = toolPayload(await client.request('tools/call', {
         name: 'run',

@@ -21,6 +21,7 @@ export const SERVER_INSTRUCTIONS = 'Drive the CAD document headlessly: commands 
   + 'and an assembly run or measure takes detail "summary" or "changed" to keep the reply small, '
   + 'measure reports geometry facts, compare checks a document against a reference, '
   + 'select finds faces/edges by predicate over the solve output, '
+  + 'render returns a PNG of the part or assembly from a named view (default home) for a vision model to look at, '
   + 'and export writes STEP or STL. The part-document JSON Schema is '
   + 'served as the resource ' + PART_DOC_SCHEMA_URI + ' and the mutation catalog as '
   + MUTATION_CATALOG_URI + '. The full document behind any reply docHash is the resource '

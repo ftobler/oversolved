@@ -16,7 +16,7 @@ import {
   THUMBNAIL_FIT_MARGIN,
   THUMBNAIL_ZOOM_FACTOR,
 } from '@/components/Viewport/cameraController'
-import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
+import { INITIAL_CAMERA } from '@/utils/cameraConstants'
 import { TurntableControls, snapshotTurntablePose } from '@/components/Viewport/turntable'
 import type { PartResult } from '@/types/cad'
 

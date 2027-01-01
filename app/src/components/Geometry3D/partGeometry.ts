@@ -12,58 +12,26 @@ export {
   lazyFaceTriangles,
   buildFaceBoundarySegments,
   extractFaceGeometry,
+  flattenMesh,
 } from '@/utils/partGeometry'
 export type { FaceTriangleLookup } from '@/utils/partGeometry'
 // Imported for local use by resolveFaceQueries and planarFaceFrame below.
-import { faceCount, extractFaceGeometry } from '@/utils/partGeometry'
+import { faceCount, extractFaceGeometry, flattenMesh } from '@/utils/partGeometry'
 
 export function buildPartGeometry(mesh: Mesh3D): {
   positions: Float32Array
   indices: Uint32Array
 } {
   if (mesh.vertices instanceof Float32Array && mesh.faces instanceof Uint32Array) {
-    // Zero-copy path for binary-unpacked geometry.
+    // Zero-copy path for binary-unpacked geometry. The viewport trusts the
+    // kernel's typed arrays here; the headless render uses flattenMesh below,
+    // which validates and copies them.
     return { positions: mesh.vertices, indices: mesh.faces }
   }
 
-  // Validate mesh data to catch NaN/undefined early before it reaches WebGL.
-  const tupleVerts = mesh.vertices as [number, number, number][]
-  const tupleFaces = mesh.faces as [number, number, number][]
-  const vertCount = tupleVerts.length
-  for (let i = 0; i < vertCount; i++) {
-    const v = tupleVerts[i]
-    if (!Array.isArray(v) || v.length !== 3) {
-      throw new Error(`Mesh vertex ${i} is not a 3-element array: ${JSON.stringify(v)}`)
-    }
-    for (let j = 0; j < 3; j++) {
-      const coord = v[j]
-      if (typeof coord !== 'number' || Number.isNaN(coord) || !Number.isFinite(coord)) {
-        throw new Error(`Mesh vertex ${i} has invalid coordinate [${j}]: ${coord}`)
-      }
-    }
-  }
-  for (let i = 0; i < tupleFaces.length; i++) {
-    const f = tupleFaces[i]
-    if (!Array.isArray(f) || f.length !== 3) {
-      throw new Error(`Mesh face ${i} is not a 3-element array: ${JSON.stringify(f)}`)
-    }
-    for (let j = 0; j < 3; j++) {
-      const idx = f[j]
-      if (typeof idx !== 'number' || idx < 0 || idx >= vertCount || !Number.isInteger(idx)) {
-        throw new Error(`Mesh face ${i} has invalid index [${j}]: ${idx} (vertCount=${vertCount})`)
-      }
-    }
-  }
-
-  const positions = new Float32Array(tupleVerts.length * 3)
-  tupleVerts.forEach(([x, y, z], i) => {
-    positions[i * 3] = x; positions[i * 3 + 1] = y; positions[i * 3 + 2] = z
-  })
-  const indices = new Uint32Array(tupleFaces.length * 3)
-  tupleFaces.forEach(([a, b, c], i) => {
-    indices[i * 3] = a; indices[i * 3 + 1] = b; indices[i * 3 + 2] = c
-  })
-  return { positions, indices }
+  // Validate tuple mesh data to catch NaN/undefined early before it reaches WebGL.
+  const { vertices, indices } = flattenMesh(mesh)
+  return { positions: vertices, indices }
 }
 
 /**

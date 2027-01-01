@@ -12,7 +12,7 @@ import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { fitToContent, homeDirection, THUMBNAIL_ZOOM_FACTOR } from '@/components/Viewport/cameraController'
-import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
+import { INITIAL_CAMERA } from '@/utils/cameraConstants'
 import { TurntableControls, snapshotTurntablePose } from '@/components/Viewport/turntable'
 import type { Feature, PartResult } from '@/types/cad'
 

@@ -44,7 +44,7 @@ import { usePartSectionFrame, useSectionPipelineEffects } from '@/viewport/useSe
 import { autoRangeFromMeshes } from '@/components/Geometry3D/curvature'
 import { MsaaRender } from '@/components/Viewport/MsaaRender'
 import { VIEWPORT_CANVAS_GL } from '@/components/Viewport/viewportRenderProfile'
-import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
+import { INITIAL_CAMERA } from '@/utils/cameraConstants'
 import { fitToContent, hasPartFitBounds, alignToFrame, alignToFace, scaleViewAbout, traceCamera, beginThumbnailCamera } from '@/components/Viewport/cameraController'
 import type { TurntableControls } from '@/components/Viewport/turntable'
 import EnvLight, { ENV_INTENSITY } from '@/components/Viewport/EnvLight'

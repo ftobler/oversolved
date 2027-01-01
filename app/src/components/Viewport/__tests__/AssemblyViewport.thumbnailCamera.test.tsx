@@ -10,7 +10,7 @@ import * as THREE from 'three'
 import AssemblyViewport, { type AssemblyViewportHandle } from '../AssemblyViewport'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
 import { fitToContent, homeDirection, THUMBNAIL_ZOOM_FACTOR } from '@/components/Viewport/cameraController'
-import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
+import { INITIAL_CAMERA } from '@/utils/cameraConstants'
 import { TurntableControls, snapshotTurntablePose } from '@/components/Viewport/turntable'
 import type { PartResult } from '@/types/cad'
 

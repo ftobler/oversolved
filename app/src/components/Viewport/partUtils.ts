@@ -5,35 +5,13 @@ import { deriveConstraints, unflattenGeometry } from '@/utils/geometry/geometryM
 import { partSnapSketches } from '@/utils/geometry/partSnapProjection'
 import { sketchFrame } from '@/utils/geometry/sketchFrame'
 
-// `BodyRenderItem` and `getBodiesToRender` live in the utils leaf so the
-// assembly render path can use them without importing the UI tree. They are
-// re-exported here so the viewport callers keep their existing import site.
-// The layer choice is the same leaf's: the rule is pure and viewport-free.
-export { getPartsToRender, partLayerOf } from '@/utils/partRender'
+// `BodyRenderItem`, `getBodiesToRender` and the visibility rule live in the
+// utils leaf so the assembly render path and the headless render can use them
+// without importing the UI tree. They are re-exported here so the viewport
+// callers keep their existing import site. The layer choice is the same leaf's:
+// the rule is pure and viewport-free.
+export { getPartsToRender, partLayerOf, computeEffectiveVisibleParts } from '@/utils/partRender'
 export type { PartRenderItem, PartWorldStatus, PartLayer } from '@/utils/partRender'
-
-/**
- * Computes which bodies should be visible given explicit user overrides.
- *
- * Returns undefined when there are no overrides (show everything).
- * Returns a Set (possibly empty) when at least one body has been explicitly
- * hidden, so that hidden bodies stay hidden instead of snapping back.
- */
-export function computeEffectiveVisibleParts(
-  parts: Record<string, PartResult> | undefined,
-  partStyle: Record<string, PartStyleEntry>,
-): Set<string> | undefined {
-  const visible = new Set<string>()
-  let anyExplicitHide = false
-  for (const partId of Object.keys(parts || {})) {
-    if (partStyle[partId]?.visible === false) {
-      anyExplicitHide = true
-      continue
-    }
-    visible.add(partId)
-  }
-  return (visible.size > 0 || anyExplicitHide) ? visible : undefined
-}
 
 // Returns the subset of sketch features that should be rendered (visible and within rollback range).
 // A hidden sketch's EntityLines and VertexDots are not mounted at all, so its

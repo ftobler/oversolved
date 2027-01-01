@@ -392,8 +392,8 @@ The CLI runs beside `app/scripts/regenCorpus.ts` with the same
 `--experimental-strip-types` recipe, plus a loader shim for `import.meta.env`.
 Its operations (run, measure, compare, export) live in
 `app/src/drive/headlessOps.ts` and are shared with the MCP server (which
-adds `select`, a predicate selector over the solve output), so the two external
-surfaces cannot drift:
+adds `select`, a predicate selector over the solve output, and `render`, a
+headless PNG rasterizer, MCP-only), so the two external surfaces cannot drift:
 
 ```bash
 cd app
@@ -588,6 +588,7 @@ banner on stdout, so a client config must use the direct node invocation.
 | `compare` | `doc` or `docHash`, optional `parts`, `sources`, `reference` (inline) or `referencePath`, optional `docId`, `files` | `{ ok, docHash, pass, rows, measures, length_unit, compared_in }`; a failing row is data, not an MCP error |
 | `export` | `doc` or `docHash`, optional `parts`, `sources`, `format` (step/stl, or svg/pdf/dxf for a drawing), `out`, optional `body`, `sheet` (svg/dxf), `layers` (dxf only), `detail` (assembly), `docId`, `files` | writes the file, returns `{ ok, docHash, features, notes, length_unit, file_unit, file, format, bytes }` for a part or `{ ok, kind: "assembly", docHash, solve, mates, parts, instances, summary, file, format, bytes }`; an assembly `detail: "summary"` (or `"changed"`) keeps the file fields, solve, problem rows and summary and drops `instances`. A drawing DXF export takes an optional `layers` list (matched case-insensitively, names trimmed) that keeps only the named layers and filters the reply `notes` the same way; omitting it exports every layer. The CLI takes the same filter as `--layers VISIBLE,HIDDEN` (comma-separated or repeated, dxf only) |
 | `select` | `doc` or `docHash`, `selector`, optional `sources`, `detail` (`full` default, or `queries`), `docId`, `files` | `{ ok, docHash, count, queries, items? }`: the query strings a click would store, plus `count` and, in `full` detail, a geometry summary per item (`queries` omits `items`); part documents only |
+| `render` | `doc` or `docHash`, optional `kind`, `parts`, `sources`, `view` (`home` default, or `front`, `back`, `top`, `bottom`, `right`, `left`, `iso`), `width`/`height` (default 800/600, each 1..1600, product at most 1600000), `out`, `docId`, `files` | success replies with a text payload (`ok`, `docHash`, `kind`, `view`, `width`, `height`, `bodies`, `bytes`, and `features` for a part or `solve`/`mates`/`parts`/`summary` for an assembly) then an MCP image content block (`image/png`); `out` writes a PNG copy and adds `file`; a drawing is refused; an `ok: false` reply is text-only with `error` |
 
 - `select` runs a predicate over the solved bodies and returns the exact query
   strings a click would store, so a headless author (an LLM, a translator, the
@@ -1711,9 +1712,10 @@ When a caller needs the document itself (to save it, or to hand-edit it before
 the next call), pass `"returnDoc": true` to `run` and send the returned `doc`
 back in place of `docHash`.
 
-`render_png` is deliberately not offered: the browser's raster path is the
-three.js viewport (WebGL, DOM-bound) and the node tier has no offscreen
-renderer, so a render tool would mean a new rasterizer rather than a reuse.
+The `render` tool solves and rasterizes in the kernel worker with a software
+z-buffer rasterizer (no WebGL, no DOM), returns an MCP image block plus the
+build verdict, and writes `out` when asked. It is MCP-only and read-only; a
+drawing has no 3D solid to render.
 
 ### Derive sources for parts
 
@@ -1722,8 +1724,8 @@ A part whose features include `derive_part` binds each source workspace
 `{ "<doc_id>": { doc: <part document> } }`, the drawing binding's shape). A
 bound source may itself derive from another bound source; the run resolves the
 whole closure in dependency order and builds each source once per composition.
-Send the same `sources` on a later `run`, `measure`, `compare`, `export` or
-`select` by `docHash`: the host handle names only the host part. An unbound
+Send the same `sources` on a later `run`, `measure`, `compare`, `export`,
+`select` or `render` by `docHash`: the host handle names only the host part. An unbound
 source or a cycle among the bound documents is refused by name before a solve
 starts, while a bound source that fails to build makes its derive red with the
 source's first failure.

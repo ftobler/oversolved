@@ -29,10 +29,13 @@ import { createHeadlessPart } from '@/drive/headlessPart'
 import { emptyDriveDoc, type HeadlessDrawingSelectResult, type HeadlessMeasure, type HeadlessCompareResult, type HeadlessAssemblyMeasure, type HeadlessAssemblyCompare, type HeadlessAssemblyRunResult, type HeadlessExport, type HeadlessAssemblyExport } from '@/drive/headlessOps'
 import type { DrawingRunResult, DrawingMeasureResult, DrawingExportResult, DrawingScriptStep } from '@/drive/headlessDrawing'
 import type { LocalPickMeasure } from '@/kernel/solveLocally'
+import { MISSING_VERDICT_MESSAGE, MISSING_VERDICT_STATUS } from '@/drive/featureOutcome'
+import { solveFailed } from '@/drive/assemblyOutcome'
+import type { HeadlessAssemblyRender, HeadlessRender } from '@/drive/renderOps'
 import { commandCatalog } from '@/drive/commandCatalog'
 import { PART_COMMAND_SPECS } from '@/session/partCommandSpecs'
 import { ASSEMBLY_COMMAND_SPECS } from '@/session/assemblyCommandSpecs'
-import { createMcpServer, type McpCadOps, type McpExportRequest, type McpRunRequest, type McpToolPayload } from '@/drive/mcpServer'
+import { createMcpServer, type McpCadOps, type McpExportRequest, type McpRunRequest, type McpToolPayload, type McpToolResult } from '@/drive/mcpServer'
 import { DocHandleStore, assemblyHandleOf } from '@/drive/docHandleStore'
 import { shapeAssemblyState, shapeAssemblyExport, shapeAssemblyMeasures, DEFAULT_ASSEMBLY_DETAIL } from '@/drive/assemblyDetail'
 import { drawingRunReply, drawingMeasureReply, drawingExportReply, DEFAULT_DRAWING_DETAIL } from '@/drive/drawingDetail'
@@ -502,6 +505,127 @@ const ops: McpCadOps = {
     } catch (e) {
       return { ...reply, ok: false, error: e instanceof Error ? e.message : String(e) }
     }
+  },
+
+  async render(req) {
+    // Resolve the write path first, like export: an unsafe path is refused
+    // before any solve or raster work runs. The image still returns inline;
+    // `out` only persists a copy.
+    let out: string | undefined
+    if (req.out !== undefined) {
+      try {
+        out = resolveProjectPath(req.out, 'doc')
+      } catch (e) {
+        return { payload: { ok: false, error: e instanceof Error ? e.message : String(e) } }
+      }
+    }
+    const resolved = resolveDoc(req, documents)
+    if (!resolved.ok) return { payload: { ok: false, error: resolved.error } }
+    if (resolved.kind === 'drawing') {
+      return {
+        payload: {
+          ok: false,
+          error: 'a drawing has no 3D solid to render; export format "svg", "pdf" or "dxf" instead',
+        },
+      }
+    }
+    if (resolved.kind === 'assembly' && req.sources !== undefined) {
+      return { payload: { ok: false, error: 'field "sources" applies only to a part or drawing document' } }
+    }
+    const files = readProjectFiles(req.files ?? [])
+
+    const finish = (base: McpToolPayload, png: Uint8Array): McpToolResult => {
+      const payload: McpToolPayload = { ...base, ok: true, bytes: png.byteLength }
+      if (out !== undefined) {
+        try {
+          mkdirSync(path.dirname(out), { recursive: true })
+          writeFileSync(out, png)
+        } catch (e) {
+          return { payload: { ...payload, ok: false, error: e instanceof Error ? e.message : String(e) } }
+        }
+        payload.file = out
+      }
+      return {
+        payload,
+        image: { data: Buffer.from(png).toString('base64'), mimeType: 'image/png' },
+      }
+    }
+
+    if (resolved.kind === 'part') {
+      const answer = await callKernel<HeadlessRender | null>('render', {
+        doc: resolved.doc,
+        docId: req.docId ?? 'mcp',
+        files,
+        sources: resolved.sources,
+        view: req.view,
+        width: req.width,
+        height: req.height,
+      })
+      if (!answer.ok) return { payload: answer }
+      const result = answer.value
+      if (result === null) {
+        return { payload: { ok: false, error: 'local solver unavailable (OCC.js or the Rust solver is not provisioned)' } }
+      }
+      const base: McpToolPayload = {
+        ok: result.ok,
+        docHash: resolved.docHash,
+        kind: 'part',
+        view: req.view,
+        width: req.width,
+        height: req.height,
+        bodies: result.bodies,
+        features: result.features,
+      }
+      if (!result.ok || result.png === null) {
+        const missing = result.features.some(problem => problem.status === MISSING_VERDICT_STATUS)
+        return {
+          payload: {
+            ...base,
+            ok: false,
+            error: missing ? MISSING_VERDICT_MESSAGE : 'no solid to render',
+          },
+        }
+      }
+      return finish(base, result.png)
+    }
+
+    const answer = await callKernel<HeadlessAssemblyRender | null>('assemblyRender', {
+      doc: resolved.doc,
+      parts: resolved.parts,
+      files,
+      view: req.view,
+      width: req.width,
+      height: req.height,
+    })
+    if (!answer.ok) return { payload: answer }
+    const result = answer.value
+    if (result === null) {
+      return { payload: { ok: false, error: 'local solver unavailable (OCC.js or the Rust solver is not provisioned)' } }
+    }
+    const state = shapeAssemblyState(result.state, 'summary', resolved.doc, {
+      inputDoc: resolved.doc,
+      baseline: null,
+    })
+    const base: McpToolPayload = {
+      ok: result.ok,
+      kind: 'assembly',
+      docHash: resolved.docHash,
+      view: req.view,
+      width: req.width,
+      height: req.height,
+      bodies: result.bodies,
+      solve: state.solve,
+      mates: state.mates,
+      parts: state.parts,
+      summary: state.summary,
+    }
+    if (!result.ok || result.png === null) {
+      const cause = solveFailed(result.state.solve)
+        ? (result.state.solve.error ?? 'the assembly solve did not run')
+        : 'no solid to render'
+      return { payload: { ...base, ok: false, error: cause } }
+    }
+    return finish(base, result.png)
   },
 
   async measure(req) {

@@ -743,7 +743,7 @@ export interface AssemblyState {
   sheets?: AssemblySheetRow[]
 }
 
-function assemblyState(
+export function assemblyState(
   doc: AssemblyDoc,
   response: AssemblyBuildResponse,
   outcomes: Record<string, { features: FeatureProblem[]; error?: string }>,
@@ -817,7 +817,7 @@ function assemblyLeafSpecs(
   return specs
 }
 
-function docHashesOf(binding: ReadonlyMap<string, BoundDoc> | Record<string, BoundDoc>): Map<string, string> {
+export function docHashesOf(binding: ReadonlyMap<string, BoundDoc> | Record<string, BoundDoc>): Map<string, string> {
   const entries = typeof (binding as ReadonlyMap<string, BoundDoc>).get === 'function'
     ? [...(binding as ReadonlyMap<string, BoundDoc>).entries()]
     : Object.entries(binding as Record<string, BoundDoc>)
