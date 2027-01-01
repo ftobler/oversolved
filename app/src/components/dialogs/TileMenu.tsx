@@ -5,7 +5,7 @@ import { acquireModalEscape } from '@/utils/core/modalEscape'
 import { clampMenuPosition } from '@/components/dialogs/menuPosition'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
 
-// Tiles per row (design/ui-style-lit/components/TileMenu): a shorter menu
+// Tiles per row (the Lit study's TileMenu): a shorter menu
 // shrinks to its item count, so a two-item menu is not a row of empty slots.
 const COLUMNS = 4
 
@@ -72,9 +72,9 @@ function flowCells(items: ContextMenuItem[], columns: number): MenuCell[] {
 /**
  * Every menu of commands in the app (the context menus, the ⋮ row menus and
  * the workspace import menu): a grid of icon tiles, each naming itself in a
- * label under it on hover or keyboard focus (RECONCILE.md, "Menu vs TileMenu",
- * user 2026-12-05). A menu may pass a flat `items` list or an explicit `rows`
- * layout with padding around a trailing danger tile.
+ * label under it on hover or keyboard focus (the Lit study's "Menu vs
+ * TileMenu", user 2026-12-05). A menu may pass a flat `items` list or an
+ * explicit `rows` layout with padding around a trailing danger tile.
  */
 export default function TileMenu({ items, rows, position, onClose, anchorRef }: TileMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null)

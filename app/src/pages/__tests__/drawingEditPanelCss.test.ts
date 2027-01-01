@@ -2,7 +2,7 @@
 // The drawing edit card is rebuilt on the part editor's shared field rows, so
 // Drawing.css keeps no copy of the old field classes and no literal hex colour
 // in the panel rules. jsdom applies no stylesheet, so the sheet itself is read
-// here in the style of the ui-style-lit geometry tests.
+// here in the style of the CSS geometry tests.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'

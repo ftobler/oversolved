@@ -9,7 +9,7 @@ interface SaveButtonProps {
 
 // The one Save control, rendered by the part and assembly toolbars. It carries
 // the unsaved-changes state itself with a dot drawn on the button (the icon
-// colour never changes, design/ui-style-lit IconButton), so there is no second
+// colour never changes, the Lit IconButton), so there is no second
 // save button in the header. Its accessible name stays "Save" in both states;
 // the description says when edits are pending, and the hover tip names Ctrl+S.
 export default function SaveButton({ save }: SaveButtonProps) {

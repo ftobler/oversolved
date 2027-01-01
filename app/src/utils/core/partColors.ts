@@ -78,7 +78,7 @@ export const COLOR_CONSTRAINT_HOVER = '#b73d87'
 export const COLOR_PREVIEW = '#aaaaaa'
 // The edge-only preview overlay: what the open edit will add. Violet, moved off
 // the earlier pink #bb5be1 when picks inside an edit turned pink: the two share
-// a scene and differed only in lightness (RECONCILE, 2026-12-05). It is also the
+// a scene and differed only in lightness (user, 2026-12-05). It is also the
 // sketch selection ink below. The removal mark shares it too, so
 // `partRemovedColorIsDistinct` keeps it apart from the orange pick and the chip
 // pink (the sketch hue is deliberately the same value and cannot be guarded).

@@ -2,7 +2,7 @@
 
 A modal surface for a decision or a short form: the largest rounded surface in the system.
 
-In the app since 2026-12-08: every dialog is the one shell, `components/dialogs/Dialog.tsx` with its sheet `Dialog.css` (see RECONCILE). Not yet carried over: the ghost-danger Discard, and sentence case for many titles ("Rename Mate", "Export Model", "Unsaved Changes").
+In Oversolved's app since 2026-12-08 (history; the app lives outside this repo): every dialog is the one shell. Not yet carried over: the ghost-danger Discard, and sentence case for many titles ("Rename Mate", "Export Model", "Unsaved Changes").
 
 - **Surface**: opaque `surface` on a `scrim` (dialogs are the one floating surface that is not frosted), `radius-surface`, `space-5` (20px) padding, `shadow-float`. 480px wide for confirmations, up to 1000px for pickers (Insert part).
 - **Header**: optional icon (info circle, warning triangle, pencil for rename), in the same color as the title (`text`); the shape carries the meaning. Title in `title`, ghost close button.

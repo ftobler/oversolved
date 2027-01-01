@@ -1,6 +1,6 @@
-/* The Lit Select (design/ui-style-lit/components/Select): a well trigger with
+/* The Lit Select (the Lit study's Select): a well trigger with
    the value left and a chevron right, opening the Menu sheet
-   (design/ui-style-lit/components/Menu): a frosted 12px surface of 7px rows.
+   (the Lit study's Menu): a frosted 12px surface of 7px rows.
    The list is portalled to the body and positioned inline by SelectMenu.tsx,
    because the edit panels clip their children. */
 
@@ -98,7 +98,7 @@
 }
 
 /* Hover and the keyboard highlight share one fill (the list has no focus ring
-   of its own; RECONCILE.md, "Focus ring"). */
+   of its own; user, 2026-12-05, "Focus ring"). */
 .select-menu-option.is-active {
   background: var(--raised);
 }

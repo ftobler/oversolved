@@ -1,6 +1,6 @@
 /* The pick-chip box: the references picked as input to the open edit, as pink
-   chips in a flat well (the Lit study's PickChip, design/ui-style-lit/
-   components/PickChip). One sheet for every host: the part editor's pick
+   chips in a flat well (the Lit study's PickChip). One sheet for every host:
+   the part editor's pick
    fields, the assembly's mate references (MateEditor wears these classes) and
    the bug report's selection sets, whose header mount appears on pages that
    load no part editor sheet.

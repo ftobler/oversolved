@@ -1,4 +1,4 @@
-/* The Lit TileMenu (design/ui-style-lit/components/TileMenu): every command
+/* The Lit TileMenu (the Lit study's TileMenu): every command
    menu in the app, the context menus, the row ⋮ menus and the workspace
    import menu. A frosted small surface holding a grid of 40px icon tiles,
    7px tile corners in 5px padding so the corners nest in the 12px menu
@@ -22,8 +22,8 @@
 }
 
 /* Flat and borderless like a row: hover and keyboard focus show `raised`. The
-   focus fill is the keyboard's only marker here (no focus ring, RECONCILE.md
-   "Focus ring"), so it stays. */
+   focus fill is the keyboard's only marker here (no focus ring, user
+   2026-12-05), so it stays. */
 .tile-menu-tile {
   position: relative;
   width: 40px;

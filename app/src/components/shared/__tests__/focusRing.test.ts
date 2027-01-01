@@ -1,6 +1,6 @@
-// No control draws a focus ring (design/ui-style-lit RECONCILE.md, "Focus
-// ring", user 2026-12-05: in the dense panels a ring collided with the next
-// row). One zero-specificity rule in index.css clears the browser's ring for
+// No control draws a focus ring (the Lit study's "Focus ring", user 2026-12-05:
+// in the dense panels a ring collided with the next row). One zero-specificity
+// rule in index.css clears the browser's ring for
 // everything focusable, so a sheet that styles focus again, or suppresses the
 // ring for its own control, is either a ring coming back or a dead duplicate.
 // The pick-chip box's armed slot keeps its ring, but it is `.picking`, not a

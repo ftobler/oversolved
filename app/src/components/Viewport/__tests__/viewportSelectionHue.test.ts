@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The viewport selection hue (RECONCILE, 2026-12-05): a pick is pink while a
+// The viewport selection hue (user, 2026-12-05): a pick is pink while a
 // feature edit is open, since it feeds that edit and becomes one of its chips;
 // inside a sketch it is the preview violet (the sketch's picks are not chips);
 // outside edits it is orange. Selection marks reach the screen as their token,

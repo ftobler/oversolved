@@ -1,6 +1,6 @@
 # IconSet
 
-**An independent take, not the app's icons (user, 2026-12-05).** Drawn without the app's icon set and often wrong; the generator in `oversolved/icons/` stays the source of truth. Use this sheet only to compare against an app icon that is being reworked, on the user's request. See `assets/Icons/README.md`.
+**The study's own icon set (user, 2026-12-05).** Drawn independently for Oversolved, without the app's icon set, and many names or shapes are guessed. It is the study's optional sample set; see `assets/Icons/README.md`.
 
 The full Oversolved tool icon set on one sheet, labeled by file name, with a sample of the tool band at real size.
 

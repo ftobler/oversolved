@@ -70,7 +70,7 @@ function letterIndex(options: readonly SelectMenuOption[], from: number, char: s
 }
 
 /**
- * The Lit Select (design/ui-style-lit/components/Select and Menu): a well
+ * The Lit Select (the Lit study's Select and Menu): a well
  * trigger with a value and a chevron, opening a frosted menu of rows. The list
  * is portalled to the body because the edit panels clip their children, and it
  * never takes focus: the trigger keeps it and tells the list which row the

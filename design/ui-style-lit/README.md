@@ -164,14 +164,14 @@ Links are `accent` with a 1px underline, visited or not; never the browser's def
 
 **An icon has the color of the text beside it.** A row icon matches its row label, a menu icon its item label, a dialog header icon the title, a status icon its status title, a choice-card icon its card title. If the label changes color (hover, selected, editing, disabled, danger), the icon changes with it. Icons are drawn with `currentColor`, so in practice: never give an icon its own color, let it inherit. The meaning of a status icon (info, warning) comes from its shape; where the meaning needs color, color the title too, as StatusMessage does.
 
-**The study's icons are not the app's (user, 2026-12-05).** They were drawn independently of the app's set and many are wrong; the app's generator, `oversolved/icons/` (launcher `oversolved/icons.py`), stays the source of truth. Do not adopt them by default. They are kept as an independent take, to compare one app icon against when that icon is reworked on the user's request. The icon rules above (colour from the text beside it) are about how icons are tinted, which still applies to the app's own icons.
+**The study owns its icon set.** The 71 icons in `assets/Icons/` were drawn independently for Oversolved, from screenshots, without the app's own set; many are guessed and some are wrong. They are the study's optional sample set, not part of the rules or the component sheets. The icon rules above (colour from the text beside it) apply to any icon set you bring.
 
 The designer's note on the set: Oversolved has its own outline icon set: 71 tool icons in the **Icons** asset group, on a 24px grid at 1.75 stroke with `currentColor`, shown at 20px (see IconSet). Previews of other components still use Tabler outline icons as stand-ins. The logo (green O, pink S) was not supplied as a file, so it is not reproduced here; `brand-green` and `brand-pink` record its colors and are for the logo only.
 
 ## Using this system
 
-Load the app's tokens (`app/src/components/shared/tokens.css`, the one token source) and `components/bundle.css`; components are plain HTML with `os-` classes (no JavaScript bundle). Each component's README says which states it has and which tokens it uses. Write new components by choosing a shape class first (control, surface, block), then a tone step, then — only if the element carries one of the hue jobs — a hue.
+Load this repo's `tokens.css`, `components/bundle.css` and `assets/fonts/fonts.css`; components are plain HTML with `os-` classes (no JavaScript bundle). Each component's README says which states it has and which tokens it uses. Write new components by choosing a shape class first (control, surface, block), then a tone step, then — only if the element carries one of the hue jobs — a hue. `AGENTS.md` is the adoption guide and the rules digest.
 
 ## Open decisions
 
-Every question the study raised is settled in `RECONCILE.md`. What the port to the app offered and left unanswered is listed at its end.
+Every question the study raised is settled in the frozen reconciliation snapshot, `apps/oversolved/reconcile.md`. What the port to the app offered and left unanswered is listed at its end.

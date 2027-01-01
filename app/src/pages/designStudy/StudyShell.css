@@ -1,4 +1,4 @@
-/* The design galleries' own frame: a nav column and a reading column. Plain values on
+/* The design gallery's own frame: a nav column and a reading column. Plain values on
    purpose; the gallery shows the study, it is not part of it. */
 .dl-page {
   display: flex;
@@ -23,12 +23,6 @@
   font-weight: 500;
   color: #eee;
   padding: 4px 8px 12px;
-}
-
-.dl-nav-group {
-  font-size: 12px;
-  color: #777;
-  padding: 12px 8px 4px;
 }
 
 .dl-nav-item {
@@ -61,20 +55,6 @@
   padding: 16px 24px 48px;
 }
 
-.dl-card-head {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.dl-card-head h2 {
-  margin: 0;
-  color: #eee;
-  font-size: 20px;
-}
-
-.dl-card-head span,
 .dl-label {
   font-size: 12px;
   color: #888;
@@ -123,39 +103,26 @@
   margin: 20px 0 6px;
 }
 
-.dl-markdown code,
-.dl-tokens code {
+.dl-markdown code {
   display: inline;
   background: #1f2028;
   color: #ddd;
 }
 
-.dl-markdown table,
-.dl-tokens {
+.dl-markdown table {
   border-collapse: collapse;
   margin: 8px 0;
 }
 
 .dl-markdown th,
-.dl-markdown td,
-.dl-tokens th,
-.dl-tokens td {
+.dl-markdown td {
   border-bottom: 1px solid #222;
   padding: 4px 10px;
   vertical-align: top;
   text-align: left;
 }
 
-.dl-markdown code,
-.dl-tokens code {
+.dl-markdown code {
   font-size: 12px;
   padding: 1px 4px;
-}
-
-.dl-swatch {
-  display: inline-block;
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15);
 }

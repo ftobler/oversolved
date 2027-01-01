@@ -18,9 +18,9 @@ export default defineConfig({
     },
   },
 
-  // The dev-only design galleries (/brand, /ui-style-lit) read their studies
-  // straight from design/, outside this root. Only that folder is opened, never
-  // the repo root: a wider allow would also serve .env and the worktrees.
+  // The dev-only design gallery (/brand) reads its study straight from design/,
+  // outside this root. Only that folder is opened, never the repo root: a wider
+  // allow would also serve .env and the worktrees.
   //
   // `OVERSOLVED_DEV_HMR=0` in the environment or the gitignored .env turns hot
   // updates off, so a code change waits for a deliberate reload instead of
