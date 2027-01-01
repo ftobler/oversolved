@@ -38,7 +38,6 @@
   background: var(--well);
   color: var(--text);
   font: var(--text-body);
-  outline: none;
 }
 
 .command-palette-input::placeholder {
