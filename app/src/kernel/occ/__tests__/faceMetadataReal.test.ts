@@ -17,9 +17,11 @@ import { solidToMesh, readShapeFaceMetadata } from '../tessellation'
 import { makeBox } from '../primitives'
 import { applyFilletWithDiff } from '../edgeModifier'
 import { parseAncestry } from '../../query'
+import { extractPartAnchors } from '../../partBundle'
 import type { OccModule, OccShape } from '../occTypes'
 import type { OccHandle } from '../handleTable'
 import type { Vec3 } from '../primitives'
+import type { PartResult } from '@/types/cad'
 
 const oc = await loadOcc()
 
@@ -240,6 +242,53 @@ describe.skipIf(!oc)('readShapeFaceMetadata: mesh-free face identification', () 
         expect.arrayContaining(['@ex1', '@body_ex1', '@sk1/bottom']),
       )
       expect(sideIds).not.toEqual(expect.arrayContaining(['@sk1/top']))
+    } finally {
+      table.release(h)
+      table.assertNoLeaks()
+    }
+  })
+
+  // The metadata pass leaves axial_lo/axial_hi absent (like convexity), so an
+  // anchor extraction from it emits no cylinder/cone/torus anchor instead of
+  // falling back to a frame-origin guess. The render pass publishes the range.
+  it('metadata face_data omits axial_lo/axial_hi, so it emits no axial anchor', () => {
+    const table = new HandleTable()
+    const h = buildCylinder(occ, table, { center: [0, 0, 0], axis: [0, 0, 1], radius: 3, height: 10 })
+    try {
+      const scope = new DisposeScope()
+      try {
+        const meta = readShapeFaceMetadata(occ, scope, table.get(h), {
+          createdBy: 'ex1',
+          partId: 'body_ex1',
+          faceUuids: ['u_f0', 'u_f1', 'u_f2'],
+        })
+        expect(meta.face_data).toHaveLength(3)
+        for (const fd of meta.face_data) {
+          expect(Object.hasOwn(fd, 'axial_lo')).toBe(false)
+          expect(Object.hasOwn(fd, 'axial_hi')).toBe(false)
+        }
+        const part: PartResult = {
+          id: 'body_ex1', created_by: 'ex1', modified_by: [],
+          mesh: {
+            vertices: [], faces: [],
+            face_data: meta.face_data,
+            face_queries: meta.face_queries,
+          },
+        }
+        const { anchors, entityAnchors } = extractPartAnchors(part, (hash, kind) => `${kind}:${hash}`)
+        expect(entityAnchors.faces).toHaveLength(3)
+        expect(Object.values(anchors).filter(a => ['cylinder', 'cone', 'torus'].includes(a.kind))).toEqual([])
+        // The two planar caps still anchor normally.
+        expect(Object.values(anchors).filter(a => a.kind === 'plane')).toHaveLength(2)
+      } finally {
+        scope.dispose()
+      }
+
+      const mesh = solidToMesh(occ, table, h)
+      const wall = mesh.face_data.find(fd => fd.surface_type === 'cylinderface')
+      expect(wall).toBeDefined()
+      expect(wall!.axial_lo).toBeCloseTo(0, 9)
+      expect(wall!.axial_hi).toBeCloseTo(10, 9)
     } finally {
       table.release(h)
       table.assertNoLeaks()

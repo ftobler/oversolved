@@ -931,6 +931,59 @@ export function faceSurfaceFrame(oc: OccModule, scope: DisposeScope, face: OccSh
   return null
 }
 
+/** Axial coordinates relative to a surface frame origin along its axis. */
+export interface FaceAxialRange {
+  lo: number
+  hi: number
+}
+
+/**
+ * The axial coordinate range of a cylinder, cone or torus face, read from the
+ * face-restricted adaptor's own V range. `restriction=true` is what bounds the
+ * adaptor to the face instead of the surface's natural domain (an extrusion's
+ * infinite V range). A cylinder's V is the axial distance; a cone's V runs
+ * along the generatrix, so its axial projection is V * cos(semi-angle); a
+ * torus's axial coordinate is minor * sin(V), whose interior extrema at
+ * +/-pi/2 + 2k*pi must be checked as well as the interval ends. Null for a
+ * plane, sphere or non-analytic surface, which have no axial coordinate.
+ */
+export function faceAxialRange(oc: OccModule, scope: DisposeScope, face: OccShape): FaceAxialRange | null {
+  const adaptor = scope.track(new oc.BRepAdaptor_Surface_2(face, true))
+  const t = adaptor.GetType().value
+  const S = oc.GeomAbs_SurfaceType
+  const v0 = adaptor.FirstVParameter()
+  const v1 = adaptor.LastVParameter()
+  if (t === S.GeomAbs_Cylinder.value) return { lo: v0, hi: v1 }
+  if (t === S.GeomAbs_Cone.value) {
+    const cone = scope.track(adaptor.Cone())
+    // cos is even, so the SemiAngle sign does not affect the axial projection.
+    const cos = Math.cos(Math.abs(cone.SemiAngle()))
+    return { lo: v0 * cos, hi: v1 * cos }
+  }
+  if (t === S.GeomAbs_Torus.value) {
+    const torus = scope.track(adaptor.Torus())
+    const minor = torus.MinorRadius()
+    const turn = 2 * Math.PI
+    if (v1 - v0 >= turn) return { lo: -minor, hi: minor }
+    const at = (v: number): number => minor * Math.sin(v)
+    let lo = Math.min(at(v0), at(v1))
+    let hi = Math.max(at(v0), at(v1))
+    const kFirst = Math.floor((v0 - Math.PI / 2) / turn) - 1
+    const kLast = Math.ceil((v1 - Math.PI / 2) / turn) + 1
+    for (let k = kFirst; k <= kLast; k++) {
+      for (const base of [Math.PI / 2, -Math.PI / 2]) {
+        const v = base + k * turn
+        if (v < v0 || v > v1) continue
+        const axial = at(v)
+        if (axial < lo) lo = axial
+        if (axial > hi) hi = axial
+      }
+    }
+    return { lo, hi }
+  }
+  return null
+}
+
 /**
  * A cylinder face's X direction: the radial direction its U=0 seam sits on.
  * Two coaxial faces with different X directions carry their pcurves in
@@ -1052,10 +1105,14 @@ export function edgeToGeom(
     points.push([p.X(), p.Y(), p.Z()])
     p.delete()
   }
-  const mid = points[N / 2]
+  // The exact parameter midpoint, independent of the polyline's sampling and
+  // of the render mesh that later replaces `points` for the overlay.
+  const midP = ad.Value((u0 + u1) / 2)
+  const midpoint: Vec3 = [midP.X(), midP.Y(), midP.Z()]
+  midP.delete()
   return {
-    ed: { kind: 'spline', points },
-    sortKey: [1, 'spline', round6(mid[0]), round6(mid[1]), round6(mid[2]), 0, 0, 0],
+    ed: { kind: 'spline', points, midpoint },
+    sortKey: [1, 'spline', round6(midpoint[0]), round6(midpoint[1]), round6(midpoint[2]), 0, 0, 0],
   }
 }
 
@@ -1082,11 +1139,12 @@ export function readSolidEdges(
   }
   const raw = uniq.map(({ edge, canon: at }) => {
     const { ed, sortKey } = edgeToGeom(oc, scope, edge)
-    // The spline representative point is taken BEFORE the mesher polyline
-    // replaces `points` below. Identification must read the B-rep alone (the
-    // metadata pass is unmeshed), and this point feeds the `cls_*` classifier,
-    // so it cannot depend on whether a render mesh happens to be present.
-    const rep = ed.kind === 'spline' ? ed.points[Math.floor(ed.points.length / 2)] : undefined
+    // The spline representative point is the B-rep parameter midpoint, which
+    // survives the mesher polyline replacing `points` below. Identification
+    // must read the B-rep alone (the metadata pass is unmeshed), and this
+    // point feeds the `cls_*` classifier, so it cannot depend on whether a
+    // render mesh happens to be present.
+    const rep = ed.kind === 'spline' ? (ed.midpoint ?? ed.points[Math.floor(ed.points.length / 2)]) : undefined
     return { ed, sortKey, canon: at, rep }
   })
   // A spline edge is drawn from the polyline BRepMesh already stored on an

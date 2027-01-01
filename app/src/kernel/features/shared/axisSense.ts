@@ -29,7 +29,7 @@ import { extractOccFace } from '../../occ/faceLoops'
 import { canonicalEdges } from '../../occ/partNames'
 import { exploreEdges, exploreFaces } from '../../occ/edgeModifier'
 import { SubShapeMultiIndex } from '../../occ/subshapeIdentity'
-import { faceNormal, faceSurfaceFrame, type Vec3 } from '../../occ/primitives'
+import { faceAxialRange, faceNormal, faceSurfaceFrame, type Vec3 } from '../../occ/primitives'
 
 type Dict = Record<string, unknown>
 
@@ -167,22 +167,6 @@ function faceAxis(ctx: AxisSenseContext, face: OccShape): FaceAxis | null {
   return axis === null ? null : { axis, origin: frame.origin }
 }
 
-/** The face's span along its own axis: the V parameter for a cylinder, and the
- *  same parameter times cos(semi-angle) for a cone (its V runs along the
- *  generatrix, so the axial height is that projection). */
-function faceAxialExtent(ctx: AxisSenseContext, face: OccShape): number | null {
-  const { oc, scope } = ctx
-  const adaptor = scope.track(new oc.BRepAdaptor_Surface_2(face, true))
-  const span = Math.abs(adaptor.LastVParameter() - adaptor.FirstVParameter())
-  const type = adaptor.GetType().value
-  if (type === oc.GeomAbs_SurfaceType.GeomAbs_Cylinder.value) return span
-  if (type === oc.GeomAbs_SurfaceType.GeomAbs_Cone.value) {
-    const cone = scope.track(adaptor.Cone())
-    return span * Math.abs(Math.cos(cone.SemiAngle()))
-  }
-  return null
-}
-
 /** Apply the free-end rule to one cylindrical or conical face. */
 function faceDirection(ctx: AxisSenseContext, face: OccShape, shape: OccShape): FaceAxis | null {
   const frame = faceAxis(ctx, face)
@@ -266,5 +250,10 @@ export function resolveAxisCarrier(
   if (face === null) return null
   const direction = faceDirection(ctx, face, shape)
   if (direction === null) return null
-  return { direction: direction.axis, extent: faceAxialExtent(ctx, face) }
+  // Only a cylinder or cone has a directive length; a torus has no axial
+  // endpoint to space along.
+  const range = kind === 'cylinderface' || kind === 'coneface'
+    ? faceAxialRange(ctx.oc, ctx.scope, face)
+    : null
+  return { direction: direction.axis, extent: range ? range.hi - range.lo : null }
 }
