@@ -154,6 +154,22 @@ describe.skipIf(driveUnavailable)('MCP render (real kernel)', () => {
       expect(badOut.ok).toBe(false)
       expect(String(badOut.error)).toContain('must resolve inside')
 
+      // A write failure after the render succeeded answers ok false with no
+      // image block, even though the pixels were produced.
+      const failOut = path.join(OUT_DIR, 'write-fail-dir')
+      mkdirSync(failOut, { recursive: true })
+      const writeFailRaw = rawResult(await client.request('tools/call', {
+        name: 'render',
+        arguments: { docHash, out: failOut },
+      }))
+      expect(writeFailRaw.isError).toBe(true)
+      expect(writeFailRaw.content).toHaveLength(1)
+      expect(writeFailRaw.content[0].type).toBe('text')
+      const writeFailPayload = JSON.parse(writeFailRaw.content[0].text!) as Record<string, unknown>
+      expect(writeFailPayload.ok).toBe(false)
+      expect(typeof writeFailPayload.error).toBe('string')
+      expect(writeFailRaw.content.some(block => block.type === 'image')).toBe(false)
+
       // Inline doc and a non-default view/size.
       const inline = renderReply(await client.request('tools/call', {
         name: 'render',

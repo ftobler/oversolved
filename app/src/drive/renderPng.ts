@@ -238,6 +238,10 @@ export function rasterizeBodies(
     for (let s = 0; s + 5 < segments.length; s += 6) {
       const a: Vec3 = [segments[s], segments[s + 1], segments[s + 2]]
       const b: Vec3 = [segments[s + 3], segments[s + 4], segments[s + 5]]
+      // A degenerate segment (for example an empty-point spline placeholder
+      // occupying its edge slot for hiddenEdges alignment) has no line to
+      // paint; skip it instead of drawing a stray pixel at its endpoint.
+      if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]) continue
       const mid: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]
       const [mx, my, midDepth] = project(mid)
       let stored = -Infinity

@@ -60,8 +60,9 @@ export interface HeadlessAssemblyRender {
  * Convert a body's analytic edges to the sampler's curves without dropping any
  * slot: an empty-point spline becomes a degenerate b-spline with no points and
  * coincident endpoints, so hidden_edges indices still name the original edges.
+ * The rasterizer skips a zero-length segment, so the placeholder paints nothing.
  */
-function convertEdges(edges: EdgeData[], queries: string[] | undefined): EdgeCurve[] {
+export function convertRenderEdges(edges: EdgeData[], queries: string[] | undefined): EdgeCurve[] {
   return edges.map((ed, index) => {
     const id = queries?.[index] ?? ''
     if (ed.kind === 'spline' && ed.points.length === 0) {
@@ -75,6 +76,45 @@ function convertEdges(edges: EdgeData[], queries: string[] | undefined): EdgeCur
     }
     return toEdgeCurve(ed, id)
   })
+}
+
+function isUnavailableMessage(message: string): boolean {
+  return /local solver unavailable|not provisioned/i.test(message)
+}
+
+function isUnavailableError(e: unknown): boolean {
+  return isUnavailableMessage(e instanceof Error ? e.message : String(e))
+}
+
+/** The assembly's drawable bodies: hidden top-level instances and hidden leaves
+ *  (a mesh.leafPath named by response.leaves[handle] with visible false) are
+ *  skipped. A direct part mesh has no leafPath and is covered by its handle. */
+export function assemblyRenderBodies(
+  doc: AssemblyDoc,
+  response: Pick<AssemblyBuildResponse, 'bodies' | 'leaves'>,
+): RenderBody[] {
+  const hiddenHandles = new Set(
+    partInstances(doc).filter(instance => instance.visible === false).map(instance => instance.handle),
+  )
+  const bodies: RenderBody[] = []
+  for (const [handle, meshes] of Object.entries(response.bodies)) {
+    if (hiddenHandles.has(handle)) continue
+    const leaves = response.leaves?.[handle] ?? []
+    for (const mesh of meshes) {
+      if (mesh.leafPath !== undefined) {
+        const hiddenLeaf = leaves.some(leaf => leaf.path === mesh.leafPath && leaf.visible === false)
+        if (hiddenLeaf) continue
+      }
+      if (mesh.vertices.length === 0 || mesh.indices.length === 0) continue
+      bodies.push({
+        vertices: mesh.vertices,
+        indices: mesh.indices,
+        edges: mesh.edges ?? [],
+        ...(mesh.hiddenEdges !== undefined && { hiddenEdges: mesh.hiddenEdges }),
+      })
+    }
+  }
+  return bodies
 }
 
 function encodeBodies(
@@ -120,7 +160,7 @@ export async function renderHeadless(
       continue
     }
     if (flat.vertices.length === 0 || flat.indices.length === 0) continue
-    const edges = body.edges !== undefined ? convertEdges(body.edges, body.edge_queries) : []
+    const edges = body.edges !== undefined ? convertRenderEdges(body.edges, body.edge_queries) : []
     bodies.push({
       vertices: flat.vertices,
       indices: flat.indices,
@@ -144,44 +184,32 @@ export async function renderAssemblyHeadless(
   parts: ReadonlyMap<string, BoundDoc>,
   opts: RenderOptions,
 ): Promise<HeadlessAssemblyRender | null> {
-  const session = createHeadlessAssembly({
-    doc,
-    parts,
-    ...(opts.files && { files: opts.files }),
-  })
+  let session: HeadlessAssembly | null = null
   let response: AssemblyBuildResponse
   let outcomes: ReturnType<HeadlessAssembly['partOutcomes']>
   try {
+    session = createHeadlessAssembly({
+      doc,
+      parts,
+      ...(opts.files && { files: opts.files }),
+    })
     response = await session.solve()
     outcomes = session.partOutcomes()
   } catch (e) {
-    if (e instanceof Error && /local solver unavailable|not provisioned/i.test(e.message)) return null
+    if (isUnavailableError(e)) return null
     throw e
   } finally {
-    session.dispose()
+    session?.dispose()
+  }
+  // An unavailable OCC build is caught inside the part bundle and lands as a
+  // part outcome error with an empty response; report it as an unavailable
+  // kernel rather than as an assembly with no solid.
+  if (Object.values(outcomes).some(outcome =>
+    outcome.error !== undefined && isUnavailableMessage(outcome.error))) {
+    return null
   }
   const state = assemblyState(doc, response, outcomes, docHashesOf(parts), parts)
-  const hiddenHandles = new Set(
-    partInstances(doc).filter(instance => instance.visible === false).map(instance => instance.handle),
-  )
-  const bodies: RenderBody[] = []
-  for (const [handle, meshes] of Object.entries(response.bodies)) {
-    if (hiddenHandles.has(handle)) continue
-    const leaves = response.leaves?.[handle] ?? []
-    for (const mesh of meshes) {
-      if (mesh.leafPath !== undefined) {
-        const hiddenLeaf = leaves.some(leaf => leaf.path === mesh.leafPath && leaf.visible === false)
-        if (hiddenLeaf) continue
-      }
-      if (mesh.vertices.length === 0 || mesh.indices.length === 0) continue
-      bodies.push({
-        vertices: mesh.vertices,
-        indices: mesh.indices,
-        edges: mesh.edges ?? [],
-        ...(mesh.hiddenEdges !== undefined && { hiddenEdges: mesh.hiddenEdges }),
-      })
-    }
-  }
+  const bodies = assemblyRenderBodies(doc, response)
   const ok = !solveFailed(response.status) && bodies.length > 0
   const png = ok ? encodeBodies(bodies, opts) : null
   return { ok, png, bodies: bodies.length, state }
