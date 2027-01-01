@@ -14,7 +14,7 @@ import { Repository, initGlobalRepo } from '../../query'
 import { sortedFacesOf } from '../../occ/faceLoops'
 import { makeCylinderWithFaces, makeCircleEdge, makeLineEdge } from '../../occ/primitives'
 import { solveHelix } from '../helix'
-import { resolveAxisQuery } from '../shared/directionQuery'
+import { resolveAxisQueryStrict } from '../shared/directionQuery'
 import type { PartSolid } from '../../types3d'
 import type { OccShape } from '../../occ/occTypes'
 
@@ -139,7 +139,7 @@ describe.skipIf(!oc)('helix leaf (real OCC)', () => {
         id: 'hx1', kind: 'helix',
         helix: { reference: '@cf', radius_mode: 'derived', mode: 'pitch_turns', pitch: 2, turns: 3.25, hand: 'right', direction: 'normal', start_angle: 0, offset: 0 },
       }, repo, bodyStore)
-      const [origin, dir] = resolveAxisQuery('@hx1', repo, [9, 9, 9], [1, 0, 0], bodyStore)
+      const [origin, dir] = resolveAxisQueryStrict('@hx1', repo, bodyStore)!
       // The axis is the cylinder's Z axis through the origin, not the chord.
       expect(Math.hypot(origin[0], origin[1])).toBeCloseTo(0, 6)
       expect(dir[0]).toBeCloseTo(0)

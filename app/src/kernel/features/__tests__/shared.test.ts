@@ -15,8 +15,6 @@ import {
   resolvePart,
   resolveMergeTargets,
   brepDiffIsEmpty,
-  resolveDirectionQuery,
-  resolveAxisQuery,
   samePlane,
   surfaceEntityIds,
   unbuildableAreaReasons,
@@ -813,58 +811,6 @@ describe('registerTopFace parity', () => {
     expectVec(top.y_axis, [1, 0, 0])
     // The profile's in-plane centroid (5, 5) turns to (5, -5).
     expectVec(top.centroid, [5, -5, 10])
-  })
-})
-
-function repoWith(
-  registered: Record<string, unknown>,
-  planeElems: Record<string, unknown>,
-): Repository {
-  const repo = new Repository()
-  for (const [eid, obj] of Object.entries(registered)) repo.register(eid, obj)
-  for (const [eid, obj] of Object.entries(planeElems)) repo.register(eid, obj)
-  return repo
-}
-
-describe('resolveDirectionQuery parity', () => {
-  for (const c of f.resolve_direction_query) {
-    it(c.name as string, () => {
-      const repo = repoWith(
-        c.registered as Record<string, unknown>,
-        c.plane_elems as Record<string, unknown>,
-      )
-      const result = resolveDirectionQuery(c.query as string, repo, c.fallback as number[])
-      expectClose(result, c.expected)
-    })
-  }
-})
-
-describe('resolveAxisQuery parity', () => {
-  for (const c of f.resolve_axis_query) {
-    it(c.name as string, () => {
-      const repo = repoWith(
-        c.registered as Record<string, unknown>,
-        c.plane_elems as Record<string, unknown>,
-      )
-      const [origin, direction] = resolveAxisQuery(
-        c.query as string,
-        repo,
-        c.fallback_origin as number[],
-        c.fallback_direction as number[],
-      )
-      const exp = c.expected as { origin: number[]; direction: number[] }
-      expectClose(origin, exp.origin, 'origin')
-      expectClose(direction, exp.direction, 'direction')
-    })
-  }
-
-  it('returns the fallbacks when a resolved edge has a degenerate direction', () => {
-    // start == end -> zero-length direction -> normalize fails -> fall back even
-    // though the query itself resolved to a registered element.
-    const repo = repoWith({ a1: { start: [1, 2, 3], end: [1, 2, 3] } }, {})
-    const [origin, direction] = resolveAxisQuery('@a1', repo, [9, 9, 9], [0, 1, 0])
-    expect(origin).toEqual([9, 9, 9])
-    expect(direction).toEqual([0, 1, 0])
   })
 })
 
