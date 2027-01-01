@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url'
 import * as rust from '@/wasm-kernel/profileLoops'
 import { profileLoopsAvailable } from '@/wasm-kernel/profileLoops'
 import { CENTROID_ARC_SAMPLES, type LoopEdge } from '../profileLoops'
+import { cShape } from './profileLoopsFixtures'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const ROOT = join(HERE, '../../../..')
@@ -47,15 +48,6 @@ function line(start: number[], end: number[]): LoopEdge {
 const square = (s: number): LoopEdge[] => [
   line([0, 0], [s, 0]), line([s, 0], [s, s]), line([s, s], [0, s]), line([0, s], [0, 0]),
 ]
-
-/** A C: back bar on x = 0, arms reaching to x = w, arm thickness t. Its area
- *  centroid falls in the mouth, outside the loop, which is the probe case. */
-function cShape(w: number, h: number, t: number, back: number): LoopEdge[] {
-  const pts = [
-    [0, 0], [0, h], [w, h], [w, h - t], [back, h - t], [back, t], [w, t], [w, 0],
-  ]
-  return pts.map((p, i) => line(p, pts[(i + 1) % pts.length]))
-}
 
 function arcEdge(cx: number, cy: number, r: number, a0: number, a1: number, ccw = true): LoopEdge {
   const at = (deg: number): number[] => {
@@ -136,8 +128,25 @@ function cases(): GoldenCase[] {
         { op: 'loopPts', loop: 0, arcSamples: 1 },
         { op: 'signedArea', loop: 0, arcSamples: 1 },
         { op: 'centroid', loop: 0 },
+        { op: 'interiorPoint', loop: 0, arcSamples: 64 },
         { op: 'pointInLoop', loop: 0, arcSamples: 1, point: [1, 1] },
         { op: 'pointInLoop', loop: 0, arcSamples: 1, point: [4, 1] },
+      ],
+    },
+    {
+      name: 'concave_c',
+      loops: [cShape(10, 10, 2, 2)],
+      ops: [
+        { op: 'centroid', loop: 0 },
+        { op: 'interiorPoint', loop: 0, arcSamples: 64 },
+      ],
+    },
+    {
+      name: 'degenerate_collinear',
+      loops: [[line([0, 0], [1, 0]), line([1, 0], [2, 0]), line([2, 0], [0, 0])]],
+      ops: [
+        { op: 'signedArea', loop: 0, arcSamples: 1 },
+        { op: 'interiorPoint', loop: 0, arcSamples: 64 },
       ],
     },
     {
@@ -248,6 +257,7 @@ function runRust(c: GoldenCase, op: GoldenOp): unknown {
     case 'loopPts': return rust.loopPts(c.loops[op.loop!], op.arcSamples)
     case 'signedArea': return rust.loopSignedArea(c.loops[op.loop!], op.arcSamples)
     case 'centroid': return rust.loopCentroid(c.loops[op.loop!])
+    case 'interiorPoint': return rust.loopInteriorPoint(c.loops[op.loop!], op.arcSamples)
     case 'pointInLoop': return rust.pointInLoop(op.point!, c.loops[op.loop!], op.arcSamples)
     case 'containment': return rust.loopContainment(c.loops, op.arcSamples)
     case 'subdivide': return rust.subdivideLoops(c.loops).map(([outer, holes]) => [

@@ -528,7 +528,10 @@ pub fn loop_centroid<E: ProfiledEdge>(loop_edges: &[E]) -> Vec2 {
 /// The polygon is sampled at the caller's `arc_samples`: the profile dump's
 /// fine pass verifies the probe on the same polygon it tests containment with,
 /// and the area builder passes the coarse 1.
-fn interior_probe<E: ProfiledEdge>(loop_edges: &[E], arc_samples: usize) -> Option<Vec2> {
+pub(crate) fn interior_probe<E: ProfiledEdge>(
+    loop_edges: &[E],
+    arc_samples: usize,
+) -> Option<Vec2> {
     let pts = loop_pts(loop_edges, arc_samples);
     let n = pts.len();
     if n < 3 {

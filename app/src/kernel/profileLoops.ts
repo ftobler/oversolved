@@ -19,6 +19,7 @@ export {
   fitSplineSamplePoints,
   loopCentroid,
   loopContainment,
+  loopInteriorPoint,
   loopPts,
   loopSignedArea,
   pointInLoop,
