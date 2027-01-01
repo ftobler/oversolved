@@ -13,6 +13,7 @@ export interface BridgeUiState {
   error: string | null
   activities: BridgeActivity[]
   running: boolean
+  activeCalls: number
 }
 
 export interface PartBridgeConnectProps {

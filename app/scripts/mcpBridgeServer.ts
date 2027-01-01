@@ -37,11 +37,20 @@ interface BridgeSession {
   streams: Map<ServerResponse, ReturnType<typeof setInterval>>
 }
 
+interface QueuedRunJob {
+  sessionId: string
+  tab: string | null
+  message: Record<string, unknown>
+  resolve: (response: unknown) => void
+  settled: boolean
+}
+
 interface RunLock {
   holder: string
   timer: ReturnType<typeof setTimeout> | null
-  queue: Promise<void>
-  runTab: string | null
+  active: { sessionId: string; tab: string | null; done: Promise<void> } | null
+  queue: QueuedRunJob[]
+  closed: boolean
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -80,7 +89,18 @@ function jsonRpcError(id: unknown, code: number, message: string): unknown {
   return { jsonrpc: '2.0', id: rpcId, error: { code, message } }
 }
 
-function acceptsPost(req: IncomingMessage): { ok: true; sse: boolean } | { ok: false } {
+function toolErrorResponse(message: Record<string, unknown>, error: string): unknown {
+  return {
+    jsonrpc: '2.0',
+    id: message.id ?? null,
+    result: {
+      content: [{ type: 'text', text: JSON.stringify({ ok: false, error }) }],
+      isError: true,
+    },
+  }
+}
+
+function acceptsMedia(req: IncomingMessage): { ok: true; sse: boolean } | { ok: false } {
   const accept = headerValue(req, 'accept')
   if (accept === null) return { ok: false }
   const lower = accept.toLowerCase()
@@ -126,21 +146,47 @@ export async function startBridgeServer(options: BridgeServerOptions): Promise<B
   const sessions = new Map<string, BridgeSession>()
   let lock: RunLock | null = null
 
-  const releaseLock = (): void => {
-    if (lock !== null && lock.timer !== null) clearTimeout(lock.timer)
-    lock = null
+  const clearLockTimer = (current: RunLock): void => {
+    if (current.timer !== null) {
+      clearTimeout(current.timer)
+      current.timer = null
+    }
   }
 
   const armLockTimer = (current: RunLock): void => {
-    if (current.timer !== null) clearTimeout(current.timer)
+    clearLockTimer(current)
+    // Never expire the lock while a run is active or queued behind it.
+    if (current.closed || current.active !== null || current.queue.length > 0) return
     current.timer = setTimeout(() => {
-      if (lock === current) releaseLock()
+      if (lock === current && current.active === null && current.queue.length === 0) {
+        releaseLock()
+      }
     }, lockTimeoutMs)
     current.timer.unref?.()
   }
 
+  const releaseLock = (reason?: string): void => {
+    const current = lock
+    if (current === null) return
+    clearLockTimer(current)
+    current.closed = true
+    for (const job of current.queue.splice(0)) {
+      if (job.settled) continue
+      job.settled = true
+      job.resolve(toolErrorResponse(
+        job.message,
+        reason ?? 'live_run lock was released before this queued run started',
+      ))
+    }
+    lock = null
+  }
+
   const touchLock = (sessionId: string): void => {
-    if (lock !== null && lock.holder === sessionId) armLockTimer(lock)
+    const current = lock
+    if (current === null || current.holder !== sessionId) return
+    // Requests during an active run must not arm a timer that could release
+    // the lock mid-run; the timer starts again when the run finishes idle.
+    if (current.active === null && current.queue.length === 0) armLockTimer(current)
   }
 
   const registry = createTabRegistry({
@@ -150,7 +196,23 @@ export async function startBridgeServer(options: BridgeServerOptions): Promise<B
     ...(options.authTimeoutMs !== undefined && { authTimeoutMs: options.authTimeoutMs }),
     ...(options.requestTimeoutMs !== undefined && { requestTimeoutMs: options.requestTimeoutMs }),
     onTabDisconnect: tabId => {
-      if (lock !== null && lock.runTab === tabId) releaseLock()
+      const current = lock
+      if (current === null) return
+      if (current.active !== null && current.active.tab === tabId) {
+        releaseLock(`tab "${tabId}" disconnected mid-run`)
+        return
+      }
+      // A queued tab disconnecting must not release the running holder's lock;
+      // cancel only that tab's queued jobs so they do not hang.
+      for (let index = current.queue.length - 1; index >= 0; index--) {
+        const job = current.queue[index]
+        if (job.tab !== tabId) continue
+        current.queue.splice(index, 1)
+        if (job.settled) continue
+        job.settled = true
+        job.resolve(toolErrorResponse(job.message, `tab "${tabId}" is not connected`))
+      }
+      if (current.active === null && current.queue.length === 0) armLockTimer(current)
     },
   })
   const liveOps = createLiveOps(registry.transport, {
@@ -159,23 +221,70 @@ export async function startBridgeServer(options: BridgeServerOptions): Promise<B
   })
   const mcpServer = createLiveMcpServer(liveOps)
 
+  const pumpLock = (): void => {
+    const current = lock
+    if (current === null || current.closed || current.active !== null) return
+    const job = current.queue.shift()
+    if (job === undefined) {
+      armLockTimer(current)
+      return
+    }
+    clearLockTimer(current)
+    let finish!: () => void
+    const done = new Promise<void>(resolve => { finish = resolve })
+    const active = { sessionId: job.sessionId, tab: job.tab, done }
+    current.active = active
+    void (async () => {
+      let response: unknown
+      try {
+        response = await mcpServer.handle(job.message)
+      } catch (e) {
+        response = jsonRpcError(job.message.id, -32603, e instanceof Error ? e.message : String(e))
+      }
+      if (!job.settled) {
+        job.settled = true
+        job.resolve(response)
+      }
+      if (lock === current && current.active === active) current.active = null
+      finish()
+      if (lock !== current || current.closed) return
+      if (current.queue.length > 0) pumpLock()
+      else armLockTimer(current)
+    })()
+  }
+
+  const enqueueLiveRun = (
+    sessionId: string,
+    tab: string | null,
+    message: Record<string, unknown>,
+  ): Promise<unknown> => {
+    return new Promise(resolve => {
+      const current = lock
+      if (current === null || current.holder !== sessionId || current.closed) {
+        resolve(toolErrorResponse(message, 'live_run requires the harness session lock'))
+        return
+      }
+      const job: QueuedRunJob = {
+        sessionId,
+        tab,
+        message,
+        resolve,
+        settled: false,
+      }
+      current.queue.push(job)
+      pumpLock()
+    })
+  }
+
   const lockRefusal = (message: Record<string, unknown>, tab: string | null): unknown => {
     const holder = lock?.holder ?? 'unknown'
     const error = `live_run is locked by harness session ${holder}; only one session may drive the live bridge at a time`
     registry.transport.emitActivity(tab, { kind: 'refused', tool: 'live_run', tab, error })
-    const id = message.id ?? null
-    return {
-      jsonrpc: '2.0',
-      id,
-      result: {
-        content: [{ type: 'text', text: JSON.stringify({ ok: false, error }) }],
-        isError: true,
-      },
-    }
+    return toolErrorResponse(message, error)
   }
 
   const handlePost = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    const accepted = acceptsPost(req)
+    const accepted = acceptsMedia(req)
     if (!accepted.ok) {
       sendJson(res, 406, { error: 'Accept must include application/json or text/event-stream' })
       return
@@ -218,7 +327,14 @@ export async function startBridgeServer(options: BridgeServerOptions): Promise<B
       )
       return
     }
-    touchLock(sessionId)
+    // A notification has no id and never acquires the lock or dispatches a
+    // tool (including a tools/call notification).
+    if (!('id' in record) || record.id === undefined) {
+      touchLock(sessionId)
+      res.writeHead(202)
+      res.end()
+      return
+    }
     const params = isObject(record.params) ? record.params : {}
     const isLiveRun = record.method === 'tools/call' && params.name === 'live_run'
     if (isLiveRun) {
@@ -229,27 +345,12 @@ export async function startBridgeServer(options: BridgeServerOptions): Promise<B
         return
       }
       if (lock === null) {
-        lock = { holder: sessionId, timer: null, queue: Promise.resolve(), runTab: null }
-        armLockTimer(lock)
+        lock = { holder: sessionId, timer: null, active: null, queue: [], closed: false }
       }
-      const current = lock
-      const previous = current.queue
-      let release!: () => void
-      const gate = new Promise<void>(resolve => { release = resolve })
-      current.queue = previous.then(() => gate)
       const args = isObject(params.arguments) ? params.arguments : {}
-      if (typeof args.tab === 'string') current.runTab = args.tab
-      await previous
-      let response: unknown
-      try {
-        response = await mcpServer.handle(message)
-      } finally {
-        release()
-        if (lock === current && current.runTab === (typeof args.tab === 'string' ? args.tab : null)) {
-          current.runTab = null
-        }
-        touchLock(sessionId)
-      }
+      const tab = typeof args.tab === 'string' ? args.tab : null
+      const response = await enqueueLiveRun(sessionId, tab, record)
+      touchLock(sessionId)
       if (response === null) {
         res.writeHead(202)
         res.end()
@@ -258,6 +359,7 @@ export async function startBridgeServer(options: BridgeServerOptions): Promise<B
       sendRpc(res, response, accepted.sse)
       return
     }
+    touchLock(sessionId)
     const response = await mcpServer.handle(message)
     touchLock(sessionId)
     if (response === null) {
@@ -269,6 +371,11 @@ export async function startBridgeServer(options: BridgeServerOptions): Promise<B
   }
 
   const handleGet = (req: IncomingMessage, res: ServerResponse): void => {
+    const accepted = acceptsMedia(req)
+    if (!accepted.ok) {
+      sendJson(res, 406, { error: 'Accept must include application/json or text/event-stream' })
+      return
+    }
     const sessionId = headerValue(req, 'mcp-session-id')
     const session = sessionId === null ? undefined : sessions.get(sessionId)
     if (sessionId === null || session === undefined) {
@@ -296,14 +403,29 @@ export async function startBridgeServer(options: BridgeServerOptions): Promise<B
     })
   }
 
-  const handleDelete = (req: IncomingMessage, res: ServerResponse): void => {
+  const handleDelete = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const sessionId = headerValue(req, 'mcp-session-id')
     const session = sessionId === null ? undefined : sessions.get(sessionId)
     if (sessionId === null || session === undefined) {
       sendJson(res, 400, jsonRpcError(null, -32600, 'invalid or missing Mcp-Session-Id'))
       return
     }
-    if (lock !== null && lock.holder === sessionId) releaseLock()
+    const current = lock
+    if (current !== null && current.holder === sessionId) {
+      current.closed = true
+      clearLockTimer(current)
+      for (const job of current.queue.splice(0)) {
+        if (job.settled) continue
+        job.settled = true
+        job.resolve(toolErrorResponse(
+          job.message,
+          'session was deleted before this queued live_run started',
+        ))
+      }
+      // Do not release the lock while the active run is still executing.
+      if (current.active !== null) await current.active.done
+      if (lock === current) releaseLock()
+    }
     for (const [stream, timer] of session.streams) {
       clearInterval(timer)
       if (!stream.writableEnded) stream.end()
@@ -333,7 +455,7 @@ export async function startBridgeServer(options: BridgeServerOptions): Promise<B
       return
     }
     if (req.method === 'DELETE') {
-      handleDelete(req, res)
+      await handleDelete(req, res)
       return
     }
     res.writeHead(405, { allow: 'GET, POST, DELETE' })

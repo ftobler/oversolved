@@ -8,7 +8,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, WebSocket } from 'ws'
-import type { LiveRequestResult, LiveTabConnection, LiveTabMethod, LiveTabTransport } from '@/drive/liveOps'
+import type { LiveCallContext, LiveRequestResult, LiveTabConnection, LiveTabMethod, LiveTabTransport } from '@/drive/liveOps'
 
 export const ALLOWED_DEV_ORIGINS: ReadonlySet<string> = new Set([
   'http://localhost:5173',
@@ -43,6 +43,8 @@ interface TabState {
   socket: WebSocket
   pending: Map<string, PendingRequest>
   nextRequestId: number
+  stale: boolean
+  lastFailure: string | null
 }
 
 function tokenMatches(expected: string, actual: unknown): boolean {
@@ -121,6 +123,8 @@ export function createTabRegistry(options: TabRegistryOptions): TabRegistry {
         socket,
         pending: new Map(),
         nextRequestId: 0,
+        stale: false,
+        lastFailure: null,
       }
       tabs.set(id, tab)
       socket.on('close', () => {
@@ -137,6 +141,8 @@ export function createTabRegistry(options: TabRegistryOptions): TabRegistry {
       if (pending === undefined) return
       clearTimeout(pending.timer)
       existing.pending.delete(key)
+      existing.stale = false
+      existing.lastFailure = null
       if (frame.ok === true) {
         pending.resolve({ ok: true, result: frame.result })
       } else {
@@ -184,9 +190,17 @@ export function createTabRegistry(options: TabRegistryOptions): TabRegistry {
         url: tab.url,
         connectedAt: tab.connectedAt,
         lastSeen: tab.lastSeen,
+        stale: tab.stale,
+        lastFailure: tab.lastFailure,
       }))
     },
-    request(tabId: string, method: LiveTabMethod, args: unknown, timeoutMs = defaultRequestTimeoutMs) {
+    request(
+      tabId: string,
+      method: LiveTabMethod,
+      args: unknown,
+      timeoutMs = defaultRequestTimeoutMs,
+      context?: LiveCallContext,
+    ) {
       const tab = tabs.get(tabId)
       if (tab === undefined || tab.socket.readyState !== WebSocket.OPEN) {
         return Promise.resolve({ ok: false, error: `tab "${tabId}" is not connected` })
@@ -195,15 +209,27 @@ export function createTabRegistry(options: TabRegistryOptions): TabRegistry {
       return new Promise<LiveRequestResult>(resolve => {
         const timer = setTimeout(() => {
           tab.pending.delete(id)
-          resolve({ ok: false, error: `tab "${tabId}" did not answer within ${timeoutMs} ms` })
+          const error = `tab "${tabId}" did not answer within ${timeoutMs} ms`
+          tab.stale = true
+          tab.lastFailure = error
+          resolve({ ok: false, error })
         }, timeoutMs)
         tab.pending.set(id, { resolve, timer })
         try {
-          tab.socket.send(JSON.stringify({ kind: 'request', id, method, args }))
+          tab.socket.send(JSON.stringify({
+            kind: 'request',
+            id,
+            method,
+            args,
+            ...(context !== undefined && { call: context }),
+          }))
         } catch (e) {
           clearTimeout(timer)
           tab.pending.delete(id)
-          resolve({ ok: false, error: e instanceof Error ? e.message : String(e) })
+          const error = e instanceof Error ? e.message : String(e)
+          tab.stale = true
+          tab.lastFailure = error
+          resolve({ ok: false, error })
         }
       })
     },

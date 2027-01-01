@@ -114,10 +114,11 @@ function fakeSurface() {
     probe: { revision: 1, canvas: { x: 0, y: 0, width: 800, height: 600 }, camera: null, pickableCount: 0, handleCount: 0, settle: null },
   }))
   const idle = vi.fn(async () => undefined)
+  const script = vi.fn(async () => ({ ok: true, steps: [] }))
   const surface = {
     commands,
     execute,
-    script: vi.fn(async () => ({ ok: true, steps: [] })),
+    script,
     guardedStep,
     inspect,
     idle,
@@ -130,7 +131,7 @@ function fakeSurface() {
     repro: vi.fn(),
     downloadRepro: vi.fn(),
   } as unknown as DriveSurface
-  return { surface, execute, commands, guardedStep, inspect, idle }
+  return { surface, execute, commands, guardedStep, inspect, idle, script }
 }
 
 function makeClient(surface: DriveSurface, onActivity?: (activity: BridgeActivity) => void) {
@@ -262,7 +263,12 @@ describe('bridge client transport', () => {
       kind: 'reply',
       id: 'r3',
       ok: true,
-      result: { ok: true, id: 'rename_feature', createdIds: ['m1'] },
+      result: {
+        outcome: { ok: true, id: 'rename_feature', createdIds: ['m1'] },
+        afterDocHash: 'doc-hash-2',
+        afterAuthoredHash: 'authored-hash-2',
+        undoEntries: 1,
+      },
     })
     expect(guardedStep).toHaveBeenCalledTimes(1)
     expect(activities.at(-1)).toMatchObject({
@@ -285,7 +291,7 @@ describe('bridge client transport', () => {
       },
     })
     reply = socket.sentFrames().at(-1)!
-    expect(reply).toMatchObject({ kind: 'reply', id: 'r4', ok: true, result: { ok: false } })
+    expect(reply).toMatchObject({ kind: 'reply', id: 'r4', ok: true, result: { outcome: { ok: false } } })
     expect(activities.at(-1)).toMatchObject({ kind: 'refused', tool: 'live_run', undoEntries: 0 })
 
     socket.serverSend({ kind: 'request', id: 'r5', method: 'idle', args: {} })
@@ -313,6 +319,85 @@ describe('bridge client transport', () => {
     expect(activities).toEqual([
       { kind: 'refused', tool: 'live_run', tab: 'tab_1_abcd', error: 'guard: shared document' },
     ])
+  })
+
+  it('suppresses local activity for internal requests and forwards server activity events', async () => {
+    FakeSocket.instances = []
+    const { surface } = fakeSurface()
+    const activities: BridgeActivity[] = []
+    const { client } = makeClient(surface, activity => activities.push(activity))
+    const connecting = client.connect('oversolved-agent://127.0.0.1:5123?token=t')
+    const socket = FakeSocket.instances[0]
+    socket.open()
+    socket.serverSend({ kind: 'registered', tabId: 'tab_1_abcd' })
+    await connecting
+    activities.length = 0
+    socket.sent.length = 0
+    socket.serverSend({
+      kind: 'request',
+      id: 'i1',
+      method: 'idle',
+      args: {},
+      call: { id: 'call_1', tool: 'live_run', steps: 2, internal: true },
+    })
+    await Promise.resolve()
+    socket.serverSend({
+      kind: 'request',
+      id: 'i2',
+      method: 'inspect',
+      args: {},
+      call: { id: 'call_1', tool: 'live_run', steps: 2, internal: true },
+    })
+    expect(activities).toEqual([])
+    for (const kind of ['start', 'complete', 'refused', 'error'] as const) {
+      socket.serverSend({
+        kind: 'event',
+        name: 'activity',
+        payload: { kind, tool: 'live_run', tab: 'tab_1_abcd', steps: 2, undoEntries: 2 },
+      })
+    }
+    expect(activities.map(activity => activity.kind)).toEqual(['start', 'complete', 'refused', 'error'])
+    expect(activities.every(activity => activity.tool === 'live_run')).toBe(true)
+  })
+
+  it('rejects a script with a command step and routes mutation steps through guardedStep', async () => {
+    FakeSocket.instances = []
+    const { surface, guardedStep, script } = fakeSurface()
+    const { client } = makeClient(surface)
+    const connecting = client.connect('oversolved-agent://127.0.0.1:5123?token=t')
+    const socket = FakeSocket.instances[0]
+    socket.open()
+    socket.serverSend({ kind: 'registered', tabId: 'tab_1_abcd' })
+    await connecting
+    socket.sent.length = 0
+
+    socket.serverSend({
+      kind: 'request',
+      id: 's1',
+      method: 'script',
+      args: { steps: [{ command: 'undo' }] },
+    })
+    await Promise.resolve()
+    let reply = socket.sentFrames().at(-1)!
+    expect(reply).toMatchObject({ kind: 'reply', id: 's1', ok: false })
+    expect(String(reply.error)).toMatch(/step 0.*command/)
+    expect(script).not.toHaveBeenCalled()
+    expect(guardedStep).not.toHaveBeenCalled()
+
+    socket.serverSend({
+      kind: 'request',
+      id: 's2',
+      method: 'script',
+      args: {
+        steps: [{ mutation: { type: 'rename_feature', featureId: 'f1', label: 'x' } }],
+        expectedAuthoredHash: 'authored-hash-1',
+      },
+    })
+    await new Promise(resolve => setTimeout(resolve, 5))
+    reply = socket.sentFrames().find(frame => frame.id === 's2')!
+    expect(reply).toMatchObject({ kind: 'reply', id: 's2', ok: true, result: { ok: true } })
+    expect(script).not.toHaveBeenCalled()
+    expect(guardedStep).toHaveBeenCalledTimes(1)
   })
 
   it('reports a thrown surface error as an error activity and reply', async () => {

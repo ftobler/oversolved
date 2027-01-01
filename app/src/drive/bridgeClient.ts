@@ -6,6 +6,8 @@
 // never reaches the mutation path except through the surface's guardedStep.
 
 import type { DriveSurface } from '@/drive/driveSurface'
+import type { ScriptStepOutcome } from '@/drive/scriptRunner'
+import { classifyLiveStep } from '@/drive/liveSteps'
 
 export type BridgeActivityKind = 'start' | 'complete' | 'refused' | 'error'
 
@@ -147,6 +149,14 @@ function undoLengthOf(inspection: unknown): number | undefined {
   const history = isObject(session.history) ? session.history : undefined
   if (history === undefined || !Array.isArray(history.undo)) return undefined
   return history.undo.length
+}
+
+function sessionHashOf(inspection: unknown, field: 'docHash' | 'authoredHash'): string | null {
+  if (!isObject(inspection)) return null
+  const session = isObject(inspection.session) ? inspection.session : undefined
+  if (session === undefined) return null
+  const value = session[field]
+  return typeof value === 'string' ? value : null
 }
 
 function docIdOf(inspection: unknown): string | null {
@@ -339,106 +349,51 @@ export class BridgeClient {
       return
     }
     const surface = (this.options.surface ?? defaultSurface)()
-    const tool = TOOL_BY_METHOD[method] ?? method
+    const call = isObject(frame.call) ? frame.call : null
+    const internal = call?.internal === true
+    const tool = typeof call?.tool === 'string' ? call.tool : TOOL_BY_METHOD[method] ?? method
+    const callSteps = typeof call?.steps === 'number' ? call.steps : undefined
     const tab = this.tabId
-    const steps = method === 'guardedStep'
+    const scriptSteps = Array.isArray(frame.args)
+      ? frame.args
+      : Array.isArray(args.steps) ? args.steps : null
+    const steps = callSteps ?? (method === 'guardedStep'
       ? 1
       : method === 'script'
-        ? (Array.isArray(frame.args) ? frame.args.length : Array.isArray(args.steps) ? args.steps.length : undefined)
-        : undefined
+        ? (scriptSteps === null ? undefined : scriptSteps.length)
+        : undefined)
     const before = inspectOf(surface)
-    const startActivity: BridgeActivity = {
-      kind: 'start',
-      tool,
-      tab,
-      ...(steps !== undefined && { steps }),
-      ...(hashOf(before) !== undefined && { beforeHash: hashOf(before) }),
-    }
-    this.emitActivity(startActivity)
-
-    const finish = async (): Promise<void> => {
-      let result: unknown
-      try {
-        switch (method) {
-          case 'inspect':
-            if (surface === undefined) throw new Error('no live surface is installed')
-            result = surface.inspect()
-            break
-          case 'commands':
-            if (surface === undefined) throw new Error('no live surface is installed')
-            result = surface.commands()
-            break
-          case 'guardedStep':
-            if (surface === undefined) throw new Error('no live surface is installed')
-            result = surface.guardedStep(
-              args.step,
-              typeof args.expectedDocHash === 'string' ? args.expectedDocHash : undefined,
-              typeof args.expectedAuthoredHash === 'string' ? args.expectedAuthoredHash : undefined,
-            )
-            break
-          case 'idle':
-            if (surface === undefined) throw new Error('no live surface is installed')
-            await surface.idle()
-            result = null
-            break
-          case 'script':
-            if (surface === undefined) throw new Error('no live surface is installed')
-            result = await surface.script(
-              (Array.isArray(frame.args) ? frame.args : Array.isArray(args.steps) ? args.steps : []) as never,
-            )
-            break
-        }
-      } catch (e) {
-        const message = e instanceof Error ? e.message : String(e)
-        this.sendReply(id, false, undefined, message)
-        this.emitActivity({ kind: 'error', tool, tab, ...(steps !== undefined && { steps }), error: message })
-        return
-      }
-      const after = inspectOf(surface)
-      const beforeUndo = undoLengthOf(before)
-      const afterUndo = undoLengthOf(after)
-      const undoEntries = beforeUndo !== undefined && afterUndo !== undefined
-        ? afterUndo - beforeUndo
-        : undefined
-      const refused = isObject(result) && result.ok === false
-      const resultError = refused && isObject(result) && isObject(result.error)
-        ? (typeof result.error.message === 'string' ? result.error.message : undefined)
-        : undefined
-      this.sendReply(id, true, result)
-      const beforeHash = hashOf(before)
-      const afterHash = hashOf(after)
+    if (!internal) {
       this.emitActivity({
-        kind: refused ? 'refused' : 'complete',
+        kind: 'start',
         tool,
         tab,
         ...(steps !== undefined && { steps }),
-        ...(beforeHash !== undefined && { beforeHash }),
-        ...(afterHash !== undefined && { afterHash }),
-        ...(undoEntries !== undefined && { undoEntries }),
-        ...(resultError !== undefined && { error: resultError }),
+        ...(hashOf(before) !== undefined && { beforeHash: hashOf(before) }),
       })
     }
-    // An async function runs synchronously up to its first await; guardedStep,
-    // inspect and commands have no await, so their whole check-and-apply stays
-    // in this browser task.
-    if (method === 'idle' || method === 'script') {
-      void finish()
-    } else {
-      // Call directly so the guardedStep apply never yields to the event loop.
-      this.runSyncRequest(method, surface, args, frame, id, tool, tab, steps, before)
+    if (method === 'idle') {
+      void this.runIdleRequest(id, surface, internal, tool, tab, steps, before)
+      return
     }
+    if (method === 'script') {
+      void this.handleScript(id, surface, frame.args, args, internal, tool, tab, steps, before)
+      return
+    }
+    // Call directly so the guardedStep apply never yields to the event loop.
+    this.runSyncRequest(method, surface, args, id, tool, tab, steps, before, internal)
   }
 
   private runSyncRequest(
     method: string,
     surface: DriveSurface | undefined,
     args: Record<string, unknown>,
-    frame: Record<string, unknown>,
     id: string | number,
     tool: string,
     tab: string | null,
     steps: number | undefined,
     before: unknown,
+    internal: boolean,
   ): void {
     let result: unknown
     try {
@@ -455,13 +410,11 @@ export class BridgeClient {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
       this.sendReply(id, false, undefined, message)
-      this.emitActivity({ kind: 'error', tool, tab, ...(steps !== undefined && { steps }), error: message })
+      if (!internal) {
+        this.emitActivity({ kind: 'error', tool, tab, ...(steps !== undefined && { steps }), error: message })
+      }
       return
     }
-    // `args` and `frame` are read above; keeping them in the signature makes
-    // the synchronous path independent of the async finish helper.
-    void args
-    void frame
     const after = inspectOf(surface)
     const beforeUndo = undoLengthOf(before)
     const afterUndo = undoLengthOf(after)
@@ -472,7 +425,19 @@ export class BridgeClient {
     const resultError = refused && isObject(result) && isObject(result.error)
       ? (typeof result.error.message === 'string' ? result.error.message : undefined)
       : undefined
-    this.sendReply(id, true, result)
+    // guardedStep carries the synchronous post-apply hashes and the per-step
+    // undo delta beside the outcome so the server can reject a human edit that
+    // lands during the following idle/settle.
+    const wireResult = method === 'guardedStep'
+      ? {
+          outcome: result,
+          afterDocHash: sessionHashOf(after, 'docHash'),
+          afterAuthoredHash: sessionHashOf(after, 'authoredHash'),
+          undoEntries: undoEntries ?? 0,
+        }
+      : result
+    this.sendReply(id, true, wireResult)
+    if (internal) return
     const beforeHash = hashOf(before)
     const afterHash = hashOf(after)
     this.emitActivity({
@@ -484,6 +449,169 @@ export class BridgeClient {
       ...(afterHash !== undefined && { afterHash }),
       ...(undoEntries !== undefined && { undoEntries }),
       ...(resultError !== undefined && { error: resultError }),
+    })
+  }
+
+  private async runIdleRequest(
+    id: string | number,
+    surface: DriveSurface | undefined,
+    internal: boolean,
+    tool: string,
+    tab: string | null,
+    steps: number | undefined,
+    before: unknown,
+  ): Promise<void> {
+    try {
+      if (surface === undefined) throw new Error('no live surface is installed')
+      await surface.idle()
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      this.sendReply(id, false, undefined, message)
+      if (!internal) {
+        this.emitActivity({ kind: 'error', tool, tab, ...(steps !== undefined && { steps }), error: message })
+      }
+      return
+    }
+    const after = inspectOf(surface)
+    const beforeUndo = undoLengthOf(before)
+    const afterUndo = undoLengthOf(after)
+    const undoEntries = beforeUndo !== undefined && afterUndo !== undefined
+      ? afterUndo - beforeUndo
+      : undefined
+    this.sendReply(id, true, null)
+    if (internal) return
+    const beforeHash = hashOf(before)
+    const afterHash = hashOf(after)
+    this.emitActivity({
+      kind: 'complete',
+      tool,
+      tab,
+      ...(steps !== undefined && { steps }),
+      ...(beforeHash !== undefined && { beforeHash }),
+      ...(afterHash !== undefined && { afterHash }),
+      ...(undoEntries !== undefined && { undoEntries }),
+    })
+  }
+
+  private async handleScript(
+    id: string | number,
+    surface: DriveSurface | undefined,
+    rawArgs: unknown,
+    args: Record<string, unknown>,
+    internal: boolean,
+    tool: string,
+    tab: string | null,
+    stepsCount: number | undefined,
+    before: unknown,
+  ): Promise<void> {
+    const rawSteps = Array.isArray(rawArgs)
+      ? rawArgs
+      : Array.isArray(args.steps) ? args.steps : null
+    const fail = (message: string): void => {
+      this.sendReply(id, false, undefined, message)
+      if (!internal) {
+        this.emitActivity({
+          kind: 'refused',
+          tool,
+          tab,
+          ...(stepsCount !== undefined && { steps: stepsCount }),
+          error: message,
+        })
+      }
+    }
+    if (rawSteps === null) {
+      fail('script steps must be an array')
+      return
+    }
+    if (surface === undefined) {
+      fail('no live surface is installed')
+      return
+    }
+    // The live script path never reaches surface.script: every step is
+    // classified with the shared rule and mutations go through guardedStep
+    // chained on expected hashes.
+    const classifications: Array<Extract<ReturnType<typeof classifyLiveStep>, { ok: true }>> = []
+    for (let index = 0; index < rawSteps.length; index++) {
+      const classified = classifyLiveStep(rawSteps[index], index)
+      if (!classified.ok) {
+        fail(classified.message)
+        return
+      }
+      classifications.push(classified)
+    }
+    let baselineDoc = typeof args.expectedDocHash === 'string'
+      ? args.expectedDocHash
+      : sessionHashOf(before, 'docHash')
+    let baselineAuthored = typeof args.expectedAuthoredHash === 'string'
+      ? args.expectedAuthoredHash
+      : sessionHashOf(before, 'authoredHash')
+    let lastInspection = before
+    const outcomes: ScriptStepOutcome[] = []
+    let totalUndo = 0
+    let error: string | undefined
+    for (let index = 0; index < rawSteps.length; index++) {
+      const step = rawSteps[index]
+      let outcome: ScriptStepOutcome
+      try {
+        outcome = surface.guardedStep(step, baselineDoc, baselineAuthored)
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e)
+        fail(message)
+        return
+      }
+      const afterApply = inspectOf(surface)
+      const stepOutcome: ScriptStepOutcome = { ...outcome, index }
+      outcomes.push(stepOutcome)
+      const stepUndo = (undoLengthOf(afterApply) ?? 0) - (undoLengthOf(lastInspection) ?? 0)
+      totalUndo += Math.max(0, stepUndo)
+      if (stepOutcome.ok === false && isObject(stepOutcome.error) && stepOutcome.error.code === 'guard') {
+        error = `guard: ${String(stepOutcome.error.message)}`
+        lastInspection = afterApply
+        break
+      }
+      try {
+        await surface.idle()
+      } catch (e) {
+        error = e instanceof Error ? e.message : String(e)
+        lastInspection = afterApply
+        break
+      }
+      const settled = inspectOf(surface)
+      const postAuthored = sessionHashOf(afterApply, 'authoredHash')
+      const postDoc = sessionHashOf(afterApply, 'docHash')
+      if (postAuthored !== null && sessionHashOf(settled, 'authoredHash') !== postAuthored) {
+        error = 'guard: authoredHash changed during post-step settle'
+        lastInspection = settled
+        break
+      }
+      if (postAuthored === null && postDoc !== null && sessionHashOf(settled, 'docHash') !== postDoc) {
+        error = 'guard: docHash changed during post-step settle'
+        lastInspection = settled
+        break
+      }
+      lastInspection = settled
+      baselineDoc = sessionHashOf(settled, 'docHash')
+      baselineAuthored = sessionHashOf(settled, 'authoredHash')
+      if (stepOutcome.ok === false && classifications[index].continueOnError !== true) break
+    }
+    const ok = error === undefined && outcomes.length === rawSteps.length && outcomes.every(outcome => outcome.ok)
+    const result: Record<string, unknown> = { ok, steps: outcomes }
+    if (error !== undefined) result.error = error
+    this.sendReply(id, true, result)
+    if (internal) return
+    const beforeHash = hashOf(before)
+    const afterHash = hashOf(lastInspection)
+    const failedMessage = error
+      ?? (outcomes.find(outcome => !outcome.ok)?.error?.message)
+    this.emitActivity({
+      kind: ok ? 'complete' : 'refused',
+      tool,
+      tab,
+      steps: stepsCount ?? rawSteps.length,
+      ...(beforeHash !== undefined && { beforeHash }),
+      ...(afterHash !== undefined && { afterHash }),
+      undoEntries: totalUndo,
+      ...(failedMessage !== undefined && { error: failedMessage }),
     })
   }
 }

@@ -525,6 +525,59 @@ describe('drive surface', () => {
     expect(surface.inspect().session.authoredHash).toMatch(/^[0-9a-f]+$/)
   })
 
+  it('guardedStep lands one undo entry per call on a real DocSession and refuses without touching the document', () => {
+    const cell: { current: PartDoc } = {
+      current: { version: 1, kind: 'part', features: [] } as PartDoc,
+    }
+    const solveResults: { current: Record<string, SketchData> } = { current: {} }
+    const session = createDocSession({
+      cloneDoc: cloneDocForUndo,
+      doc: { get: () => cell.current, set: next => { cell.current = next as PartDoc } },
+      solve: createFakeSolveScheduler<PartDoc>(),
+      solveResults: { get: () => solveResults.current, set: next => { solveResults.current = next } },
+      editorFacts: () => ({ editingFeatureId: null, rollbackPosition: null }),
+      dirtyFacts: () => ({ dirty: false, saves: 0, savedHash: null }),
+    })
+    const surface = createDriveSurface(deps({
+      inspectSession: () => ({
+        ...session.inspect(),
+        docHash: session.docHash(),
+        authoredHash: session.authoredHash(),
+      }),
+      idle: () => Promise.resolve(),
+      executeMutation: mutation => session.execute(mutation),
+    }))
+    const firstAuthored = surface.inspect().session.authoredHash
+    expect(firstAuthored).toBeTruthy()
+    const first = surface.guardedStep(
+      { mutation: { type: 'add_sketch', featureId: 'sk1', label: 'One' } },
+      undefined,
+      firstAuthored,
+    )
+    expect(first.ok).toBe(true)
+    expect(surface.inspect().session.history.undo).toHaveLength(1)
+    const secondAuthored = surface.inspect().session.authoredHash
+    const second = surface.guardedStep(
+      { mutation: { type: 'add_sketch', featureId: 'sk2', label: 'Two' } },
+      undefined,
+      secondAuthored,
+    )
+    expect(second.ok).toBe(true)
+    expect(surface.inspect().session.history.undo).toHaveLength(2)
+
+    const beforeDoc = JSON.stringify(cell.current)
+    const beforeHistory = surface.inspect().session.history.undo
+    const refused = surface.guardedStep(
+      { mutation: { type: 'add_sketch', featureId: 'sk3', label: 'Three' } },
+      undefined,
+      'stale-authored-hash',
+    )
+    expect(refused).toMatchObject({ ok: false, error: { code: 'guard' } })
+    expect(JSON.stringify(cell.current)).toBe(beforeDoc)
+    expect(surface.inspect().session.history.undo).toEqual(beforeHistory)
+    expect(surface.inspect().session.history.undo).toHaveLength(2)
+  })
+
   it('installs and uninstalls without stealing a successor surface', () => {
     const target: { __oversolved?: ReturnType<typeof createDriveSurface> } = {}
     const uninstall = installDriveSurface(deps(), target)

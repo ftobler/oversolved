@@ -140,12 +140,17 @@ class FakeTab {
         || (expectedAuthored !== undefined && expectedAuthored !== this.state.authoredHash)
       ) {
         reply({
-          index: 0,
-          kind: 'mutation',
-          id: 'step',
-          ok: false,
-          createdIds: [],
-          error: { code: 'guard', message: 'hash mismatch' },
+          outcome: {
+            index: 0,
+            kind: 'mutation',
+            id: 'step',
+            ok: false,
+            createdIds: [],
+            error: { code: 'guard', message: 'hash mismatch' },
+          },
+          afterDocHash: this.state.docHash,
+          afterAuthoredHash: this.state.authoredHash,
+          undoEntries: 0,
         })
         return
       }
@@ -156,11 +161,16 @@ class FakeTab {
       this.state.docHash = `doc-hash-${count}`
       this.state.authoredHash = `authored-hash-${count}`
       reply({
-        index: 0,
-        kind: 'mutation',
-        id: type,
-        ok: true,
-        createdIds: [`created-${count}`],
+        outcome: {
+          index: 0,
+          kind: 'mutation',
+          id: type,
+          ok: true,
+          createdIds: [`created-${count}`],
+        },
+        afterDocHash: this.state.docHash,
+        afterAuthoredHash: this.state.authoredHash,
+        undoEntries: 1,
       })
       return
     }

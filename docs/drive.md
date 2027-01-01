@@ -2003,10 +2003,16 @@ Shape:
   by dynamic import. It never auto-connects, never persists the string (no
   `localStorage` or `sessionStorage`), clears the input after every attempt and
   never echoes the token. It shows the connection status, tab id, docId, the
-  agent presence state and a last-N activity list. The browser accepts only
-  the five surface methods `inspect`, `script`, `commands`, `idle` and
-  `guardedStep`; `execute`, `hitTest`, `pickAt`, `screenshot`, `journal`,
-  `repro` and `downloadRepro` are rejected.
+  agent presence state and a last-N activity list. Activity is call-level: the
+  server emits one `start` and one `complete`/`refused`/`error` event per live
+  tool call with the total steps and the actual undo delta; each internal
+  request (idle, inspect, per-step guardedStep) carries a call marker saying it
+  is internal, so the browser does not log or flicker per step. The browser
+  accepts only the five surface methods `inspect`, `script`, `commands`, `idle`
+  and `guardedStep`; `execute`, `hitTest`, `pickAt`, `screenshot`, `journal`,
+  `repro` and `downloadRepro` are rejected. `script` classifies every step with
+  the shared live-step classifier and routes mutation steps through
+  `guardedStep` with expected hashes instead of reaching `surface.script`.
 - The live tool table is `live_tabs`, `live_inspect`, `live_selection`,
   `live_commands` and `live_run`, all taking an explicit `tab` (except
   `live_tabs`) and never choosing a default. `live_tabs` fans `inspect` out on

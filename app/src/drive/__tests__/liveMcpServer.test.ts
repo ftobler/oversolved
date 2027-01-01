@@ -183,6 +183,194 @@ async function waitForOpen(ws: WebSocket): Promise<void> {
   })
 }
 
+interface AutoTabOptions {
+  docId?: string
+  docHash?: string
+  authoredHash?: string
+  guardDelayMs?: number
+  changeHashes?: boolean
+  onGuard?: (index: number, args: Record<string, unknown>, tab: AutoTab) => 'reply' | 'close' | 'hang'
+}
+
+async function waitUntil(predicate: () => boolean, timeoutMs = 1000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error('timed out waiting for condition')
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+}
+
+class AutoTab {
+  ws: WebSocket
+  state: { docId: string; docHash: string; authoredHash: string; undo: string[] }
+  options: AutoTabOptions
+  frames: Array<Record<string, unknown>> = []
+  guardRequested = 0
+  guardActive = 0
+  maxGuardActive = 0
+
+  constructor(server: BridgeServer, options: AutoTabOptions = {}) {
+    this.options = options
+    this.state = {
+      docId: options.docId ?? 'doc-1',
+      docHash: options.docHash ?? 'doc-hash-0',
+      authoredHash: options.authoredHash ?? 'authored-hash-0',
+      undo: [],
+    }
+    this.ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`, {
+      headers: { origin: 'http://localhost:5173' },
+    })
+    this.ws.on('message', data => {
+      const frame = JSON.parse(data.toString()) as Record<string, unknown>
+      this.frames.push(frame)
+      if (frame.kind === 'request') this.handleRequest(frame)
+    })
+  }
+
+  inspection(): Record<string, unknown> {
+    return {
+      session: {
+        docId: this.state.docId,
+        docHash: this.state.docHash,
+        authoredHash: this.state.authoredHash,
+        dirty: this.state.undo.length > 0,
+        featureCount: this.state.undo.length,
+        rollback: null,
+        editingFeatureId: null,
+        history: { undo: [...this.state.undo], redo: [] },
+        transactions: [],
+        solve: { generation: 1, pending: false, running: false, lastError: null },
+        validation: null,
+        bodies: null,
+      },
+      editor: {
+        normalSelection: [],
+        hoveredSelectionId: null,
+        hoveredVertexId: null,
+        activeTool: null,
+        activeFeatureId: null,
+        editingFeatureId: null,
+        rollbackPosition: null,
+        drawPointCount: 0,
+        dimensionPickCount: 0,
+        activePickField: null,
+      },
+      probe: { revision: 1, canvas: { x: 0, y: 0, width: 800, height: 600 }, camera: null, pickableCount: 0, handleCount: 0, settle: null },
+    }
+  }
+
+  reply(id: unknown, result: unknown): void {
+    if (this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ kind: 'reply', id, ok: true, result }))
+    }
+  }
+
+  handleRequest(frame: Record<string, unknown>): void {
+    const id = frame.id
+    const method = String(frame.method)
+    const args = (typeof frame.args === 'object' && frame.args !== null ? frame.args : {}) as Record<string, unknown>
+    if (method === 'inspect') {
+      this.reply(id, this.inspection())
+      return
+    }
+    if (method === 'idle') {
+      this.reply(id, null)
+      return
+    }
+    if (method === 'commands') {
+      this.reply(id, [])
+      return
+    }
+    if (method !== 'guardedStep') {
+      this.reply(id, { ok: false, error: `unsupported ${method}` })
+      return
+    }
+    const index = ++this.guardRequested
+    this.guardActive++
+    this.maxGuardActive = Math.max(this.maxGuardActive, this.guardActive)
+    const decision = this.options.onGuard?.(index, args, this) ?? 'reply'
+    const finish = (): void => {
+      this.guardActive--
+      if (decision === 'close') {
+        this.ws.close()
+        return
+      }
+      if (decision === 'hang') return
+      const expectedDoc = args.expectedDocHash
+      const expectedAuthored = args.expectedAuthoredHash
+      const matches = (expectedDoc === undefined || expectedDoc === this.state.docHash)
+        && (expectedAuthored === undefined || expectedAuthored === this.state.authoredHash)
+      if (!matches) {
+        this.reply(id, {
+          outcome: {
+            index: 0,
+            kind: 'mutation',
+            id: 'step',
+            ok: false,
+            createdIds: [],
+            error: { code: 'guard', message: 'hash mismatch' },
+          },
+          afterDocHash: this.state.docHash,
+          afterAuthoredHash: this.state.authoredHash,
+          undoEntries: 0,
+        })
+        return
+      }
+      const step = (args.step ?? {}) as { mutation?: { type?: string } }
+      const type = step.mutation?.type ?? 'mutation'
+      this.state.undo.push(type)
+      if (this.options.changeHashes !== false) {
+        const count = this.state.undo.length
+        this.state.docHash = `doc-hash-${count}`
+        this.state.authoredHash = `authored-hash-${count}`
+      }
+      this.reply(id, {
+        outcome: {
+          index: 0,
+          kind: 'mutation',
+          id: type,
+          ok: true,
+          createdIds: [`created-${this.state.undo.length}`],
+        },
+        afterDocHash: this.state.docHash,
+        afterAuthoredHash: this.state.authoredHash,
+        undoEntries: 1,
+      })
+    }
+    const delay = this.options.guardDelayMs ?? 0
+    if (delay > 0) setTimeout(finish, delay)
+    else finish()
+  }
+
+  async connect(): Promise<string> {
+    if (this.ws.readyState !== WebSocket.OPEN) {
+      await new Promise<void>((resolve, reject) => {
+        const onOpen = (): void => {
+          this.ws.off('error', onError)
+          resolve()
+        }
+        const onError = (error: Error): void => {
+          this.ws.off('open', onOpen)
+          reject(error)
+        }
+        this.ws.once('open', onOpen)
+        this.ws.once('error', onError)
+      })
+    }
+    this.ws.send(JSON.stringify({
+      kind: 'auth',
+      token: 'test-token-secret',
+      url: 'http://localhost:5173/documents/doc-1',
+    }))
+    await waitUntil(() => this.frames.some(frame => frame.kind === 'registered'))
+    return String(this.frames.find(frame => frame.kind === 'registered')?.tabId)
+  }
+
+  close(): void {
+    this.ws.close()
+  }
+}
+
 describe('live MCP tool table and protocol seam', () => {
   it('lists exactly the five live tools and advertises no resources', async () => {
     const server = await startServer()
@@ -287,6 +475,24 @@ describe('streamable HTTP MCP framing', () => {
     expect(stream.headers.get('content-type')).toContain('text/event-stream')
     getController.abort()
 
+    const getNoAccept = await fetch(server.mcpUrl, {
+      method: 'GET',
+      headers: { 'mcp-session-id': sessionId },
+    })
+    expect(getNoAccept.status).toBe(406)
+    const getBadAccept = await fetch(server.mcpUrl, {
+      method: 'GET',
+      headers: { accept: 'application/xml', 'mcp-session-id': sessionId },
+    })
+    expect(getBadAccept.status).toBe(406)
+    const getNoSession = await fetch(server.mcpUrl, {
+      method: 'GET',
+      headers: { accept: 'text/event-stream' },
+    })
+    expect(getNoSession.status).toBe(400)
+    const deleteNoSession = await fetch(server.mcpUrl, { method: 'DELETE' })
+    expect(deleteNoSession.status).toBe(400)
+
     const deleted = await fetch(server.mcpUrl, {
       method: 'DELETE',
       headers: { 'mcp-session-id': sessionId },
@@ -368,6 +574,217 @@ describe('single harness session lock', () => {
     })
     expect(String(secondRun.payload.error)).toContain('tab_missing')
     expect(String(secondRun.payload.error)).not.toContain('locked')
+  })
+
+  it('does not acquire the lock or dispatch tools for a notification', async () => {
+    const server = await startServer()
+    const first = await initialize(server)
+    const second = await initialize(server)
+    const step = { mutation: { type: 'add_sketch', featureId: 'sk1' } }
+    const notification = await postMcp(server, {
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      params: {
+        name: 'live_run',
+        arguments: { tab: 'tab_missing', steps: [step], expectedDocHash: 'd' },
+      },
+    }, { sessionId: first.sessionId })
+    expect(notification.status).toBe(202)
+    expect(notification.text).toBe('')
+    const secondRun = await callTool(server, second.sessionId, 'live_run', {
+      tab: 'tab_missing',
+      steps: [step],
+      expectedDocHash: 'd',
+    })
+    expect(String(secondRun.payload.error)).toContain('tab_missing')
+    expect(String(secondRun.payload.error)).not.toContain('locked')
+  })
+
+  it('serializes concurrent live_run calls from the holder', async () => {
+    const server = await startServer({ lockTimeoutMs: 1000, heartbeatIntervalMs: 5000 })
+    const tab = new AutoTab(server, { guardDelayMs: 40, changeHashes: false })
+    const tabId = await tab.connect()
+    try {
+      const { sessionId } = await initialize(server)
+      const step = { mutation: { type: 'add_sketch', featureId: 'sk1' } }
+      const firstPromise = callTool(server, sessionId, 'live_run', {
+        tab: tabId,
+        steps: [step],
+        expectedAuthoredHash: 'authored-hash-0',
+      })
+      await waitUntil(() => tab.guardRequested >= 1)
+      const secondPromise = callTool(server, sessionId, 'live_run', {
+        tab: tabId,
+        steps: [step],
+        expectedAuthoredHash: 'authored-hash-0',
+      })
+      const [first, second] = await Promise.all([firstPromise, secondPromise])
+      expect(first.payload.ok).toBe(true)
+      expect(second.payload.ok).toBe(true)
+      expect(tab.guardRequested).toBe(2)
+      expect(tab.maxGuardActive).toBe(1)
+    } finally {
+      tab.close()
+    }
+  })
+
+  it('keeps the running lock when a queued tab disconnects', async () => {
+    const server = await startServer({ lockTimeoutMs: 1000, heartbeatIntervalMs: 5000 })
+    const tabA = new AutoTab(server, { guardDelayMs: 200, changeHashes: false })
+    const tabB = new AutoTab(server, { docId: 'doc-2', changeHashes: false })
+    const tabAId = await tabA.connect()
+    const tabBId = await tabB.connect()
+    try {
+      const { sessionId } = await initialize(server)
+      const other = await initialize(server)
+      const step = { mutation: { type: 'add_sketch', featureId: 'sk1' } }
+      const runA = callTool(server, sessionId, 'live_run', {
+        tab: tabAId,
+        steps: [step],
+        expectedAuthoredHash: 'authored-hash-0',
+      })
+      await waitUntil(() => tabA.guardRequested >= 1)
+      const runB = callTool(server, sessionId, 'live_run', {
+        tab: tabBId,
+        steps: [step],
+        expectedAuthoredHash: 'authored-hash-0',
+      })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      tabB.close()
+      const resultB = await runB
+      expect(resultB.isError).toBe(true)
+      expect(String(resultB.payload.error)).toContain(tabBId)
+      const during = await callTool(server, other.sessionId, 'live_run', {
+        tab: 'tab_missing',
+        steps: [step],
+        expectedDocHash: 'd',
+      })
+      expect(String(during.payload.error)).toContain('locked')
+      expect(String(during.payload.error)).toContain(sessionId)
+      const resultA = await runA
+      expect(resultA.payload.ok).toBe(true)
+    } finally {
+      tabA.close()
+      tabB.close()
+    }
+  })
+
+  it('does not expire the lock while a run is actively executing', async () => {
+    const server = await startServer({ lockTimeoutMs: 40, heartbeatIntervalMs: 5000 })
+    const tab = new AutoTab(server, { guardDelayMs: 120 })
+    const tabId = await tab.connect()
+    try {
+      const first = await initialize(server)
+      const second = await initialize(server)
+      const step = { mutation: { type: 'add_sketch', featureId: 'sk1' } }
+      const runA = callTool(server, first.sessionId, 'live_run', {
+        tab: tabId,
+        steps: [step],
+        expectedAuthoredHash: 'authored-hash-0',
+      })
+      await waitUntil(() => tab.guardRequested >= 1)
+      await new Promise(resolve => setTimeout(resolve, 70))
+      const during = await callTool(server, second.sessionId, 'live_run', {
+        tab: 'tab_missing',
+        steps: [step],
+        expectedDocHash: 'd',
+      })
+      expect(String(during.payload.error)).toContain('locked')
+      expect(String(during.payload.error)).toContain(first.sessionId)
+      const resultA = await runA
+      expect(resultA.payload.ok).toBe(true)
+      await new Promise(resolve => setTimeout(resolve, 80))
+      const after = await callTool(server, second.sessionId, 'live_run', {
+        tab: 'tab_missing',
+        steps: [step],
+        expectedDocHash: 'd',
+      })
+      expect(String(after.payload.error)).toContain('tab_missing')
+      expect(String(after.payload.error)).not.toContain('locked')
+    } finally {
+      tab.close()
+    }
+  })
+
+  it('waits for an in-flight run before DELETE releases the lock', async () => {
+    const server = await startServer({ lockTimeoutMs: 1000, heartbeatIntervalMs: 5000 })
+    const tab = new AutoTab(server, { guardDelayMs: 100 })
+    const tabId = await tab.connect()
+    try {
+      const first = await initialize(server)
+      const second = await initialize(server)
+      const step = { mutation: { type: 'add_sketch', featureId: 'sk1' } }
+      const runA = callTool(server, first.sessionId, 'live_run', {
+        tab: tabId,
+        steps: [step],
+        expectedAuthoredHash: 'authored-hash-0',
+      })
+      await waitUntil(() => tab.guardRequested >= 1)
+      const deletePromise = fetch(server.mcpUrl, {
+        method: 'DELETE',
+        headers: { 'mcp-session-id': first.sessionId },
+      })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      const during = await callTool(server, second.sessionId, 'live_run', {
+        tab: 'tab_missing',
+        steps: [step],
+        expectedDocHash: 'd',
+      })
+      expect(String(during.payload.error)).toContain('locked')
+      expect(String(during.payload.error)).toContain(first.sessionId)
+      const [deleted, resultA] = await Promise.all([deletePromise, runA])
+      expect(deleted.status).toBe(204)
+      expect(resultA.payload.ok).toBe(true)
+      const after = await callTool(server, second.sessionId, 'live_run', {
+        tab: 'tab_missing',
+        steps: [step],
+        expectedDocHash: 'd',
+      })
+      expect(String(after.payload.error)).toContain('tab_missing')
+      expect(String(after.payload.error)).not.toContain('locked')
+    } finally {
+      tab.close()
+    }
+  })
+
+  it('aborts a mid-run tab disconnect with its applied prefix and releases the lock', async () => {
+    const server = await startServer({ lockTimeoutMs: 1000, heartbeatIntervalMs: 5000 })
+    const tab = new AutoTab(server, {
+      onGuard: index => index === 2 ? 'close' : 'reply',
+    })
+    const tabId = await tab.connect()
+    try {
+      const first = await initialize(server)
+      const second = await initialize(server)
+      const steps = [
+        { mutation: { type: 'add_sketch', featureId: 'sk1' } },
+        { mutation: { type: 'add_sketch', featureId: 'sk2' } },
+      ]
+      const result = await callTool(server, first.sessionId, 'live_run', {
+        tab: tabId,
+        steps,
+        expectedAuthoredHash: 'authored-hash-0',
+      })
+      expect(result.isError).toBe(true)
+      expect(result.payload.ok).toBe(false)
+      expect(String(result.payload.error)).toMatch(/disconnected|failed mid-run/)
+      const outcomes = result.payload.steps as Array<{ ok: boolean }>
+      expect(outcomes).toHaveLength(1)
+      expect(outcomes[0].ok).toBe(true)
+      expect(result.payload.docHash).toBe('doc-hash-1')
+      expect(result.payload.authoredHash).toBe('authored-hash-1')
+      expect(result.payload.undoEntries).toBe(1)
+      await new Promise(resolve => setTimeout(resolve, 20))
+      const after = await callTool(server, second.sessionId, 'live_run', {
+        tab: 'tab_missing',
+        steps: [steps[0]],
+        expectedDocHash: 'd',
+      })
+      expect(String(after.payload.error)).toContain('tab_missing')
+      expect(String(after.payload.error)).not.toContain('locked')
+    } finally {
+      tab.close()
+    }
   })
 })
 

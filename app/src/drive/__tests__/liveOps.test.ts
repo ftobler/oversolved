@@ -5,7 +5,10 @@
 // and the tabs fan-out.
 
 import { describe, it, expect } from 'vitest'
-import { createLiveOps, type LiveRequestResult, type LiveTabConnection, type LiveTabMethod, type LiveTabTransport } from '../liveOps'
+import {
+  createLiveOps, type LiveCallContext, type LiveRequestResult, type LiveTabConnection,
+  type LiveTabMethod, type LiveTabTransport,
+} from '../liveOps'
 import type { ScriptStepOutcome } from '../scriptRunner'
 
 interface InspectionFixture {
@@ -64,7 +67,7 @@ type Handler = (args: unknown, tabId: string) => unknown | Promise<unknown>
 class FakeTransport implements LiveTabTransport {
   tabs = new Map<string, LiveTabConnection>()
   handlers = new Map<string, Partial<Record<LiveTabMethod, Handler>>>()
-  requests: Array<{ tabId: string; method: LiveTabMethod; args: unknown }> = []
+  requests: Array<{ tabId: string; method: LiveTabMethod; args: unknown; context?: LiveCallContext }> = []
   activity: Array<{ tabId: string | null; payload: Record<string, unknown> }> = []
 
   addTab(id: string, overrides: InspectionOptions = {}, url = `http://localhost:5173/${id}`): void {
@@ -91,7 +94,12 @@ class FakeTransport implements LiveTabTransport {
           ok: true,
           createdIds: [`id-${count}`],
         }
-        return outcome
+        return {
+          outcome,
+          afterDocHash: session.docHash,
+          afterAuthoredHash: session.authoredHash,
+          undoEntries: 1,
+        }
       },
     })
   }
@@ -109,8 +117,14 @@ class FakeTransport implements LiveTabTransport {
     return [...this.tabs.values()]
   }
 
-  async request(tabId: string, method: LiveTabMethod, args: unknown): Promise<LiveRequestResult> {
-    this.requests.push({ tabId, method, args })
+  async request(
+    tabId: string,
+    method: LiveTabMethod,
+    args: unknown,
+    _timeoutMs?: number,
+    context?: LiveCallContext,
+  ): Promise<LiveRequestResult> {
+    this.requests.push({ tabId, method, args, ...(context !== undefined && { context }) })
     if (!this.tabs.has(tabId)) return { ok: false, error: `tab "${tabId}" is not connected` }
     const handler = this.handlers.get(tabId)?.[method]
     if (handler === undefined) return { ok: false, error: `no handler for ${method}` }
@@ -186,6 +200,18 @@ describe('liveOps read-only tools', () => {
     transport.setInspection('tab_1', inspection({ editor: { editingFeatureId: 'sk1' } }))
     const edit = await ops.selection('tab_1')
     expect(edit.belongsTo).toBe('edit')
+
+    transport.setInspection('tab_1', inspection({ editingFeatureId: 'sk1' }))
+    const sessionEdit = await ops.selection('tab_1')
+    expect(sessionEdit.belongsTo).toBe('edit')
+    expect(sessionEdit.editingFeatureId).toBe('sk1')
+
+    transport.setInspection('tab_1', inspection({
+      editingFeatureId: 'sk1',
+      editor: { activePickField: { featureId: 'f1', field: 'plane' } },
+    }))
+    const pickWins = await ops.selection('tab_1')
+    expect(pickWins.belongsTo).toBe('pick-field')
   })
 
   it('live_commands returns the live table with undoable preserved', async () => {
@@ -296,6 +322,11 @@ describe('liveOps live_run guards', () => {
     expect(String(reply.error)).toContain('tab_1')
     expect(String(reply.error)).toContain('tab_2')
     expect(transport.requests.some(request => request.method === 'guardedStep')).toBe(false)
+    expect(transport.activity.some(entry =>
+      entry.tabId === 'tab_1'
+      && entry.payload.kind === 'refused'
+      && entry.payload.tool === 'live_run'
+      && String(entry.payload.error).includes('tab_2'))).toBe(true)
   })
 
   it('refuses open edit, transaction, pick field, draw and dimension pick states', async () => {
@@ -371,6 +402,19 @@ describe('liveOps live_run guards', () => {
     for (const key of ['features', 'featureDeltas', 'frames', 'curves']) {
       expect(key in reply).toBe(false)
     }
+    // Every request from the server marks its call internal: the client must
+    // not create per-request activity; the server emits one call-level pair.
+    expect(transport.requests.every(request => request.context?.internal === true)).toBe(true)
+    expect(transport.requests.every(request => request.context?.tool === 'live_run')).toBe(true)
+    expect(transport.activity.map(entry => entry.payload.kind)).toEqual(['start', 'complete'])
+    expect(transport.activity[0].payload).toMatchObject({ tool: 'live_run', tab: 'tab_1', steps: 2 })
+    expect(transport.activity[1].payload).toMatchObject({
+      kind: 'complete',
+      tool: 'live_run',
+      tab: 'tab_1',
+      steps: 2,
+      undoEntries: 2,
+    })
   })
 
   it('chains each step on the baseline hashes captured after the previous step', async () => {
@@ -467,4 +511,173 @@ describe('liveOps live_run guards', () => {
     expect((continued.steps as ScriptStepOutcome[])).toHaveLength(2)
     expect(transport.requests.filter(request => request.method === 'guardedStep')).toHaveLength(2)
   })
+
+  it('aborts when a human edit lands during the post-step settle and keeps its undo out of the delta', async () => {
+    const transport = new FakeTransport()
+    transport.addTab('tab_1', { docHash: 'doc-hash-1', authoredHash: 'authored-hash-1' })
+    const ops = createLiveOps(transport)
+    let idleCalls = 0
+    const baseIdle = transport.handlers.get('tab_1')?.idle as Handler
+    transport.setHandler('tab_1', 'idle', (args, tabId) => {
+      idleCalls++
+      // Guard 3 idle is call 1; the step 1 post-step settle is call 2.
+      if (idleCalls === 2) {
+        const current = baseInspectState(transport, tabId)
+        const session = current.session as Record<string, unknown>
+        session.docHash = 'doc-hash-human'
+        session.authoredHash = 'authored-hash-human'
+        session.dirty = true
+        const history = session.history as { undo: string[]; redo: string[] }
+        history.undo = [...history.undo, 'human edit']
+      }
+      return baseIdle(args, tabId)
+    })
+    const reply = await ops.run({ tab: 'tab_1', steps: STEPS, expectedAuthoredHash: 'authored-hash-1' })
+    expect(reply.ok).toBe(false)
+    expect(String(reply.error)).toMatch(/guard:.*settle/)
+    expect((reply.steps as ScriptStepOutcome[])).toHaveLength(1)
+    expect((reply.steps as ScriptStepOutcome[])[0].ok).toBe(true)
+    expect(reply.docHash).toBe('doc-hash-human')
+    expect(reply.authoredHash).toBe('authored-hash-human')
+    // The human edit's undo entry is not counted; only the agent's step is.
+    expect(reply.undoEntries).toBe(1)
+  })
+
+  it('also catches a human edit during the settle after the final step', async () => {
+    const transport = new FakeTransport()
+    transport.addTab('tab_1', { docHash: 'doc-hash-1', authoredHash: 'authored-hash-1' })
+    const ops = createLiveOps(transport)
+    let idleCalls = 0
+    const baseIdle = transport.handlers.get('tab_1')?.idle as Handler
+    transport.setHandler('tab_1', 'idle', (args, tabId) => {
+      idleCalls++
+      // Guard 3 idle is call 1; step 1 post-settle idle is call 2; step 2
+      // post-settle idle is call 3, where the human edit lands.
+      if (idleCalls === 3) {
+        const current = baseInspectState(transport, tabId)
+        const session = current.session as Record<string, unknown>
+        session.docHash = 'doc-hash-human'
+        session.authoredHash = 'authored-hash-human'
+        const history = session.history as { undo: string[]; redo: string[] }
+        history.undo = [...history.undo, 'human edit']
+      }
+      return baseIdle(args, tabId)
+    })
+    const reply = await ops.run({ tab: 'tab_1', steps: STEPS, expectedAuthoredHash: 'authored-hash-1' })
+    expect(reply.ok).toBe(false)
+    expect(String(reply.error)).toMatch(/guard:.*settle/)
+    expect((reply.steps as ScriptStepOutcome[])).toHaveLength(2)
+    expect((reply.steps as ScriptStepOutcome[]).every(step => step.ok)).toBe(true)
+    expect(reply.docHash).toBe('doc-hash-human')
+    expect(reply.undoEntries).toBe(2)
+  })
+
+  it('checks guards in order: shared doc, then pre-scan, then hash mismatch, then open state', async () => {
+    const transport = new FakeTransport()
+    transport.addTab('tab_1', { docId: 'same', docHash: 'doc-hash-1', authoredHash: 'authored-hash-1' })
+    transport.addTab('tab_2', { docId: 'same', docHash: 'doc-hash-1', authoredHash: 'authored-hash-1' })
+    const ops = createLiveOps(transport)
+    const shared = await ops.run({
+      tab: 'tab_1',
+      steps: [{ command: 'undo' }],
+      expectedAuthoredHash: 'wrong',
+    })
+    expect(String(shared.error)).toMatch(/same document|docId/)
+    expect(String(shared.error)).not.toContain('command step')
+
+    transport.tabs.delete('tab_2')
+    transport.requests = []
+    const preScan = await ops.run({
+      tab: 'tab_1',
+      steps: [{ command: 'undo' }],
+      expectedAuthoredHash: 'wrong',
+    })
+    expect(String(preScan.error)).toMatch(/step 0.*command/)
+    expect(String(preScan.error)).not.toContain('authoredHash')
+
+    transport.requests = []
+    const hashBeforeOpen = await ops.run({
+      tab: 'tab_1',
+      steps: STEPS,
+      expectedAuthoredHash: 'wrong',
+    })
+    expect(String(hashBeforeOpen.error)).toContain('authoredHash')
+    expect(String(hashBeforeOpen.error)).not.toContain('edit is open')
+    transport.setInspection('tab_1', inspection({
+      docHash: 'doc-hash-1',
+      authoredHash: 'authored-hash-1',
+      editingFeatureId: 'sk1',
+    }))
+    const openAfterHash = await ops.run({
+      tab: 'tab_1',
+      steps: STEPS,
+      expectedAuthoredHash: 'authored-hash-1',
+    })
+    expect(String(openAfterHash.error)).toContain('edit is open')
+  })
+
+  it('returns the applied prefix when the tab disconnects mid-run', async () => {
+    const transport = new FakeTransport()
+    transport.addTab('tab_1', { docHash: 'doc-hash-1', authoredHash: 'authored-hash-1' })
+    const ops = createLiveOps(transport)
+    let steps = 0
+    const baseGuarded = transport.handlers.get('tab_1')?.guardedStep as Handler
+    transport.setHandler('tab_1', 'guardedStep', (args, tabId) => {
+      steps++
+      if (steps === 2) throw new Error('tab "tab_1" disconnected')
+      return baseGuarded(args, tabId)
+    })
+    const reply = await ops.run({ tab: 'tab_1', steps: STEPS, expectedAuthoredHash: 'authored-hash-1' })
+    expect(reply.ok).toBe(false)
+    expect(String(reply.error)).toContain('disconnected')
+    const outcomes = reply.steps as ScriptStepOutcome[]
+    expect(outcomes).toHaveLength(1)
+    expect(outcomes[0].ok).toBe(true)
+    expect(reply.docHash).toBe('doc-hash-2')
+    expect(reply.authoredHash).toBe('authored-hash-2')
+    expect(reply.undoEntries).toBe(1)
+  })
+
+  it('uses the long request timeout for the target and refuses on an unanswered other tab', async () => {
+    const transport = new FakeTransport()
+    transport.addTab('tab_1', { docHash: 'doc-hash-1', authoredHash: 'authored-hash-1' })
+    const ops = createLiveOps(transport, { tabsTimeoutMs: 10, requestTimeoutMs: 120 })
+    const slowTarget = transport.handlers.get('tab_1')?.inspect as Handler
+    transport.setHandler('tab_1', 'inspect', async (args, tabId) => {
+      await new Promise(resolve => setTimeout(resolve, 25))
+      return slowTarget(args, tabId)
+    })
+    const ok = await ops.run({ tab: 'tab_1', steps: STEPS, expectedAuthoredHash: 'authored-hash-1' })
+    expect(ok.ok).toBe(true)
+
+    transport.addTab('tab_2', { docId: 'doc-2', docHash: 'd', authoredHash: 'a' })
+    transport.setHandler('tab_2', 'inspect', () => new Promise(() => undefined))
+    transport.requests = []
+    const refused = await ops.run({ tab: 'tab_1', steps: STEPS, expectedAuthoredHash: 'authored-hash-3' })
+    expect(refused.ok).toBe(false)
+    expect(String(refused.error)).toContain('tab_2')
+    expect(String(refused.error)).toMatch(/stale|unknown/)
+    expect(transport.requests.some(request => request.method === 'guardedStep')).toBe(false)
+  })
+
+  it('marks a timed-out tab stale and clears it on a successful reply', async () => {
+    const transport = new FakeTransport()
+    transport.addTab('tab_1', { docHash: 'doc-hash-1', authoredHash: 'authored-hash-1' })
+    const ops = createLiveOps(transport, { requestTimeoutMs: 15 })
+    transport.setHandler('tab_1', 'inspect', () => new Promise(() => undefined))
+    const timedOut = await ops.selection('tab_1')
+    expect(timedOut).toMatchObject({ ok: false, tab: 'tab_1', stale: true })
+    transport.setInspection('tab_1', inspection({ docHash: 'doc-hash-1', authoredHash: 'authored-hash-1' }))
+    const recovered = await ops.selection('tab_1')
+    expect(recovered).toMatchObject({ ok: true, stale: false })
+    const listed = await ops.tabs()
+    const row = (listed.tabs as Array<Record<string, unknown>>)[0]
+    expect(row.stale).toBe(false)
+  })
 })
+
+function baseInspectState(transport: FakeTransport, tabId: string): InspectionFixture {
+  const handler = transport.handlers.get(tabId)?.inspect as Handler | undefined
+  if (handler === undefined) throw new Error('no inspect handler')
+  return handler({}, tabId) as InspectionFixture
+}

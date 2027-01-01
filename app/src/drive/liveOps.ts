@@ -7,15 +7,24 @@
 import type { McpToolPayload } from '@/drive/mcpServer'
 import type { LiveOps, LiveRunRequest } from '@/drive/liveMcpServer'
 import type { ScriptStepOutcome } from '@/drive/scriptRunner'
-import { classifyLiveStep } from '@/drive/liveSteps'
+import { preScanLiveSteps } from '@/drive/liveSteps'
 
 export type LiveTabMethod = 'inspect' | 'script' | 'commands' | 'idle' | 'guardedStep'
+
+export interface LiveCallContext {
+  id: string
+  tool: string
+  steps?: number
+  internal?: boolean
+}
 
 export interface LiveTabConnection {
   id: string
   url: string
   connectedAt: number
   lastSeen: number
+  stale?: boolean
+  lastFailure?: string | null
 }
 
 export type LiveRequestResult =
@@ -29,6 +38,7 @@ export interface LiveTabTransport {
     method: LiveTabMethod,
     args: unknown,
     timeoutMs?: number,
+    call?: LiveCallContext,
   ): Promise<LiveRequestResult>
   emitActivity(tabId: string | null, payload: Record<string, unknown>): void
 }
@@ -39,6 +49,20 @@ export interface LiveOpsOptions {
 }
 
 type JsonRecord = Record<string, unknown>
+
+interface CallState {
+  id: string
+  tool: string
+  tab: string | null
+  steps?: number
+}
+
+interface GuardedStepReply {
+  outcome: ScriptStepOutcome
+  afterDocHash: string | null
+  afterAuthoredHash: string | null
+  undoEntries: number | undefined
+}
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -67,6 +91,21 @@ function editorOf(inspection: JsonRecord): JsonRecord {
 function undoLength(inspection: JsonRecord): number {
   const history = recordOf(sessionOf(inspection).history)
   return Array.isArray(history.undo) ? history.undo.length : 0
+}
+
+function hashOfInspection(inspection: JsonRecord): string | undefined {
+  const session = sessionOf(inspection)
+  const authored = stringOf(session.authoredHash)
+  if (authored !== null) return authored
+  return stringOf(session.docHash) ?? undefined
+}
+
+function hashesOfInspection(inspection: JsonRecord): { docHash: string | null; authoredHash: string | null } {
+  const session = sessionOf(inspection)
+  return {
+    docHash: stringOf(session.docHash),
+    authoredHash: stringOf(session.authoredHash),
+  }
 }
 
 function openStateProblem(inspection: JsonRecord): string | null {
@@ -112,8 +151,68 @@ function outcomeFrom(raw: unknown, index: number, step: unknown): ScriptStepOutc
   } as ScriptStepOutcome
 }
 
+// The browser client sends the guardedStep outcome beside the hashes it read
+// synchronously right after the apply and the client-side undo delta for that
+// one step. Older/raw fakes may send the outcome alone; the hashes are then
+// unknown and the server cannot verify the settle window.
+function parseGuardedStepReply(raw: unknown, index: number, step: unknown): GuardedStepReply | null {
+  if (!isRecord(raw)) return null
+  if (isRecord(raw.outcome)) {
+    const outcome = outcomeFrom(raw.outcome, index, step)
+    if (outcome === null) return null
+    return {
+      outcome,
+      afterDocHash: stringOf(raw.afterDocHash),
+      afterAuthoredHash: stringOf(raw.afterAuthoredHash),
+      undoEntries: typeof raw.undoEntries === 'number' && Number.isFinite(raw.undoEntries)
+        ? raw.undoEntries
+        : undefined,
+    }
+  }
+  const legacy = { ...raw }
+  const afterDocHash = stringOf(legacy.afterDocHash)
+  const afterAuthoredHash = stringOf(legacy.afterAuthoredHash)
+  const undoEntries = typeof legacy.undoEntries === 'number' && Number.isFinite(legacy.undoEntries)
+    ? legacy.undoEntries
+    : undefined
+  delete legacy.afterDocHash
+  delete legacy.afterAuthoredHash
+  delete legacy.undoEntries
+  const outcome = outcomeFrom(legacy, index, step)
+  if (outcome === null) return null
+  return { outcome, afterDocHash, afterAuthoredHash, undoEntries }
+}
+
 function isGuardOutcome(outcome: ScriptStepOutcome): boolean {
   return outcome.ok === false && outcome.error?.code === 'guard'
+}
+
+function postApplyMismatch(
+  settled: JsonRecord,
+  afterDocHash: string | null,
+  afterAuthoredHash: string | null,
+): string | null {
+  const session = sessionOf(settled)
+  const liveAuthored = stringOf(session.authoredHash)
+  const liveDoc = stringOf(session.docHash)
+  if (afterAuthoredHash !== null) {
+    if (liveAuthored !== afterAuthoredHash) {
+      return `authoredHash changed during post-step settle: post-apply "${afterAuthoredHash}", `
+        + `live "${liveAuthored ?? 'null'}" (a human edit landed during the settle)`
+    }
+    // A matching authored hash means the solve write-back only, so docHash is
+    // allowed to move. Without an authored hash, docHash is the only guard.
+    return null
+  }
+  if (afterDocHash !== null && liveDoc !== afterDocHash) {
+    return `docHash changed during post-step settle: post-apply "${afterDocHash}", `
+      + `live "${liveDoc ?? 'null'}" (a human edit landed during the settle)`
+  }
+  return null
+}
+
+function timeoutMessage(error: string): boolean {
+  return /did not answer within|timed out/i.test(error)
 }
 
 async function raceTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: () => T): Promise<T> {
@@ -135,18 +234,84 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
   const requestTimeoutMs = options.requestTimeoutMs ?? 30_000
   // Last successful inspect per tab: only for stale listings, never pushed.
   const lastInspect = new Map<string, JsonRecord>()
+  // Per-tab transport staleness: a timeout marks the tab stale and any
+  // successful reply clears it. The registry keeps the same state for the
+  // frame transport; this copy also covers the pure transport fakes.
+  const staleTabs = new Map<string, string>()
+  let callCounter = 0
+
+  const nextCall = (tool: string, tab: string | null, steps?: number): CallState => ({
+    id: `call_${++callCounter}`,
+    tool,
+    tab,
+    ...(steps !== undefined && { steps }),
+  })
+
+  const requestCall = (call: CallState): LiveCallContext => ({
+    id: call.id,
+    tool: call.tool,
+    ...(call.steps !== undefined && { steps: call.steps }),
+    internal: true,
+  })
+
+  const emitStart = (call: CallState): void => {
+    transport.emitActivity(call.tab, {
+      kind: 'start',
+      tool: call.tool,
+      tab: call.tab,
+      ...(call.steps !== undefined && { steps: call.steps }),
+    })
+  }
+
+  const emitTerminal = (
+    call: CallState,
+    kind: 'complete' | 'refused' | 'error',
+    fields: {
+      beforeHash?: string | undefined
+      afterHash?: string | undefined
+      undoEntries?: number | undefined
+      error?: string | undefined
+    } = {},
+  ): void => {
+    transport.emitActivity(call.tab, {
+      kind,
+      tool: call.tool,
+      tab: call.tab,
+      ...(call.steps !== undefined && { steps: call.steps }),
+      ...(fields.beforeHash !== undefined && { beforeHash: fields.beforeHash }),
+      ...(fields.afterHash !== undefined && { afterHash: fields.afterHash }),
+      ...(fields.undoEntries !== undefined && { undoEntries: fields.undoEntries }),
+      ...(fields.error !== undefined && { error: fields.error }),
+    })
+  }
+
+  const recordTransportResult = (tab: string, result: LiveRequestResult): void => {
+    if (result.ok) {
+      staleTabs.delete(tab)
+      return
+    }
+    if (timeoutMessage(result.error)) staleTabs.set(tab, result.error)
+  }
+
+  const connectionStale = (tab: string): boolean => {
+    if (staleTabs.has(tab)) return true
+    return transport.connectedTabs().some(entry => entry.id === tab && entry.stale === true)
+  }
 
   const call = async (
     tab: string,
     method: LiveTabMethod,
     args: unknown,
     timeoutMs: number,
+    context: LiveCallContext,
   ): Promise<LiveRequestResult> => {
     let pending: Promise<LiveRequestResult>
     try {
-      pending = transport.request(tab, method, args, timeoutMs)
+      pending = transport.request(tab, method, args, timeoutMs, context)
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+      const result: LiveRequestResult = { ok: false, error: e instanceof Error ? e.message : String(e) }
+      recordTransportResult(tab, result)
+      return result
     }
     const result = await raceTimeout(
       pending.catch((e: unknown): LiveRequestResult => ({
@@ -156,14 +321,16 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
       timeoutMs,
       (): LiveRequestResult => ({ ok: false, error: `tab "${tab}" did not answer within ${timeoutMs} ms` }),
     )
+    recordTransportResult(tab, result)
     return result
   }
 
   const inspectTab = async (
     tab: string,
-    timeoutMs = requestTimeoutMs,
+    timeoutMs: number,
+    context: LiveCallContext,
   ): Promise<{ ok: true; inspection: JsonRecord } | { ok: false; error: string }> => {
-    const reply = await call(tab, 'inspect', {}, timeoutMs)
+    const reply = await call(tab, 'inspect', {}, timeoutMs, context)
     if (!reply.ok) return reply
     if (!isRecord(reply.result)) {
       return { ok: false, error: `tab "${tab}" returned an invalid inspect reply` }
@@ -174,116 +341,157 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
 
   const settleAndInspect = async (
     tab: string,
+    context: LiveCallContext,
   ): Promise<{ ok: true; inspection: JsonRecord } | { ok: false; error: string }> => {
-    const idle = await call(tab, 'idle', {}, requestTimeoutMs)
+    const idle = await call(tab, 'idle', {}, requestTimeoutMs, context)
     if (!idle.ok) return idle
-    return inspectTab(tab, requestTimeoutMs)
+    return inspectTab(tab, requestTimeoutMs, context)
   }
 
   const connectedTab = (tab: string): boolean =>
     transport.connectedTabs().some(entry => entry.id === tab)
 
-  const activityRefusal = (
-    tool: string,
-    tab: string,
-    error: string,
-    extra: Record<string, unknown> = {},
-  ): void => {
-    transport.emitActivity(tab, { kind: 'refused', tool, tab, error, ...extra })
-  }
-
-  const missingTab = (tool: string, tab: string): McpToolPayload => {
-    const error = `tab "${tab}" is not connected`
-    activityRefusal(tool, tab, error)
-    return { ok: false, tab, error }
-  }
+  const missingTabPayload = (tab: string): McpToolPayload => ({
+    ok: false,
+    tab,
+    error: `tab "${tab}" is not connected`,
+  })
 
   const tabs = async (): Promise<McpToolPayload> => {
-    const connected = transport.connectedTabs()
-    const inspected = await Promise.all(connected.map(async connection => {
-      const result = await inspectTab(connection.id, tabsTimeoutMs)
-      return { connection, result }
-    }))
-    const rows = inspected.map(({ connection, result }) => {
-      if (result.ok) {
-        const session = sessionOf(result.inspection)
-        const solve = recordOf(session.solve)
+    const callState = nextCall('live_tabs', null)
+    emitStart(callState)
+    try {
+      const connected = transport.connectedTabs()
+      const inspected = await Promise.all(connected.map(async (connection, index) => {
+        const context: LiveCallContext = {
+          id: `${callState.id}:${index}`,
+          tool: callState.tool,
+          internal: true,
+        }
+        const result = await inspectTab(connection.id, tabsTimeoutMs, context)
+        return { connection, result }
+      }))
+      const rows = inspected.map(({ connection, result }) => {
+        if (result.ok) {
+          const session = sessionOf(result.inspection)
+          const solve = recordOf(session.solve)
+          return {
+            id: connection.id,
+            url: connection.url,
+            docId: stringOf(session.docId),
+            editor: 'part',
+            connectedAt: connection.connectedAt,
+            lastSeen: connection.lastSeen,
+            dirty: session.dirty === true,
+            solve: { pending: solve.pending === true, running: solve.running === true },
+            stale: false,
+            lastKnown: null,
+            lastFailure: null,
+          }
+        }
+        const cached = lastInspect.get(connection.id) ?? null
         return {
           id: connection.id,
           url: connection.url,
-          docId: stringOf(session.docId),
-          editor: 'part',
-          connectedAt: connection.connectedAt,
-          lastSeen: connection.lastSeen,
-          dirty: session.dirty === true,
-          solve: { pending: solve.pending === true, running: solve.running === true },
-          stale: false,
-          lastKnown: null,
+          docId: cached === null ? null : stringOf(sessionOf(cached).docId),
+          stale: true,
+          lastKnown: cached,
+          lastFailure: result.error,
         }
+      })
+      const counts = new Map<string, number>()
+      for (const row of rows) {
+        if (row.docId === null) continue
+        counts.set(row.docId, (counts.get(row.docId) ?? 0) + 1)
       }
-      const cached = lastInspect.get(connection.id) ?? null
-      return {
-        id: connection.id,
-        url: connection.url,
-        docId: cached === null ? null : stringOf(sessionOf(cached).docId),
-        stale: true,
-        lastKnown: cached,
-      }
-    })
-    const counts = new Map<string, number>()
-    for (const row of rows) {
-      if (row.docId === null) continue
-      counts.set(row.docId, (counts.get(row.docId) ?? 0) + 1)
-    }
-    const marked = rows.map(row => {
-      const shared = row.docId !== null && (counts.get(row.docId) ?? 0) > 1
-      if (row.stale) {
+      const marked = rows.map(row => {
+        const shared = row.docId !== null && (counts.get(row.docId) ?? 0) > 1
+        if (row.stale) {
+          return {
+            id: row.id,
+            url: row.url,
+            docId: row.docId,
+            stale: true,
+            lastKnown: row.lastKnown,
+            ...(row.lastFailure !== null && { lastFailure: row.lastFailure }),
+            ...(shared && { sharedDoc: true }),
+          }
+        }
         return {
           id: row.id,
           url: row.url,
           docId: row.docId,
-          stale: true,
-          lastKnown: row.lastKnown,
+          editor: row.editor,
+          connectedAt: row.connectedAt,
+          lastSeen: row.lastSeen,
+          dirty: row.dirty,
+          solve: row.solve,
+          stale: false,
           ...(shared && { sharedDoc: true }),
         }
-      }
-      return {
-        id: row.id,
-        url: row.url,
-        docId: row.docId,
-        editor: row.editor,
-        connectedAt: row.connectedAt,
-        lastSeen: row.lastSeen,
-        dirty: row.dirty,
-        solve: row.solve,
-        ...(shared && { sharedDoc: true }),
-      }
-    })
-    return { ok: true, tabs: marked }
+      })
+      emitTerminal(callState, 'complete', { undoEntries: 0 })
+      return { ok: true, tabs: marked }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      emitTerminal(callState, 'error', { error: message, undoEntries: 0 })
+      throw e
+    }
   }
 
   const inspect = async (tab: string): Promise<McpToolPayload> => {
-    if (!connectedTab(tab)) return missingTab('live_inspect', tab)
-    const settled = await settleAndInspect(tab)
-    if (!settled.ok) return { ok: false, tab, error: settled.error }
-    return { ok: true, tab, ...settled.inspection }
+    if (!connectedTab(tab)) {
+      const payload = missingTabPayload(tab)
+      const callState = nextCall('live_inspect', tab)
+      emitTerminal(callState, 'refused', { error: String(payload.error), undoEntries: 0 })
+      return payload
+    }
+    const callState = nextCall('live_inspect', tab)
+    emitStart(callState)
+    const settled = await settleAndInspect(tab, requestCall(callState))
+    if (!settled.ok) {
+      const stale = connectionStale(tab)
+      emitTerminal(callState, 'error', { error: settled.error, undoEntries: 0 })
+      return { ok: false, tab, stale, error: settled.error }
+    }
+    emitTerminal(callState, 'complete', {
+      afterHash: hashOfInspection(settled.inspection),
+      undoEntries: 0,
+    })
+    return { ok: true, tab, stale: false, ...settled.inspection }
   }
 
   const selection = async (tab: string): Promise<McpToolPayload> => {
-    if (!connectedTab(tab)) return missingTab('live_selection', tab)
-    const settled = await settleAndInspect(tab)
-    if (!settled.ok) return { ok: false, tab, error: settled.error }
+    if (!connectedTab(tab)) {
+      const payload = missingTabPayload(tab)
+      const callState = nextCall('live_selection', tab)
+      emitTerminal(callState, 'refused', { error: String(payload.error), undoEntries: 0 })
+      return payload
+    }
+    const callState = nextCall('live_selection', tab)
+    emitStart(callState)
+    const settled = await settleAndInspect(tab, requestCall(callState))
+    if (!settled.ok) {
+      const stale = connectionStale(tab)
+      emitTerminal(callState, 'error', { error: settled.error, undoEntries: 0 })
+      return { ok: false, tab, stale, error: settled.error }
+    }
     const inspection = settled.inspection
     const session = sessionOf(inspection)
     const editor = editorOf(inspection)
     const activePickField = isRecord(editor.activePickField) ? editor.activePickField : null
-    const editingFeatureId = stringOf(editor.editingFeatureId)
+    const sessionEditing = stringOf(session.editingFeatureId)
+    const editorEditing = stringOf(editor.editingFeatureId)
+    const editingFeatureId = editorEditing ?? sessionEditing
     const belongsTo = activePickField !== null
       ? 'pick-field'
-      : editingFeatureId !== null ? 'edit' : null
+      : (sessionEditing !== null || editorEditing !== null) ? 'edit' : null
+    const afterHash = hashOfInspection(inspection)
+    emitTerminal(callState, 'complete', { afterHash, undoEntries: 0 })
     return {
       ok: true,
       tab,
+      stale: false,
       normalSelection: Array.isArray(editor.normalSelection)
         ? editor.normalSelection.filter((entry): entry is string => typeof entry === 'string')
         : [],
@@ -303,12 +511,26 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
   }
 
   const commands = async (tab: string): Promise<McpToolPayload> => {
-    if (!connectedTab(tab)) return missingTab('live_commands', tab)
-    const reply = await call(tab, 'commands', {}, requestTimeoutMs)
-    if (!reply.ok) return { ok: false, tab, error: reply.error }
-    if (!Array.isArray(reply.result)) {
-      return { ok: false, tab, error: `tab "${tab}" returned an invalid command table` }
+    if (!connectedTab(tab)) {
+      const payload = missingTabPayload(tab)
+      const callState = nextCall('live_commands', tab)
+      emitTerminal(callState, 'refused', { error: String(payload.error), undoEntries: 0 })
+      return payload
     }
+    const callState = nextCall('live_commands', tab)
+    emitStart(callState)
+    const reply = await call(tab, 'commands', {}, requestTimeoutMs, requestCall(callState))
+    if (!reply.ok) {
+      const stale = connectionStale(tab)
+      emitTerminal(callState, 'error', { error: reply.error, undoEntries: 0 })
+      return { ok: false, tab, stale, error: reply.error }
+    }
+    if (!Array.isArray(reply.result)) {
+      const error = `tab "${tab}" returned an invalid command table`
+      emitTerminal(callState, 'error', { error, undoEntries: 0 })
+      return { ok: false, tab, error }
+    }
+    emitTerminal(callState, 'complete', { undoEntries: 0 })
     return { ok: true, tab, commands: reply.result }
   }
 
@@ -336,22 +558,27 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
     return payload
   }
 
-  const run = async (req: LiveRunRequest): Promise<McpToolPayload> => {
+  const executeRun = async (req: LiveRunRequest, callState: CallState): Promise<McpToolPayload> => {
     const tab = req.tab
     const steps = Array.isArray(req.steps) ? req.steps : []
+    const context = requestCall(callState)
     const connected = transport.connectedTabs()
     const target = connected.find(entry => entry.id === tab)
     if (target === undefined) {
-      const error = `tab "${tab}" is not connected`
-      activityRefusal('live_run', tab, error, { steps: steps.length })
-      return runPayload(tab, null, [], 0, error)
+      return runPayload(tab, null, [], 0, `tab "${tab}" is not connected`)
     }
 
     // Guard 1: tab connected (above), the lock held by the HTTP layer, and no
-    // other connected tab reporting the same docId.
+    // other connected tab reporting the same docId. The target gets the full
+    // request timeout; the other tabs get the short fan-out timeout and an
+    // unanswered one is reported stale/unknown rather than skipped.
     const inspections = await Promise.all(connected.map(async entry => ({
       entry,
-      result: await inspectTab(entry.id, tabsTimeoutMs),
+      result: await inspectTab(
+        entry.id,
+        entry.id === tab ? requestTimeoutMs : tabsTimeoutMs,
+        context,
+      ),
     })))
     const byTab = new Map<string, JsonRecord>()
     const failures = new Map<string, string>()
@@ -361,9 +588,25 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
     }
     const targetInspection = byTab.get(tab)
     if (targetInspection === undefined) {
-      const error = `tab "${tab}" did not answer: ${failures.get(tab) ?? 'no inspect reply'}`
-      activityRefusal('live_run', tab, error, { steps: steps.length })
-      return runPayload(tab, null, [], 0, error)
+      return runPayload(
+        tab,
+        null,
+        [],
+        0,
+        `tab "${tab}" did not answer: ${failures.get(tab) ?? 'no inspect reply'}`,
+      )
+    }
+    const unansweredOthers = inspections.filter(row => row.entry.id !== tab && !row.result.ok)
+    if (unansweredOthers.length > 0) {
+      const names = unansweredOthers.map(row => row.entry.id).join(', ')
+      return runPayload(
+        tab,
+        targetInspection,
+        [],
+        0,
+        `live_run cannot verify shared documents: other tab(s) ${names} are stale/unknown `
+          + `(${unansweredOthers.map(row => failures.get(row.entry.id) ?? 'did not answer').join('; ')})`,
+      )
     }
     const targetDocId = stringOf(sessionOf(targetInspection).docId)
     if (targetDocId !== null) {
@@ -373,8 +616,6 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
         if (otherDocId === targetDocId) {
           const error = `docId "${targetDocId}" is reported by tab "${tab}" and tab "${row.entry.id}"; `
             + 'refusing to write while the same document is open in two tabs'
-          activityRefusal('live_run', tab, error, { steps: steps.length })
-          transport.emitActivity(row.entry.id, { kind: 'refused', tool: 'live_run', tab: row.entry.id, error, steps: steps.length })
           return runPayload(tab, targetInspection, [], 0, error)
         }
       }
@@ -382,71 +623,65 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
 
     // Guard 2: pre-scan every step before any step applies.
     if (steps.length === 0) {
-      const error = 'live_run needs at least one step'
-      activityRefusal('live_run', tab, error, { steps: 0 })
-      return runPayload(tab, targetInspection, [], 0, error)
+      return runPayload(tab, targetInspection, [], 0, 'live_run needs at least one step')
     }
-    const classifications: Array<Extract<ReturnType<typeof classifyLiveStep>, { ok: true }>> = []
-    for (let index = 0; index < steps.length; index++) {
-      const classified = classifyLiveStep(steps[index], index)
-      if (!classified.ok) {
-        activityRefusal('live_run', tab, classified.message, { steps: steps.length })
-        return runPayload(tab, targetInspection, [], 0, classified.message)
-      }
-      classifications.push(classified)
+    const scanned = preScanLiveSteps(steps)
+    const refused = scanned.find(entry => !entry.ok)
+    if (refused !== undefined && !refused.ok) {
+      return runPayload(tab, targetInspection, [], 0, refused.message)
     }
+    const classifications = scanned as Array<Extract<typeof scanned[number], { ok: true }>>
 
     // Guard 3: idle and inspect, check the expected hashes and open state.
-    const idle = await call(tab, 'idle', {}, requestTimeoutMs)
+    const idle = await call(tab, 'idle', {}, requestTimeoutMs, context)
     if (!idle.ok) {
-      const error = `tab "${tab}" did not settle: ${idle.error}`
-      activityRefusal('live_run', tab, error, { steps: steps.length })
-      return runPayload(tab, targetInspection, [], 0, error)
+      return runPayload(tab, targetInspection, [], 0, `tab "${tab}" did not settle: ${idle.error}`)
     }
-    const inspected = await inspectTab(tab, requestTimeoutMs)
+    const inspected = await inspectTab(tab, requestTimeoutMs, context)
     if (!inspected.ok) {
-      const error = `tab "${tab}" did not inspect: ${inspected.error}`
-      activityRefusal('live_run', tab, error, { steps: steps.length })
-      return runPayload(tab, null, [], 0, error)
+      return runPayload(tab, null, [], 0, `tab "${tab}" did not inspect: ${inspected.error}`)
     }
     let lastInspection = inspected.inspection
     const initialSession = sessionOf(lastInspection)
     const expectedDocHash = req.expectedDocHash
     const expectedAuthoredHash = req.expectedAuthoredHash
     if (expectedDocHash === undefined && expectedAuthoredHash === undefined) {
-      const error = 'live_run requires expectedDocHash or expectedAuthoredHash'
-      activityRefusal('live_run', tab, error, { steps: steps.length })
-      return runPayload(tab, lastInspection, [], 0, error)
+      return runPayload(tab, lastInspection, [], 0, 'live_run requires expectedDocHash or expectedAuthoredHash')
     }
     if (expectedDocHash !== undefined && initialSession.docHash !== expectedDocHash) {
-      const error = `guard: expected docHash "${expectedDocHash}" does not match live docHash `
-        + `"${stringOf(initialSession.docHash) ?? 'null'}"`
-      activityRefusal('live_run', tab, error, { steps: steps.length })
-      return runPayload(tab, lastInspection, [], 0, error)
+      return runPayload(
+        tab,
+        lastInspection,
+        [],
+        0,
+        `guard: expected docHash "${expectedDocHash}" does not match live docHash `
+          + `"${stringOf(initialSession.docHash) ?? 'null'}"`,
+      )
     }
     if (expectedAuthoredHash !== undefined && initialSession.authoredHash !== expectedAuthoredHash) {
-      const error = `guard: expected authoredHash "${expectedAuthoredHash}" does not match live authoredHash `
-        + `"${stringOf(initialSession.authoredHash) ?? 'null'}"`
-      activityRefusal('live_run', tab, error, { steps: steps.length })
-      return runPayload(tab, lastInspection, [], 0, error)
+      return runPayload(
+        tab,
+        lastInspection,
+        [],
+        0,
+        `guard: expected authoredHash "${expectedAuthoredHash}" does not match live authoredHash `
+          + `"${stringOf(initialSession.authoredHash) ?? 'null'}"`,
+      )
     }
     const open = openStateProblem(lastInspection)
     if (open !== null) {
-      const error = `guard: ${open}`
-      activityRefusal('live_run', tab, error, { steps: steps.length })
-      return runPayload(tab, lastInspection, [], 0, error)
+      return runPayload(tab, lastInspection, [], 0, `guard: ${open}`)
     }
-    const undoBefore = undoLength(lastInspection)
-    let baseline = {
-      docHash: stringOf(initialSession.docHash),
-      authoredHash: stringOf(initialSession.authoredHash),
-    }
+    let baseline = hashesOfInspection(lastInspection)
 
     // Guard 4: one guardedStep at a time, each chained on the settled hashes
-    // of the previous step.
+    // of the previous step, verified against the synchronous post-apply hashes
+    // so a human edit during the settle is never adopted into the next baseline.
     const outcomes: ScriptStepOutcome[] = []
+    let totalUndoEntries = 0
     let error: string | undefined
     let tabFailed = false
+    let lastPostApply: { docHash: string | null; authoredHash: string | null } | null = null
     for (let index = 0; index < steps.length; index++) {
       const step = steps[index]
       const args = {
@@ -454,34 +689,41 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
         ...(baseline.docHash !== null && { expectedDocHash: baseline.docHash }),
         ...(baseline.authoredHash !== null && { expectedAuthoredHash: baseline.authoredHash }),
       }
-      const reply = await call(tab, 'guardedStep', args, requestTimeoutMs)
+      const reply = await call(tab, 'guardedStep', args, requestTimeoutMs, context)
       if (!reply.ok) {
         error = `tab "${tab}" failed mid-run: ${reply.error}`
         tabFailed = true
         break
       }
-      const outcome = outcomeFrom(reply.result, index, step)
-      if (outcome === null) {
+      const parsed = parseGuardedStepReply(reply.result, index, step)
+      if (parsed === null) {
         error = `tab "${tab}" returned a malformed guardedStep reply`
         tabFailed = true
         break
       }
-      outcomes.push(outcome)
-      const settled = await settleAndInspect(tab)
+      outcomes.push(parsed.outcome)
+      const undoBeforeStep = undoLength(lastInspection)
+      const settled = await settleAndInspect(tab, context)
       if (!settled.ok) {
+        totalUndoEntries += parsed.undoEntries ?? 0
         error = `tab "${tab}" failed mid-run: ${settled.error}`
         tabFailed = true
         break
       }
       lastInspection = settled.inspection
-      const nextSession = sessionOf(lastInspection)
-      baseline = {
-        docHash: stringOf(nextSession.docHash),
-        authoredHash: stringOf(nextSession.authoredHash),
+      totalUndoEntries += parsed.undoEntries
+        ?? Math.max(0, undoLength(lastInspection) - undoBeforeStep)
+      const mismatch = postApplyMismatch(lastInspection, parsed.afterDocHash, parsed.afterAuthoredHash)
+      if (mismatch !== null) {
+        error = `guard: ${mismatch}`
+        lastPostApply = { docHash: parsed.afterDocHash, authoredHash: parsed.afterAuthoredHash }
+        break
       }
-      if (!outcome.ok) {
-        if (isGuardOutcome(outcome)) {
-          error = `guard: ${outcome.error?.message ?? 'step refused by the browser guard'}`
+      lastPostApply = { docHash: parsed.afterDocHash, authoredHash: parsed.afterAuthoredHash }
+      baseline = hashesOfInspection(lastInspection)
+      if (!parsed.outcome.ok) {
+        if (isGuardOutcome(parsed.outcome)) {
+          error = `guard: ${parsed.outcome.error?.message ?? 'step refused by the browser guard'}`
           break
         }
         if (classifications[index].continueOnError !== true) break
@@ -489,21 +731,52 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
     }
 
     // Guard 5: settle and inspect the final state (unless the tab itself went
-    // away mid-run).
+    // away mid-run), verifying the last step's post-apply hashes as well.
     if (!tabFailed && outcomes.length > 0) {
-      const finalState = await settleAndInspect(tab)
+      const finalState = await settleAndInspect(tab, context)
       if (!finalState.ok) {
         if (error === undefined) error = `tab "${tab}" failed mid-run: ${finalState.error}`
       } else {
         lastInspection = finalState.inspection
+        if (lastPostApply !== null) {
+          const mismatch = postApplyMismatch(lastInspection, lastPostApply.docHash, lastPostApply.authoredHash)
+          if (mismatch !== null && error === undefined) error = `guard: ${mismatch}`
+        }
       }
     }
 
-    const undoEntries = undoLength(lastInspection) - undoBefore
     const ok = error === undefined && outcomes.length === steps.length && outcomes.every(outcome => outcome.ok)
-    const payload = runPayload(tab, lastInspection, outcomes, undoEntries, error)
+    const payload = runPayload(tab, lastInspection, outcomes, totalUndoEntries, error)
     payload.ok = ok
     return payload
+  }
+
+  const run = async (req: LiveRunRequest): Promise<McpToolPayload> => {
+    const steps = Array.isArray(req.steps) ? req.steps : []
+    const callState = nextCall('live_run', req.tab, steps.length)
+    emitStart(callState)
+    try {
+      const payload = await executeRun(req, callState)
+      const error = typeof payload.error === 'string' ? payload.error : undefined
+      const terminalKind = payload.ok === true
+        ? 'complete'
+        : error !== undefined && /failed mid-run|did not answer|disconnected|did not settle|did not inspect|malformed/.test(error)
+          ? 'error'
+          : 'refused'
+      const afterHash = typeof payload.authoredHash === 'string'
+        ? payload.authoredHash
+        : typeof payload.docHash === 'string' ? payload.docHash : undefined
+      emitTerminal(callState, terminalKind, {
+        afterHash,
+        undoEntries: typeof payload.undoEntries === 'number' ? payload.undoEntries : 0,
+        ...(error !== undefined && { error }),
+      })
+      return payload
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      emitTerminal(callState, 'error', { error: message, undoEntries: 0 })
+      throw e
+    }
   }
 
   return { tabs, inspect, selection, commands, run }

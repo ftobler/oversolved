@@ -19,7 +19,7 @@ vi.mock('@/kernel/worker/solverClient', () => ({
 vi.mock('../../components/Viewport', async () =>
   (await import('@/__tests__/test-utils')).viewportMockModule())
 
-type Mode = 'register' | 'reject'
+type Mode = 'register' | 'reject' | 'hang'
 
 class FakeBrowserSocket {
   static instances: FakeBrowserSocket[] = []
@@ -46,6 +46,7 @@ class FakeBrowserSocket {
     const frame = JSON.parse(raw) as Record<string, unknown>
     this.sent.push(frame)
     if (frame.kind !== 'auth') return
+    if (FakeBrowserSocket.mode === 'hang') return
     if (FakeBrowserSocket.mode === 'reject') {
       setTimeout(() => {
         this.readyState = 3
@@ -102,7 +103,8 @@ describe('Part live bridge connect UI', () => {
   })
 
   it('renders under DRIVE_ENABLED, never auto-connects, and never persists the string', async () => {
-    const localSet = vi.spyOn(Storage.prototype, 'setItem')
+    const localSet = vi.spyOn(window.localStorage, 'setItem')
+    const sessionSet = vi.spyOn(window.sessionStorage, 'setItem')
     try {
       renderPage()
       await openBridgePanel()
@@ -111,8 +113,10 @@ describe('Part live bridge connect UI', () => {
       expect(screen.getByText('Disconnected')).toBeInTheDocument()
       expect(FakeBrowserSocket.instances).toHaveLength(0)
       expect(localSet).not.toHaveBeenCalled()
+      expect(sessionSet).not.toHaveBeenCalled()
     } finally {
       localSet.mockRestore()
+      sessionSet.mockRestore()
     }
   })
 
@@ -143,7 +147,8 @@ describe('Part live bridge connect UI', () => {
   })
 
   it('requires an explicit press, shows tab id and docId, clears on success and failure, and disconnects', async () => {
-    const storageSet = vi.spyOn(Storage.prototype, 'setItem')
+    const localSet = vi.spyOn(window.localStorage, 'setItem')
+    const sessionSet = vi.spyOn(window.sessionStorage, 'setItem')
     try {
       renderPage()
       await openBridgePanel()
@@ -183,13 +188,32 @@ describe('Part live bridge connect UI', () => {
       expect(input.value).toBe('')
       expect(screen.getByRole('alert').textContent).not.toContain('bad-token-do-not-echo')
       expect(screen.getByText('Disconnected')).toBeInTheDocument()
-      expect(storageSet).not.toHaveBeenCalled()
+      expect(localSet).not.toHaveBeenCalled()
+      expect(sessionSet).not.toHaveBeenCalled()
     } finally {
-      storageSet.mockRestore()
+      localSet.mockRestore()
+      sessionSet.mockRestore()
     }
   })
 
-  it('shows the presence state while an agent call runs, keeps a last-N list, and pins the activity kinds', async () => {
+  it('cancelling a connect while connecting clears the state without an error', async () => {
+    FakeBrowserSocket.mode = 'hang'
+    renderPage()
+    await openBridgePanel()
+    const input = screen.getByLabelText('Connection string')
+    fireEvent.change(input, { target: { value: 'oversolved-agent://127.0.0.1:5123?token=t' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await screen.findByText('Connecting...')
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
+    await waitFor(() => {
+      expect(screen.getByText('Disconnected')).toBeInTheDocument()
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(screen.getByText('Disconnected')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows one aggregated call activity and continuous presence for a two-step live_run', async () => {
     renderPage()
     await openBridgePanel()
     const input = screen.getByLabelText('Connection string')
@@ -199,73 +223,97 @@ describe('Part live bridge connect UI', () => {
     const socket = FakeBrowserSocket.instances[0]
     const surface = window.__oversolved!
 
-    let releaseIdle!: () => void
-    const originalIdle = surface.idle
-    surface.idle = () => new Promise<void>(resolve => { releaseIdle = resolve })
     await act(async () => {
-      socket.serverSend({ kind: 'request', id: 'run-idle', method: 'idle', args: {} })
-      await Promise.resolve()
+      socket.serverSend({
+        kind: 'event',
+        name: 'activity',
+        payload: { kind: 'start', tool: 'live_run', tab: 'tab_1_abcd', steps: 2 },
+      })
     })
     await screen.findByText('Agent active')
+    const actionItems = (): string[] =>
+      [...screen.getByLabelText('Agent actions').querySelectorAll('li')]
+        .map(item => item.textContent ?? '')
+    expect(actionItems()).toHaveLength(0)
 
-    await act(async () => {
-      releaseIdle()
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-    await waitFor(() => {
-      expect(screen.getByText('Agent idle')).toBeInTheDocument()
-    })
-    expect(screen.getByText(/idle complete/)).toBeInTheDocument()
-    surface.idle = originalIdle
-
-    await act(async () => {
-      socket.serverSend({ kind: 'request', id: 'run-inspect', method: 'inspect', args: {} })
-      socket.serverSend({ kind: 'request', id: 'run-commands', method: 'commands', args: {} })
-    })
-    await waitFor(() => {
-      const items = screen.getAllByRole('listitem').map(item => item.textContent ?? '')
-      expect(items.some(text => text.includes('live_inspect complete'))).toBe(true)
-      expect(items.some(text => text.includes('live_commands complete'))).toBe(true)
-    })
-
+    // Internal guard/settle requests carry call.internal and must not create
+    // activity or flicker the presence state.
     await act(async () => {
       socket.serverSend({
         kind: 'request',
-        id: 'run-guard',
-        method: 'guardedStep',
-        args: {
-          step: { mutation: { type: 'rename_feature', featureId: 'sk1', label: 'x' } },
-          expectedDocHash: 'wrong-hash',
-        },
+        id: 'internal-inspect',
+        method: 'inspect',
+        args: {},
+        call: { id: 'call_1', tool: 'live_run', steps: 2, internal: true },
       })
     })
-    await waitFor(() => {
-      const items = screen.getAllByRole('listitem').map(item => item.textContent ?? '')
-      expect(items.some(text => text.includes('live_run refused') && text.includes('docHash mismatch'))).toBe(true)
-    })
+    expect(screen.getByText('Agent active')).toBeInTheDocument()
+    expect(actionItems()).toHaveLength(0)
+
+    const sessionNow = () => surface.inspect().session
+    const sendGuarded = async (id: string, featureId: string, label: string): Promise<void> => {
+      const current = sessionNow()
+      await act(async () => {
+        socket.serverSend({
+          kind: 'request',
+          id,
+          method: 'guardedStep',
+          args: {
+            step: { mutation: { type: 'add_sketch', featureId, label } },
+            expectedDocHash: current.docHash,
+            expectedAuthoredHash: current.authoredHash,
+          },
+          call: { id: 'call_1', tool: 'live_run', steps: 2, internal: true },
+        })
+      })
+      expect(screen.getByText('Agent active')).toBeInTheDocument()
+      expect(actionItems()).toHaveLength(0)
+    }
+    await sendGuarded('g1', 'sk1', 'One')
+    await sendGuarded('g2', 'sk2', 'Two')
 
     await act(async () => {
       socket.serverSend({
         kind: 'event',
         name: 'activity',
-        payload: { kind: 'refused', tool: 'live_run', tab: 'tab_1_abcd', error: 'guard: shared document' },
+        payload: {
+          kind: 'complete',
+          tool: 'live_run',
+          tab: 'tab_1_abcd',
+          steps: 2,
+          undoEntries: 2,
+          afterHash: 'authored-hash-final',
+        },
       })
     })
     await waitFor(() => {
-      const items = screen.getAllByRole('listitem').map(item => item.textContent ?? '')
-      expect(items.some(text => text.includes('live_run refused guard: shared document'))).toBe(true)
+      expect(screen.getByText('Agent idle')).toBeInTheDocument()
     })
+    const items = actionItems()
+    expect(items).toHaveLength(1)
+    expect(items[0]).toContain('live_run complete')
+    expect(items[0]).toContain('2 steps')
+    expect(items[0]).toContain('undo 2')
 
-    const originalInspect = surface.inspect
-    surface.inspect = () => { throw new Error('surface exploded') }
-    await act(async () => {
-      socket.serverSend({ kind: 'request', id: 'run-error', method: 'inspect', args: {} })
-    })
+    for (const kind of ['refused', 'error'] as const) {
+      await act(async () => {
+        socket.serverSend({
+          kind: 'event',
+          name: 'activity',
+          payload: {
+            kind,
+            tool: 'live_run',
+            tab: 'tab_1_abcd',
+            steps: 2,
+            error: kind === 'refused' ? 'guard: shared document' : 'tab disconnected',
+          },
+        })
+      })
+    }
     await waitFor(() => {
-      const items = screen.getAllByRole('listitem').map(item => item.textContent ?? '')
-      expect(items.some(text => text.includes('live_inspect error') && text.includes('surface exploded'))).toBe(true)
+      const all = actionItems()
+      expect(all.some(text => text.includes('live_run refused') && text.includes('guard: shared document'))).toBe(true)
+      expect(all.some(text => text.includes('live_run error') && text.includes('tab disconnected'))).toBe(true)
     })
-    surface.inspect = originalInspect
   })
 })

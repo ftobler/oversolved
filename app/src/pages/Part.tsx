@@ -344,6 +344,7 @@ export default function Part() {
     error: null,
     activities: [],
     running: false,
+    activeCalls: 0,
   })
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
   // Non-null while the clone prompt is open; holds the name it was seeded with.
@@ -1677,8 +1678,11 @@ export default function Part() {
       setBridgeState(prev => {
         const terminal = activity.kind !== 'start'
         const activities = terminal ? [...prev.activities, activity].slice(-20) : prev.activities
-        const running = activity.kind === 'start' ? true : terminal ? false : prev.running
-        return { ...prev, activities, running }
+        const activeCalls = Math.max(
+          0,
+          prev.activeCalls + (activity.kind === 'start' ? 1 : terminal ? -1 : 0),
+        )
+        return { ...prev, activities, activeCalls, running: activeCalls > 0 }
       })
     }
     void Promise.all([
@@ -1700,6 +1704,7 @@ export default function Part() {
           docId: null,
           error: null,
           running: false,
+          activeCalls: 0,
         }))
         const next = clientModule.createBridgeClient({
           onActivity: recordActivity,
@@ -1712,6 +1717,7 @@ export default function Part() {
               tabId: null,
               docId: null,
               running: false,
+              activeCalls: 0,
               error: reason,
             }))
           },
@@ -1732,7 +1738,10 @@ export default function Part() {
             error: null,
           }))
         } catch (e) {
-          if (client === next) client = null
+          // A connect that was superseded or cancelled by Disconnect must not
+          // write an error into the newer state.
+          if (client !== next) return
+          client = null
           next.disconnect()
           if (cancelled) return
           setBridgeState(prev => ({
@@ -1741,6 +1750,7 @@ export default function Part() {
             tabId: null,
             docId: null,
             running: false,
+            activeCalls: 0,
             error: e instanceof Error ? e.message : String(e),
           }))
         }
@@ -1758,6 +1768,7 @@ export default function Part() {
           tabId: null,
           docId: null,
           running: false,
+          activeCalls: 0,
           error: null,
         }))
       }
