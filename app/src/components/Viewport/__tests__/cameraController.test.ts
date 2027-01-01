@@ -1,7 +1,24 @@
 import { describe, it, expect } from 'vitest'
 import * as THREE from 'three'
-import { snapToDirection, alignToFrame, alignToFace, fitToContent, hasPartFitBounds, nearestSquareRoll, carriedUp, scaleViewAbout } from '@/components/Viewport/cameraController'
-import { TurntableControls } from '@/components/Viewport/turntable'
+import {
+  snapToDirection,
+  alignToFrame,
+  alignToFace,
+  fitToContent,
+  fitToHome,
+  beginThumbnailCamera,
+  homeDirection,
+  shouldAutoFit,
+  hasPartFitBounds,
+  nearestSquareRoll,
+  carriedUp,
+  scaleViewAbout,
+  FIT_MARGIN,
+  THUMBNAIL_FIT_MARGIN,
+  THUMBNAIL_ZOOM_FACTOR,
+} from '@/components/Viewport/cameraController'
+import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
+import { TurntableControls, snapshotTurntablePose } from '@/components/Viewport/turntable'
 import type { PartResult } from '@/types/cad'
 
 function makeOrtho() {
@@ -284,8 +301,189 @@ describe('fitToContent clip planes', () => {
   })
 })
 
-describe('nearestSquareRoll', () => {
-  it('looking down lands on the nearest cardinal mark', () => {
+describe('fitToContent fit margin', () => {
+  const partsAround = (centre: [number, number, number], size: number): Record<string, PartResult> => {
+    const [x, y, z] = centre
+    const vertices = new Float32Array([
+      x - size, y - size, z - size, x + size, y + size, z + size,
+    ])
+    return { body1: { mesh: { vertices } } as unknown as PartResult }
+  }
+
+  it('scales zoom by FIT_MARGIN / fitMargin against the default call', () => {
+    const parts = partsAround([5, 5, 5], 5)
+    const defaultCam = makeOrtho()
+    expect(fitToContent(defaultCam, makeControls(defaultCam), parts, null)).toBe(true)
+    const margin = FIT_MARGIN / 2
+    const tightCam = makeOrtho()
+    expect(fitToContent(tightCam, makeControls(tightCam), parts, null, { fitMargin: margin })).toBe(true)
+    expect(tightCam.zoom / defaultCam.zoom).toBeCloseTo(FIT_MARGIN / margin, 9)
+  })
+
+  it('keeps the thumbnail margin tied to the zoom factor', () => {
+    expect(THUMBNAIL_FIT_MARGIN).toBeCloseTo(FIT_MARGIN / THUMBNAIL_ZOOM_FACTOR, 12)
+  })
+})
+
+describe('thumbnail home framing', () => {
+  const partsAtCentre = (): Record<string, PartResult> => ({
+    body1: {
+      mesh: {
+        vertices: new Float32Array([
+          0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0,
+          0, 0, 10, 10, 0, 10, 10, 10, 10, 0, 10, 10,
+        ]),
+      },
+    } as unknown as PartResult,
+  })
+
+  const expectedHome = (): THREE.Vector3 =>
+    new THREE.Vector3(...INITIAL_CAMERA.position).normalize()
+
+  it('fitToHome frames from the home direction, roll 0, at the thumbnail margin', () => {
+    const parts = partsAtCentre()
+    const baselineCam = makeOrtho()
+    const baselineControls = makeControls(baselineCam)
+    baselineControls.setDirection(homeDirection(), {
+      distance: baselineControls.distance,
+      target: baselineControls.target,
+      roll: 0,
+    })
+    expect(fitToContent(baselineCam, baselineControls, parts, null)).toBe(true)
+    const baselineZoom = baselineCam.zoom
+
+    const cam = makeOrtho()
+    const controls = makeControls(cam)
+    controls.azimuth = 0.42
+    controls.elevation = 0.31
+    controls.roll = 0.7
+    controls.update()
+
+    expect(fitToHome(cam, controls, parts, null)).toBe(true)
+    const direction = cam.position.clone().sub(controls.target).normalize()
+    const home = expectedHome()
+    expect(direction.x).toBeCloseTo(home.x, 9)
+    expect(direction.y).toBeCloseTo(home.y, 9)
+    expect(direction.z).toBeCloseTo(home.z, 9)
+    expect(controls.roll).toBe(0)
+    expect(controls.target.toArray()).toEqual([5, 5, 5])
+    expect(cam.zoom).toBeCloseTo(baselineZoom * THUMBNAIL_ZOOM_FACTOR, 9)
+  })
+
+  it('fitToHome with null controls still frames from the home direction', () => {
+    const cam = makeOrtho()
+    expect(fitToHome(cam, null, partsAtCentre(), null)).toBe(true)
+    const direction = cam.position.clone().sub(new THREE.Vector3(5, 5, 5)).normalize()
+    const home = expectedHome()
+    expect(direction.x).toBeCloseTo(home.x, 9)
+    expect(direction.y).toBeCloseTo(home.y, 9)
+    expect(direction.z).toBeCloseTo(home.z, 9)
+    expect(cam.zoom).toBeGreaterThan(0)
+  })
+
+  it('fitToHome returns false with no geometry', () => {
+    const cam = makeOrtho()
+    expect(fitToHome(cam, makeControls(cam), {}, new THREE.Scene())).toBe(false)
+  })
+
+  it('beginThumbnailCamera restores camera and controls pose exactly and idempotently', () => {
+    const cam = makeOrtho()
+    const controls = makeControls(cam)
+    controls.azimuth = 0.42
+    controls.elevation = 0.31
+    controls.roll = 0.7
+    controls.target.set(2, 3, 4)
+    controls.distance = 150
+    controls.update()
+    cam.near = -123
+    cam.far = 456
+    cam.zoom = 7
+    cam.updateProjectionMatrix()
+    cam.updateMatrixWorld()
+    const before = {
+      position: cam.position.clone(),
+      quaternion: cam.quaternion.clone(),
+      up: cam.up.clone(),
+      zoom: cam.zoom,
+      near: cam.near,
+      far: cam.far,
+      pose: snapshotTurntablePose(controls),
+    }
+
+    const restore = beginThumbnailCamera(cam, controls, partsAtCentre(), null)
+    expect(restore).not.toBeNull()
+    expect(cam.zoom).not.toBe(before.zoom)
+    restore!()
+
+    expect(cam.position.equals(before.position)).toBe(true)
+    expect(cam.quaternion.equals(before.quaternion)).toBe(true)
+    expect(cam.up.equals(before.up)).toBe(true)
+    expect(cam.zoom).toBe(before.zoom)
+    expect(cam.near).toBe(before.near)
+    expect(cam.far).toBe(before.far)
+    expect(snapshotTurntablePose(controls)).toEqual(before.pose)
+
+    restore!()
+    expect(cam.position.equals(before.position)).toBe(true)
+    expect(cam.quaternion.equals(before.quaternion)).toBe(true)
+    expect(cam.up.equals(before.up)).toBe(true)
+    expect(cam.zoom).toBe(before.zoom)
+    expect(cam.near).toBe(before.near)
+    expect(cam.far).toBe(before.far)
+    expect(snapshotTurntablePose(controls)).toEqual(before.pose)
+  })
+
+  it('beginThumbnailCamera returns null and restores when nothing is finite to frame', () => {
+    const cam = makeOrtho()
+    const controls = makeControls(cam)
+    controls.azimuth = 0.42
+    controls.elevation = 0.31
+    controls.roll = 0.7
+    controls.target.set(2, 3, 4)
+    controls.distance = 150
+    controls.update()
+    cam.near = -123
+    cam.far = 456
+    cam.zoom = 7
+    cam.updateProjectionMatrix()
+    cam.updateMatrixWorld()
+    const before = {
+      position: cam.position.clone(),
+      quaternion: cam.quaternion.clone(),
+      up: cam.up.clone(),
+      zoom: cam.zoom,
+      near: cam.near,
+      far: cam.far,
+      pose: snapshotTurntablePose(controls),
+    }
+
+    expect(beginThumbnailCamera(cam, controls, {}, new THREE.Scene())).toBeNull()
+
+    expect(cam.position.equals(before.position)).toBe(true)
+    expect(cam.quaternion.equals(before.quaternion)).toBe(true)
+    expect(cam.up.equals(before.up)).toBe(true)
+    expect(cam.zoom).toBe(before.zoom)
+    expect(cam.near).toBe(before.near)
+    expect(cam.far).toBe(before.far)
+    expect(snapshotTurntablePose(controls)).toEqual(before.pose)
+  })
+})
+
+describe('shouldAutoFit', () => {
+  it('fits once geometry has arrived and stops once it has succeeded', () => {
+    expect(shouldAutoFit(false, 0, false)).toBe(false)  // nothing to frame yet
+    expect(shouldAutoFit(false, 2, false)).toBe(true)
+    expect(shouldAutoFit(true, 2, false)).toBe(false)
+  })
+
+  // The regression: a live drag tick replaces the whole `bodies` record, so an
+  // auto-fit that never succeeded (zero-sized frustum, geometry not yet meshed)
+  // re-armed on every tick and reframed the camera mid-gesture.
+  it('never fits while a part is being manipulated', () => {
+    expect(shouldAutoFit(false, 2, true)).toBe(false)
+  })
+
+  it('nearestSquareRoll: looking down lands on the nearest cardinal mark', () => {
     const dir = new THREE.Vector3(0, 1, 0)
     const deg = (d: number) => (d * Math.PI) / 180
     for (const [angleDeg, expectedAz] of [[37, 0], [50, Math.PI / 2], [190, Math.PI]] as [number, number][]) {

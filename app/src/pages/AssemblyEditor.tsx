@@ -137,12 +137,14 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     // Thumbnail the solved scene, the part editor's first-solve capture for the
     // assembly: saving was the only writer of a preview, so an assembly opened
     // and never saved had none. It waits for the viewport's own fit, so the
-    // capture frames the assembly rather than whatever camera was live when the
-    // solve landed. Best-effort and fire-and-forget -- a viewport that is absent,
-    // has no GL context or never fits is a miss, never an error -- and the key
-    // is the save path's, so both writers address one record.
+    // live fit frames the assembly rather than whatever camera was live when
+    // the solve landed; the capture itself re-frames home at the thumbnail
+    // margin and restores the camera. Best-effort and fire-and-forget -- a
+    // viewport that is absent, has no GL context or never fits is a miss, never
+    // an error -- and the key is the save path's, so both writers address one
+    // record.
     viewportRef.current?.whenFramed?.(() => {
-      void capturePreview(viewportRef.current?.captureScreenshotForSaving, workspaceId, uuid)
+      void capturePreview(viewportRef.current?.capturePreviewThumbnail, workspaceId, uuid)
     })
   }, [uuid, workspaceId])
   const { requestSolve, rebuild, referencesChanged } = useAssemblySolve(uuid, doc, { onFirstSolve: handleFirstSolve })
@@ -476,12 +478,13 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   const openExport = useCallback(() => exportRef.current?.openExport(), [])
 
   const handleSave = useCallback(async () => {
-    // Capture a thumbnail of the solved scene on save, like the part editor. The
-    // capturer is optional: the save still proceeds when the viewport is absent.
-    // The boolean rides back to the toolbar so a failed save never flashes its
-    // saved check.
+    // Capture a thumbnail of the solved scene on save, like the part editor:
+    // the capture re-frames home at the thumbnail margin and restores the
+    // camera. The capturer is optional: the save still proceeds when the
+    // viewport is absent. The boolean rides back to the toolbar so a failed
+    // save never flashes its saved check.
     if (!uuid || !doc) return false
-    return saveDoc(uuid, doc, viewportRef.current?.captureScreenshotForSaving)
+    return saveDoc(uuid, doc, viewportRef.current?.capturePreviewThumbnail)
   }, [uuid, doc, saveDoc])
 
   // Declared after handleSave so the header's "Save & Exit" gets the real

@@ -28,7 +28,17 @@ The frontend 3D viewport is an R3F (React Three Fiber) scene inside a single `Ca
 
 ### Root: `Viewport/index.tsx`
 
-Top-level `forwardRef` component exposing `ViewportHandle`: `captureScreenshotForSaving`, `autoZoomToFit`, `cancelPendingFit`, `alignCameraToFrame`, `alignCameraToFace`.
+Top-level `forwardRef` component exposing `ViewportHandle`: `captureScreenshotForSaving`, `capturePreviewThumbnail`, `autoZoomToFit`, `cancelPendingFit`, `alignCameraToFrame`, `alignCameraToFace`.
+
+`capturePreviewThumbnail` is the preview writer for saves and the first-solve
+capture. It frames the content from the standard home direction (the
+`INITIAL_CAMERA` direction, roll 0) at the tighter thumbnail margin
+(`FIT_MARGIN / THUMBNAIL_ZOOM_FACTOR`), captures through `captureThumbnail`,
+then restores the live camera and controls pose exactly; the live view is not
+moved. A fit with no finite geometry is a miss (`null`), and a call arriving
+while another capture is in flight returns `null`. `captureScreenshotForSaving`
+(used by the drive bridge's `screenshot()`) keeps the live camera and is
+unaffected by the thumbnail framing.
 
 ### Geometry3D Package (`src/components/Geometry3D/`)
 
@@ -313,7 +323,7 @@ plain, JSON-safe snapshot of the scene, readable without a devtools connection:
 - `useFrame` therefore runs only on drawn frames. Per-frame work: scene controller, env light, Body3D vertex scaling, dot/hit geometry pixel scaling, origin billboarding. All of it is driven by the camera or by props, and both request a frame.
 - `captureThumbnail` resizes the live renderer and restores it; because a resize clears the drawing buffer it redraws a full-size frame before returning, or a demand-mode viewport would sit blank until the next change. Both draws go through `presentFrame`, which uses the presenter `MsaaRender` registered for that renderer (the part viewport) and falls back to a direct `gl.render` (the assembly viewport). The capture draw runs with `localClippingEnabled` off, so it never stores a cut-open preview.
 - Render order constants: DEFAULT=0, EDITING=10, HIGHLIGHT=999 (in `partColors.ts`).
-- Screenshot capture: imperative `presentFrame(gl, scene, camera)`, `captureScreenshotForSaving` renders at 1/4 resolution scaled to max 1024px.
+- Screenshot capture: imperative `presentFrame(gl, scene, camera)`, `captureScreenshotForSaving` renders at 1/4 resolution scaled to max 1024px. `capturePreviewThumbnail` uses the same renderer path after framing the home thumbnail pose and restores the live camera before the repaint.
 - Colors defined in `partColors.ts` (body: mint green, sketch: blue/white/red, selected: orange, etc.).
 - Body meshes use `meshPhysicalMaterial` (roughness 0.7 by default) with `vertexColors` for per-face coloring.
 

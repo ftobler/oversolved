@@ -1,9 +1,16 @@
 import * as THREE from 'three'
 import type { PartResult, PlaneTransform } from '@/types/cad'
 import { computeVertexBounds } from '@/utils/geometry/vertexBounds'
-import { INITIAL_ZOOM } from './cameraConstants'
+import { INITIAL_CAMERA, INITIAL_ZOOM } from './cameraConstants'
 import type { TurntableControls } from './turntable'
-import { anglesFromDirection, orbitDirection, rolledBasis, orbitUp } from './turntable'
+import {
+  anglesFromDirection,
+  orbitDirection,
+  rolledBasis,
+  orbitUp,
+  restoreTurntablePose,
+  snapshotTurntablePose,
+} from './turntable'
 
 // How much of the viewport the framed content fills: targetViewHeight =
 // contentHeight * FIT_MARGIN, so content occupies 1/FIT_MARGIN of the frustum.
@@ -11,7 +18,13 @@ import { anglesFromDirection, orbitDirection, rolledBasis, orbitUp } from './tur
 // knob for "how tight is zoom-to-fit" - it is the only thing that decides
 // framing now that fit-to-content is the one camera-framing path (the old
 // fixed-pose Reset Viewport is gone).
-const FIT_MARGIN = 2.5
+export const FIT_MARGIN = 2.5
+
+// Preview thumbnails zoom in a little more than the live fit so the model
+// reads in a small workspace tile. One constant only for the capture; normal
+// autoscale keeps FIT_MARGIN.
+export const THUMBNAIL_ZOOM_FACTOR = 1.25
+export const THUMBNAIL_FIT_MARGIN = FIT_MARGIN / THUMBNAIL_ZOOM_FACTOR
 
 // ─── clip planes ───
 // near/far are sized to the content, not fixed, because the depth range is not
@@ -386,7 +399,9 @@ export function fitToContent(
   controls: Controls,
   parts: Record<string, PartResult> | null | undefined,
   scene: THREE.Scene | null | undefined,
+  options?: { fitMargin?: number },
 ): boolean {
+  const fitMargin = options?.fitMargin ?? FIT_MARGIN
   let minX = Infinity, maxX = -Infinity
   let minY = Infinity, maxY = -Infinity
   let minZ = Infinity, maxZ = -Infinity
@@ -474,7 +489,7 @@ export function fitToContent(
   const viewSizeX = maxVX - minVX
   const viewSizeY = maxVY - minVY
 
-  const targetViewHeight = Math.max(viewSizeY * FIT_MARGIN, viewSizeX * FIT_MARGIN * (frustumHeight / frustumWidth))
+  const targetViewHeight = Math.max(viewSizeY * fitMargin, viewSizeX * fitMargin * (frustumHeight / frustumWidth))
   const zoom = frustumHeight / targetViewHeight
   if (zoom <= 0 || !Number.isFinite(zoom)) { traceCamera('fitToContent', 'bad zoom', zoom); return false }
 
@@ -506,4 +521,79 @@ export function fitToContent(
     commitProjection(camera)
   }
   return true
+}
+
+// The standard home view direction: the fixed initial camera pose's direction
+// from the origin, roll 0. A fresh vector so callers can never mutate the
+// shared constant.
+export function homeDirection(): THREE.Vector3 {
+  return new THREE.Vector3(INITIAL_CAMERA.position[0], INITIAL_CAMERA.position[1], INITIAL_CAMERA.position[2]).normalize()
+}
+
+// Frame content from the standard home direction at the tighter thumbnail
+// margin. Not transactional: setDirection/pointCamera move the camera before
+// fitToContent can return false, so this is only for use through
+// beginThumbnailCamera, never for view_home or a live autoscale.
+export function fitToHome(
+  camera: THREE.OrthographicCamera,
+  controls: Controls,
+  parts: Record<string, PartResult> | null | undefined,
+  scene: THREE.Scene | null | undefined,
+): boolean {
+  traceCamera('fitToHome')
+  if (controls) {
+    controls.setDirection(homeDirection(), {
+      distance: controls.distance,
+      target: controls.target,
+      roll: 0,
+    })
+  } else {
+    pointCamera(camera, null, homeDirection(), 100, new THREE.Vector3(), 0)
+  }
+  return fitToContent(camera, controls, parts, scene, { fitMargin: THUMBNAIL_FIT_MARGIN })
+}
+
+// Frame a thumbnail capture and return the restore to run once the capture is
+// done. A fit that finds nothing finite to frame restores immediately and
+// returns null, so the caller must not call restore after a null return.
+// Restore is idempotent and camera-only: it never arms a fit or records a user
+// camera move.
+export function beginThumbnailCamera(
+  camera: THREE.OrthographicCamera,
+  controls: Controls,
+  parts: Record<string, PartResult> | null | undefined,
+  scene: THREE.Scene | null | undefined,
+): (() => void) | null {
+  // The fit mutates these in place, so clone before framing.
+  const snapshot = {
+    position: camera.position.clone(),
+    quaternion: camera.quaternion.clone(),
+    up: camera.up.clone(),
+    zoom: camera.zoom,
+    near: camera.near,
+    far: camera.far,
+  }
+  // Hold the controller object itself, not the ref, so a ref republished
+  // during the capture cannot make restore target a different controller.
+  const framedControls = controls
+  const controlsPose = framedControls ? snapshotTurntablePose(framedControls) : null
+  let restored = false
+  const restore = (): void => {
+    if (restored) return
+    restored = true
+    if (framedControls && controlsPose) restoreTurntablePose(framedControls, controlsPose)
+    camera.near = snapshot.near
+    camera.far = snapshot.far
+    camera.zoom = snapshot.zoom
+    camera.position.copy(snapshot.position)
+    camera.quaternion.copy(snapshot.quaternion)
+    camera.up.copy(snapshot.up)
+    commitProjection(camera)
+    camera.updateMatrixWorld()
+  }
+  if (!fitToHome(camera, framedControls, parts, scene)) {
+    restore()
+    return null
+  }
+  return restore
 }

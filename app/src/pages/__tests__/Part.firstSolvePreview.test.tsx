@@ -26,7 +26,7 @@ vi.mock('@/kernel/worker/solverClient', () => ({
 
 vi.mock('../../components/Viewport', async () =>
   (await import('@/__tests__/test-utils')).viewportMockModule({
-    captureScreenshotForSaving: h.capture,
+    capturePreviewThumbnail: h.capture,
   }))
 
 function renderPart(path: string, route: string) {

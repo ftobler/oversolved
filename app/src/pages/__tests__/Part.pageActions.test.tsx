@@ -133,6 +133,7 @@ vi.mock('@/components/Viewport', async () => {
         autoZoomToFit: vi.fn(),
         cancelPendingFit: vi.fn(),
         captureScreenshotForSaving: vi.fn(),
+        capturePreviewThumbnail: vi.fn(),
         alignCameraToFace: h.alignFace,
         alignCameraToFrame: h.alignFrame,
       }))
