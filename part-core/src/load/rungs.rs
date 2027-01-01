@@ -742,7 +742,10 @@ pub(crate) fn normalize_hole_locations(doc: &mut Value) {
 /// A derive is only `new`: a stored `operation` of `new`, or none at all, had
 /// no geometry effect beyond making new bodies, so `operation` and
 /// `target_body` are stripped on every load. A stored non-new operation is
-/// left in place for `check_derive_part` to refuse by name.
+/// left in place for `check_derive_part` to refuse by name. An absent or empty
+/// `targets` list was geometry-neutral, so it and the orientation fields read
+/// only on that old target path are stripped too; a non-empty list stays for
+/// refusal by name.
 pub(crate) fn normalize_derive_part(doc: &mut Value) {
     let Some(features) = doc.get_mut("features").and_then(Value::as_array_mut) else {
         return;
@@ -765,6 +768,17 @@ pub(crate) fn normalize_derive_part(doc: &mut Value) {
         if is_new {
             sub.shift_remove("operation");
             sub.shift_remove("target_body");
+        }
+        let empty_targets = match sub.get("targets") {
+            None => true,
+            Some(Value::Array(targets)) => targets.is_empty(),
+            Some(_) => false,
+        };
+        if empty_targets {
+            sub.shift_remove("targets");
+            for key in ["orientation", "rotation", "flip"] {
+                sub.shift_remove(key);
+            }
         }
     }
 }

@@ -591,12 +591,6 @@ fn check_derive_part(sub: &Map<String, Value>, field: &str) -> R<()> {
         Some(source) => check_ref(source, &format!("{field}.source"))?,
         None => return fail(&format!("{field}.source"), "is required"),
     }
-    check_optional(sub, "targets", field, check_ref_list)?;
-    check_optional(sub, "orientation", field, |value, field| {
-        check_enum(value, field, &["normal", "fixed"])
-    })?;
-    check_optional(sub, "rotation", field, check_expr)?;
-    check_optional(sub, "flip", field, check_boolean)?;
     // normalize_part_value strips a `new` (or absent) operation together with
     // any target_body; a leftover operation is a retired non-new one.
     if let Some(operation) = sub.get("operation") {
@@ -609,6 +603,14 @@ fn check_derive_part(sub: &Map<String, Value>, field: &str) -> R<()> {
             format!(
                 "derive is always 'new', got '{name}'; a derive only makes new bodies and never names a target part"
             ),
+        );
+    }
+    // An absent or empty targets list was stripped by normalize_part_value;
+    // a leftover non-empty list is a retired placement and is refused by name.
+    if sub.contains_key("targets") {
+        return fail(
+            &format!("{field}.targets"),
+            "derive no longer takes target locations; a derive makes one copy at the host origin, and Instance Pattern places copies at points or a sketch",
         );
     }
     Ok(())

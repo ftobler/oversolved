@@ -34,8 +34,7 @@ use serde_json::{json, Map, Value};
 use doc_core::ids::{IdSource, DRIVE_ID_SEED};
 use doc_core::refusal::Refusal;
 
-use crate::kinds::{InstanceOrientation, LengthUnit};
-use crate::shared::NumberOrExpr;
+use crate::kinds::LengthUnit;
 
 pub use admin::PICK_FIELD_NAMES;
 
@@ -1170,7 +1169,7 @@ pub enum PartMutation {
     },
     /// Remove an instance pattern target by index.
     RemoveInstancePatternTarget { feature_id: String, index: Lenient },
-    /// Add a derive part: copies another workspace part's live solids into this part.
+    /// Add a derive part: copy another workspace part's live solids once into this part at its origin.
     #[serde(rename_all = "snake_case")]
     AddDerivePart {
         #[serde(rename = "featureId")]
@@ -1180,28 +1179,7 @@ pub enum PartMutation {
         #[serde(default, rename = "insertAt", skip_serializing_if = "Option::is_none")]
         insert_at: Option<f64>,
         source: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        targets: Option<Vec<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        orientation: Option<InstanceOrientation>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        rotation: Option<NumberOrExpr>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        flip: Option<bool>,
     },
-    /// Set one derive part field, e.g. targets, orientation or rotation.
-    SetDerivePartField {
-        feature_id: String,
-        field: String,
-        value: Lenient,
-    },
-    /// Add a target pick to a derive part.
-    AddDerivePartTarget {
-        feature_id: String,
-        target_query: String,
-    },
-    /// Remove a derive part target by index.
-    RemoveDerivePartTarget { feature_id: String, index: Lenient },
     /// Relink a derive part to another source part document.
     SetDeriveSource { feature_id: String, source: String },
     /// Add a pattern of a part or one earlier feature. Deprecated: use add_linear_pattern or add_circular_pattern.
@@ -2161,7 +2139,6 @@ impl PartMutation {
             | Self::SetCircularPatternField { .. }
             | Self::SetCurvePatternField { .. }
             | Self::SetInstancePatternField { .. }
-            | Self::SetDerivePartField { .. }
             | Self::SetHoleField { .. }
             | Self::SetSurfaceMarkField { .. }
             | Self::SetTransformField { .. }
@@ -2187,7 +2164,6 @@ impl PartMutation {
             | Self::RemoveSweepPath { .. }
             | Self::RemoveCurvePatternPath { .. }
             | Self::RemoveInstancePatternTarget { .. }
-            | Self::RemoveDerivePartTarget { .. }
             | Self::RemoveFilletEdge { .. }
             | Self::RemoveChamferEdge { .. }
             | Self::RemoveSheetEdgeFlangeEdge { .. }
@@ -2232,7 +2208,6 @@ impl PartMutation {
             | Self::AddInstancePattern { .. }
             | Self::AddInstancePatternTarget { .. }
             | Self::AddDerivePart { .. }
-            | Self::AddDerivePartTarget { .. }
             | Self::SetDeriveSource { .. }
             | Self::AddPattern { .. }
             | Self::AddPatternSource { .. }

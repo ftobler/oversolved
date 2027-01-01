@@ -236,7 +236,7 @@ describeReal('cosmetic threads on copied and moved bores (real OCC)', { deps: { 
     const sources = await resolveDerivedSources([{ docId: 'src', key: `threaded-${inch}`, name: 'Plate', spec: source as never }])
     expect(sources.get('src')!.failure).toBeUndefined()
     const lookup = lookupOfSources(sources)
-    const spec = { features: [{ id: 'd1', kind: 'derive_part', derive_part: { source: 'src', targets: [] } }] }
+    const spec = { features: [{ id: 'd1', kind: 'derive_part', derive_part: { source: 'src' } }] }
     const dvp = await project(spec, lookup)
     // The unit factor is a unit change, so an inch source keeps its M6.
     expect(centres(dvp)).toEqual([HOME])
@@ -256,7 +256,7 @@ describeReal('cosmetic threads on copied and moved bores (real OCC)', { deps: { 
         entities: [{ id: 'hole', kind: 'point' }], initial: { hole: [20, 15] }, constraints: [],
       },
       { id: 'h1', kind: 'hole', hole: { sketch: '@skHole', diameter: 5, depth_mode: 'through_all', direction: 'normal', target: '@body_ex1' } },
-      { id: 'd1', kind: 'derive_part', derive_part: { source: 'src', targets: [] } },
+      { id: 'd1', kind: 'derive_part', derive_part: { source: 'src' } },
     ] }
     const dvp = await project(spec, lookupOfSources(sources))
     expect(centres(dvp)).toEqual([HOME])

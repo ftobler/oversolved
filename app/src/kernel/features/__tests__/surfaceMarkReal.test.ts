@@ -649,7 +649,7 @@ describe.skipIf(!oc || !solveBytes)('surface mark (real OCC + Rust solver)', { t
       } : undefined,
     }
     const derived = h.run({
-      features: [{ id: 'dv1', kind: 'derive_part', derive_part: { source: 'src', operation: 'new', targets: [] } }],
+      features: [{ id: 'dv1', kind: 'derive_part', derive_part: { source: 'src' } }],
     }, { derivedSources: lookup })
     expect(h.res(derived, 'dv1').status, String(h.res(derived, 'dv1').exception)).toBe('ok')
     const [deriveSite] = sitesOf(h, derived, 'dv1')

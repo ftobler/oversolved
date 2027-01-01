@@ -204,7 +204,7 @@ describe('refsInSpec', () => {
   it('reads a derive source as a document reference', () => {
     const spec = {
       features: [
-        { id: 'derive1', kind: 'derive_part', derive_part: { source: 'part-src', targets: ['@sk1'] } },
+        { id: 'derive1', kind: 'derive_part', derive_part: { source: 'part-src' } },
         { id: 'derive2', kind: 'derive_part', derive_part: { source: 'part-src' } },
       ],
     }
@@ -509,7 +509,7 @@ describe('rewriteRefs', () => {
   it('rewrites a derive_part source through the same table', () => {
     const spec = {
       features: [
-        { id: 'derive1', kind: 'derive_part', derive_part: { source: 'part-a', targets: ['@sk1'] } },
+        { id: 'derive1', kind: 'derive_part', derive_part: { source: 'part-a' } },
       ],
     }
     expect(rewriteRefs(spec, new Map([['part-a', 'part-new']]))).toBe(true)

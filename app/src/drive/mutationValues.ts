@@ -2253,7 +2253,7 @@ function setInstancePatternField(raw: RawStep, ctx: ValueContext): ValueViolatio
   return null
 }
 
-function addDerivePart(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+function addDerivePart(raw: RawStep, _ctx: ValueContext): ValueViolation | null {
   const source = raw.source
   if (typeof source !== 'string' || source.trim().length === 0) {
     return invalid(`add_derive_part source must be a non-empty part document id, got ${json(source)}`)
@@ -2265,20 +2265,13 @@ function addDerivePart(raw: RawStep, ctx: ValueContext): ValueViolation | null {
       )
     }
   }
-  const generic = inlineFeatureFieldsProblem(raw, ctx, 'derive_part', 'set_derive_part_field', ['targets'])
-  if (generic !== null) return generic
-  return instanceTargetsProblem(raw.targets)
-}
-
-function setDerivePartField(raw: RawStep, ctx: ValueContext): ValueViolation | null {
-  if (raw.field === 'operation' || raw.field === 'target_body') {
-    return invalid(
-      `set_derive_part_field field ${json(raw.field)} is not accepted: a derive is always new and never names an operation or target part`,
-    )
+  for (const field of ['targets', 'orientation', 'rotation', 'flip'] as const) {
+    if (raw[field] !== undefined && raw[field] !== null) {
+      return invalid(
+        `add_derive_part field ${json(field)} is not accepted: a derive makes one copy at the host origin, and Instance Pattern places copies`,
+      )
+    }
   }
-  const generic = fieldValue(raw, ctx)
-  if (generic !== null) return generic
-  if (raw.field === 'targets') return instanceTargetsProblem(raw.value)
   return null
 }
 
@@ -3377,9 +3370,6 @@ export const MUTATION_VALUE_RULES = {
   add_instance_pattern_target: queryField('targetQuery'),
   remove_instance_pattern_target: indexField('index'),
   add_derive_part: addDerivePart,
-  set_derive_part_field: setDerivePartField,
-  add_derive_part_target: queryField('targetQuery'),
-  remove_derive_part_target: indexField('index'),
   set_derive_source: setDeriveSource,
   add_pattern_source: queryField('sourceFeature'),
   remove_pattern_source: indexField('index'),

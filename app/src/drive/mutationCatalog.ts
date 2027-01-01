@@ -349,7 +349,6 @@ export const FIELD_SETTER_KIND = {
   set_circular_pattern_field: 'circular_pattern',
   set_curve_pattern_field: 'curve_pattern',
   set_instance_pattern_field: 'instance_pattern',
-  set_derive_part_field: 'derive_part',
   set_hole_field: 'hole',
   set_surface_mark_field: 'surface_mark',
   set_transform_field: 'transform',
@@ -365,10 +364,12 @@ export const FIELD_SETTER_KIND = {
 
 /** The setter mutation that names one kind's fields, read back out of
  *  FIELD_SETTER_KIND so a value note can name that kind's empty-clear fields
- *  without keeping a second table. */
+ *  without keeping a second table. Derive part has no field setter: its source
+ *  is relinked by `set_derive_source`. */
+type SetterKind = Exclude<FeatureKind, 'derive_part'>
 const SETTER_TYPE_BY_KIND = Object.fromEntries(
   Object.entries(FIELD_SETTER_KIND).map(([type, kind]) => [kind, type as FieldSetterType]),
-) as Record<FeatureKind, FieldSetterType>
+) as Record<SetterKind, FieldSetterType>
 
 // One-release setter aliases: a field the applier still folds into its current
 // spelling but the schema no longer authors, so the catalog lists it beside the
@@ -384,11 +385,8 @@ const SETTER_FIELD_ALIASES: Partial<Record<Mutation['type'], readonly string[]>>
 export function setterFieldNames(type: Mutation['type']): readonly string[] | null {
   if (!Object.hasOwn(FIELD_SETTER_KIND, type)) return null
   const names = featureFieldNames(FIELD_SETTER_KIND[type as FieldSetterType])
-  // The derive source is relinked by `set_derive_source`, never the generic
-  // field setter.
-  const filtered = type === 'set_derive_part_field' ? names.filter(name => name !== 'source') : names
   const aliases = SETTER_FIELD_ALIASES[type] ?? []
-  return aliases.length === 0 ? filtered : [...filtered, ...aliases]
+  return aliases.length === 0 ? names : [...names, ...aliases]
 }
 
 /** The schema definition of one field a setter may name, so the value check
@@ -691,26 +689,19 @@ const INSTANCE_PATTERN_INLINE_NOTE =
   `${featureFieldNames('instance_pattern').join(', ')} are accepted inline and store the same keys ` +
   '`set_instance_pattern_field` sets.'
 
-// The target law an author cannot infer from the field list: how a sketch row
-// expands, what each pick selects, the numbering (positional skip vs stable
-// naming keys), the reference fallback chain and what each orientation turns.
+// A derive places one identity copy of the source at the host origin; the
+// retired location list and its orientation fields are refused, and Instance
+// Pattern is the way to place further copies.
 const DERIVE_NOTE =
-  'A derive copies the source part document\'s live solids into this part. `source` is a workspace part document id: ' +
-  'editing the source is seen on the host\'s next solve, and the source must be a part (never an assembly or a ' +
-  'drawing). `targets` is the location list: a sketch row expands to its non-construction points, every other ' +
-  'entry is one pick, and absent or empty means one copy at the host origin. `orientation: normal` (the default) ' +
-  'turns each copy onto its target normal and `fixed` translates only; `rotation` is degrees about the target ' +
-  'normal after that alignment and `flip` reverses the target normal. A derive is only new: each copy is ' +
-  'registered as its own part beside the source bodies. The source\'s own B-rep names mint the copies\' names, so a pick on a ' +
-  'derived face survives a source edit. Pages: Add derive part; the editor holds source, targets, orientation, ' +
-  'rotation and flip. A derive rules refusal (self, cycle or depth) lives in the ' +
-  'operation layer; this payload refuses only an empty source.'
-const DERIVE_TARGET_NOTE =
-  'One target pick per call (`add_derive_part_target`). A sketch row (`@<sketchId>`) expands to every ' +
-  'non-construction point of that sketch; any other pick names one point (a vertex, sketch point, or the ' +
-  'point a face resolves to). The list is a pick list, toggled when a target is added again.'
+  'A derive copies the source part document\'s live solids into this part once at the host origin as new bodies. ' +
+  '`source` is a workspace part document id: editing the source is seen on the host\'s next solve, and the source ' +
+  'must be a part (never an assembly or a drawing). A derive is only new: each copied body is registered as its ' +
+  'own part beside the host bodies. The source\'s own B-rep names mint the copies\' names, so a pick on a ' +
+  'derived face survives a source edit. To place copies at points or a sketch, pattern the derived part with ' +
+  'Instance Pattern. Pages: Add derive part; the editor holds source. A derive rules refusal (self, cycle or ' +
+  'depth) lives in the operation layer; this payload refuses only an empty source.'
 const DERIVE_SOURCE_NOTE =
-  'Relink the derive to another source part document, keeping its `targets`, `orientation`, `rotation` and `flip`. ' +
+  'Relink the derive to another source part document. ' +
   'The source must be a non-empty workspace part id that does not create a derive ' +
   'cycle.'
 
@@ -1453,7 +1444,7 @@ const EMPTY_CLEAR_NOTE = (type: FieldSetterType): string => {
     + 'null on a required field is refused by name.' + empty
 }
 
-const setterValue = (kind: FeatureKind) =>
+const setterValue = (kind: SetterKind) =>
   anyValue(
     `The new value for the named field; its type follows FEATURE_SCHEMA_BY_KIND.${kind} in persistence/partDocSchema.ts.`
     + enumFieldsNote(kind)
@@ -2439,37 +2430,12 @@ export const MUTATION_CATALOG = {
     fields: { featureId: str(), index: num() },
   },
   add_derive_part: {
-    summary: 'Derive a part: copy another part document\'s live solids into this part.',
+    summary: 'Add a derive part: copy another workspace part\'s live solids once into this part at its origin.',
     note: DERIVE_NOTE,
     fields: {
       ...featureAddFields(),
       source: str('The source part document id, a live workspace reference (stored as derive_part.source).'),
-      targets: optArr('Locations for the copies: a sketch row, a point pick, or `{selector}` entries. Absent or empty makes one copy at the host origin; `targets` entries take selectors. ' + LIST_PICK_SELECTOR_NOTE),
-      orientation: optStr('normal | fixed; defaults to normal (turn each copy onto its target normal; fixed translates only).'),
-      rotation: optScalar('Degrees about the target normal after orientation; defaults to 0.'),
-      flip: optBool('Reverse the target normal before the copy turns onto it.'),
     },
-  },
-  set_derive_part_field: {
-    summary: 'Set one derive part field, e.g. targets, orientation, rotation or flip.',
-    note: DERIVE_NOTE + ' ' + selectorSetterNote('set_derive_part_field'),
-    fields: {
-      featureId: str(),
-      field: fieldOf('derive part', 'set_derive_part_field', ' Use set_derive_source to change the source.'),
-      value: setterValue('derive_part'),
-    },
-  },
-  add_derive_part_target: {
-    summary: 'Add a target pick to a derive part.',
-    note: DERIVE_TARGET_NOTE,
-    fields: {
-      featureId: str(),
-      targetQuery: queryOrSelector('A target ref, or `{selector}` naming one target. ' + DERIVE_TARGET_NOTE + ' ' + SINGLE_PICK_SELECTOR_NOTE),
-    },
-  },
-  remove_derive_part_target: {
-    summary: 'Remove a derive part target by index.',
-    fields: { featureId: str(), index: num() },
   },
   set_derive_source: {
     summary: 'Relink a derive part to another source part document.',
@@ -3083,9 +3049,6 @@ export const MUTATION_FAMILY: Record<Mutation['type'], MutationFamily> = {
   add_instance_pattern_target: 'picks',
   remove_instance_pattern_target: 'picks',
   add_derive_part: 'features',
-  set_derive_part_field: 'features',
-  add_derive_part_target: 'picks',
-  remove_derive_part_target: 'picks',
   set_derive_source: 'features',
   add_pattern: 'features',
   add_pattern_source: 'picks',

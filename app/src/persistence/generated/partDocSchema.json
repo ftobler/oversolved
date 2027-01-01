@@ -1896,25 +1896,6 @@
         "source": {
           "description": "The source part document id, a live workspace reference.",
           "$ref": "#/$defs/Ref"
-        },
-        "targets": {
-          "description": "Target picks, or absent/empty for one copy at the host origin.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Ref"
-          }
-        },
-        "orientation": {
-          "description": "Whether a copy turns onto its target normal; absent means normal.",
-          "$ref": "#/$defs/InstanceOrientation"
-        },
-        "rotation": {
-          "description": "Degrees about the target normal; absent means 0.",
-          "$ref": "#/$defs/NumberOrExpr"
-        },
-        "flip": {
-          "description": "Whether the target normal is reversed; absent means false.",
-          "type": "boolean"
         }
       },
       "additionalProperties": false,

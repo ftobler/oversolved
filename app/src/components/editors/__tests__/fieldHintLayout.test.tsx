@@ -6,33 +6,34 @@ import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render } from '@testing-library/react'
-import { FeatureEditor } from '@/components/editors/FeatureEditor'
-import { DERIVE_PART_SCHEMA } from '@/components/editors/featureEditorSchemas'
+import { FeatureEditor, type FeatureEditorSchema } from '@/components/editors/FeatureEditor'
 import type { PartFeature } from '@/types/cad'
 
 const PART_CSS = readFileSync(join(__dirname, '../../../pages/Part.css'), 'utf8')
 const GLASS_CSS = readFileSync(join(__dirname, '../../layout/Glass.css'), 'utf8')
 
-const DERIVE_FEATURE: PartFeature = {
-  id: 'd1',
-  kind: 'derive_part',
-  label: 'Derive',
-  derive_part: { source: '', targets: [] },
-} as unknown as PartFeature
+const HINT = 'Pick points or a sketch; empty copies at the origin.'
+const HINT_SCHEMA: FeatureEditorSchema = {
+  mutationPrefix: 'set_test',
+  subKey: 'test',
+  defaults: {},
+  fields: [{ type: 'pick', key: 'targets', label: 'Locations', hint: HINT }],
+}
+const HINT_FEATURE = { id: 'd1', kind: 'test', label: 'Test', test: {} } as unknown as PartFeature
 
 describe('inline field hint layout', () => {
   it('is an input-column class under its stacked row with the full text in its title', () => {
     render(
       <FeatureEditor
-        feature={DERIVE_FEATURE}
+        feature={HINT_FEATURE}
         onMutation={vi.fn()}
-        schema={DERIVE_PART_SCHEMA}
+        schema={HINT_SCHEMA}
       />,
     )
     const hint = document.querySelector('.feature-field-hint--input') as HTMLElement
     expect(hint).not.toBeNull()
-    expect(hint.textContent).toBe('Pick points or a sketch; empty copies at the origin.')
-    expect(hint.getAttribute('title')).toBe('Pick points or a sketch; empty copies at the origin.')
+    expect(hint.textContent).toBe(HINT)
+    expect(hint.getAttribute('title')).toBe(HINT)
     expect(hint.parentElement?.classList.contains('feature-field-row--stacked')).toBe(true)
   })
 

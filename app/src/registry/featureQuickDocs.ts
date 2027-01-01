@@ -121,15 +121,13 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
   derive_part: {
     label: 'derive part',
     category: 'part',
-    summary: 'Copies another workspace part\'s live solids into this part at picked locations as new bodies.',
+    summary: 'Copies another workspace part\'s live solids into this part once at the origin as new bodies.',
     steps: [
       'Pick the source part with the Derive Part picker, or Relink the card to change its live source.',
-      'Leave Locations empty for one copy at the origin, or pick points and sketches for one copy per point.',
-      'Choose Orientation Normal or Fixed, optionally Flip normal and set Rotation. Each copy is a new body beside the source bodies.',
+      'Each derive makes one copy at this part\'s origin. Place further copies with Instance Pattern on points or a sketch.',
     ],
     notes: [
       'The source is a live workspace reference: editing it updates this derive on the next solve.',
-      'A sketch location expands to every non-construction point in it.',
       'Derive of a derive is allowed; a derive cycle is refused by name.',
       'Units convert from the source document into this part\'s unit.',
     ],

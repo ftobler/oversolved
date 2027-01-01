@@ -736,7 +736,6 @@ fn pick_field_array<'a>(feature: &'a mut Value, field: &str) -> Option<&'a mut V
             Some("instance_pattern") => {
                 normalize_ref_list(sub_mut(feature, "instance_pattern")?, "targets")
             }
-            Some("derive_part") => normalize_ref_list(sub_mut(feature, "derive_part")?, "targets"),
             _ => None,
         },
         "source_features" => {
