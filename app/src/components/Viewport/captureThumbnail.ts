@@ -13,13 +13,15 @@ import { setAoCapturing } from '@/components/Viewport/ambientOcclusion'
 // `options.restoreCamera` runs in the cleanup after the renderer is restored
 // and before the full-size repaint, so a preview capture that temporarily
 // reframed the camera leaves the live view showing the original pose.
+// `options.updateStyle: false` keeps an offscreen renderer's canvas style
+// untouched while its drawing buffer is resized for the capture.
 const MAX_SIZE = 1024
 
 export async function captureThumbnail(
   gl: THREE.WebGLRenderer | null,
   scene: THREE.Scene | null,
   camera: THREE.Camera | null,
-  options?: { restoreCamera?: () => void },
+  options?: { restoreCamera?: () => void; updateStyle?: boolean },
 ): Promise<string | null> {
   if (!gl || !scene || !camera) return null
 
@@ -57,10 +59,14 @@ export async function captureThumbnail(
   // The preview is drawn over nothing: a scene background would fill the
   // transparent capture and defeat the empty-frame check below.
   const previousBackground = scene.background
+  const resize = (width: number, height: number): void => {
+    if (options?.updateStyle === false) gl.setSize(width, height, false)
+    else gl.setSize(width, height)
+  }
   try {
     gl.localClippingEnabled = false
     scene.background = null
-    gl.setSize(smallWidth, smallHeight)
+    resize(smallWidth, smallHeight)
     presentFrame(gl, scene, camera)
     dataUrl = gl.domElement.toDataURL('image/png')
     captured = true
@@ -69,7 +75,7 @@ export async function captureThumbnail(
     scene.background = previousBackground
     useSectionStore.getState().setCapturing(false)
     setAoCapturing(false)
-    gl.setSize(originalSize.width, originalSize.height)
+    resize(originalSize.width, originalSize.height)
     // Restore the camera before the repaint so the last frame drawn is the
     // live view, not the thumbnail's framing. Runs on the throw path too.
     options?.restoreCamera?.()

@@ -1,11 +1,11 @@
 import { useEnvironment } from '@react-three/drei'
+import { ENV_HDR_URL } from './envConstants'
 
 // The one environment map both viewports light their scenes with. One value in
 // one place, for the same reason as LABEL_FONT: drei caches the parsed HDR
 // under its URL (useLoader's key), so the startup preload below only helps a
 // viewport whose <Environment files> is this exact string.
-// Prefixed with the deploy base so a GitHub project page (/oversolved/) finds it.
-export const ENV_HDR_URL: string = `${import.meta.env.BASE_URL}env.hdr`
+export { ENV_HDR_URL }
 
 /**
  * Loads the HDR at app startup, while the splash is up, instead of on the

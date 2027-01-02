@@ -633,6 +633,25 @@ describe('relay plumbing', () => {
     }
   })
 
+  it('a stale owner token cannot clear handlers registered by a newer owner', () => {
+    setAnchorSolverWorkerForTest(() => fakeWorker)
+    const first = setRelayHandlers({
+      partDocContent: vi.fn().mockResolvedValue({ kind: 'part' }),
+      buildBundle: vi.fn(),
+    })
+    const second = setRelayHandlers({
+      partDocContent: vi.fn().mockResolvedValue({ kind: 'part', features: [] }),
+      buildBundle: vi.fn(),
+    })
+    expect(getRelayHandlers()).not.toBeNull()
+
+    clearRelayHandlers(first)
+    expect(getRelayHandlers()).not.toBeNull()
+
+    clearRelayHandlers(second)
+    expect(getRelayHandlers()).toBeNull()
+  })
+
   it('clearRelayHandlers unregisters so a later relay request posts an error response', async () => {
     setAnchorSolverWorkerForTest(() => fakeWorker)
     setRelayHandlers({

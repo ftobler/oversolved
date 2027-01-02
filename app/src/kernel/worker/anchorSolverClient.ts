@@ -99,6 +99,7 @@ let crashCooldownMs = CRASH_COOLDOWN_MS
 let workerCrashAt = 0  // Date.now() of the last worker trap; 0 = no crash yet
 
 let relayHandlers: RelayHandlers | null = null
+let relayOwner: symbol | null = null
 
 /**
  * Ownership stamp marking a bundle whose mesh buffers the main thread solely
@@ -111,10 +112,10 @@ let relayHandlers: RelayHandlers | null = null
 export const BUNDLE_FRESH = Symbol('anchor_bundle_fresh')
 
 /**
- * Register the handlers that service the worker's relay requests. Single
- * consumer: only `useAssemblySolve` owns this slot, and it must pair every
- * call with `clearRelayHandlers` on unmount so a stale worker's relay requests
- * fail loudly instead of being serviced by a dead component.
+ * Register the handlers that service the worker's relay requests. The slot is
+ * shared by the assembly editor and the headless assembly thumbnail builder, so
+ * each registration returns an ownership token: a stale owner must pass its
+ * token to `clearRelayHandlers` and never clear a newer owner's handlers.
  *
  * The buildBundle handler is wrapped rather than stored: every bundle it
  * resolves gets the BUNDLE_FRESH ownership stamp, and the transfer collector
@@ -123,7 +124,9 @@ export const BUNDLE_FRESH = Symbol('anchor_bundle_fresh')
  * mesh buffers the main thread solely references -- into something machine
  * checked instead of trusted on an untyped cast.
  */
-export function setRelayHandlers(handlers: RelayHandlers): void {
+export function setRelayHandlers(handlers: RelayHandlers): symbol {
+  const token = Symbol('relay_handlers')
+  relayOwner = token
   relayHandlers = {
     ...handlers,
     buildBundle: async (doc_id, content_hash, spec) => {
@@ -134,11 +137,15 @@ export function setRelayHandlers(handlers: RelayHandlers): void {
       return payload
     },
   }
+  return token
 }
 
-/** Unregister the relay handlers; relay requests then fail loudly. */
-export function clearRelayHandlers(): void {
+/** Unregister the relay handlers; relay requests then fail loudly. A token
+ *  clears only while it still owns the slot; no token clears unconditionally. */
+export function clearRelayHandlers(token?: symbol): void {
+  if (token !== undefined && token !== relayOwner) return
   relayHandlers = null
+  relayOwner = null
 }
 
 async function handleRelay(msg: AnchorRelayRequest): Promise<AnchorRelayResponse> {
@@ -414,6 +421,7 @@ export function setAnchorSolverWorkerForTest(
   pending.clear()
   nextId = 1
   relayHandlers = null
+  relayOwner = null
   // The production default, so a test that says nothing about the watchdog gets
   // production behaviour. The timeout suite opts in explicitly.
   solveTimeoutMs = Infinity

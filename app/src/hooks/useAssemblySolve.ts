@@ -20,13 +20,11 @@ import { poseAnchorTable } from '@/kernel/anchorPose'
 import { buildPickParts } from '@/utils/assemblyPick'
 import { setRelayHandlers, clearRelayHandlers, solveAssemblyViaWorker, cancelAssemblySolver } from '@/kernel/worker/anchorSolverClient'
 import { ownWorkspaceStoreRevision, workspaceStoreRevision } from '@/workspace/storeEvents'
-import { partSpecs, mateSpecs } from '@/utils/assemblySolveInput'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { extractErrorMessage } from '@/kernel/errors'
 import { findInstance, partInstances } from '@/utils/assemblyMutations'
-import { assemblyHashes, workspaceAssemblySource } from '@/kernel/assemblyGraph'
-import { createCompositeMemo, resolveSubassemblyBundles } from '@/kernel/assemblyComposite'
-import type { EntryMeta } from '@/workspace/types'
+import { createCompositeMemo, type CompositeResolution } from '@/kernel/assemblyComposite'
+import { assemblySolveInputs, currentWorkspaceIndex, type WorkspaceSolveIndex } from '@/utils/assemblySolveInputs'
 import { liveDrag, sameManipulation } from '@/utils/partManipulation'
 import { useSolverStore } from '@/stores/solverStore'
 
@@ -79,45 +77,11 @@ function hashCacheKey(uuid: string, revision: number): string {
   return `${uuid}|${revision}`
 }
 
-export interface WorkspaceSolveIndex {
-  // Doc id -> bundle key, recursively covering parts and sub-assemblies.
-  hashes: Record<string, string>
-  // Every document id the closure walk visited; pinned in the bundle cache for
-  // the solve so the working set never evicts itself.
-  docIds: string[]
-  // The entry list is what decides part vs assembly for the recursive walk, so
-  // it travels with the hashes instead of being fetched a second time.
-  entries: EntryMeta[]
-}
-
-/**
- * The content-hash keys per referenced document, the bundle cache's
- * invalidation signal. The instance's recorded `doc_rev` is only placement
- * provenance; the current content comes from the open workspace session, and
- * every document keys on its recursive text-derived closure. A sub-assembly
- * keys on its children, so a deep edit invalidates every ancestor.
- *
- * A document whose key is unknown (a missing, trashed, unparsable or cyclic
- * reference) is omitted, which bypasses the cache for it rather than ever
- * risking a stale hit.
- */
-export async function currentWorkspaceIndex(doc: AssemblyDoc): Promise<WorkspaceSolveIndex> {
-  const session = useWorkspaceSessionStore.getState().session
-  if (!session) return { hashes: {}, docIds: [], entries: [] }
-  try {
-    const entries = await session.listEntries()
-    const graph = workspaceAssemblySource(entries, id => session.readEntry(id))
-    const { hashes, docIds } = await assemblyHashes(partInstances(doc), graph)
-    return { hashes, docIds, entries }
-  } catch {
-    // Store unreachable: no hashes means every document bypasses the cache and
-    // cold-rebuilds uncached. Never fall back to a revision key.
-    return { hashes: {}, docIds: [], entries: [] }
-  }
-}
+export { currentWorkspaceIndex }
+export type { WorkspaceSolveIndex }
 
 export async function currentHashes(doc: AssemblyDoc): Promise<Record<string, string>> {
-  return (await currentWorkspaceIndex(doc)).hashes
+  return (await currentWorkspaceIndex(useWorkspaceSessionStore.getState().session, doc)).hashes
 }
 
 // The content of every document the assembly reaches, as one comparable mark per
@@ -206,7 +170,7 @@ export function useAssemblySolve(
   const [solveToken, setSolveToken] = useState(0)
 
   useEffect(() => {
-    setRelayHandlers({
+    const relayToken = setRelayHandlers({
       partDocContent: async (doc_id) => {
         // The workspace session is the only resolver: a doc_id that is not a
         // live document entry in this workspace refuses by name instead of
@@ -250,7 +214,7 @@ export function useAssemblySolve(
     // worker's relay requests no-op instead of being serviced by this (now
     // dead) component's handlers.
     return () => {
-      clearRelayHandlers()
+      clearRelayHandlers(relayToken)
       useSolverStore.getState().setOnCancelSolve(null)
     }
   }, [])
@@ -289,8 +253,6 @@ export function useAssemblySolve(
       useSolverStore.getState().setIsSolving(false)
     }
     try {
-      const parts = partSpecs(current)
-      const mates = mateSpecs(current)
       // A body grab asks for a point of the grabbed part, a triad drag for a
       // pose of it. The request lives in its objective field, not in the solved
       // `current` the render and commit read, so a tick the mates refuse cannot
@@ -327,7 +289,7 @@ export function useAssemblySolve(
           // content is on screen.
           solvedContent.current ??= { marks: null }
         } else {
-          const read = await currentWorkspaceIndex(current)
+          const read = await currentWorkspaceIndex(useWorkspaceSessionStore.getState().session, current)
           solvedContent.current = { marks: contentMarks(current, read) }
           index = { ...read, hashes: {} }
         }
@@ -336,7 +298,10 @@ export function useAssemblySolve(
         index = lastHashes.current.index
       } else {
         if (!burstHashes.current || burstHashes.current.key !== key) {
-          burstHashes.current = { key, index: await currentWorkspaceIndex(current) }
+          burstHashes.current = {
+            key,
+            index: await currentWorkspaceIndex(useWorkspaceSessionStore.getState().session, current),
+          }
         }
         index = burstHashes.current.index
         lastHashes.current = { key: liveKey, index }
@@ -350,38 +315,20 @@ export function useAssemblySolve(
       // memoised by its recursive key, so a drag burst reuses it and a deep
       // edit misses by construction.
       const session = useWorkspaceSessionStore.getState().session
-      const graph = session
-        ? workspaceAssemblySource(index.entries, id => session.readEntry(id))
-        : null
-      const resolutionStart = performance.now()
-      const resolution = graph
-        ? await resolveSubassemblyBundles(current, {
-          kindOf: (docId) => {
-            const entry = graph.entry(docId)
-            if (!entry || entry.trashed) return undefined
-            return entry.kind === 'assembly' ? 'assembly' : 'part'
-          },
-          readAssembly: graph.readAssembly,
-          contentHashOf: docId => graph.entry(docId)?.contentHash,
-          // A failure reason is row text, so it names documents, never their ids.
-          nameOf: docId => index.entries.find(entry => entry.id === docId)?.name,
-          hashes,
-          memo: compositeMemoRef.current,
-          solve: async (docId, childParts, childMates) => {
-            const child = await solveAssemblyViaWorker(docId, childParts, hashes, childMates, false, index.docIds)
-            return child ? child.payload : null
-          },
-        }, new Set([uuid]))
-        : { overrides: {}, failures: {} }
-      const resolutionMs = performance.now() - resolutionStart
-      const solveParts = Object.keys(resolution.overrides).length === 0
-        ? parts
-        : parts.map(part => (
-          resolution.overrides[part.handle] === undefined
-            ? part
-            : { ...part, bundle: resolution.overrides[part.handle] }
-        ))
-      const res = await solveAssemblyViaWorker(uuid, solveParts, hashes, mates, live, index.docIds, drag)
+      let resolution: CompositeResolution = { overrides: {}, failures: {} }
+      let resolutionMs = 0
+      const inputs = await assemblySolveInputs(session, current, {
+        index,
+        memo: compositeMemoRef.current,
+        rootId: uuid,
+        onResolution: (value, ms) => {
+          resolution = value
+          resolutionMs = ms
+        },
+      })
+      const res = await solveAssemblyViaWorker(
+        uuid, inputs.parts, hashes, inputs.mates, live, inputs.docIds, drag,
+      )
       // A sub-assembly that could not be resolved at all is a named failure on
       // its instance row, even though the worker also tried to load the doc as a
       // part and failed it with its own message. The resolver's reason is the one
@@ -571,7 +518,10 @@ export function useAssemblySolve(
   const referencesChanged = useCallback(async (): Promise<boolean | null> => {
     const current = docRef.current
     if (!current || !solvedContent.current) return false
-    const marks = contentMarks(current, await currentWorkspaceIndex(current))
+    const marks = contentMarks(
+      current,
+      await currentWorkspaceIndex(useWorkspaceSessionStore.getState().session, current),
+    )
     if (!marks) return null
     // Read after the wait: a solve that started meanwhile may have seen the change.
     const solved = solvedContent.current

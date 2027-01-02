@@ -40,6 +40,16 @@ while another capture is in flight returns `null`. `captureScreenshotForSaving`
 (used by the drive bridge's `screenshot()`) keeps the live camera and is
 unaffected by the thumbnail framing.
 
+`preview/headlessRender.ts` is a render-only scene for workspace tiles that
+have no preview yet: it mounts no editor, no React and no R3F. Its only editor
+state touch is the section and AO capture flags that `captureThumbnail` flips
+around the draw, harmless while no scene component is mounted. It shares
+`captureThumbnail`, the `fitToHome` thumbnail framing and the `env.hdr`
+environment map with the editor capture, drawing plain shaded bodies and B-rep
+edges for the bundle worker's solved geometry. Its scratch canvas is fixed
+offscreen and hidden, and the capture resizes only the drawing buffer
+(`updateStyle: false`) so the hidden box never affects layout.
+
 ### Geometry3D Package (`src/components/Geometry3D/`)
 
 Composes: sketch topology surfaces/edges, entity lines, vertex dots, constraint overlays (including the projection glyph), drag plane/indicators, draw preview/plane, and Body3D.
