@@ -8,6 +8,7 @@ import type { McpToolPayload } from '@/drive/mcpServer'
 import type { LiveOps, LiveRunRequest } from '@/drive/liveMcpServer'
 import type { ScriptStepOutcome } from '@/drive/scriptRunner'
 import { preScanLiveSteps } from '@/drive/liveSteps'
+import { isJsonObject as isRecord, type JsonObject } from '@/drive/jsonObject'
 
 export type LiveTabMethod = 'inspect' | 'script' | 'commands' | 'idle' | 'guardedStep'
 
@@ -40,15 +41,13 @@ export interface LiveTabTransport {
     timeoutMs?: number,
     call?: LiveCallContext,
   ): Promise<LiveRequestResult>
-  emitActivity(tabId: string | null, payload: Record<string, unknown>): void
+  emitActivity(tabId: string | null, payload: JsonObject): void
 }
 
 export interface LiveOpsOptions {
   tabsTimeoutMs?: number
   requestTimeoutMs?: number
 }
-
-type JsonRecord = Record<string, unknown>
 
 interface CallState {
   id: string
@@ -64,11 +63,7 @@ interface GuardedStepReply {
   undoEntries: number | undefined
 }
 
-function isRecord(value: unknown): value is JsonRecord {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function recordOf(value: unknown): JsonRecord {
+function recordOf(value: unknown): JsonObject {
   return isRecord(value) ? value : {}
 }
 
@@ -80,27 +75,27 @@ function numberOf(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
-function sessionOf(inspection: JsonRecord): JsonRecord {
+function sessionOf(inspection: JsonObject): JsonObject {
   return recordOf(inspection.session)
 }
 
-function editorOf(inspection: JsonRecord): JsonRecord {
+function editorOf(inspection: JsonObject): JsonObject {
   return recordOf(inspection.editor)
 }
 
-function undoLength(inspection: JsonRecord): number {
+function undoLength(inspection: JsonObject): number {
   const history = recordOf(sessionOf(inspection).history)
   return Array.isArray(history.undo) ? history.undo.length : 0
 }
 
-function hashOfInspection(inspection: JsonRecord): string | undefined {
+function hashOfInspection(inspection: JsonObject): string | undefined {
   const session = sessionOf(inspection)
   const authored = stringOf(session.authoredHash)
   if (authored !== null) return authored
   return stringOf(session.docHash) ?? undefined
 }
 
-function hashesOfInspection(inspection: JsonRecord): { docHash: string | null; authoredHash: string | null } {
+function hashesOfInspection(inspection: JsonObject): { docHash: string | null; authoredHash: string | null } {
   const session = sessionOf(inspection)
   return {
     docHash: stringOf(session.docHash),
@@ -108,7 +103,7 @@ function hashesOfInspection(inspection: JsonRecord): { docHash: string | null; a
   }
 }
 
-function openStateProblem(inspection: JsonRecord): string | null {
+function openStateProblem(inspection: JsonObject): string | null {
   const session = sessionOf(inspection)
   const editor = editorOf(inspection)
   const sessionEdit = stringOf(session.editingFeatureId)
@@ -188,7 +183,7 @@ function isGuardOutcome(outcome: ScriptStepOutcome): boolean {
 }
 
 function postApplyMismatch(
-  settled: JsonRecord,
+  settled: JsonObject,
   afterDocHash: string | null,
   afterAuthoredHash: string | null,
 ): string | null {
@@ -233,7 +228,7 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
   const tabsTimeoutMs = options.tabsTimeoutMs ?? 2000
   const requestTimeoutMs = options.requestTimeoutMs ?? 30_000
   // Last successful inspect per tab: only for stale listings, never pushed.
-  const lastInspect = new Map<string, JsonRecord>()
+  const lastInspect = new Map<string, JsonObject>()
   // Per-tab transport staleness: a timeout marks the tab stale and any
   // successful reply clears it. The registry keeps the same state for the
   // frame transport; this copy also covers the pure transport fakes.
@@ -329,7 +324,7 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
     tab: string,
     timeoutMs: number,
     context: LiveCallContext,
-  ): Promise<{ ok: true; inspection: JsonRecord } | { ok: false; error: string }> => {
+  ): Promise<{ ok: true; inspection: JsonObject } | { ok: false; error: string }> => {
     const reply = await call(tab, 'inspect', {}, timeoutMs, context)
     if (!reply.ok) return reply
     if (!isRecord(reply.result)) {
@@ -342,7 +337,7 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
   const settleAndInspect = async (
     tab: string,
     context: LiveCallContext,
-  ): Promise<{ ok: true; inspection: JsonRecord } | { ok: false; error: string }> => {
+  ): Promise<{ ok: true; inspection: JsonObject } | { ok: false; error: string }> => {
     const idle = await call(tab, 'idle', {}, requestTimeoutMs, context)
     if (!idle.ok) return idle
     return inspectTab(tab, requestTimeoutMs, context)
@@ -536,7 +531,7 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
 
   const runPayload = (
     tab: string,
-    inspection: JsonRecord | null,
+    inspection: JsonObject | null,
     outcomes: ScriptStepOutcome[],
     undoEntries: number,
     error: string | undefined,
@@ -580,7 +575,7 @@ export function createLiveOps(transport: LiveTabTransport, options: LiveOpsOptio
         context,
       ),
     })))
-    const byTab = new Map<string, JsonRecord>()
+    const byTab = new Map<string, JsonObject>()
     const failures = new Map<string, string>()
     for (const row of inspections) {
       if (row.result.ok) byTab.set(row.entry.id, row.result.inspection)

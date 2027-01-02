@@ -5,10 +5,12 @@
 // fields and malformed shapes are refused by name with the step index before
 // any step applies.
 
-import type { Mutation } from '@/types/cad'
+import { isJsonObject as isObject, type JsonObject } from '@/drive/jsonObject'
+
+export type LiveStepMutation = JsonObject & { type: string }
 
 export type LiveStepClassification =
-  | { ok: true; mutation: Mutation; continueOnError: boolean }
+  | { ok: true; mutation: LiveStepMutation; continueOnError: boolean }
   | {
       ok: false
       code: string
@@ -18,10 +20,6 @@ export type LiveStepClassification =
     }
 
 const FORBIDDEN_FIELDS = new Set(['file', 'file_id', 'fileId', 'selector'])
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 // Fields live nowhere in the browser path, so they are refused wherever they
 // appear inside the step object. A short walk is enough: scripts are plain
@@ -102,9 +100,10 @@ export function classifyLiveStep(step: unknown, index: number): LiveStepClassifi
   if (typeof mutation.type !== 'string' || mutation.type.length === 0) {
     return refusal(step, 'invalid-mutation', `step ${index} mutation needs a type string`)
   }
+  const typedMutation: LiveStepMutation = { ...mutation, type: mutation.type }
   return {
     ok: true,
-    mutation: mutation as unknown as Mutation,
+    mutation: typedMutation,
     continueOnError: step.continueOnError === true,
   }
 }

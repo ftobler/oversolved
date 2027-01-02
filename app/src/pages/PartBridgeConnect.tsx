@@ -5,6 +5,7 @@
 
 import { useState, type FormEvent } from 'react'
 import type { BridgeActivity } from '@/drive/bridgeClient'
+import { StatusMessage } from '@/components/shared/StatusMessage'
 
 export interface BridgeUiState {
   status: 'disconnected' | 'connecting' | 'connected'
@@ -86,7 +87,7 @@ export function PartBridgeConnect({ state, onConnect, onDisconnect }: PartBridge
           : busy ? 'Connecting...' : 'Disconnected'}
       </div>
       {state.error !== null && (
-        <div className="bridge-error" role="alert">{state.error}</div>
+        <StatusMessage mark={{ level: 'error', message: state.error }} />
       )}
       {connected && (
         <div className="bridge-presence">{state.running ? 'Agent active' : 'Agent idle'}</div>

@@ -8,6 +8,7 @@
 import type { DriveSurface } from '@/drive/driveSurface'
 import type { ScriptStepOutcome } from '@/drive/scriptRunner'
 import { classifyLiveStep } from '@/drive/liveSteps'
+import { isJsonObject, type JsonObject } from '@/drive/jsonObject'
 
 export type BridgeActivityKind = 'start' | 'complete' | 'refused' | 'error'
 
@@ -78,8 +79,25 @@ function defaultWebSocket(): BridgeWebSocketCtor {
   return ctor
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+function parseBridgeActivity(raw: unknown): BridgeActivity | null {
+  if (!isJsonObject(raw)) return null
+  const kind = raw.kind
+  if (kind !== 'start' && kind !== 'complete' && kind !== 'refused' && kind !== 'error') return null
+  if (typeof raw.tool !== 'string') return null
+  if (raw.tab !== null && raw.tab !== undefined && typeof raw.tab !== 'string') return null
+  const activity: BridgeActivity = {
+    kind,
+    tool: raw.tool,
+    tab: typeof raw.tab === 'string' ? raw.tab : null,
+  }
+  if (typeof raw.steps === 'number' && Number.isFinite(raw.steps)) activity.steps = raw.steps
+  if (typeof raw.beforeHash === 'string') activity.beforeHash = raw.beforeHash
+  if (typeof raw.afterHash === 'string') activity.afterHash = raw.afterHash
+  if (typeof raw.undoEntries === 'number' && Number.isFinite(raw.undoEntries)) {
+    activity.undoEntries = raw.undoEntries
+  }
+  if (typeof raw.error === 'string') activity.error = raw.error
+  return activity
 }
 
 function parseAuthority(authority: string): { host: string; port: number } {
@@ -134,8 +152,8 @@ function inspectOf(surface: DriveSurface | undefined): unknown {
 }
 
 function hashOf(inspection: unknown): string | undefined {
-  if (!isObject(inspection)) return undefined
-  const session = isObject(inspection.session) ? inspection.session : undefined
+  if (!isJsonObject(inspection)) return undefined
+  const session = isJsonObject(inspection.session) ? inspection.session : undefined
   if (session === undefined) return undefined
   if (typeof session.authoredHash === 'string') return session.authoredHash
   if (typeof session.docHash === 'string') return session.docHash
@@ -143,25 +161,25 @@ function hashOf(inspection: unknown): string | undefined {
 }
 
 function undoLengthOf(inspection: unknown): number | undefined {
-  if (!isObject(inspection)) return undefined
-  const session = isObject(inspection.session) ? inspection.session : undefined
+  if (!isJsonObject(inspection)) return undefined
+  const session = isJsonObject(inspection.session) ? inspection.session : undefined
   if (session === undefined) return undefined
-  const history = isObject(session.history) ? session.history : undefined
+  const history = isJsonObject(session.history) ? session.history : undefined
   if (history === undefined || !Array.isArray(history.undo)) return undefined
   return history.undo.length
 }
 
 function sessionHashOf(inspection: unknown, field: 'docHash' | 'authoredHash'): string | null {
-  if (!isObject(inspection)) return null
-  const session = isObject(inspection.session) ? inspection.session : undefined
+  if (!isJsonObject(inspection)) return null
+  const session = isJsonObject(inspection.session) ? inspection.session : undefined
   if (session === undefined) return null
   const value = session[field]
   return typeof value === 'string' ? value : null
 }
 
 function docIdOf(inspection: unknown): string | null {
-  if (!isObject(inspection)) return null
-  const session = isObject(inspection.session) ? inspection.session : undefined
+  if (!isJsonObject(inspection)) return null
+  const session = isJsonObject(inspection.session) ? inspection.session : undefined
   if (session === undefined) return null
   return typeof session.docId === 'string' ? session.docId : null
 }
@@ -240,7 +258,7 @@ export class BridgeClient {
         } catch {
           return
         }
-        if (!isObject(frame)) return
+        if (!isJsonObject(frame)) return
         if (frame.kind === 'registered') {
           if (typeof frame.tabId !== 'string' || frame.tabId.length === 0) return
           this.tabId = frame.tabId
@@ -264,8 +282,9 @@ export class BridgeClient {
           this.handleRequest(frame)
           return
         }
-        if (frame.kind === 'event' && frame.name === 'activity' && isObject(frame.payload)) {
-          this.emitActivity({ ...frame.payload } as unknown as BridgeActivity)
+        if (frame.kind === 'event' && frame.name === 'activity') {
+          const activity = parseBridgeActivity(frame.payload)
+          if (activity !== null) this.emitActivity(activity)
         }
       }
       socket.onerror = () => {
@@ -339,17 +358,17 @@ export class BridgeClient {
     }
   }
 
-  private handleRequest(frame: Record<string, unknown>): void {
+  private handleRequest(frame: JsonObject): void {
     const id = frame.id
     if (typeof id !== 'string' && typeof id !== 'number') return
     const method = typeof frame.method === 'string' ? frame.method : ''
-    const args = isObject(frame.args) ? frame.args : {}
+    const args = isJsonObject(frame.args) ? frame.args : {}
     if (!ALLOWED_METHODS.has(method)) {
       this.sendReply(id, false, undefined, `method "${method}" is not allowed on the live bridge`)
       return
     }
     const surface = (this.options.surface ?? defaultSurface)()
-    const call = isObject(frame.call) ? frame.call : null
+    const call = isJsonObject(frame.call) ? frame.call : null
     const internal = call?.internal === true
     const tool = typeof call?.tool === 'string' ? call.tool : TOOL_BY_METHOD[method] ?? method
     const callSteps = typeof call?.steps === 'number' ? call.steps : undefined
@@ -387,7 +406,7 @@ export class BridgeClient {
   private runSyncRequest(
     method: string,
     surface: DriveSurface | undefined,
-    args: Record<string, unknown>,
+    args: JsonObject,
     id: string | number,
     tool: string,
     tab: string | null,
@@ -421,8 +440,8 @@ export class BridgeClient {
     const undoEntries = beforeUndo !== undefined && afterUndo !== undefined
       ? afterUndo - beforeUndo
       : undefined
-    const refused = isObject(result) && result.ok === false
-    const resultError = refused && isObject(result) && isObject(result.error)
+    const refused = isJsonObject(result) && result.ok === false
+    const resultError = refused && isJsonObject(result) && isJsonObject(result.error)
       ? (typeof result.error.message === 'string' ? result.error.message : undefined)
       : undefined
     // guardedStep carries the synchronous post-apply hashes and the per-step
@@ -497,7 +516,7 @@ export class BridgeClient {
     id: string | number,
     surface: DriveSurface | undefined,
     rawArgs: unknown,
-    args: Record<string, unknown>,
+    args: JsonObject,
     internal: boolean,
     tool: string,
     tab: string | null,
@@ -564,7 +583,7 @@ export class BridgeClient {
       outcomes.push(stepOutcome)
       const stepUndo = (undoLengthOf(afterApply) ?? 0) - (undoLengthOf(lastInspection) ?? 0)
       totalUndo += Math.max(0, stepUndo)
-      if (stepOutcome.ok === false && isObject(stepOutcome.error) && stepOutcome.error.code === 'guard') {
+      if (stepOutcome.ok === false && isJsonObject(stepOutcome.error) && stepOutcome.error.code === 'guard') {
         error = `guard: ${String(stepOutcome.error.message)}`
         lastInspection = afterApply
         break
@@ -595,7 +614,7 @@ export class BridgeClient {
       if (stepOutcome.ok === false && classifications[index].continueOnError !== true) break
     }
     const ok = error === undefined && outcomes.length === rawSteps.length && outcomes.every(outcome => outcome.ok)
-    const result: Record<string, unknown> = { ok, steps: outcomes }
+    const result: JsonObject = { ok, steps: outcomes }
     if (error !== undefined) result.error = error
     this.sendReply(id, true, result)
     if (internal) return

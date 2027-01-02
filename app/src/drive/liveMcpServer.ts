@@ -12,6 +12,7 @@ import {
   type McpToolPayload,
   type McpToolResult,
 } from '@/drive/mcpServer'
+import { isJsonObject, type JsonObject } from '@/drive/jsonObject'
 
 export interface LiveTabRequest {
   tab: string
@@ -133,20 +134,20 @@ export const LIVE_INSTRUCTIONS = 'Oversolved live MCP bridge over the human\'s o
   + 'inspect state and undoEntries: it does not report features, featureDeltas, frames or curves. Human selection '
   + 'is read only; the bridge never sets selection, clicks, moves the camera or undoes the human.'
 
-function asObject(raw: unknown, what: string): Record<string, unknown> {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+function asObject(raw: unknown, what: string): JsonObject {
+  if (!isJsonObject(raw)) {
     throw new McpInvalidParams(`${what} must be an object`)
   }
-  return raw as Record<string, unknown>
+  return raw
 }
 
-function rejectUnknown(record: Record<string, unknown>, allowed: readonly string[]): void {
+function rejectUnknown(record: JsonObject, allowed: readonly string[]): void {
   for (const key of Object.keys(record)) {
     if (!allowed.includes(key)) throw new McpInvalidParams(`unknown field "${key}"`)
   }
 }
 
-function requireTab(record: Record<string, unknown>): string {
+function requireTab(record: JsonObject): string {
   const tab = record.tab
   if (typeof tab !== 'string' || tab.length === 0) {
     throw new McpInvalidParams('field "tab" is required and must be a non-empty string')

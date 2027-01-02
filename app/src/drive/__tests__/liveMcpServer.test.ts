@@ -41,7 +41,7 @@ interface HttpResult {
 
 async function postMcp(
   server: BridgeServer,
-  body: unknown,
+  payload: unknown,
   options: { sessionId?: string; accept?: string; origin?: string } = {},
 ): Promise<HttpResult> {
   const headers: Record<string, string> = {
@@ -53,7 +53,7 @@ async function postMcp(
   const res = await fetch(server.mcpUrl, {
     method: 'POST',
     headers,
-    body: JSON.stringify(body),
+    body: JSON.stringify(payload),
   })
   const text = await res.text()
   let rpc: Record<string, unknown> = {}

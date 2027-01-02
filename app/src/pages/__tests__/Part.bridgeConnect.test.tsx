@@ -183,10 +183,14 @@ describe('Part live bridge connect UI', () => {
       fireEvent.change(input, { target: { value: 'oversolved-agent://127.0.0.1:5123?token=bad-token-do-not-echo' } })
       fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
       await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument()
+        expect(screen.getByText(/closed before registration/)).toBeInTheDocument()
       })
+      const errorMark = screen.getAllByRole('status')
+        .find(element => element.classList.contains('status-message--error'))
+      expect(errorMark).toBeDefined()
+      expect(errorMark?.textContent).toContain('closed before registration')
+      expect(errorMark?.textContent).not.toContain('bad-token-do-not-echo')
       expect(input.value).toBe('')
-      expect(screen.getByRole('alert').textContent).not.toContain('bad-token-do-not-echo')
       expect(screen.getByText('Disconnected')).toBeInTheDocument()
       expect(localSet).not.toHaveBeenCalled()
       expect(sessionSet).not.toHaveBeenCalled()
@@ -210,7 +214,8 @@ describe('Part live bridge connect UI', () => {
     })
     await new Promise(resolve => setTimeout(resolve, 10))
     expect(screen.getByText('Disconnected')).toBeInTheDocument()
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(/closed before registration|disconnected/)).toBeNull()
+    expect(document.querySelector('.status-message--error')).toBeNull()
   })
 
   it('shows one aggregated call activity and continuous presence for a two-step live_run', async () => {

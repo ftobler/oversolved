@@ -16,6 +16,7 @@
 // once; an ops implementation that answers out of band would break that.
 
 import { PART_DOC_SCHEMA_URI } from '@/persistence/partDocSchema'
+import type { JsonObject } from '@/drive/jsonObject'
 import { ASSEMBLY_DOC_SCHEMA_URI } from '@/persistence/assemblyDocSchema'
 import { DRAWING_DOC_SCHEMA_TEXT, DRAWING_DOC_SCHEMA_URI } from '@/persistence/drawingDocSchema'
 import { validateSelector, typeVocabulary, type Selector } from '@/kernel/select'
@@ -227,7 +228,7 @@ export interface McpServerConfig<O = McpCadOps> {
 export interface McpToolDefinition {
   name: string
   description: string
-  inputSchema: Record<string, unknown>
+  inputSchema: JsonObject
 }
 
 const FILE_LIST_SCHEMA = {
@@ -405,7 +406,7 @@ const SEAM_DESCRIPTION = 'Edge-only: true for a face seam, the edge a face meets
 // is the whole `inputSchema`. These definitions are therefore spread into that
 // root as `$defs` and the `selector` property refs into them; nesting the
 // definitions under the property would leave `#/$defs/selector` dangling.
-const SELECTOR_DEFS: Record<string, unknown> = {
+const SELECTOR_DEFS: JsonObject = {
   $defs: {
     predicate: {
       type: 'object',

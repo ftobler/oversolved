@@ -209,13 +209,13 @@ class FakeTab {
 
 let rpcId = 1
 
-async function post(body: unknown, sessionId?: string): Promise<Record<string, unknown>> {
+async function post(payload: unknown, sessionId?: string): Promise<Record<string, unknown>> {
   const headers: Record<string, string> = {
     'content-type': 'application/json',
     accept: 'application/json',
   }
   if (sessionId !== undefined) headers['mcp-session-id'] = sessionId
-  const res = await fetch(mcpUrl, { method: 'POST', headers, body: JSON.stringify(body) })
+  const res = await fetch(mcpUrl, { method: 'POST', headers, body: JSON.stringify(payload) })
   const text = await res.text()
   return { status: res.status, headers: Object.fromEntries(res.headers.entries()), text, rpc: text ? JSON.parse(text) as Record<string, unknown> : {} }
 }
