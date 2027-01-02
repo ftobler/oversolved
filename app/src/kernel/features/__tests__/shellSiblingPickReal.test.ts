@@ -72,13 +72,15 @@ const SKETCH = {
   visible: false,
 }
 
+// Repicked: the crescent area's centroid lies in the bore, so the old centroid
+// token read the bore as `_in`; the verified interior point is outside it (`_out`).
 const EXTRUDE = {
   id: EXTRUDE_ID,
   kind: 'extrude',
   label: 'extrude 1',
   extrude: {
     operation: 'new',
-    sketch: ['?2a,2a,2a,2a,9,19,1c,1b,1b;@ej5yKuzkrjyx1bIum42EJLki/0IPnfibogdJZCeul@ej5yKuzkrjyx1bIum42EJLki/0IPnfibogdJZCeul@ej5yKuzkrjyx1bIum42EJLki/43NO99KuPeLF1spx@ej5yKuzkrjyx1bIum42EJLki/_yxEcYDVIUOLVgBHsurface:2@ej5yKuzkrjyx1bIum42EJLki@cls_ar_0IPnfibogdJZCeul_out@cls_ar_43NO99KuPeLF1spx_in@cls_ar__yxEcYDVIUOLVgBH_in:flatface'],
+    sketch: ['?2a,2a,2a,2a,9,19,1c,1b,1c;@ej5yKuzkrjyx1bIum42EJLki/0IPnfibogdJZCeul@ej5yKuzkrjyx1bIum42EJLki/0IPnfibogdJZCeul@ej5yKuzkrjyx1bIum42EJLki/43NO99KuPeLF1spx@ej5yKuzkrjyx1bIum42EJLki/_yxEcYDVIUOLVgBHsurface:2@ej5yKuzkrjyx1bIum42EJLki@cls_ar_0IPnfibogdJZCeul_out@cls_ar_43NO99KuPeLF1spx_in@cls_ar__yxEcYDVIUOLVgBH_out:flatface'],
     distance: 10,
     direction: 'normal',
   },
