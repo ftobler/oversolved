@@ -13,6 +13,10 @@ files:
   - dist/**
 asarUnpack:
   - dist/**
+# electron-builder collects package.json production dependencies into app.asar
+# regardless of `files`; returning false from beforeBuild disables that path so
+# only the bundled main process and the static dist ship.
+beforeBuild: ./scripts/electronBeforeBuild.cjs
 # Electron-builder has no ${target} macro, so each target names its own file.
 # The target suffix keeps the NSIS installer and portable exe distinct; the
 # platform suffix also keeps Linux AppImage and deb names predictable.

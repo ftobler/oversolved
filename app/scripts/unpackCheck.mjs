@@ -22,6 +22,9 @@ import {
 } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+// Installed transitively with electron-builder; reading the archive header is
+// what lets the check reject unexpected entries in app.asar itself.
+import asar from '@electron/asar'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const appDir = path.resolve(scriptDir, '..')
@@ -147,7 +150,31 @@ function requireFile(file, label) {
   return true
 }
 
+async function verifyAsar(distDir, label) {
+  const asarPath = path.join(path.dirname(path.dirname(distDir)), 'app.asar')
+  if (!requireFile(asarPath, label)) return
+  const entries = asar.listPackage(asarPath).map(entry =>
+    entry.replace(/\\/g, '/').replace(/^\/+/, ''))
+  const roots = new Set(entries.map(entry => entry.split('/')[0]))
+  const expectedRoots = new Set(['package.json', 'dist', 'dist-electron'])
+  for (const root of roots) {
+    if (!expectedRoots.has(root)) {
+      errors.push(`${label}: app.asar has unexpected top-level entry ${root}`)
+    }
+  }
+  for (const required of ['package.json', 'dist-electron/main.js', 'dist-electron/package.json', 'dist/index.html']) {
+    if (!entries.includes(required)) {
+      errors.push(`${label}: app.asar is missing ${required}`)
+    }
+  }
+  const nodeModulesEntries = entries.filter(entry => entry.split('/').includes('node_modules'))
+  if (nodeModulesEntries.length > 0) {
+    errors.push(`${label}: app.asar ships node_modules (${nodeModulesEntries[0]}) despite the bundled main process`)
+  }
+}
+
 async function verifyDist(distDir, label) {
+  await verifyAsar(distDir, label)
   const sourcePins = parseFetchSources()
   const pin = JSON.parse(readFileSync(path.join(appDir, 'occ.pin.json'), 'utf8'))
   if (sourcePins.length !== 2) {
@@ -209,35 +236,40 @@ async function main() {
     .map(name => path.join(releaseDir, name))
     .filter(file => statSync(file).isFile())
 
-  const expected = process.platform === 'linux'
-    ? entries.filter(file => file.endsWith('.AppImage') || file.endsWith('.deb'))
-    : process.platform === 'win32'
-      ? entries.filter(file => file.toLowerCase().endsWith('.exe'))
-      : []
-  if (process.platform !== 'linux' && process.platform !== 'win32') {
+  let toExtract = []
+  if (process.platform === 'linux') {
+    const appImages = entries.filter(file => file.endsWith('.AppImage'))
+    const debs = entries.filter(file => file.endsWith('.deb'))
+    if (appImages.length !== 1) {
+      errors.push(`expected exactly one Linux AppImage installer in ${releaseDir}, found ${appImages.length}`)
+    }
+    if (debs.length !== 1) {
+      errors.push(`expected exactly one Linux deb installer in ${releaseDir}, found ${debs.length}`)
+    }
+    toExtract = [...appImages, ...debs]
+  } else if (process.platform === 'win32') {
+    const exes = entries.filter(file => file.toLowerCase().endsWith('.exe'))
+    const portable = exes.filter(file => /portable/i.test(path.basename(file)))
+    const nsis = exes.filter(file => !/portable/i.test(path.basename(file)))
+    if (portable.length !== 1) {
+      errors.push(`expected exactly one portable Windows executable in ${releaseDir}, found ${portable.length}`)
+    }
+    if (nsis.length !== 1) {
+      errors.push(`expected exactly one NSIS Windows installer in ${releaseDir}, found ${nsis.length}`)
+    }
+    for (const file of portable) {
+      const size = statSync(file).size
+      if (size < 1024 * 1024) {
+        errors.push(`portable executable is suspiciously small: ${path.basename(file)} (${size} bytes)`)
+      }
+      notes.push(`portable executable checked for existence and size only (not LGPL-verified): ${path.basename(file)}`)
+    }
+    toExtract = nsis
+  } else {
     errors.push(`unsupported host platform for unpack check: ${process.platform}`)
     return
   }
-  if (expected.length === 0) {
-    errors.push(`no installers found in ${releaseDir} for ${process.platform}`)
-    return
-  }
-
-  const portable = expected.filter(file => /portable/i.test(path.basename(file)))
-  for (const file of portable) {
-    const size = statSync(file).size
-    if (size < 1024 * 1024) {
-      errors.push(`portable executable is suspiciously small: ${path.basename(file)} (${size} bytes)`)
-    }
-    notes.push(`portable executable checked for existence and size only (not LGPL-verified): ${path.basename(file)}`)
-  }
-
-  const toExtract = process.platform === 'win32'
-    ? expected.filter(file => !/portable/i.test(path.basename(file)))
-    : expected
-  if (process.platform === 'win32' && toExtract.length === 0) {
-    errors.push('no NSIS installer found beside the portable executable')
-  }
+  if (toExtract.length === 0) return
 
   mkdirSync(tmpRoot, { recursive: true })
   for (const file of toExtract) {

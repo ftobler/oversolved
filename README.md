@@ -74,12 +74,16 @@ packages are unsigned. Artifacts expire after 90 days, so download from a fresh
 An artifact proves that the source at its `github.sha` was built by a
 GitHub-hosted runner, that the OCCT artifact digests hash to
 `app/occ.pin.json` (the manifest itself is version cross-checked, not hashed),
-that the npm tree matches `package-lock.json`, and that the Electron binary was
-hash-verified against its release. It does not prove that electron-builder's
-NSIS/AppImage tool downloads were untampered, that any action was not retagged
-(actions are pinned by SHA), that the installer was not altered beyond TLS, or
-that a rebuild reproduces the same bytes. The checksum detects truncation only:
-it is generated on the same runner and uploaded in the same artifact.
+that the npm tree matches `package-lock.json`, and that
+`desktop:verify-electron` checked a separate copy of the Electron release zip
+against the release's `SHASUMS256.txt` before `npm ci`. `npm ci`'s own Electron
+postinstall then downloads its own copy from the same pinned release URL, and
+that copy is not compared to the checked one. The artifact does not prove that
+electron-builder's NSIS/AppImage tool downloads were untampered, that any
+action was not retagged (actions are pinned by SHA), that the installer was not
+altered beyond TLS, or that a rebuild reproduces the same bytes. The checksum
+detects truncation only: it is generated on the same runner and uploaded in the
+same artifact.
 
 The portable Windows executable is not LGPL-verified; the NSIS installer, deb
 and AppImage carry the OCCT license files and corresponding source. Desktop

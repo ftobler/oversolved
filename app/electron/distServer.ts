@@ -29,6 +29,14 @@ const COMMON_HEADERS = {
   'Content-Security-Policy': CONTENT_SECURITY_POLICY,
 }
 
+// Host filesystem roots that no dist path or app route uses. A pathname naming
+// one is refused as an attempted absolute host path rather than resolved as a
+// relative dist path.
+const POSIX_SYSTEM_ROOTS = new Set([
+  'bin', 'boot', 'dev', 'etc', 'home', 'lib', 'lib64', 'media', 'mnt',
+  'opt', 'proc', 'root', 'run', 'sbin', 'srv', 'sys', 'tmp', 'usr', 'var',
+])
+
 const MIME_TYPES: Record<string, string> = {
   '.wasm': 'application/wasm',
   '.js': 'text/javascript',
@@ -78,6 +86,7 @@ export function normalizeDistPath(pathname: string): string | null {
     segments.push(segment)
   }
   if (segments.length === 0) return 'index.html'
+  if (POSIX_SYSTEM_ROOTS.has(segments[0])) return null
   const relative = segments.join('/')
   if (/^[A-Za-z]:/.test(relative)) return null
   return relative

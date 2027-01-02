@@ -150,11 +150,26 @@ async function waitForHttp(url, timeoutMs = 30000) {
 async function main() {
   mkdirSync(tmpRoot, { recursive: true })
   const { executable, cleanup } = findExecutable()
+  const profileRoot = mkdtempSync(path.join(tmpRoot, 'desktop-smoke-profile-'))
+  const configHome = path.join(profileRoot, 'config')
+  const userDataDir = path.join(profileRoot, 'user-data')
+  mkdirSync(configHome, { recursive: true })
+  mkdirSync(userDataDir, { recursive: true })
   const port = await freePort()
   const stderr = []
-  const child = spawn(executable, [`--remote-debugging-port=${port}`, '--no-sandbox', '--disable-gpu'], {
+  const child = spawn(executable, [
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${userDataDir}`,
+    '--no-sandbox',
+    '--disable-gpu',
+  ], {
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: process.env,
+    env: {
+      ...process.env,
+      XDG_CONFIG_HOME: configHome,
+      XDG_CACHE_HOME: path.join(profileRoot, 'cache'),
+      XDG_DATA_HOME: path.join(profileRoot, 'data'),
+    },
   })
   let cdp = null
   let browser = null
@@ -222,6 +237,8 @@ async function main() {
         csp: response.headers.get('content-security-policy') ?? '',
         nosniff: response.headers.get('x-content-type-options') ?? '',
         hasRoot: text.includes('<div id="root">'),
+        requireType: typeof require,
+        processType: typeof process,
       }
     })()`)
     if (pageInfo.status !== 200 || !pageInfo.hasRoot) throw new Error('app://oversolved/index.html did not serve the app')
@@ -229,13 +246,31 @@ async function main() {
       throw new Error(`CSP header missing or wrong: ${pageInfo.csp}`)
     }
     if (pageInfo.nosniff !== 'nosniff') throw new Error('X-Content-Type-Options nosniff is missing')
+    if (pageInfo.requireType !== 'undefined' || pageInfo.processType !== 'undefined') {
+      throw new Error(`renderer exposes Node globals: require=${pageInfo.requireType} process=${pageInfo.processType}`)
+    }
 
-    // Reload with target discovery armed so the boot-time module workers show
-    // up as worker targets.
-    let sawWorker = false
-    const workerTypes = new Set(['worker', 'shared_worker', 'service_worker'])
+    // Record Worker constructions before the reload so the check proves a
+    // dedicated module worker, not merely any worker target.
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const NativeWorker = window.Worker
+        window.__smokeWorkers = []
+        window.Worker = new Proxy(NativeWorker, {
+          construct(target, args, newTarget) {
+            const options = args[1]
+            window.__smokeWorkers.push({
+              url: String(args[0]),
+              type: options && typeof options === 'object' && options.type ? options.type : 'classic',
+            })
+            return Reflect.construct(target, args, target)
+          },
+        })
+      })()`,
+    })
+    let sawDedicatedWorker = false
     cdp.on('Target.attachedToTarget', event => {
-      if (workerTypes.has(event.targetInfo?.type)) sawWorker = true
+      if (event.targetInfo?.type === 'worker') sawDedicatedWorker = true
     })
     await cdp.send('Target.setAutoAttach', {
       autoAttach: true,
@@ -244,22 +279,26 @@ async function main() {
     }).catch(() => {})
     if (browser) {
       browser.on('Target.targetCreated', event => {
-        if (workerTypes.has(event.targetInfo?.type)) sawWorker = true
+        if (event.targetInfo?.type === 'worker') sawDedicatedWorker = true
       })
       await browser.send('Target.setDiscoverTargets', { discover: true })
     }
     await cdp.send('Page.reload', { ignoreCache: true })
+    let sawModuleWorkerConstruction = false
     const workerDeadline = Date.now() + 30000
-    while (!sawWorker && Date.now() < workerDeadline) {
+    while ((!sawDedicatedWorker || !sawModuleWorkerConstruction) && Date.now() < workerDeadline) {
       if (browser) {
         const { targetInfos } = await browser.send('Target.getTargets')
-        if (targetInfos.some(info => workerTypes.has(info.type))) sawWorker = true
+        if (targetInfos.some(info => info.type === 'worker')) sawDedicatedWorker = true
       }
       const listed = await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json()).catch(() => [])
-      if (listed.some(info => workerTypes.has(info.type))) sawWorker = true
-      if (!sawWorker) await sleep(250)
+      if (listed.some(info => info.type === 'worker')) sawDedicatedWorker = true
+      sawModuleWorkerConstruction = await evaluate(`Array.isArray(window.__smokeWorkers)
+        && window.__smokeWorkers.some(worker => worker.type === 'module')`).catch(() => false)
+      if (!sawDedicatedWorker || !sawModuleWorkerConstruction) await sleep(250)
     }
-    if (!sawWorker) throw new Error('no module worker target appeared')
+    if (!sawDedicatedWorker) throw new Error('no dedicated worker target appeared')
+    if (!sawModuleWorkerConstruction) throw new Error('no module worker construction was recorded')
 
     await waitFor('app ready', "document.body.innerText.includes('Welcome to Oversolved') || document.querySelector('button[title=\"New part workspace\"]') !== null")
     const hasWelcome = await evaluate("document.body.innerText.includes('Welcome to Oversolved')")
@@ -301,10 +340,48 @@ async function main() {
     await clickButton('Import')
     await waitFor('imported part row', "[...document.querySelectorAll('.workspace-entry-open')].some(button => button.getAttribute('aria-label') === 'color_solid')", 60000)
     await evaluate(`(() => {
+      window.__smokeSolve = { sawOverlay: false }
+      const checkOverlay = records => {
+        const overlay = document.querySelector('.loading-overlay')
+        if (overlay && overlay.classList.contains('visible')) window.__smokeSolve.sawOverlay = true
+        for (const record of records ?? []) {
+          if (record.type === 'attributes' && record.oldValue && record.oldValue.split(/\\s+/).includes('visible')) {
+            window.__smokeSolve.sawOverlay = true
+          }
+          if (record.type === 'childList') {
+            for (const node of record.addedNodes) {
+              if (!(node instanceof Element)) continue
+              if (node.matches?.('.loading-overlay.visible')
+                || node.querySelector?.('.loading-overlay.visible')) {
+                window.__smokeSolve.sawOverlay = true
+              }
+            }
+          }
+        }
+      }
+      const observer = new MutationObserver(checkOverlay)
+      observer.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeOldValue: true,
+        attributeFilter: ['class'],
+      })
+      window.__smokeSolveObserver = observer
+      checkOverlay()
       const button = [...document.querySelectorAll('.workspace-entry-open')]
         .find(candidate => candidate.getAttribute('aria-label') === 'color_solid')
       button.click()
+      return true
     })()`)
+    // Positive settled state: the loading/solving overlay must first be visible
+    // and then clear before the error-free feature row is trusted.
+    await waitFor('solve overlay appeared', "window.__smokeSolve && window.__smokeSolve.sawOverlay === true", 30000)
+    await waitFor('solve overlay cleared', `(() => {
+      const overlay = document.querySelector('.loading-overlay')
+      return window.__smokeSolve && window.__smokeSolve.sawOverlay === true
+        && (overlay === null || !overlay.classList.contains('visible'))
+    })()`, 90000)
     await waitFor('import step feature solved', `(() => {
       const icon = document.querySelector('.feature-item [aria-label="import step"]')
       if (!icon) return false
@@ -312,7 +389,7 @@ async function main() {
       return row !== null && row.querySelector('.row-badge--error') === null
     })()`, 90000)
     if (pageErrors.length > 0) throw new Error(`page raised errors: ${pageErrors.join('; ')}`)
-    console.log('desktop:smoke: app:// response, headers, module worker and STEP part solve passed')
+    console.log('desktop:smoke: app:// response, headers, module worker, Node-global fence and STEP part solve passed')
   } catch (error) {
     console.error(`desktop:smoke failed: ${error instanceof Error ? error.message : String(error)}`)
     if (stderr.length > 0) console.error(stderr.join('').trim())
@@ -324,6 +401,7 @@ async function main() {
     await sleep(500)
     if (!exited) child.kill('SIGKILL')
     cleanup()
+    rmSync(profileRoot, { recursive: true, force: true })
   }
 }
 

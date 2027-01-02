@@ -35,10 +35,11 @@ def test_workflow_triggers_on_main_push_and_dispatch() -> None:
 
 def test_every_job_is_github_only_and_main_only() -> None:
     text = _read()
-    jobs = re.findall(r"^  ([a-z][a-z0-9-]*):\s*$", text, re.M)
-    # The job names are the two top-level keys under jobs; yaml indentation of
-    # step attributes is deeper than two spaces.
-    assert set(jobs) >= {"check", "desktop"}, f"unexpected job structure: {jobs}"
+    jobs_section = text.split("\njobs:\n", 1)[1]
+    jobs = re.findall(r"^  ([a-z][a-z0-9-]*):\s*$", jobs_section, re.M)
+    # Only the two declared jobs may exist; an extra ungated job would be a
+    # second entry point into packaging or artifact upload.
+    assert jobs == ["check", "desktop"], f"unexpected job list: {jobs}"
     for name in ("check", "desktop"):
         block = _job_block(name)
         assert "github.server_url == 'https://github.com'" in block, f"{name} is not GitHub-gated"
@@ -99,8 +100,23 @@ def test_all_actions_are_sha_pinned_and_credentials_are_not_persisted() -> None:
     assert "toolchain: 1.101.0" in text
     assert "wasm-pack@0.15.0" in text
     assert "FORCE_JAVASCRIPT_ACTIONS_TO_NODE24" in text
-    assert "cancel-in-progress: false" in text
-    assert "group: ${{ github.workflow }}-${{ github.ref }}" in text
+
+
+def test_concurrency_is_declared_once_on_the_desktop_job() -> None:
+    text = _read()
+    assert not re.search(r"^concurrency:\s*$", text, re.M), "top-level concurrency duplicates the job block"
+    blocks = re.findall(r"^    concurrency:\s*$", text, re.M)
+    assert len(blocks) == 1, f"expected one job-level concurrency block, found {len(blocks)}"
+    desktop = _job_block("desktop")
+    assert (
+        "    concurrency:\n"
+        "      group: ${{ github.workflow }}-${{ github.ref }}\n"
+        "      cancel-in-progress: false\n"
+    ) in desktop
+    check = _job_block("check")
+    assert "concurrency:" not in check
+    assert text.count("cancel-in-progress: false") == 1
+    assert text.count("group: ${{ github.workflow }}-${{ github.ref }}") == 1
 
 
 def test_check_job_runs_the_web_gate_with_node_24() -> None:

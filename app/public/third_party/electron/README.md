@@ -14,8 +14,9 @@ app.
 | Node.js | 24.24.0 | MIT | [LICENSE-node.txt](LICENSE-node.txt) |
 | esbuild (bundled into `dist-electron/main.js`) | 0.28.2 | MIT | [LICENSE-esbuild.txt](LICENSE-esbuild.txt) |
 
-Electron bundles Chromium and Node.js into its binary. The versions above are
-the ones Electron 45.8.3's release metadata names; the Electron and esbuild
+Electron bundles Chromium and Node.js into its binary. The Chromium and
+Node.js versions above come from Electron 45.8.3's release metadata at
+<https://releases.electronjs.org/releases.json>; the Electron and esbuild
 versions match `app/package-lock.json`.
 
 `electron-builder` prepares the installers at build time and is not shipped in

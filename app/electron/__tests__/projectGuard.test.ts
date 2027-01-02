@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+const require = createRequire(import.meta.url)
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const electronDir = path.join(appDir, 'electron')
@@ -43,5 +46,12 @@ describe('electron vitest project', () => {
       const text = readFileSync(file, 'utf8')
       expect(text, file).not.toMatch(/pkg-node|public\/wasm|sketch_solver|mate_solver|doc_wasm|occt\.(?:js|wasm)/)
     }
+  })
+
+  it('disables electron-builder default node_modules collection', async () => {
+    const config = readFileSync(path.join(appDir, 'electron-builder.yml'), 'utf8')
+    expect(config).toContain('beforeBuild: ./scripts/electronBeforeBuild.cjs')
+    const hook = require(path.join(appDir, 'scripts', 'electronBeforeBuild.cjs'))
+    expect(await hook()).toBe(false)
   })
 })

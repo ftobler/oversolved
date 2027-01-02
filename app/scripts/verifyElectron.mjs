@@ -1,7 +1,9 @@
-// Verifies the Electron release zip against the release's SHASUMS256.txt
-// before npm ci lets Electron's postinstall unpack it. The hash is the trust
-// anchor for the large binary download; a mismatch fails the workflow before
-// any installer can be built.
+// Verifies a fresh copy of the Electron release zip against the release's
+// SHASUMS256.txt before npm ci runs. This does not seed Electron's cache:
+// npm ci's postinstall downloads its own copy from the same pinned release
+// URL, and that second download is not compared against this checked copy.
+// A mismatch in the checked copy still fails the workflow before any installer
+// can be built.
 
 import { createHash } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'

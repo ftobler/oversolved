@@ -126,8 +126,11 @@ from a fresh `main` run and verify `SHA256SUMS` before installing.
 An artifact proves the source at `github.sha` was built by a GitHub-hosted
 runner, the OCCT artifact digests hash to `app/occ.pin.json` (the manifest
 itself is version cross-checked, not hashed), the npm tree matches
-`package-lock.json`, and the Electron binary was hash-verified against its
-release. It does not prove electron-builder's NSIS/AppImage tool downloads
+`package-lock.json`, and `desktop:verify-electron` checked a separate copy of
+the Electron release zip against the release's `SHASUMS256.txt` before
+`npm ci`. `npm ci`'s Electron postinstall then downloads its own copy from the
+same pinned release URL; that second copy is not compared to the verified one.
+The artifact does not prove electron-builder's NSIS/AppImage tool downloads
 were untampered, that an action was not retagged (actions are pinned by SHA),
 that the installer was not altered beyond TLS, or that a rebuild reproduces the
 same bytes. The checksum detects truncation only: it is generated on the same

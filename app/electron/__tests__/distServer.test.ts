@@ -3,12 +3,13 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  CONTENT_SECURITY_POLICY,
   createDistHandler,
   isAssetPath,
   mimeType,
   normalizeDistPath,
 } from '../distServer'
+
+const EXPECTED_CSP = "default-src 'self' blob:; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const tmpRoot = path.join(appDir, '..', 'tmp')
@@ -66,6 +67,9 @@ describe('normalizeDistPath', () => {
       'C:/Windows/win.ini',
       '//server/share/file',
       '/%252e%252e/secret',
+      '/%255csecret',
+      '/%00',
+      '/etc/passwd',
       '/%E0%A4%A',
     ]) {
       expect(normalizeDistPath(bad), bad).toBeNull()
@@ -122,13 +126,13 @@ describe('createDistHandler', () => {
     expect(response.headers.get('content-length')).toBe('10')
     expect(response.headers.get('cache-control')).toBe('no-cache')
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
-    expect(response.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY)
+    expect(response.headers.get('content-security-policy')).toBe(EXPECTED_CSP)
     expect(await response.text()).toBe('wasm-bytes')
 
     const js = await fetchPath('/assets/index-abc.js?v=1')
     expect(js.status).toBe(200)
     expect(js.headers.get('content-type')).toBe('text/javascript')
-    expect(js.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY)
+    expect(js.headers.get('content-security-policy')).toBe(EXPECTED_CSP)
   })
 
   it('returns 404 for missing assets instead of falling back', async () => {
@@ -137,7 +141,7 @@ describe('createDistHandler', () => {
       // The request is valid but an asset path never gets the SPA fallback.
       expect(response.status).toBe(404)
       expect(response.headers.get('x-content-type-options')).toBe('nosniff')
-      expect(response.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY)
+      expect(response.headers.get('content-security-policy')).toBe(EXPECTED_CSP)
     }
   })
 
@@ -148,10 +152,10 @@ describe('createDistHandler', () => {
   })
 
   it('refuses unsafe paths with 403 and never reads outside the root', async () => {
-    for (const bad of ['/..%2fsecret', '/..%252fsecret', '/C:/Windows/win.ini', '/%2e%2e%2fsecret']) {
+    for (const bad of ['/..%2fsecret', '/..%252fsecret', '/C:/Windows/win.ini', '/%2e%2e%2fsecret', '/etc/passwd', '/%255csecret', '/%00']) {
       const response = await fetchPath(bad)
       expect(response.status, bad).toBe(403)
-      expect(response.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY)
+      expect(response.headers.get('content-security-policy')).toBe(EXPECTED_CSP)
     }
   })
 
