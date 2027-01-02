@@ -153,8 +153,11 @@ const RATCHETS: Ratchet[] = [
     // the same repository-boundary allowance as the sibling pick-target modules.
     // 360: the non-strict direction and axis query resolvers were deleted; each
     // spelled its own loose `partStore` record.
+    // 359: the live bridge's shared JsonObject alias covers all its new live
+    // records and replaced two loose records in drive/mcpServer.ts, one fewer
+    // than the alias definition itself.
     token: 'Record<string, unknown>',
-    baseline: 360,
+    baseline: 359,
   },
 ]
 
