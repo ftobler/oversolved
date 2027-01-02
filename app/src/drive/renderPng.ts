@@ -1,13 +1,13 @@
 // The headless render path's pure half: a software z-buffer rasterizer over
-// tessellated bodies plus a dependency-free PNG encoder. No DOM, no WebGL and
+// tessellated meshes plus a dependency-free PNG encoder. No DOM, no WebGL and
 // no three import, so the kernel worker can run it beside the solve and tests
 // can drive it without a kernel.
 //
 // The framing and shading are fixed on purpose: an orthographic, content-fit
 // camera on the drawn bounding-box centre, flat per-triangle shading from one
-// light, one base colour for every body, analytic edges over the faces, and no
+// light, one base colour for every mesh, analytic edges over the faces, and no
 // antialiasing. A still image for a vision model does not need the viewport's
-// per-body looks, finishes, AO or section clipping.
+// per-part looks, finishes, AO or section clipping.
 
 import type { EdgeCurve } from '@/kernel/partBundle'
 import { sketchFrameAxes } from '@/kernel/types3d'
@@ -15,7 +15,7 @@ import { HOME_CAMERA_DIRECTION } from '@/utils/cameraConstants'
 import { buildCurveSegments } from '@/utils/edgeSampling'
 import { COLOR_PART_DEFAULT, COLOR_PART_EDGE } from '@/utils/core/partColors'
 
-export interface RenderBody {
+export interface RenderMesh {
   vertices: Float32Array  // flat x,y,z triples
   indices: Uint32Array  // triangle indices
   edges: EdgeCurve[]  // analytic edges, already in world pose
@@ -77,27 +77,27 @@ function clampByte(value: number): number {
 }
 
 /**
- * Rasterize the bodies into an RGBA buffer, row-major with alpha 255. Returns
- * null only when the input list is empty; a body with no triangles still yields
+ * Rasterize the meshes into an RGBA buffer, row-major with alpha 255. Returns
+ * null only when the input list is empty; a mesh with no triangles still yields
  * the opaque background.
  */
-export function rasterizeBodies(
-  bodies: RenderBody[],
+export function rasterizeMeshes(
+  meshes: RenderMesh[],
   options: { width: number; height: number; view: RenderView },
 ): Uint8ClampedArray | null {
-  if (bodies.length === 0) return null
+  if (meshes.length === 0) return null
   const { width, height, view } = options
 
-  // World bounding-box centre of every input vertex. A body with no vertices
+  // World bounding-box centre of every input vertex. A mesh with no vertices
   // contributes nothing; an entirely vertex-less input falls back to the origin.
   let minX = Infinity, minY = Infinity, minZ = Infinity
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity
   let anyVertex = false
-  for (const body of bodies) {
-    for (let i = 0; i + 2 < body.vertices.length; i += 3) {
-      const x = body.vertices[i]
-      const y = body.vertices[i + 1]
-      const z = body.vertices[i + 2]
+  for (const mesh of meshes) {
+    for (let i = 0; i + 2 < mesh.vertices.length; i += 3) {
+      const x = mesh.vertices[i]
+      const y = mesh.vertices[i + 1]
+      const z = mesh.vertices[i + 2]
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue
       anyVertex = true
       if (x < minX) minX = x
@@ -118,12 +118,12 @@ export function rasterizeBodies(
   const up = axes.y_axis
 
   let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity
-  for (const body of bodies) {
-    for (let i = 0; i + 2 < body.vertices.length; i += 3) {
+  for (const mesh of meshes) {
+    for (let i = 0; i + 2 < mesh.vertices.length; i += 3) {
       const d: Vec3 = [
-        body.vertices[i] - centre[0],
-        body.vertices[i + 1] - centre[1],
-        body.vertices[i + 2] - centre[2],
+        mesh.vertices[i] - centre[0],
+        mesh.vertices[i + 1] - centre[1],
+        mesh.vertices[i + 2] - centre[2],
       ]
       if (!Number.isFinite(d[0]) || !Number.isFinite(d[1]) || !Number.isFinite(d[2])) continue
       const u = dot(d, right)
@@ -165,8 +165,8 @@ export function rasterizeBodies(
   const zbuffer = new Float64Array(width * height).fill(-Infinity)
   const light = normalize([1, 1, 1])
 
-  for (const body of bodies) {
-    const { vertices, indices } = body
+  for (const mesh of meshes) {
+    const { vertices, indices } = mesh
     const vertexCount = Math.floor(vertices.length / 3)
     for (let t = 0; t + 2 < indices.length; t += 3) {
       const i0 = indices[t]
@@ -227,12 +227,12 @@ export function rasterizeBodies(
   // Analytic edges draw over the faces after the z-buffered triangles. The
   // hidden list is filtered before sampling; curve indices need no ownership
   // join here.
-  for (const body of bodies) {
-    if (body.edges.length === 0) continue
-    const hidden = body.hiddenEdges !== undefined && body.hiddenEdges.length > 0
-      ? new Set(body.hiddenEdges)
+  for (const mesh of meshes) {
+    if (mesh.edges.length === 0) continue
+    const hidden = mesh.hiddenEdges !== undefined && mesh.hiddenEdges.length > 0
+      ? new Set(mesh.hiddenEdges)
       : null
-    const edges = hidden === null ? body.edges : body.edges.filter((_, index) => !hidden.has(index))
+    const edges = hidden === null ? mesh.edges : mesh.edges.filter((_, index) => !hidden.has(index))
     if (edges.length === 0) continue
     const segments = buildCurveSegments(edges)
     for (let s = 0; s + 5 < segments.length; s += 6) {

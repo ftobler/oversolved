@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest'
 import { deflateSync, inflateSync } from 'node:zlib'
 import type { EdgeCurve } from '@/kernel/partBundle'
-import { encodePng, rasterizeBodies, type RenderBody, type RenderView } from '@/drive/renderPng'
+import { encodePng, rasterizeMeshes, type RenderMesh, type RenderView } from '@/drive/renderPng'
 import { flattenMesh } from '@/utils/partGeometry'
 import { buildPartGeometry } from '@/components/Geometry3D/partGeometry'
 
@@ -18,7 +18,7 @@ const BASE = [106, 181, 155] as const
 const BACKGROUND = [22, 23, 29] as const
 const EDGE = [238, 238, 238] as const
 
-function boxMesh(
+function boxGeometry(
   min: [number, number, number],
   max: [number, number, number],
 ): { vertices: Float32Array; indices: Uint32Array } {
@@ -46,12 +46,12 @@ function boxMesh(
   return { vertices, indices }
 }
 
-function boxBody(min: [number, number, number], max: [number, number, number]): RenderBody {
-  const { vertices, indices } = boxMesh(min, max)
+function boxMesh(min: [number, number, number], max: [number, number, number]): RenderMesh {
+  const { vertices, indices } = boxGeometry(min, max)
   return { vertices, indices, edges: [] }
 }
 
-function triangle(vertices: number[], indices: number[], edges: EdgeCurve[] = []): RenderBody {
+function triangle(vertices: number[], indices: number[], edges: EdgeCurve[] = []): RenderMesh {
   return {
     vertices: new Float32Array(vertices),
     indices: new Uint32Array(indices),
@@ -94,14 +94,14 @@ function silhouette(
   return { minX, maxX, minY, maxY }
 }
 
-const rgbaAt = (bodies: RenderBody[], view: RenderView, width = 800, height = 600): Uint8ClampedArray => {
-  const rgba = rasterizeBodies(bodies, { width, height, view })
+const rgbaAt = (meshes: RenderMesh[], view: RenderView, width = 800, height = 600): Uint8ClampedArray => {
+  const rgba = rasterizeMeshes(meshes, { width, height, view })
   expect(rgba).not.toBeNull()
   return rgba!
 }
 
-describe('rasterizeBodies framing and shading', () => {
-  const cube = [boxBody([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5])]
+describe('rasterizeMeshes framing and shading', () => {
+  const cube = [boxMesh([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5])]
 
   it('shades the centre pixel from home, front and top, with a background corner', () => {
     for (const view of ['home', 'front', 'top'] as const) {
@@ -121,7 +121,7 @@ describe('rasterizeBodies framing and shading', () => {
   })
 
   it('fills 85% of the limiting dimension and centres a far body', () => {
-    const flat = [boxBody([-2, -1, -0.5], [2, 1, 0.5])]
+    const flat = [boxMesh([-2, -1, -0.5], [2, 1, 0.5])]
     const rgba = rgbaAt(flat, 'front')
     const box = silhouette(rgba, 800, 600)
     // width 4, height 2: width binds at 0.85 * 800 = 680 px, height = 340 px.
@@ -129,7 +129,7 @@ describe('rasterizeBodies framing and shading', () => {
     expect(box.maxY - box.minY).toBe(340)
     expect(pixel(rgba, 800, 400, 300).slice(0, 3)).toEqual(shaded(LIT))
 
-    const far = [boxBody([1000, -500, 200], [1002, -498, 201])]
+    const far = [boxMesh([1000, -500, 200], [1002, -498, 201])]
     const farRgba = rgbaAt(far, 'front')
     const farBox = silhouette(farRgba, 800, 600)
     expect((farBox.minX + farBox.maxX) / 2).toBeCloseTo(400, 0)
@@ -137,7 +137,7 @@ describe('rasterizeBodies framing and shading', () => {
   })
 
   it('returns null only for an empty list and tolerates a degenerate triangle', () => {
-    expect(rasterizeBodies([], { width: 10, height: 10, view: 'front' })).toBeNull()
+    expect(rasterizeMeshes([], { width: 10, height: 10, view: 'front' })).toBeNull()
     const degenerate = [triangle(
       [0, 0, 0, 0, 0, 0, 0, 0, 0],
       [0, 1, 2],
@@ -184,7 +184,7 @@ describe('rasterizeBodies framing and shading', () => {
   })
 })
 
-describe('rasterizeBodies edges', () => {
+describe('rasterizeMeshes edges', () => {
   const face = triangle(
     [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0],
     [0, 1, 2, 0, 2, 3],

@@ -180,6 +180,21 @@ export interface McpToolResult {
   image?: McpToolImage
 }
 
+// The MCP content blocks a tool reply can carry, text first and an image only
+// for a successful render.
+export interface McpTextContentBlock {
+  type: 'text'
+  text: string
+}
+
+export interface McpImageContentBlock {
+  type: 'image'
+  data: string
+  mimeType: McpToolImage['mimeType']
+}
+
+export type McpContentBlock = McpTextContentBlock | McpImageContentBlock
+
 export interface McpCadOps {
   commands(kind: 'part' | 'assembly' | 'drawing'): Promise<McpToolPayload>
   run(req: McpRunRequest): Promise<McpToolPayload>
@@ -1688,7 +1703,7 @@ export function createMcpServer<O = McpCadOps>(ops: O, config: McpServerConfig<O
             if (!(e instanceof McpToolError)) throw e
             result = { payload: { ok: false, error: e.message } }
           }
-          const content: Array<Record<string, unknown>> = [{
+          const content: McpContentBlock[] = [{
             type: 'text',
             text: JSON.stringify(result.payload, null, 1),
           }]

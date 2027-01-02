@@ -573,7 +573,7 @@ const ops: McpCadOps = {
         view: req.view,
         width: req.width,
         height: req.height,
-        bodies: result.bodies,
+        bodies: result.drawn,
         features: result.features,
       }
       if (!result.ok || result.png === null) {
@@ -613,7 +613,7 @@ const ops: McpCadOps = {
       view: req.view,
       width: req.width,
       height: req.height,
-      bodies: result.bodies,
+      bodies: result.drawn,
       solve: state.solve,
       mates: state.mates,
       parts: state.parts,

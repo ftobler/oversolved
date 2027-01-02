@@ -42,7 +42,7 @@ const MATE = {
   },
 }
 
-const TWO_BODY_STEPS = [
+const TWO_PART_STEPS = [
   { mutation: { type: 'add_sketch', featureId: 'sk1', label: 'Plate', plane: '@builtin_plane_front' } },
   { mutation: { type: 'add_rect', featureId: 'sk1', p0: [0, 0], p1: [10, 6] } },
   { mutation: { type: 'add_extrude', featureId: 'ex1', label: 'Plate', sketchQuery: '$sk1', distance: 5, operation: 'new' } },
@@ -291,7 +291,7 @@ describe.skipIf(driveUnavailable)('MCP render (real kernel)', () => {
       // A hidden body in part_style is skipped and the drawn count says so.
       const two = toolPayload(await client.request('tools/call', {
         name: 'run',
-        arguments: { steps: TWO_BODY_STEPS },
+        arguments: { steps: TWO_PART_STEPS },
       }))
       expect(two.ok, JSON.stringify(two)).toBe(true)
       const oneHidden = renderReply(await client.request('tools/call', {

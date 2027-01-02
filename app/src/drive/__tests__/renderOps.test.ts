@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
 // Focused renderOps checks: the empty-spline placeholder keeps its hiddenEdges
-// slot without painting, the assembly body collector filters hidden nested
+// slot without painting, the assembly mesh collector filters hidden nested
 // leaves, and an unavailable kernel reports null instead of an empty render.
 
 import { describe, it, expect, vi } from 'vitest'
@@ -17,7 +17,7 @@ vi.mock('@/kernel/solveLocally', async importOriginal => {
 })
 
 const kernel = await import('@/kernel/solveLocally')
-const { convertRenderEdges, assemblyRenderBodies, renderAssemblyHeadless } = await import('../renderOps')
+const { convertRenderEdges, assemblyRenderMeshes, renderAssemblyHeadless } = await import('../renderOps')
 const { emptyDriveAssemblyDoc } = await import('../headlessAssembly')
 
 const IDENTITY: Transform3D = { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }
@@ -30,7 +30,7 @@ function isBackgroundPixel(rgba: Uint8ClampedArray, x: number, y: number, width:
 
 describe('renderOps edge conversion', () => {
   it('keeps an empty-spline placeholder slot aligned and paints no stray pixel', async () => {
-    const { rasterizeBodies } = await import('../renderPng')
+    const { rasterizeMeshes } = await import('../renderPng')
     const blank: EdgeData = { kind: 'spline', points: [] }
     const line: EdgeData = { kind: 'line', start: [-1, 0, 0], end: [1, 0, 0] }
     const converted = convertRenderEdges([blank, line], ['e_blank', 'e_line'])
@@ -44,7 +44,7 @@ describe('renderOps edge conversion', () => {
     expect(converted[1]).toMatchObject({ id: 'e_line', kind: 'line' })
 
     // The placeholder alone paints nothing: every pixel stays background.
-    const placeholderOnly = rasterizeBodies([{
+    const placeholderOnly = rasterizeMeshes([{
       vertices: new Float32Array(0),
       indices: new Uint32Array(0),
       edges: converted.slice(0, 1),
@@ -57,7 +57,7 @@ describe('renderOps edge conversion', () => {
 
     // hiddenEdges [1] still names the line after the placeholder slot, and the
     // kept line proves the edge loop actually paints when visible.
-    const hiddenLine = rasterizeBodies([{
+    const hiddenLine = rasterizeMeshes([{
       vertices: new Float32Array(0),
       indices: new Uint32Array(0),
       edges: converted,
@@ -68,7 +68,7 @@ describe('renderOps edge conversion', () => {
         expect(isBackgroundPixel(hiddenLine, x, y, 32), `pixel ${x},${y}`).toBe(true)
       }
     }
-    const visibleLine = rasterizeBodies([{
+    const visibleLine = rasterizeMeshes([{
       vertices: new Float32Array(0),
       indices: new Uint32Array(0),
       edges: converted.slice(1),
@@ -83,7 +83,7 @@ describe('renderOps edge conversion', () => {
   })
 })
 
-describe('renderOps assembly body filtering', () => {
+describe('renderOps assembly mesh filtering', () => {
   const mesh = (leafPath?: string): MeshPayload => ({
     vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
     indices: new Uint32Array([0, 1, 2]),
@@ -105,11 +105,11 @@ describe('renderOps assembly body filtering', () => {
         ],
       },
     }
-    const bodies = assemblyRenderBodies(emptyDriveAssemblyDoc(), response)
-    expect(bodies).toHaveLength(2)
-    expect(bodies[0].vertices).toBe(visibleLeaf.vertices)
-    expect(bodies[0].indices).toBe(visibleLeaf.indices)
-    expect(bodies[1].vertices).toBe(direct.vertices)
+    const meshes = assemblyRenderMeshes(emptyDriveAssemblyDoc(), response)
+    expect(meshes).toHaveLength(2)
+    expect(meshes[0].vertices).toBe(visibleLeaf.vertices)
+    expect(meshes[0].indices).toBe(visibleLeaf.indices)
+    expect(meshes[1].vertices).toBe(direct.vertices)
   })
 })
 
