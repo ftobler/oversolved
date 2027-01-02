@@ -9,7 +9,18 @@
         10.0
       ],
       "value": 2.0,
-      "target_edge_hash": "gedge_0013dd02e80bd620",
+      "target_edge": {
+        "start": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "end": [
+          10.0,
+          0.0,
+          0.0
+        ]
+      },
       "face_lineage_in": {
         "gface_c53343a91482f5dd": [
           "@face_0"
@@ -157,7 +168,18 @@
         10.0
       ],
       "value": 2.0,
-      "target_edge_hash": "gedge_0013dd02e80bd620",
+      "target_edge": {
+        "start": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "end": [
+          10.0,
+          0.0,
+          0.0
+        ]
+      },
       "face_lineage_in": {
         "gface_c53343a91482f5dd": [
           "@face_0"

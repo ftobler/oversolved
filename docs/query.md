@@ -35,10 +35,11 @@ The ids of an ancestry query play three roles (`partitionAncestryIds`):
 | `@cls_*` | Classifier, a tie-break that only narrows. |
 | anything else | Lineage: the ancestral path the subset match runs on (`@<feature>`, `@body_*`, sketch-entity tokens, ...). |
 
-There is no other token family. Geometry hashes and geometric descriptors are
-not part of a query, and old documents that carried them are not supported: a
-stored `@gface_`/`@gedge_`/`@gd*|` token is now plain lineage that no element
-carries, so such a pick misses (shows red) and has to be re-picked.
+There is no other token family. Geometry hashes no longer exist in the kernel
+and geometric descriptors are not part of a query, and old documents that
+carried them are not supported: a stored `@gface_`/`@gedge_`/`@gd*|` token is
+now plain lineage that no element carries, so such a pick misses (shows red)
+and has to be re-picked.
 
 ## Geometry Types
 

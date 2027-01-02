@@ -7,32 +7,32 @@
         "oNhonud35UKeZtglrct9szt_",
         "u3HOk8NICNMY8q6r6SftohCS"
       ],
-      "face_hashes": [
-        "gface_17676cdf986d6230",
-        "gface_1fad72d44e332cdb",
-        "gface_9ddb1f76fc916104",
-        "gface_b1a21a35a1e35b0a",
-        "gface_beede6739b3bc0c4",
-        "gface_c220562f199328f7"
+      "face_names": [
+        "u_16550b1f225e1432",
+        "u_4ee6f9c17f8e3ef3",
+        "u_53054350f0de9b3d",
+        "u_856efb6e65bd627d",
+        "u_c52dbf053f9ab93f",
+        "u_d8e340cb53823122"
       ],
-      "edge_hashes": [
-        "gedge_07f0424dec2a0040",
-        "gedge_1026befcbd236ce6",
-        "gedge_125c6bb3b7724a5a",
-        "gedge_24b4ef925740524e",
-        "gedge_2b475313dc2d3477",
-        "gedge_2eda41ffafb4c524",
-        "gedge_3287338fa57b3554",
-        "gedge_42b8a750fbc213c2",
-        "gedge_4f1216efeec557d3",
-        "gedge_4f225863cc504884",
-        "gedge_5f381522310e606a",
-        "gedge_652494757eb9d034",
-        "gedge_685ec6a202bf5411",
-        "gedge_8b8c54e9cb01f335",
-        "gedge_d0c7622493cc2f08",
-        "gedge_e570f66b532c426e",
-        "gedge_fa95a9c739c75976"
+      "edge_names": [
+        "e_1ca3cdaf5b5803f1",
+        "e_292e65c299e3743c",
+        "e_3082e3d5a17c23fd",
+        "e_3cacdf9802261a81",
+        "e_3e80aa3c7de8925e",
+        "e_457d1a77fb8ae461",
+        "e_4d59053bf3c57c98",
+        "e_4f0892efa5623857",
+        "e_5b2b335cd6872a8c",
+        "e_5c56f081244405ab",
+        "e_675f0f0d8263f7b0",
+        "e_6eeb20a99189b519",
+        "e_87d1b467ba9014a0",
+        "e_a72c3e36e2d63e4a",
+        "e_b0c0b656db21604f",
+        "e_cde78ae2678a157f",
+        "e_fcaef71e0b8bbf87"
       ]
     }
   }

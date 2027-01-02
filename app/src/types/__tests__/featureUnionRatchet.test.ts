@@ -148,14 +148,11 @@ const RATCHETS: Ratchet[] = [
     // same boundary read its sibling helpers spend.
     // 362: the full-side fillet work replaced that loose-record read in
     // `resolveField` with the constraint's typed fields.
-    // 363: the shared point-ref rules moved into `kernel/features/shared/pointRefs.ts`,
-    // which keeps one `Dict` alias for the feature rows its refusal helpers read,
-    // the same repository-boundary allowance as the sibling pick-target modules.
-    // 360: the non-strict direction and axis query resolvers were deleted; each
-    // spelled its own loose `partStore` record. The transform translation
-    // kinds work dropped one more loose record read.
+    // 355: removing geometry hashes deleted the four loose edge-record reads
+    // from geomHash.ts (face and edge hash helpers went with it), on top of
+    // the direction-query and transform translation drops.
     token: 'Record<string, unknown>',
-    baseline: 359,
+    baseline: 355,
   },
 ]
 

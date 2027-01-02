@@ -19,8 +19,9 @@ import {
   parseSnapshot,
   REGRESSION_CASE_FILES,
   REGRESSIONS_DIR,
+  type RegressionChecks,
 } from '../corpus'
-import { recipeFeatureIds, regressionFailureIsSoft } from '../run'
+import { compareRegressionBuild, recipeFeatureIds, regressionFailureIsSoft, type RegressionBuild } from '../run'
 
 mkdirSync(join(process.cwd(), 'tmp'), { recursive: true })
 const workDir = mkdtempSync(join(process.cwd(), 'tmp', 'regressions-meta-'))
@@ -70,8 +71,8 @@ const VALID_SNAPSHOT = {
     body_1: {
       created_by: 'ex1',
       modified_by: [],
-      face_hashes: ['gface_a', 'gface_b'],
-      edge_hashes: ['gedge_a'],
+      face_names: ['@u|a', '@u|b'],
+      edge_names: ['@u|a'],
     },
   },
 }
@@ -140,16 +141,11 @@ describe('regression corpus meta', () => {
       expect(() => parseChecks(regressionCase.name, JSON.stringify(regressionCase.checks), ids)).not.toThrow()
       if (regressionCase.snapshot !== null) {
         for (const [bodyId, body] of Object.entries(regressionCase.snapshot.bodies)) {
-          expect(body.face_hashes, `${regressionCase.name}/${bodyId}/face_hashes sorted`)
-            .toEqual([...body.face_hashes].sort())
-          expect(body.edge_hashes, `${regressionCase.name}/${bodyId}/edge_hashes sorted`)
-            .toEqual([...body.edge_hashes].sort())
           expect(body.modified_by, `${regressionCase.name}/${bodyId}/modified_by sorted`)
             .toEqual([...body.modified_by].sort())
           for (const field of ['face_names', 'edge_names'] as const) {
-            if (body[field] === undefined) continue
             expect(body[field], `${regressionCase.name}/${bodyId}/${field} sorted`)
-              .toEqual([...(body[field] as string[])].sort())
+              .toEqual([...body[field]].sort())
           }
         }
       }
@@ -205,9 +201,9 @@ describe('regression corpus meta', () => {
     expect(() => loadRegressionCase('snapshot-case', stray)).toThrow(/snapshot\.json: present/)
   })
 
-  it('rejects names without a snapshot', () => {
+  it('rejects the removed names checks flag', () => {
     expect(() => parseChecks('broken-case', JSON.stringify({ ...VALID_CHECKS, names: true })))
-      .toThrow(/names: requires "snapshot": true/)
+      .toThrow(/names: unknown field/)
   })
 
   it('accepts the heavy flag that moves a case into the child build tier', () => {
@@ -239,20 +235,32 @@ describe('regression corpus meta', () => {
     expect(parsed.measures).toEqual({ bodies: 0, centroid: null, bbox: null })
   })
 
-  it('rejects a malformed snapshot body', () => {
+  it('rejects a malformed snapshot body with a missing name list', () => {
     expect(() => parseSnapshot('broken-case', JSON.stringify({
-      bodies: { body_1: { created_by: 'ex1', modified_by: [], face_hashes: [] } },
-    }))).toThrow(/edge_hashes/)
+      bodies: { body_1: { created_by: 'ex1', modified_by: [], face_names: [] } },
+    }))).toThrow(/edge_names/)
   })
 
-  it('accepts optional sorted construction names and rejects unsorted ones', () => {
+  it('rejects hash-bearing snapshot bodies', () => {
+    expect(() => parseSnapshot('broken-case', JSON.stringify({
+      bodies: {
+        body_1: {
+          created_by: 'ex1',
+          modified_by: [],
+          face_names: [],
+          edge_names: [],
+          face_hashes: [],
+        },
+      },
+    }))).toThrow(/face_hashes/)
+  })
+
+  it('requires sorted construction names and rejects unsorted ones', () => {
     const names = {
       bodies: {
         body_1: {
           created_by: 'ex1',
           modified_by: [],
-          face_hashes: [],
-          edge_hashes: [],
           face_names: ['@u|a', '@u|b'],
           edge_names: [],
         },
@@ -262,6 +270,44 @@ describe('regression corpus meta', () => {
     expect(() => parseSnapshot('broken-case', JSON.stringify({
       bodies: { body_1: { ...names.bodies.body_1, face_names: ['@u|b', '@u|a'] } },
     }))).toThrow(/face_names: must be sorted/)
+  })
+
+  it('reports a name-set mismatch through compareRegressionBuild', () => {
+    const checks = { ...VALID_CHECKS, snapshot: true } as RegressionChecks
+    const expected = {
+      bodies: {
+        body_1: {
+          created_by: 'ex1',
+          modified_by: [],
+          face_names: ['@u|b'],
+          edge_names: ['@u|a'],
+        },
+      },
+    }
+    const build: RegressionBuild = {
+      measures: {
+        bodies: 0, volume: 0, area: 0, centroid: null, bbox: null, faces: 0, edges: 0, vertices: 0,
+        perBody: [],
+      },
+      statuses: {},
+      details: {},
+      snapshot: {
+        bodies: {
+          body_1: {
+            created_by: 'ex1',
+            modified_by: [],
+            face_names: ['@u|a'],
+            edge_names: ['@u|a'],
+          },
+        },
+      },
+    }
+    const run = compareRegressionBuild(
+      { name: 'mismatch-case', recipe: RECIPE, checks, snapshot: expected },
+      [],
+      build,
+    )
+    expect(run.issues.map((issue) => issue.check)).toContain('snapshot/body_1/face_names')
   })
 
   it('treats soft cases as warnings and hard cases as failures unless REGRESSION_SOFT=1', () => {

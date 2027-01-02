@@ -5,8 +5,6 @@
 // a frozen golden body; keeping it here single-sources the replay and the regen
 // so a drift on one side cannot hide a divergence.
 
-import { faceGeometryHash, edgeGeometryHash } from '../kernel/geomHash'
-
 export interface BaselinePart {
   id: string
   created_by: string
@@ -14,8 +12,15 @@ export interface BaselinePart {
   mesh: { vertices: number[][]; faces: number[][] }
   face_count: number
   edge_count: number
-  face_hashes: string[]
-  edge_hashes: string[]
+  face_names: string[]
+  edge_names: string[]
+}
+
+/** Sorted construction UUIDs, nulls dropped, duplicates preserved. A missing or
+ *  non-array source becomes an empty list, never undefined. */
+function sortedConstructionNames(list: unknown): string[] {
+  if (!Array.isArray(list)) return []
+  return list.filter((name): name is string => typeof name === "string").sort()
 }
 
 /** Reduce a live TS body result to the golden baseline body shape. */
@@ -33,7 +38,7 @@ export function buildBaselineBody(bid: string, part: Record<string, unknown>): B
     },
     face_count: faceData.length,
     edge_count: edges.length,
-    face_hashes: faceData.map((fd) => faceGeometryHash(fd.centroid, fd.normal)).sort(),
-    edge_hashes: edges.map((ed) => edgeGeometryHash(ed)).sort(),
+    face_names: sortedConstructionNames(mesh?.face_uuids),
+    edge_names: sortedConstructionNames(part.edge_uuids),
   }
 }

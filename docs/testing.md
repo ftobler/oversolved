@@ -66,7 +66,7 @@ targets x 72 commands, 42,552 rows, one row per line so the diff is readable).
 bug report (no `NN-` order): `recipe.yaml` (the exported document, loaded
 through `partSpecFromText`), `checks.json` (origin, licence, severity, expected
 feature statuses, tolerance, topology and the measures to freeze) and an
-optional `snapshot.json` with the per-body face/edge fingerprint sets.
+optional `snapshot.json` with the per-body lineage and construction-name sets.
 `severity: hard` fails `just app`; `soft` warns, and `REGRESSION_SOFT=1`
 downgrades every case to a warning.
 

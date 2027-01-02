@@ -84,8 +84,8 @@ interface BaselinePart {
   mesh: { vertices: number[][]; faces: number[][] }
   face_count: number
   edge_count: number
-  face_hashes: string[]
-  edge_hashes: string[]
+  face_names: string[]
+  edge_names: string[]
   mesh_error?: string
 }
 
@@ -93,7 +93,7 @@ const entries = baseline as unknown as BaselineEntry[]
 
 // ─── Diff helpers ───
 
-function sortHashes(arr: string[]): string[] {
+function sortStrings(arr: string[]): string[] {
   return [...arr].sort()
 }
 
@@ -224,8 +224,8 @@ function diffParts(
     if ((tsPart.created_by ?? '') !== baseBody.created_by) {
       issues.push(`${label}/bodies/${bid}/created_by: TS=${tsPart.created_by} baseline=${baseBody.created_by}`)
     }
-    const tsMod = sortHashes((tsPart.modified_by as string[]) ?? [])
-    const baseMod = sortHashes(baseBody.modified_by ?? [])
+    const tsMod = sortStrings((tsPart.modified_by as string[]) ?? [])
+    const baseMod = sortStrings(baseBody.modified_by ?? [])
     if (JSON.stringify(tsMod) !== JSON.stringify(baseMod)) {
       issues.push(`${label}/bodies/${bid}/modified_by: TS=[${tsMod}] baseline=[${baseMod}]`)
     }
@@ -249,7 +249,6 @@ function diffParts(
     }
 
     // Vertex multiset within tolerance (count is a fast pre-filter).
-    let vertsOk = false
     const tsMesh = tsPart.mesh as { vertices?: number[][] } | undefined
     if (tsMesh?.vertices && baseBody.mesh.vertices) {
       const tsV = tsMesh.vertices
@@ -270,30 +269,17 @@ function diffParts(
         }
         if (maxd > VERT_TOL) {
           issues.push(`${label}/bodies/${bid}/vertices: max delta ${maxd.toFixed(5)} > ${VERT_TOL}`)
-        } else {
-          vertsOk = true
         }
       }
     }
 
-    // Geometry-hash set equality. A hash mismatch when counts AND the vertex
-    // multiset already match is the accepted curved-face divergence: entries
-    // still frozen from the Python kernel sampled curved centroids/normals
-    // slightly differently from OCC.js, and the 4dp
-    // hash rounding is sensitive to it, though the body is equal within
-    // tolerance. Warn but do not fail -- the structural + vertex checks already
-    // passed. Any hash mismatch with a count or vertex mismatch stays a failure.
-    const partGeomOk = faceCountOk && edgeCountOk && vertsOk
-    for (const field of ['face_hashes', 'edge_hashes'] as const) {
-      const tsHashes = sortHashes((tsPart[field] as string[]) ?? [])
-      const baseHashes = sortHashes((baseBody[field] as string[]) ?? [])
-      if (JSON.stringify(tsHashes) !== JSON.stringify(baseHashes)) {
-        const msg = `${label}/bodies/${bid}/${field}: mismatch (TS=${tsHashes.length} baseline=${baseHashes.length})`
-        if (partGeomOk) {
-          console.warn(`[regression] ${msg} -- accepted curved-face divergence`)
-        } else {
-          issues.push(msg)
-        }
+    // Construction-name multiset equality. Names are identity, not geometry: a
+    // name mismatch is a hard issue even when counts and vertices already match.
+    for (const field of ['face_names', 'edge_names'] as const) {
+      const tsNames = sortStrings((tsPart[field] as string[]) ?? [])
+      const baseNames = sortStrings((baseBody[field] as string[]) ?? [])
+      if (JSON.stringify(tsNames) !== JSON.stringify(baseNames)) {
+        issues.push(`${label}/bodies/${bid}/${field}: mismatch (TS=${tsNames.length} baseline=${baseNames.length})`)
       }
     }
   }
@@ -310,17 +296,19 @@ function diffParts(
   return issues
 }
 
-// ─── Post-process body data (worker returns raw mesh, not hashes) ───
+// ─── Post-process body data (worker returns raw mesh, not names) ───
 
 // The body output carries the live mesh + edges; reduce it to the same golden
 // shape the corpus generator (scripts/regenCorpus.ts) freezes, so replaying the
 // baseline diffs TS-live against TS-frozen byte-identically. The spread of the
 // live body on top deliberately overwrites the golden created_by/modified_by
 // with the live lineage the diff compares against, and keeps the extra fields
-// (mesh_error, edges, queries) that diffBodies reads but the golden shape drops.
-// The golden face_count/edge_count and geometry hashes survive because the live
-// body carries none of them.
-function enrichPartHashes(
+// (mesh_error, edges, queries) that diffParts reads but the golden shape drops.
+// The golden face_count/edge_count and face_names/edge_names survive the spread
+// because the live bodies carry none of them: face names ride on
+// mesh.face_uuids and edge names on row.edge_uuids, which buildBaselineBody has
+// already folded into the golden names before the spread.
+function enrichPart(
   bid: string,
   part: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -417,6 +405,29 @@ describe('regression null-solve guard', () => {
   })
 })
 
+describe('full-doc diffParts', () => {
+  const basePart: BaselinePart = {
+    id: 'body_1',
+    created_by: 'ex1',
+    modified_by: [],
+    mesh: { vertices: [[0, 0, 0]], faces: [[0, 0, 0]] },
+    face_count: 1,
+    edge_count: 1,
+    face_names: ['u_a'],
+    edge_names: ['e_a'],
+  }
+
+  it('treats a construction-name mismatch as a hard issue when counts and vertices match', () => {
+    const live = { ...basePart }
+    const issues = diffParts({ body_1: live }, { body_1: basePart }, 'case')
+    expect(issues).toEqual([])
+    const mismatched = { ...basePart, face_names: ['u_b'] }
+    expect(diffParts({ body_1: mismatched }, { body_1: basePart }, 'case')).toEqual([
+      'case/bodies/body_1/face_names: mismatch (TS=1 baseline=1)',
+    ])
+  })
+})
+
 const provisioned = oc && !!solveBytes && !!topologyBytes && stripTypes
 
 describe.skipIf(!provisioned)('full-doc regression (TS kernel vs frozen baseline)', () => {
@@ -455,7 +466,7 @@ describe.skipIf(!provisioned)('full-doc regression (TS kernel vs frozen baseline
       const rawParts = tsResponse.bodies as Record<string, Record<string, unknown>>
       const tsParts: Record<string, Record<string, unknown>> = {}
       for (const [bid, body] of Object.entries(rawParts)) {
-        tsParts[bid] = enrichPartHashes(bid, body)
+        tsParts[bid] = enrichPart(bid, body)
       }
 
       const allIssues: string[] = [

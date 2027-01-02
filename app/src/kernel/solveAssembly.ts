@@ -51,7 +51,7 @@ export interface MateRefSpec {
   anchor_descriptor?: MateAnchorDescriptor
   /** The anchor on the same part whose axis an axis-reading mate uses instead
    *  of the point anchor's own (a corner picked from a face takes the face
-   *  normal). Resolved by the same id/geom-hash/descriptor chain as `anchor`. */
+   *  normal). Resolved by the same id/descriptor chain as `anchor`. */
   axis_anchor?: string
   axis_descriptor?: MateAnchorDescriptor
 }

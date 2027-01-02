@@ -86,10 +86,6 @@ export interface RegressionChecks {
   topology: 'report' | 'strict'
   measures: RegressionMeasures
   snapshot: boolean
-  /** Freeze each body's construction names in `snapshot.json` too. Requires
-   *  `snapshot: true`; the flag lives in the hand-written checks so a regenerated
-   *  snapshot keeps the names a case asked for. */
-  names?: boolean
   /** Build this case in a forked node process instead of the test's own. For a
    *  document whose one synchronous kernel call is longer than the suite's
    *  event-loop-starvation guard (30 s): the parent stays free while the child
@@ -102,20 +98,17 @@ export interface RegressionChecks {
   warnings?: Record<string, string>
 }
 
-/** One body's frozen identity and geometry fingerprints, in sorted order. */
+/** One body's frozen lineage and construction names, in sorted order. */
 export interface RegressionSnapshotPart {
   created_by: string
   modified_by: string[]
-  face_hashes: string[]
-  edge_hashes: string[]
   /**
    * The construction names (UUIDs) of the body's faces and edges, sorted, nulls
-   * dropped. Optional so a case that only wants geometry fingerprints stays as
-   * it was; a case that states them pins the naming transfer itself, not only
-   * the shape the names hang on.
+   * dropped, duplicates preserved. They pin the naming transfer itself, not
+   * only the shape the names hang on.
    */
-  face_names?: string[]
-  edge_names?: string[]
+  face_names: string[]
+  edge_names: string[]
 }
 
 export interface RegressionSnapshot {
@@ -309,7 +302,7 @@ export function parseChecks(
   const record = requireRecord(where, raw)
   rejectUnknownKeys(where, record, [
     'origin', 'license', 'severity', 'what', 'features', 'tolerance', 'topology', 'measures', 'snapshot',
-    'names', 'heavy', 'warnings',
+    'heavy', 'warnings',
   ])
   const severity = record.severity
   if (typeof severity !== 'string' || !SEVERITIES.includes(severity as Severity)) {
@@ -320,10 +313,6 @@ export function parseChecks(
     throw new Error(`${where}.topology: must be "report" or "strict", got ${JSON.stringify(topology)}`)
   }
   const snapshot = record.snapshot === undefined ? false : requireBoolean(`${where}.snapshot`, record.snapshot)
-  const names = record.names === undefined ? false : requireBoolean(`${where}.names`, record.names)
-  if (names && !snapshot) {
-    throw new Error(`${where}.names: requires "snapshot": true (the names are frozen in snapshot.json)`)
-  }
   const heavy = record.heavy === undefined ? false : requireBoolean(`${where}.heavy`, record.heavy)
   return {
     origin: parseOrigin(`${where}.origin`, record.origin),
@@ -335,14 +324,13 @@ export function parseChecks(
     topology,
     measures: parseMeasures(`${where}.measures`, record.measures),
     snapshot,
-    ...(names && { names }),
     ...(heavy && { heavy }),
     ...(record.warnings !== undefined && { warnings: parseWarnings(`${where}.warnings`, record.warnings) }),
   }
 }
 
-/** Parse and validate a snapshot.json: per-body lineage, sorted fingerprints and
- *  optional sorted construction names. */
+/** Parse and validate a snapshot.json: per-body lineage and sorted construction
+ *  names. Both name fields are required; hash-bearing snapshots are rejected. */
 export function parseSnapshot(name: string, text: string): RegressionSnapshot {
   const where = `${name}/snapshot.json`
   let raw: unknown
@@ -355,8 +343,7 @@ export function parseSnapshot(name: string, text: string): RegressionSnapshot {
   rejectUnknownKeys(where, record, ['bodies'])
   const partsRecord = requireRecord(`${where}.bodies`, record.bodies)
   const parts: Record<string, RegressionSnapshotPart> = {}
-  const sortedNames = (field: 'face_names' | 'edge_names', value: unknown): string[] | undefined => {
-    if (value === undefined) return undefined
+  const sortedNames = (field: 'face_names' | 'edge_names', value: unknown): string[] => {
     const names = requireStringArray(`${where}.${field}`, value)
     const sorted = [...names].sort()
     if (names.some((name, i) => name !== sorted[i])) {
@@ -368,17 +355,13 @@ export function parseSnapshot(name: string, text: string): RegressionSnapshot {
     const partWhere = `${where}.bodies.${id}`
     const part = requireRecord(partWhere, bodyRaw)
     rejectUnknownKeys(partWhere, part, [
-      'created_by', 'modified_by', 'face_hashes', 'edge_hashes', 'face_names', 'edge_names',
+      'created_by', 'modified_by', 'face_names', 'edge_names',
     ])
-    const faceNames = sortedNames('face_names', part.face_names)
-    const edgeNames = sortedNames('edge_names', part.edge_names)
     parts[id] = {
       created_by: requirePlainString(`${partWhere}.created_by`, part.created_by),
       modified_by: requireStringArray(`${partWhere}.modified_by`, part.modified_by),
-      face_hashes: requireStringArray(`${partWhere}.face_hashes`, part.face_hashes),
-      edge_hashes: requireStringArray(`${partWhere}.edge_hashes`, part.edge_hashes),
-      ...(faceNames !== undefined && { face_names: faceNames }),
-      ...(edgeNames !== undefined && { edge_names: edgeNames }),
+      face_names: sortedNames('face_names', part.face_names),
+      edge_names: sortedNames('edge_names', part.edge_names),
     }
   }
   return { bodies: parts }
