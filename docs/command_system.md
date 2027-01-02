@@ -4,7 +4,7 @@
 
 Every named user action is a `CommandSpec` with metadata, a runtime-checked
 params schema, an `enabled` predicate and a `run` body that returns a `Result`
-with the ids it created. Both editors register their spec table on a
+with the ids it created. All three editors register their spec table on a
 `CommandRegistry` instance the page owns; toolbar clicks, keyboard shortcuts
 and programmatic `executeCommand()` calls all resolve through the registry the
 active editor installed, so the whole table is testable headlessly without the
@@ -19,22 +19,35 @@ them as data, and the dialog is a front end that parses the input and calls
 `CommandSpec<Ctx, P>` carries:
 
 - `id`: a `CommandName` from the closed union in `utils/core/commandNames.ts`.
-- `label`, `shortcut?`, `undoable`: docs and Registry metadata.
+- `label`, `category`, `description?`, `dialog?`, `shortcut?`, `undoable`: menu
+  and Registry metadata. `category` is one of `edit`, `view`, `tools`,
+  `constraints`, `features`, `assembly`, `drawing`; `description` is populated
+  only where a registry already owns prose (constraint and entity defs);
+  `dialog` names a keyed page adapter (`fillet`, `pattern`, `offset`) rather
+  than a page function.
 - `params`: a lightweight runtime schema (`noParams()`, `valueParam(field)`,
   `objectParams({...})` with `Field.string/number/boolean/nullableString/any/object`).
-  `parse(raw)` returns `{ ok: true, value }` or `{ ok: false, error }`; the
-  registry reports a failed parse as an `invalid-params` Result and never calls
-  the body.
+  `noParams()` carries `acceptsNoPayload: true`; `objectParams({})` does not, so
+  a consumer never infers payloadlessness from `fields.length === 0`. `parse(raw)`
+  returns `{ ok: true, value }` or `{ ok: false, error }`; the registry reports
+  a failed parse as an `invalid-params` Result and never calls the body.
 - `enabled(ctx)`: `true` or the reason it cannot run; toolbars render the
   reason as the disabled state.
 - `run(ctx, params)`: returns a `Result` (ok plus created ids, or an error).
 
+A command that opens a page flow instead of mutating the document is a
+`noParams`, non-undoable spec whose `run` calls a context port (for example
+`export_assembly` and `insert_part_instance`; drawing's ports are `onExportSvg`
+and `onFit`). `derive_part` is the documented exception, still `undoable: true`
+with refusal checks before its page picker port.
+
 `CommandRegistry<Ctx>` is an instance, not a module-level map. `register(spec)`
 returns an identity-guarded unregister, `execute(id, params?)` returns a
 `CommandResult` (`unknown-command` for an id with no spec, `invalid-params` for
-a payload that misses the schema), and `enabled(id)` reads the live context.
-`CommandTableView` is the context-free view of a registry that module-level
-dispatch and the toolbar React context hold.
+a payload that misses the schema), `enabled(id)` reads the live context, and
+`specs()` returns a copy of the registered specs in insertion order (an
+overwritten id keeps its position). `CommandTableView` is the context-free view
+of a registry that module-level dispatch and the toolbar React context hold.
 
 ### Registries and dispatch (`hooks/commandRegistry.ts`)
 
@@ -48,15 +61,13 @@ last-mount-wins.
 
 `executeCommand(name, params?)` resolves that registry and returns its Result;
 an unknown id is an error Result and a dev warning. `dispatchKey(e)` resolves
-the keymap exactly as before (`ASSEMBLY_KEYMAP` while the assembly editor is
-active, `DRAWING_KEYMAP` while the drawing editor is, then
-`SKETCH_KEYMAP`/`FEATURE_KEYMAP`/`KEYMAP`) and runs the resolved
-command through the same registry; `dispatchKeyOutcome(e)` additionally returns
-the Result. The legacy `registerCommand(name, fn)` entry point still registers
-a bare callback on the fallback registry (tests and small tools only; it never
-shadows a mounted editor's specs).
+the key through `resolveKeybinding(key, editor, inSketchEdit)` in
+`utils/core/keybindings.ts` and runs the resolved command through the same
+registry; `dispatchKeyOutcome(e)` additionally returns the Result. The legacy
+`registerCommand(name, fn)` entry point still registers a bare callback on the
+fallback registry (tests and small tools only; it never shadows a mounted
+editor's specs).
 
-`buildKeyString`, `isEditableTarget` and the keymaps are unchanged.
 `buildKeyString` normalizes Ctrl/Meta to `ctrl`, lowercases and joins with `+`;
 events from INPUT, TEXTAREA and SELECT elements, contenteditable targets and
 IME composition are skipped (`isEditableTarget`).
@@ -64,7 +75,7 @@ IME composition are skipped (`isEditableTarget`).
 ### The Execution Seam Outside the UI
 
 The registry instance is the seam every named user action passes (toolbar,
-keymap, module-level `executeCommand`); in development and test builds the
+key dispatch, module-level `executeCommand`); in development and test builds the
 page installs `window.__oversolved` over the same instance, exposing
 `commands()`/`execute()`/`script()` plus `inspect()`.
 
@@ -100,15 +111,16 @@ Snap rules for drag; the measurement core (`utils/measure/`) turns picks into
 world primitives and reads the pair table for the HUD. Its rules are pure, so
 they test without a viewport.
 
-### Command Tables (`session/partCommandSpecs.ts`, `session/assemblyCommandSpecs.ts`)
+### Command Tables (`session/partCommandSpecs.ts`, `session/assemblyCommandSpecs.ts`, `session/drawingCommandSpecs.ts`)
 
 `PART_COMMAND_SPECS` (the sketch/part editor, 72 specs),
 `ASSEMBLY_COMMAND_SPECS` (the assembly editor, 33 specs) and
-`DRAWING_COMMAND_SPECS` (the drawing editor) are the single source of truth for
-which commands each editor registers. All are static data: every body reads its
-inputs from the `CommandContext` it is handed, so the table is enumerable
-headlessly. The three shared names (`undo`, `redo`, `delete_selected`) appear in
-every editor table and resolve per active editor.
+`DRAWING_COMMAND_SPECS` (the drawing editor, 19 specs) are the single source of
+truth for which commands each editor registers. All are static data: every body
+reads its inputs from the `CommandContext` it is handed, so the table is
+enumerable headlessly. Each spec's `shortcut` is derived from the key registry
+through `shortcutFor(editor, command)`. The three shared names (`undo`, `redo`,
+`delete_selected`) appear in every editor table and resolve per active editor.
 
 Part specs read the page through `PartCommandContext`: `session` (undo/redo
 availability and created ids), `state()` (the live L2 editor state plus the
@@ -118,9 +130,9 @@ the two visibility toggles, `homeView`, `addFeature`, `showMessage`).
 and the `f` key: the page sends it back into the viewport handle's fit, and a
 headless context makes it a no-op. The assembly context carries the same port. `addFeature` returns
 the session Result, which is how `add_extrude`/`add_hole`/`add_transform`
-report created ids. `apply_offset` takes `{ distance }`; `openOffsetDialog()` is
-the toolbar's front end that collects the number and calls
-`executeCommand('apply_offset', { distance })`.
+report created ids. `apply_offset` takes `{ distance }`; the keyed adapter in
+`pages/commandDialogs.ts` named by the spec's `dialog` field is the front end
+that collects the number and calls `executeCommand('apply_offset', { distance })`.
 
 Assembly specs read `AssemblyCommandContext`: `runOperation` (typed per
 operation), the store's one `deleteSubject`, the UI side effects
@@ -249,19 +261,19 @@ remount.
 
 ### Registry Page (`Registry.tsx`)
 
-Static documentation at `/registry` showing all commands, entities, constraints, dimension rules, snaps, measurements, and keybindings. Not interactive. The commands table and the generated block below both come from `pages/registry/commandRows.ts`, which derives them from the spec tables, so a spec change is a Registry change (and a docs regeneration).
+Static documentation at `/registry` showing all commands, entities, constraints, dimension rules, snaps, measurements, and keybindings for the part, assembly and drawing editors. Not interactive. The commands table and the generated block below both come from `pages/registry/commandRows.ts`, which derives them from the spec tables, so a spec change is a Registry change (and a docs regeneration). The keybindings table comes from `keybindingsFor()` and `resolveKeybinding` in `utils/core/keybindings.ts`.
 
 ### Wiring (`Part.tsx`)
 
-Main page: uses `usePartDoc()`, builds a `PartCommandContext` around the session and its callbacks, creates one `CommandRegistry` via `useCommandRegistryWithContext`, and installs/registers it via `usePartCommands` -> `useCommandRegistration('part', registry, PART_COMMAND_SPECS)`. `AssemblyEditor.tsx` does the same for `ASSEMBLY_COMMAND_SPECS`.
+Main page: uses `usePartDoc()`, builds a `PartCommandContext` around the session and its callbacks, creates one `CommandRegistry` via `useCommandRegistryWithContext`, and installs/registers it via `usePartCommands` -> `useCommandRegistration('part', registry, PART_COMMAND_SPECS)`. `AssemblyEditor.tsx` and `DrawingEditor.tsx` do the same for `ASSEMBLY_COMMAND_SPECS` and `DRAWING_COMMAND_SPECS`.
 
 ## Command Families
 
-- **`set_tool_*`** - activate tools (dispatch via shortcuts from `ENTITY_SHORTCUTS` / `CORE_KEYBINDINGS`)
-- **`apply_*`** - apply constraints (dispatch via `CONSTRAINT_SHORTCUTS`)
+- **`set_tool_*`** - activate tools (dispatch via shortcuts from generated `part`-scoped entity bindings in `utils/core/keybindings.ts`)
+- **`apply_*`** - apply constraints (dispatch via generated `part`-scoped constraint bindings)
 - **Other**: `undo`, `redo`, `delete_selected`, `toggle_construction`, `freeze_projection`, `toggle_sketch_plane_visibility`, `toggle_plane_visibility`, `cancel_draw`, `finish_draw`, `apply_offset`, `add_extrude`, `add_hole`, `add_transform`
 
-`finish_draw` is the drawing tool's stamp-down action. While a fit spline is being placed, Enter, a right click on the draw plane and a double click all call the same store action (`editorState.finishDraw`), which emits the `add_entity` and every snapped-point constraint as one batch. The keyboard half lives in `SKETCH_KEYMAP`, not `CORE_KEYBINDINGS`, so Enter stays inert outside sketch-edit mode and a focused button keeps its activation there; inside a sketch Enter is the stamp-down. A stationary right click stamps and suppresses the context menu, while a right-drag still orbits. It does nothing for a gesture with fewer than two distinct points; clicking the last point (finish) or the first point (close) already finishes on the pointer path.
+`finish_draw` is the drawing tool's stamp-down action. While a fit spline is being placed, Enter, a right click on the draw plane and a double click all call the same store action (`editorState.finishDraw`), which emits the `add_entity` and every snapped-point constraint as one batch. The keyboard half lives in the `sketch` scope of the key registry, not the base scope, so Enter stays inert outside sketch-edit mode and a focused button keeps its activation there; inside a sketch Enter is the stamp-down. A stationary right click stamps and suppresses the context menu, while a right-drag still orbits. It does nothing for a gesture with fewer than two distinct points; clicking the last point (finish) or the first point (close) already finishes on the pointer path.
 
 `cancel_draw` is the sketch editor's Escape handler. It is staged, first matching rule wins: a modal or the sketch value dialog owns Escape and it stands down; an open pick field clears the draw and the field; a partially-placed entity (draw points) or a partially-built dimension cancels just that and keeps the tool armed; and with nothing in progress it clears the draw, the pick field and the tool (the historical behaviour). It is not the only Escape listener on `window` (`Dialog.tsx`, `ContextMenuDialog.tsx`, `useRubberBandSelect.ts` and `FeatureTree.tsx` each bind their own), so it stands down whenever a dialog is on screen: any modal built on the `Dialog` shell claims Escape through `utils/core/modalEscape.ts` while it is open, and the sketch value dialog is detected via `pendingDialog`. Each of those closes itself, so one Escape does exactly one thing. Coordinate through that claim, never through listener registration order.
 
@@ -412,18 +424,45 @@ the same cells.
 
 ## Keybindings
 
-Active core keys: `ctrl+z` (undo), `ctrl+shift+z`/`ctrl+y` (redo), `delete`/`backspace` (delete), `d` (dimension), `shift+m` (mirror), `q` (construction toggle), `y` (toggle reference geometry), `e` (add extrude, feature mode only), `p` (toggle plane visibility), `f` (`view_home`, fit the model in view like the view cube's Home button, in every mode including a sketch edit), `escape` (cancel).
+One key registry lives in `utils/core/keybindings.ts`. A binding row carries a
+canonical key, command, label, description and scope (`base`, `part`, `sketch`,
+`feature`, `assembly`, `drawing`). `resolveKeybinding(key, editor, inSketchEdit)`
+is the one place that knows the editor and mode precedence; `shortcutFor(editor,
+command)` derives each spec's shortcut, and `keybindingsFor(editor?)` returns
+the effective rows (native clipboard bindings stay in `NATIVE_KEYBINDINGS` and
+never resolve through dispatch).
 
-Assembly editor keys (`ASSEMBLY_KEYBINDINGS`, active only while the assembly editor is): `ctrl+z`, `ctrl+shift+z`/`ctrl+y` (undo/redo), `delete`/`backspace` (delete the selected part or mate), `escape` (`cancel_edit`, closes the open part or mate editor), and `f` (`view_home`). The drawing editor binds `f` to `fit_sheet`, the same idea on a sheet.
+Base keys (all three editors): `ctrl+z` (undo), `ctrl+shift+z`/`ctrl+y` (redo),
+`delete`/`backspace` (delete).
 
-Constraint shortcuts: `h` (horizontal), `v` (vertical), `c` (coincident), `e` (equal length), `n` (normal), `t` (tangent), `m` (midpoint). Parallel is toolbar-only: `p` is owned by plane visibility. Fixed is toolbar-only too: `f` is Home. Inside sketch edit mode `e` is the equal-length constraint; `FEATURE_KEYMAP` restores add-extrude outside a sketch, so `e` is mode dependent.
+Part keys: `d` (dimension), `shift+m` (mirror), `shift+f` (fillet), `shift+s`
+(split), `x` (trim), `shift+x` (extend), `shift+p` (pattern), `q` (construction
+toggle), `y` (toggle reference geometry), `p` (toggle plane visibility), `f`
+(`view_home`, fit the model in view like the view cube's Home button, in every
+part mode including a sketch edit), `escape` (cancel draw), plus `enter`
+(`finish_draw`, sketch scope) and `e` (`add_extrude`, feature scope).
 
-Entity shortcuts: `l` (line), `o` (circle), `a` (arc), `s` (spline), `j` (project).
+Assembly scope (`ASSEMBLY_KEYBINDINGS`, active only while the assembly editor
+is): `escape` (`cancel_edit`, closes the open part or mate editor), and `f`
+(`view_home`). Drawing scope (`DRAWING_KEYBINDINGS`, active only while the
+drawing editor is): `p` (projected view), `s` (section view), `z` (detail
+view), `l` (local cut), `n` (note), `t` (text), `d` (dimension), `c` (centre
+mark), `f` (`fit_sheet`), and `escape` (`cancel_edit`).
+
+Constraint shortcuts (generated `part` scope): `h` (horizontal), `v` (vertical),
+`c` (coincident), `e` (equal length), `n` (normal), `t` (tangent), `m`
+(midpoint), `g` (group). Parallel is toolbar-only: `p` is owned by plane
+visibility. Fixed is toolbar-only too: `f` is Home. Inside sketch edit mode `e`
+is the equal-length constraint; the feature scope restores add-extrude outside
+a sketch, so `e` is mode dependent.
+
+Entity shortcuts (generated `part` scope): `l` (line), `o` (circle), `a` (arc),
+`s` (spline), `j` (project).
 
 ## Conventions
 
 - Command names: `verb_noun` (e.g. `set_tool_line`, `delete_selected`, `apply_horizontal`)
 - Toolbar buttons execute through the command registry (module-level `executeCommand(name)` or the page's injected registry), never a store method directly
 - Programmatic execution takes values as parsed params; dialogs are front ends that call execute
-- Shortcut hints in tooltips derived from `KEYMAP`, never hardcoded
-- Constraint/entity shortcuts auto-merged into `KEYMAP` from registries
+- Shortcut hints in tooltips derived from `shortcutFor` / the spec `shortcut`, never hardcoded
+- Constraint/entity shortcuts generate `part`-scoped binding rows from their registries; the defs stay canonical for `shortcut`

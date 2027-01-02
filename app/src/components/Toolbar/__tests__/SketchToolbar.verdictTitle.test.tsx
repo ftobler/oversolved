@@ -29,6 +29,7 @@ function stubRegistry(verdict: true | string): CommandTableView {
     has: () => true,
     enabled: () => verdict,
     execute: () => ({ ok: true, createdIds: [] }),
+    specs: () => [],
     subscribe: () => () => {},
     revision: () => 0,
   }

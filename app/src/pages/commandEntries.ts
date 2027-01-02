@@ -27,4 +27,13 @@ export {
   type PartCommandState,
   type ShowMessagePayload,
 } from '@/session/partCommandSpecs'
-export { openFilletDialog, openOffsetDialog, openPatternDialog } from './commandDialogs'
+export {
+  COMMAND_DIALOGS,
+  COMMAND_DIALOG_DEFAULTS,
+  openCommandDialog,
+  openFilletDialog,
+  openOffsetDialog,
+  openPatternDialog,
+  type CommandDialogAdapter,
+  type CommandDialogParams,
+} from './commandDialogs'

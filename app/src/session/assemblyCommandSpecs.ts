@@ -5,11 +5,11 @@ import type { AddPartInput, AssemblyOperationId, AssemblyOperationInputs } from 
 import type { MateParamPatch } from '@/utils/assemblyMutations'
 import { okResult, errorResult } from '@/session/result'
 import { errorMessage } from '@/utils/core/errorMessage'
-import { ASSEMBLY_KEYBINDINGS } from '@/utils/core/keymaps'
+import { shortcutFor } from '@/utils/core/keybindings'
 import type { CommandName } from '@/utils/core/commandNames'
 import {
   noParams, objectParams, valueParam, Field,
-  type CommandContext, type CommandResult, type ErasedCommandSpec, type FieldSpec, type ParamsSpec,
+  type CommandCategory, type CommandContext, type CommandResult, type ErasedCommandSpec, type FieldSpec, type ParamsSpec,
 } from '@/utils/core/commandSpec'
 
 // Every assembly command except the per-kind mate inserts. A tree row carries
@@ -133,21 +133,6 @@ export interface AssemblyCommandContext extends CommandContext {
 
 export type AssemblyCommandSpec = ErasedCommandSpec<AssemblyCommandContext>
 
-// The canonical shortcut per command, first binding wins.
-function firstShortcut(): Map<CommandName, string> {
-  const map = new Map<CommandName, string>()
-  for (const binding of ASSEMBLY_KEYBINDINGS) {
-    if (!map.has(binding.command)) map.set(binding.command, binding.key)
-  }
-  return map
-}
-
-const ASSEMBLY_SHORTCUTS = firstShortcut()
-
-function shortcut(id: CommandName): string | undefined {
-  return ASSEMBLY_SHORTCUTS.get(id)
-}
-
 // The mate patch is validated key by key by the operation; the registry only
 // checks that an object arrived.
 const matePatchField: FieldSpec<MateParamPatch> = {
@@ -160,6 +145,7 @@ const matePatchField: FieldSpec<MateParamPatch> = {
 interface SpecOptions<P> {
   id: CommandName
   label: string
+  category: CommandCategory
   params: ParamsSpec<P>
   enabled?: (ctx: AssemblyCommandContext) => true | string
   undoable?: boolean
@@ -167,16 +153,17 @@ interface SpecOptions<P> {
 }
 
 /**
- * One spec with the common defaults: the shortcut comes from the assembly
- * keybindings and a spec is undoable and enabled unless it says otherwise. The
- * erasing wrapper is the single cast, here where the schema and the body are
- * written side by side.
+ * One spec with the common defaults: the shortcut comes from the key registry
+ * and a spec is undoable and enabled unless it says otherwise. The erasing
+ * wrapper is the single cast, here where the schema and the body are written
+ * side by side.
  */
 function spec<P>(options: SpecOptions<P>): AssemblyCommandSpec {
   return {
     id: options.id,
     label: options.label,
-    shortcut: shortcut(options.id),
+    category: options.category,
+    shortcut: shortcutFor('assembly', options.id),
     params: options.params,
     enabled: options.enabled ?? (() => true),
     undoable: options.undoable ?? true,
@@ -202,6 +189,8 @@ function guardedOperation(run: () => void, fallback: string): CommandResult {
 const MATE_INSERT_SPECS: AssemblyCommandSpec[] = MATE_KINDS.map((kind): AssemblyCommandSpec => ({
   id: insertMateCommand(kind),
   label: `Insert ${MATE_KIND_LABELS[kind]} mate`,
+  category: 'features',
+  shortcut: shortcutFor('assembly', insertMateCommand(kind)),
   params: noParams(),
   enabled: () => true,
   undoable: true,
@@ -229,6 +218,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'undo',
     label: 'Undo',
+    category: 'edit',
     params: noParams(),
     undoable: false,
     enabled: ctx => (ctx.undoDepth() === 0 ? 'nothing to undo' : true),
@@ -244,6 +234,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'redo',
     label: 'Redo',
+    category: 'edit',
     params: noParams(),
     undoable: false,
     enabled: ctx => (ctx.redoDepth() === 0 ? 'nothing to redo' : true),
@@ -255,6 +246,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'delete_selected',
     label: 'Delete selection',
+    category: 'edit',
     params: noParams(),
     run: ctx => {
       ctx.deleteSelected()
@@ -264,6 +256,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'cancel_edit',
     label: 'Cancel edit',
+    category: 'edit',
     params: noParams(),
     undoable: false,
     run: ctx => {
@@ -276,6 +269,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'view_home',
     label: 'Home view',
+    category: 'view',
     params: noParams(),
     undoable: false,
     run: ctx => {
@@ -286,6 +280,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'export_assembly',
     label: 'Export assembly',
+    category: 'features',
     params: noParams(),
     undoable: false,
     run: ctx => {
@@ -296,6 +291,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'insert_part_instance',
     label: 'Insert part',
+    category: 'features',
     params: noParams(),
     undoable: false,
     run: ctx => {
@@ -326,6 +322,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'add_part',
     label: 'Add part',
+    category: 'assembly',
     params: objectParams({
       docId: Field.string(),
       docRev: Field.number(),
@@ -339,6 +336,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'duplicate_part',
     label: 'Duplicate part',
+    category: 'assembly',
     params: valueParam(Field.string()),
     run: (ctx, handle) => {
       ctx.runOperation('duplicate_part', handle)
@@ -357,6 +355,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'delete_part',
     label: 'Delete part',
+    category: 'assembly',
     params: valueParam(Field.string()),
     run: (ctx, handle) => {
       ctx.deleteSubject({ kind: 'part', handle, from: 'tree' })
@@ -366,6 +365,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'set_part_visible',
     label: 'Set part visibility',
+    category: 'assembly',
     params: objectParams({ handle: Field.string(), visible: Field.boolean() }),
     run: (ctx, params) => {
       ctx.runOperation('set_part_visible', params)
@@ -375,6 +375,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'set_builtin_visible',
     label: 'Set builtin visibility',
+    category: 'assembly',
     params: objectParams({ id: Field.string(), visible: Field.boolean() }),
     // A plane label resolves locally; the origin's refusal comes from the
     // operation and must reach the caller as a failed Result.
@@ -386,6 +387,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'set_part_fixed',
     label: 'Fix part',
+    category: 'assembly',
     params: objectParams({ handle: Field.string(), fixed: Field.boolean() }),
     run: (ctx, params) => {
       ctx.runOperation('set_part_fixed', params)
@@ -395,6 +397,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'set_part_fixed_oneshot',
     label: 'Fix part (one-shot)',
+    category: 'assembly',
     params: objectParams({ handle: Field.string(), fixed: Field.boolean() }),
     run: (ctx, params) => {
       ctx.runOperation('set_part_fixed_oneshot', params)
@@ -404,6 +407,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'set_part_position',
     label: 'Set part position',
+    category: 'assembly',
     params: objectParams({
       handle: Field.string(),
       pos: Field.object({ tx: Field.number(), ty: Field.number(), tz: Field.number() }),
@@ -416,6 +420,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'set_part_rotation',
     label: 'Set part rotation',
+    category: 'assembly',
     params: objectParams({
       handle: Field.string(),
       euler: Field.object({ rx: Field.number(), ry: Field.number(), rz: Field.number() }),
@@ -428,6 +433,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'set_part_doc',
     label: 'Replace part',
+    category: 'assembly',
     params: objectParams({
       handle: Field.string(),
       docId: Field.string(),
@@ -441,6 +447,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'delete_mate',
     label: 'Delete mate',
+    category: 'assembly',
     params: valueParam(Field.string()),
     run: (ctx, featureId) => {
       ctx.deleteSubject({ kind: 'mate', id: featureId })
@@ -450,6 +457,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'update_mate',
     label: 'Update mate',
+    category: 'assembly',
     params: objectParams({ id: Field.string(), patch: matePatchField }),
     run: (ctx, params) => {
       ctx.runOperation('update_mate', params)
@@ -459,6 +467,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'reorder_part',
     label: 'Reorder part',
+    category: 'assembly',
     params: objectParams({ movingHandle: Field.string(), beforeHandle: Field.nullableString() }),
     run: (ctx, params) => {
       ctx.runOperation('reorder_part', params)
@@ -468,6 +477,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'reorder_mate',
     label: 'Reorder mate',
+    category: 'assembly',
     params: objectParams({ movingId: Field.string(), beforeId: Field.nullableString() }),
     run: (ctx, params) => {
       ctx.runOperation('reorder_mate', params)
@@ -477,6 +487,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'rename_mate',
     label: 'Rename mate',
+    category: 'assembly',
     params: objectParams({ id: Field.string(), label: Field.nullableString() }),
     run: (ctx, params) => {
       ctx.runOperation('rename_mate', { id: params.id, label: params.label ?? undefined })

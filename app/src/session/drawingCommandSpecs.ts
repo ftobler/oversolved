@@ -15,11 +15,12 @@ import type { DrawingSession } from '@/drawing/session'
 import type { DrawingSelection } from '@/drawing/selection'
 import { axisSideDirection, resolveActiveSheet, sheetOfView, viewFeatures } from '@/drawing/viewModel'
 import type { CommandName } from '@/utils/core/commandNames'
-import { DRAWING_KEYBINDINGS } from '@/utils/core/keymaps'
+import { shortcutFor } from '@/utils/core/keybindings'
 import {
   noParams,
   valueParam,
   Field,
+  type CommandCategory,
   type CommandContext,
   type CommandResult,
   type ErasedCommandSpec,
@@ -77,20 +78,6 @@ export interface DrawingCommandContext extends CommandContext {
 }
 
 export type DrawingCommandSpec = ErasedCommandSpec<DrawingCommandContext>
-
-function firstShortcut(): Map<CommandName, string> {
-  const map = new Map<CommandName, string>()
-  for (const binding of DRAWING_KEYBINDINGS) {
-    if (!map.has(binding.command)) map.set(binding.command, binding.key)
-  }
-  return map
-}
-
-const DRAWING_SHORTCUTS = firstShortcut()
-
-function shortcut(id: CommandName): string | undefined {
-  return DRAWING_SHORTCUTS.get(id)
-}
 
 const SIDES: ReadonlySet<string> = new Set([
   'left',
@@ -319,6 +306,7 @@ function needsSheet(ctx: DrawingCommandContext): true | string {
 interface SpecOptions<P> {
   id: CommandName
   label: string
+  category: CommandCategory
   params: ParamsSpec<P>
   enabled?: (ctx: DrawingCommandContext) => true | string
   undoable?: boolean
@@ -329,7 +317,8 @@ function spec<P>(options: SpecOptions<P>): DrawingCommandSpec {
   return {
     id: options.id,
     label: options.label,
-    shortcut: shortcut(options.id),
+    category: options.category,
+    shortcut: shortcutFor('drawing', options.id),
     params: options.params as ParamsSpec<unknown>,
     enabled: options.enabled ?? (() => true),
     undoable: options.undoable ?? true,
@@ -438,6 +427,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'undo',
     label: 'Undo',
+    category: 'edit',
     params: noParams(),
     enabled: ctx => !ctx.session ? 'no drawing is open' : ctx.session.canUndo() ? true : 'there is nothing to undo',
     undoable: false,
@@ -451,6 +441,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'redo',
     label: 'Redo',
+    category: 'edit',
     params: noParams(),
     enabled: ctx => !ctx.session ? 'no drawing is open' : ctx.session.canRedo() ? true : 'there is nothing to redo',
     undoable: false,
@@ -464,6 +455,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'delete_selected',
     label: 'Delete',
+    category: 'edit',
     params: noParams(),
     enabled: ctx => ctx.selection.length === 0 ? 'select a sheet, view, note or text first' : true,
     undoable: true,
@@ -476,6 +468,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'cancel_edit',
     label: 'Cancel',
+    category: 'edit',
     params: noParams(),
     undoable: false,
     run: ctx => {
@@ -486,6 +479,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'add_sheet',
     label: 'Add Sheet',
+    category: 'drawing',
     params: noParams(),
     enabled: ctx => ctx.session === null ? 'no drawing is open' : true,
     run: ctx => {
@@ -536,6 +530,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'add_base_view',
     label: 'Add base view',
+    category: 'drawing',
     params: addBaseParams,
     enabled: ctx => {
       if (!ctx.session) return 'no drawing is open'
@@ -561,6 +556,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'start_projected_view',
     label: 'Projected view',
+    category: 'drawing',
     params: noParams(),
     // Any view on the sheet will do: the tool asks for a pick and projects
     // from the picked view's base view, so the selection does not gate it.
@@ -578,6 +574,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'start_section_view',
     label: 'Section view',
+    category: 'drawing',
     params: noParams(),
     enabled: ctx => {
       if (!ctx.session) return 'no drawing is open'
@@ -593,6 +590,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'start_detail_view',
     label: 'Detail view',
+    category: 'drawing',
     params: noParams(),
     enabled: ctx => {
       if (!ctx.session) return 'no drawing is open'
@@ -608,6 +606,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'start_local_cut',
     label: 'Local cut',
+    category: 'drawing',
     params: noParams(),
     enabled: ctx => {
       if (!ctx.session) return 'no drawing is open'
@@ -623,6 +622,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'start_note',
     label: 'Note',
+    category: 'drawing',
     params: noParams(),
     enabled: needsSheet,
     undoable: false,
@@ -634,6 +634,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'start_text',
     label: 'Text',
+    category: 'drawing',
     params: noParams(),
     enabled: needsSheet,
     undoable: false,
@@ -645,6 +646,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'start_dimension',
     label: 'Dimension',
+    category: 'drawing',
     params: noParams(),
     enabled: ctx => {
       if (!ctx.session) return 'no drawing is open'
@@ -660,6 +662,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'start_centre_mark',
     label: 'Centre mark',
+    category: 'drawing',
     params: noParams(),
     enabled: ctx => ctx.session === null ? 'no drawing is open' : true,
     undoable: false,
@@ -671,6 +674,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'add_projected_view',
     label: 'Add projected view',
+    category: 'drawing',
     params: projectedParams,
     // The parent is a param, not the selection; the reducer refuses a parent
     // that is not a base view, so the editor and the MCP read one message.
@@ -691,6 +695,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'add_note',
     label: 'Add note',
+    category: 'drawing',
     params: noteParams,
     enabled: needsSheet,
     run: (ctx, params) => runMutation(ctx, {
@@ -705,6 +710,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'add_text',
     label: 'Add text',
+    category: 'drawing',
     params: textParams,
     enabled: needsSheet,
     run: (ctx, params) => runMutation(ctx, {
@@ -717,6 +723,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'export_svg',
     label: 'Export drawing',
+    category: 'drawing',
     params: valueParam(Field.string()),
     enabled: ctx => ctx.session === null ? 'no drawing is open' : true,
     undoable: false,
@@ -728,6 +735,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   spec({
     id: 'fit_sheet',
     label: 'Fit sheet',
+    category: 'view',
     params: noParams(),
     undoable: false,
     run: ctx => {

@@ -7,6 +7,9 @@ import { PART_COMMAND_SPECS } from '@/pages/commandEntries'
 import { ASSEMBLY_COMMAND_SPECS } from '@/session/assemblyCommandSpecs'
 import { DRAWING_COMMAND_SPECS } from '@/session/drawingCommandSpecs'
 import { COMMAND_NAMES } from '@/utils/core/commandNames'
+import {
+  assemblyRegistry, drawingRegistry, partRegistry,
+} from '@/pages/__tests__/commandFixtures'
 
 // The Registry page is the user-facing contract for commands, exactly as the
 // keybindings table is for keys. A row set that misses a spec (or advertises
@@ -61,6 +64,45 @@ describe('buildCommandRows', () => {
     expect(byId.undo.undoable).toBe(false)
     expect(byId.add_extrude.undoable).toBe(true)
     expect(byId.insert_mate_fixed.undoable).toBe(true)
+  })
+})
+
+describe('static tables and registered specs agree', () => {
+  const editors = [
+    ['part', PART_COMMAND_SPECS, partRegistry()],
+    ['assembly', ASSEMBLY_COMMAND_SPECS, assemblyRegistry()],
+    ['drawing', DRAWING_COMMAND_SPECS, drawingRegistry()],
+  ] as const
+
+  it('registers the static table in order with the same ids, labels, shortcuts and undo flags', () => {
+    for (const [editor, table, registry] of editors) {
+      const registered = registry.specs()
+      expect(registered.map(s => s.id), `${editor} ids`).toEqual(table.map(s => s.id))
+      expect(
+        registered.map(s => ({
+          id: s.id,
+          label: s.label,
+          shortcut: s.shortcut,
+          undoable: s.undoable,
+        })),
+        `${editor} metadata`,
+      ).toEqual(table.map(s => ({
+        id: s.id,
+        label: s.label,
+        shortcut: s.shortcut,
+        undoable: s.undoable,
+      })))
+    }
+  })
+
+  it('every row of the docs table comes from a registered spec', () => {
+    const registered = new Map(editors.flatMap(([, , registry]) => registry.specs().map(s => [s.id, s])))
+    for (const row of rows) {
+      const spec = registered.get(row.id as (typeof COMMAND_NAMES)[number])
+      expect(spec, row.id).toBeDefined()
+      expect(row.shortcut).toBe(spec!.shortcut ?? '')
+      expect(row.undoable).toBe(spec!.undoable)
+    }
   })
 })
 

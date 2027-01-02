@@ -2,7 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type CSSProperties, type ReactNo
 import homeIcon from '@/assets/icons/gizmo-home.svg'
 import { Icon } from '@/components/shared/Icon'
 import { GIZMO_COLOR_FACE, GIZMO_COLOR_HOVER } from '@/components/misc/gizmoColors'
-import { CORE_KEYBINDINGS } from '@/utils/core/keymaps'
+import { shortcutFor } from '@/utils/core/keybindings'
 import './GizmoCorner.css'
 
 // The glyph buttons in the view cube's corner row are one control: a 24px
@@ -72,9 +72,10 @@ export const GizmoCornerButton = forwardRef<HTMLButtonElement, GizmoCornerButton
   },
 )
 
-// Read from the keymap so the tip cannot name a key the dispatcher does not
-// bind. The part and assembly tables bind view_home to the same key.
-const HOME_KEY = CORE_KEYBINDINGS.find(b => b.command === 'view_home')?.key.toUpperCase()
+// Read from the key registry so the tip cannot name a key the dispatcher does
+// not bind. The part and assembly scopes bind view_home to the same key, so
+// the part lookup is also the assembly key.
+const HOME_KEY = shortcutFor('part', 'view_home')?.toUpperCase()
 
 interface GizmoFrameProps {
   // Frames the content in the current view direction. The canvas no longer has

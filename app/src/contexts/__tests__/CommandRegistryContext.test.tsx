@@ -17,6 +17,7 @@ function fixtureSpec(): CommandSpec<FixtureContext, null> {
   return {
     id: 'undo',
     label: 'Undo',
+    category: 'edit',
     params: noParams(),
     enabled: ctx => ctx.canUndo ? true : 'nothing to undo',
     run: () => okResult(),

@@ -1,35 +1,15 @@
 // Central command registry: maps command names to actions registered at runtime.
-// The key binding tables are core data (utils/core/keymaps); this runtime
+// The key binding registry is core data (utils/core/keybindings); this runtime
 // resolves the active editor from the stores and dispatches through it.
 
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { modalOwnsEscape } from '@/utils/core/modalEscape'
+import { resolveKeybinding, type EditorKind } from '@/utils/core/keybindings'
 import type { CommandName } from '@/utils/core/commandNames'
-import {
-  ASSEMBLY_KEYMAP,
-  DRAWING_KEYMAP,
-  FEATURE_KEYMAP,
-  KEYMAP,
-  SKETCH_KEYMAP,
-} from '@/utils/core/keymaps'
 import { CommandRegistry, type CommandResult, type CommandTableView } from '@/utils/core/commandSpec'
 
-export {
-  ASSEMBLY_KEYBINDINGS,
-  ASSEMBLY_KEYMAP,
-  CORE_KEYBINDINGS,
-  DRAWING_KEYBINDINGS,
-  DRAWING_KEYMAP,
-  FEATURE_KEYMAP,
-  KEYMAP,
-  NATIVE_KEYBINDINGS,
-  SKETCH_KEYBINDINGS,
-  SKETCH_KEYMAP,
-  type CoreKeybinding,
-  type NativeCommandName,
-  type NativeKeybinding,
-} from '@/utils/core/keymaps'
+export type { EditorKind }
 
 // The exact event the last dispatch ran a command for. Two co-mounted command
 // registrations each attach their own window keydown listener and forward the
@@ -42,8 +22,6 @@ export {
 let lastDispatchedEvent: KeyboardEvent | null = null
 
 // ─── Registry ownership ───
-
-export type EditorKind = 'part' | 'assembly' | 'drawing'
 
 // The per-editor registries the mounted editors install. Each editor owns its
 // own instance (built by the page from its live CommandContext), so the shared
@@ -179,20 +157,11 @@ export function dispatchKeyOutcome(e: KeyboardEvent): DispatchOutcome {
   if (modalOwnsEscape()) return { handled: false }
   const key = buildKeyString(e)
   const mode = useEditorModeStore.getState().activeEditor
-  const inAssembly = mode === 'assembly'
-  const inDrawing = mode === 'drawing'
   const inSketchEdit = !!useSketchEditorStore.getState().activeFeatureId
-  // Assembly and drawing modes resolve only through their own keymap: a key
-  // they do not list is inert there, never a sketch command. Outside them, the
-  // sketch/feature split applies, then the merged KEYMAP.
-  let cmd: CommandName | undefined
-  if (inAssembly) {
-    cmd = ASSEMBLY_KEYMAP[key]
-  } else if (inDrawing) {
-    cmd = DRAWING_KEYMAP[key]
-  } else {
-    cmd = (inSketchEdit && SKETCH_KEYMAP[key]) || (!inSketchEdit && FEATURE_KEYMAP[key]) || KEYMAP[key]
-  }
+  // resolveKeybinding owns every editor and mode precedence; a key that does
+  // not resolve in this editor is inert and never falls through to another
+  // editor's commands.
+  const cmd = resolveKeybinding(key, mode, inSketchEdit)?.command
   if (!cmd) return { handled: false }
   // A keymap entry with no registered spec is a registration gap, i.e. a bug:
   // surface it and let the browser default apply rather than eating the

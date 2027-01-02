@@ -3,7 +3,7 @@
 // dev-only console warning. Adding a command means adding its name here first.
 // The test in __tests__/commandNames.test.ts fails if a bound name is missing.
 export const COMMAND_NAMES = [
-  // Core keymap (CORE_KEYBINDINGS and the part/feature/assembly keymaps).
+  // Shared edit, part, assembly and drawing key bindings.
   'undo',
   'redo',
   'delete_selected',

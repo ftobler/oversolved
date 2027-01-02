@@ -1,14 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import {
-  KEYMAP,
-  FEATURE_KEYMAP,
-  CORE_KEYBINDINGS,
-  ASSEMBLY_KEYBINDINGS,
-  ASSEMBLY_KEYMAP,
-  DRAWING_KEYBINDINGS,
-  DRAWING_KEYMAP,
-  SKETCH_KEYBINDINGS,
-  SKETCH_KEYMAP,
   registerCommand,
   executeCommand,
   clearAllHandlers,
@@ -16,8 +7,8 @@ import {
   dispatchKey,
   isEditableTarget,
 } from '@/hooks/commandRegistry'
+import { keybindingsFor, resolveKeybinding, shortcutFor, NATIVE_KEYBINDINGS } from '@/utils/core/keybindings'
 import { CONSTRAINTS, CONSTRAINT_SHORTCUTS, ENTITY_SHORTCUTS } from '@/registry'
-import { ASSEMBLY_COMMAND_NAMES } from '@/session/assemblyCommandSpecs'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { initializeTools } from '@/tools'
@@ -35,7 +26,11 @@ beforeEach(() => { clearAllHandlers() })
 
 // A leaked modal claim would silently disable the dispatcher for every later
 // test, so drop any outstanding claim after each test.
-afterEach(() => { resetModalEscape() })
+afterEach(() => {
+  useSketchEditorStore.getState().setActiveFeatureId(null)
+  useEditorModeStore.getState().setActiveEditor(null)
+  resetModalEscape()
+})
 
 // Helper: build a minimal fake KeyboardEvent
 function fakeKey(
@@ -55,9 +50,6 @@ function fakeKey(
     preventDefault: vi.fn(),
   } as unknown as KeyboardEvent
 }
-
-// Ensure clean state before each test
-beforeEach(() => { clearAllHandlers() })
 
 // ─── buildKeyString ───
 
@@ -87,130 +79,82 @@ describe('buildKeyString', () => {
   })
 })
 
-// ─── KEYMAP completeness ───
+// ─── key resolution completeness ───
 
-describe('KEYMAP', () => {
-  it('every value is a non-empty command name string', () => {
-    for (const [, cmd] of Object.entries(KEYMAP)) {
-      expect(typeof cmd).toBe('string')
-      expect(cmd.length).toBeGreaterThan(0)
+describe('key resolution', () => {
+  it('every resolved command is a non-empty command name string', () => {
+    const keys = ['ctrl+z', 'ctrl+shift+z', 'ctrl+y', 'delete', 'backspace', 'd', 'q', 'p', 'e', 'f', 'escape', 'enter', 'l', 'o', 'a', 's', 'j']
+    for (const editor of ['part', 'assembly', 'drawing'] as const) {
+      for (const inSketch of [false, true]) {
+        for (const key of keys) {
+          const resolved = resolveKeybinding(key, editor, inSketch)
+          if (!resolved) continue
+          expect(typeof resolved.command).toBe('string')
+          expect(resolved.command.length).toBeGreaterThan(0)
+        }
+      }
     }
   })
 
-  it('every key matches buildKeyString format: lowercase with + separators', () => {
+  it('every registered key is lowercase with + separators and resolves where expected', () => {
     const keyPattern = /^[a-z0-9+]+$/
-    for (const key of Object.keys(KEYMAP)) {
-      expect(key).toMatch(keyPattern)
+    const rows = keybindingsFor()
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) {
+      expect(row.key, row.command).toMatch(keyPattern)
     }
+    for (const native of NATIVE_KEYBINDINGS) {
+      expect(native.key, native.command).toMatch(keyPattern)
+      expect(resolveKeybinding(native.key, 'part', false), native.key).toBeUndefined()
+      expect(resolveKeybinding(native.key, 'assembly', false), native.key).toBeUndefined()
+      expect(resolveKeybinding(native.key, 'drawing', false), native.key).toBeUndefined()
+    }
+    expect(resolveKeybinding('ctrl+shift+z', 'part', false)).toEqual({ command: 'redo', scope: 'base' })
+    expect(resolveKeybinding('e', 'part', true)).toEqual({ command: 'apply_equal_length', scope: 'part' })
+    expect(resolveKeybinding('e', 'part', false)).toEqual({ command: 'add_extrude', scope: 'feature' })
+    expect(resolveKeybinding('f', 'drawing', false)).toEqual({ command: 'fit_sheet', scope: 'drawing' })
   })
 
-  it('no duplicate keys', () => {
-    const keys = Object.keys(KEYMAP)
-    expect(new Set(keys).size).toBe(keys.length)
+  it('contains the shared and part keys', () => {
+    expect(resolveKeybinding('ctrl+z', 'part', false)?.command).toBe('undo')
+    expect(resolveKeybinding('ctrl+shift+z', 'part', false)?.command).toBe('redo')
+    expect(resolveKeybinding('ctrl+y', 'part', false)?.command).toBe('redo')
+    expect(resolveKeybinding('delete', 'part', false)?.command).toBe('delete_selected')
+    expect(resolveKeybinding('backspace', 'part', false)?.command).toBe('delete_selected')
+    expect(resolveKeybinding('escape', 'part', false)?.command).toBe('cancel_draw')
+    expect(resolveKeybinding('d', 'part', false)?.command).toBe('set_tool_dimension')
+    expect(resolveKeybinding('q', 'part', false)?.command).toBe('toggle_construction')
   })
 
-  it('contains core keybindings', () => {
-    expect(KEYMAP['ctrl+z']).toBe('undo')
-    expect(KEYMAP['ctrl+shift+z']).toBe('redo')
-    expect(KEYMAP['ctrl+y']).toBe('redo')
-    expect(KEYMAP['delete']).toBe('delete_selected')
-    expect(KEYMAP['backspace']).toBe('delete_selected')
-    expect(KEYMAP['escape']).toBe('cancel_draw')
-    expect(KEYMAP['d']).toBe('set_tool_dimension')
-    expect(KEYMAP['q']).toBe('toggle_construction')
-  })
-
-  it('contains constraint-registry-derived shortcuts', () => {
+  it('contains constraint-registry-derived shortcuts in both part modes', () => {
     for (const [key, cmd] of CONSTRAINT_SHORTCUTS) {
-      expect(KEYMAP[key]).toBe(cmd)
+      expect(resolveKeybinding(key, 'part', true)?.command, `${key} sketch`).toBe(cmd)
+      if (key === 'e' && cmd === 'apply_equal_length') {
+        expect(resolveKeybinding(key, 'part', false)?.command, `${key} feature`).toBe('add_extrude')
+      } else {
+        expect(resolveKeybinding(key, 'part', false)?.command, `${key} feature`).toBe(cmd)
+      }
     }
   })
 
-  it('contains entity-registry-derived shortcuts', () => {
+  it('contains entity-registry-derived shortcuts in both part modes', () => {
     for (const [key, cmd] of ENTITY_SHORTCUTS) {
-      expect(KEYMAP[key]).toBe(cmd)
-    }
-  })
-})
-
-// ─── CORE_KEYBINDINGS ───
-
-describe('CORE_KEYBINDINGS', () => {
-  it('every entry has a non-empty label string', () => {
-    for (const b of CORE_KEYBINDINGS) {
-      expect(typeof b.label).toBe('string')
-      expect(b.label.length, `label missing for key "${b.key}"`).toBeGreaterThan(0)
+      expect(resolveKeybinding(key, 'part', true)?.command, `${key} sketch`).toBe(cmd)
+      expect(resolveKeybinding(key, 'part', false)?.command, `${key} feature`).toBe(cmd)
     }
   })
 
-  it('every entry has a non-empty description string', () => {
-    for (const b of CORE_KEYBINDINGS) {
-      expect(typeof b.description).toBe('string')
-      expect(b.description.length, `description missing for key "${b.key}"`).toBeGreaterThan(0)
-    }
-  })
-
-  it('every entry has a non-empty key and command string', () => {
-    for (const b of CORE_KEYBINDINGS) {
-      expect(b.key.length).toBeGreaterThan(0)
-      expect(b.command.length).toBeGreaterThan(0)
-    }
-  })
-
-  it('KEYMAP or FEATURE_KEYMAP contains all CORE_KEYBINDINGS entries with correct command mapping', () => {
-    for (const { key, command } of CORE_KEYBINDINGS) {
-      const resolved = FEATURE_KEYMAP[key] ?? KEYMAP[key]
-      expect(resolved, `KEYMAP/FEATURE_KEYMAP["${key}"] should be "${command}"`).toBe(command)
-    }
-  })
-
-  it('contains expected core bindings', () => {
-    const byKey = Object.fromEntries(CORE_KEYBINDINGS.map(b => [b.key, b]))
-    expect(byKey['ctrl+z'].command).toBe('undo')
-    expect(byKey['ctrl+shift+z'].command).toBe('redo')
-    expect(byKey['ctrl+y'].command).toBe('redo')
-    expect(byKey['delete'].command).toBe('delete_selected')
-    expect(byKey['backspace'].command).toBe('delete_selected')
-    expect(byKey['escape'].command).toBe('cancel_draw')
-    expect(byKey['d'].command).toBe('set_tool_dimension')
-    expect(byKey['q'].command).toBe('toggle_construction')
-  })
-})
-
-// ─── Home view on f ───
-
-describe('the f key is Home', () => {
-  it('resolves to view_home outside a sketch and inside a sketch edit', () => {
-    expect(FEATURE_KEYMAP['f'] ?? KEYMAP['f']).toBe('view_home')
-    expect(SKETCH_KEYMAP['f'] ?? KEYMAP['f']).toBe('view_home')
+  it('the f key is Home in part and assembly, and fit_sheet in a drawing', () => {
+    expect(resolveKeybinding('f', 'part', false)?.command).toBe('view_home')
+    expect(resolveKeybinding('f', 'part', true)?.command).toBe('view_home')
+    expect(shortcutFor('part', 'view_home')).toBe('f')
+    expect(shortcutFor('assembly', 'view_home')).toBe('f')
+    expect(shortcutFor('drawing', 'fit_sheet')).toBe('f')
   })
 
   it('is no constraint shortcut, and Fixed has no shortcut at all', () => {
     expect([...CONSTRAINT_SHORTCUTS].map(([key]) => key)).not.toContain('f')
     expect(CONSTRAINTS.find(c => c.kind === 'fixed')?.shortcut).toBeUndefined()
-  })
-
-  it('is view_home in the assembly and stays fit_sheet in a drawing', () => {
-    expect(ASSEMBLY_KEYMAP['f']).toBe('view_home')
-    expect(DRAWING_KEYMAP['f']).toBe('fit_sheet')
-  })
-
-  it('no binding table lists one key twice', () => {
-    for (const table of [CORE_KEYBINDINGS, SKETCH_KEYBINDINGS, ASSEMBLY_KEYBINDINGS, DRAWING_KEYBINDINGS]) {
-      const keys = table.map(b => b.key)
-      expect(new Set(keys).size).toBe(keys.length)
-    }
-  })
-
-  it('no registry shortcut shadows a core key, except a key FEATURE_KEYMAP restores outside a sketch', () => {
-    // KEYMAP lets a constraint or entity key win over the core table, so a
-    // clash silently takes the core command away in every mode. `e` is the one
-    // deliberate split: equal in a sketch, add extrude outside one.
-    const core = new Set(CORE_KEYBINDINGS.map(b => b.key))
-    for (const [key] of [...CONSTRAINT_SHORTCUTS, ...ENTITY_SHORTCUTS]) {
-      if (!core.has(key)) continue
-      expect(FEATURE_KEYMAP[key], `registry shortcut "${key}" shadows a core binding`).toBeDefined()
-    }
   })
 })
 
@@ -355,6 +299,14 @@ describe('dispatchKey', () => {
     expect(applyHorizontal).not.toHaveBeenCalled()
   })
 
+  it('does not dispatch when a keydown is contenteditable or composing', () => {
+    const fn = vi.fn()
+    registerCommand('undo', fn)
+    expect(dispatchKey(fakeKey('z', { ctrlKey: true }, { tagName: 'DIV', isContentEditable: true }))).toBe(false)
+    expect(dispatchKey(fakeKey('z', { ctrlKey: true, isComposing: true }, { tagName: 'DIV' }))).toBe(false)
+    expect(fn).not.toHaveBeenCalled()
+  })
+
   it('dispatches ctrl+z when target is a plain DIV', () => {
     const fn = vi.fn()
     registerCommand('undo', fn)
@@ -393,20 +345,12 @@ describe('dispatchKey', () => {
     expect(fn).not.toHaveBeenCalled()
   })
 
-  it('does not dispatch when a keydown is composing on a DIV', () => {
-    const fn = vi.fn()
-    registerCommand('undo', fn)
-    const e = fakeKey('z', { ctrlKey: true, isComposing: true }, { tagName: 'DIV' })
-    expect(dispatchKey(e)).toBe(false)
-    expect(fn).not.toHaveBeenCalled()
-  })
-
-  it('returns false for a key not in KEYMAP', () => {
+  it('returns false for an unrecognised key', () => {
     const e = fakeKey('`')
     expect(dispatchKey(e)).toBe(false)
   })
 
-  it('returns true and calls the registered handler for a key in KEYMAP', () => {
+  it('returns true and calls the registered handler for ctrl+z', () => {
     const fn = vi.fn()
     registerCommand('undo', fn)
     const e = fakeKey('z', { ctrlKey: true })
@@ -476,6 +420,19 @@ describe('dispatchKey', () => {
     expect(dispatchKey(e)).toBe(true)
     expect(fn).toHaveBeenCalledOnce()
   })
+
+  it('p resolves to toggle_plane_visibility both inside and outside sketch edit', () => {
+    const fn = vi.fn()
+    registerCommand('toggle_plane_visibility', fn)
+
+    useSketchEditorStore.getState().setActiveFeatureId(null)
+    dispatchKey(fakeKey('p'))
+    useSketchEditorStore.getState().setActiveFeatureId('feat-1')
+    dispatchKey(fakeKey('p'))
+    useSketchEditorStore.getState().setActiveFeatureId(null)
+
+    expect(fn).toHaveBeenCalledTimes(2)
+  })
 })
 
 // ─── Tool commands via store (no React) ───
@@ -535,7 +492,6 @@ describe('tool commands via store', () => {
 
   it('toggle_construction calls toggleConstruction on the store', () => {
     registerCommand('toggle_construction', () => useSketchEditorStore.getState().toggleConstruction())
-    // Should not throw with no selection
     expect(() => executeCommand('toggle_construction')).not.toThrow()
   })
 
@@ -549,41 +505,24 @@ describe('tool commands via store', () => {
     expect(() => executeCommand('apply_parallel')).not.toThrow()
   })
 
-  it('constraint shortcuts take precedence over core keybindings with same key', () => {
-    // 'e' is in CORE_KEYBINDINGS for add_extrude and in CONSTRAINT_SHORTCUTS for
-    // apply_equal_length: the constraint wins in the merged KEYMAP, and
-    // FEATURE_KEYMAP restores add_extrude outside sketch-edit mode.
-    expect(KEYMAP['e']).toBe('apply_equal_length')
-    expect(FEATURE_KEYMAP['e']).toBe('add_extrude')
-    expect(KEYMAP['y']).toBe('toggle_sketch_plane_visibility')
+  it('maps e to equal length in sketch edit and add extrude outside one', () => {
+    expect(resolveKeybinding('e', 'part', true)?.command).toBe('apply_equal_length')
+    expect(resolveKeybinding('e', 'part', false)?.command).toBe('add_extrude')
+    expect(resolveKeybinding('y', 'part', true)?.command).toBe('toggle_sketch_plane_visibility')
   })
 
   it('parallel has no shortcut, so no key resolves to apply_parallel', () => {
     // The 'p' mnemonic belongs to plane visibility; advertising it for parallel
     // put an unreachable key in the tooltip and the Registry page.
     expect(CONSTRAINT_SHORTCUTS.has('p')).toBe(false)
-    expect(KEYMAP['p']).toBe('toggle_plane_visibility')
-    expect(Object.values(KEYMAP)).not.toContain('apply_parallel')
+    expect(shortcutFor('part', 'apply_parallel')).toBeUndefined()
+    expect(resolveKeybinding('p', 'part', false)?.command).toBe('toggle_plane_visibility')
   })
 
-  it('p resolves to toggle_plane_visibility both inside and outside sketch edit', () => {
-    const fn = vi.fn()
-    registerCommand('toggle_plane_visibility', fn)
-
-    useSketchEditorStore.getState().setActiveFeatureId(null)
-    dispatchKey(fakeKey('p'))
-    useSketchEditorStore.getState().setActiveFeatureId('feat-1')
-    dispatchKey(fakeKey('p'))
-    useSketchEditorStore.getState().setActiveFeatureId(null)
-
-    expect(fn).toHaveBeenCalledTimes(2)
-  })
-
-  it('entity shortcut keys in KEYMAP map to set_tool_* commands', () => {
-    // Verify the merged KEYMAP contains entity shortcuts
-    expect(KEYMAP['l']).toBe('set_tool_line')
-    expect(KEYMAP['o']).toBe('set_tool_circle')
-    expect(KEYMAP['a']).toBe('set_tool_arc')
+  it('entity shortcut keys resolve to set_tool_* commands', () => {
+    expect(resolveKeybinding('l', 'part', true)?.command).toBe('set_tool_line')
+    expect(resolveKeybinding('o', 'part', true)?.command).toBe('set_tool_circle')
+    expect(resolveKeybinding('a', 'part', true)?.command).toBe('set_tool_arc')
   })
 
   it('dispatchKey for entity shortcut activates the tool via store', () => {
@@ -669,15 +608,15 @@ describe('executeCommand payload', () => {
   })
 })
 
-// ─── assembly keymap mode ───
+// ─── editor modes ───
 
-describe('dispatchKey assembly mode', () => {
+describe('dispatchKey editor modes', () => {
   beforeEach(() => {
     useEditorModeStore.getState().setActiveEditor(null)
     useSketchEditorStore.getState().setActiveFeatureId(null)
   })
 
-  it('resolves an assembly-only key and the shared keys while assembly is active', () => {
+  it('resolves assembly keys and shared keys while assembly is active', () => {
     const cancel = vi.fn()
     const undo = vi.fn()
     const del = vi.fn()
@@ -694,7 +633,7 @@ describe('dispatchKey assembly mode', () => {
     expect(del).toHaveBeenCalledOnce()
   })
 
-  it('does not resolve the assembly-only command outside assembly mode', () => {
+  it('does not resolve the assembly-only cancel outside assembly mode', () => {
     const cancel = vi.fn()
     const cancelDraw = vi.fn()
     registerCommand('cancel_edit', cancel)
@@ -710,14 +649,16 @@ describe('dispatchKey assembly mode', () => {
     expect(cancel).not.toHaveBeenCalled()
   })
 
-  it('does not fall through to the sketch keymap for a key the assembly keymap lacks', () => {
+  it('does not fall through to the part keys for a key assembly lacks', () => {
+    useEditorModeStore.getState().setActiveEditor('assembly')
     const line = vi.fn()
     const horizontal = vi.fn()
     registerCommand('set_tool_line', line)
     registerCommand('apply_horizontal', horizontal)
-    expect(KEYMAP['l']).toBe('set_tool_line')
-    expect(KEYMAP['h']).toBe('apply_horizontal')
-    useEditorModeStore.getState().setActiveEditor('assembly')
+    expect(resolveKeybinding('l', 'part', false)?.command).toBe('set_tool_line')
+    expect(resolveKeybinding('h', 'part', false)?.command).toBe('apply_horizontal')
+    expect(resolveKeybinding('l', 'assembly', false)).toBeUndefined()
+    expect(resolveKeybinding('h', 'assembly', false)).toBeUndefined()
 
     const eL = fakeKey('l')
     const eH = fakeKey('h')
@@ -729,9 +670,31 @@ describe('dispatchKey assembly mode', () => {
     expect(horizontal).not.toHaveBeenCalled()
   })
 
-  it('every assembly keybinding command has a command entry', () => {
-    for (const b of ASSEMBLY_KEYBINDINGS) {
-      expect(ASSEMBLY_COMMAND_NAMES, `missing command "${b.command}"`).toContain(b.command)
+  it('dispatches drawing keys in drawing mode', () => {
+    useEditorModeStore.getState().setActiveEditor('drawing')
+    const projected = vi.fn()
+    const dimension = vi.fn()
+    registerCommand('start_projected_view', projected)
+    registerCommand('start_dimension', dimension)
+    expect(dispatchKey(fakeKey('p'))).toBe(true)
+    expect(dispatchKey(fakeKey('d'))).toBe(true)
+    expect(projected).toHaveBeenCalledOnce()
+    expect(dimension).toHaveBeenCalledOnce()
+  })
+
+  it('ctrl+c and ctrl+v dispatch nothing with no preventDefault in all editors', () => {
+    const keys = ['c', 'v']
+    for (const editor of ['part', 'assembly', 'drawing'] as const) {
+      useEditorModeStore.getState().setActiveEditor(editor)
+      for (const inSketch of editor === 'part' ? [false, true] : [false]) {
+        useSketchEditorStore.getState().setActiveFeatureId(inSketch ? 'feat-1' : null)
+        for (const key of keys) {
+          expect(resolveKeybinding(`ctrl+${key}`, editor, inSketch)).toBeUndefined()
+          const event = fakeKey(key, { ctrlKey: true })
+          expect(dispatchKey(event)).toBe(false)
+          expect(event.preventDefault).not.toHaveBeenCalled()
+        }
+      }
     }
   })
 })

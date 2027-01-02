@@ -126,6 +126,7 @@ const registry: CommandTableView = {
   has: () => true,
   enabled: () => true,
   execute: () => ({ ok: true, createdIds: [] }),
+  specs: () => [],
   subscribe: () => () => {},
   revision: () => 0,
 }

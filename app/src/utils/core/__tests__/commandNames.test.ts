@@ -2,9 +2,10 @@ import { describe, it, expect } from 'vitest'
 import { COMMAND_NAMES } from '@/utils/core/commandNames'
 import { PATTERN_KINDS } from '@/types/cad'
 import {
-  KEYMAP, SKETCH_KEYMAP, FEATURE_KEYMAP, ASSEMBLY_KEYMAP, DRAWING_KEYMAP,
-  CORE_KEYBINDINGS, ASSEMBLY_KEYBINDINGS, DRAWING_KEYBINDINGS,
-} from '@/hooks/commandRegistry'
+  BASE_KEYBINDINGS, PART_KEYBINDINGS, GENERATED_PART_KEYBINDINGS,
+  SKETCH_KEYBINDINGS, FEATURE_KEYBINDINGS, ASSEMBLY_KEYBINDINGS, DRAWING_KEYBINDINGS,
+  CONSTRAINT_KEYBINDINGS, ENTITY_KEYBINDINGS, NATIVE_KEYBINDINGS,
+} from '@/utils/core/keybindings'
 import { CONSTRAINT_SHORTCUTS, ENTITY_SHORTCUTS } from '@/registry'
 import { PART_COMMAND_SPECS } from '@/pages/commandEntries'
 import { ASSEMBLY_COMMAND_SPECS } from '@/session/assemblyCommandSpecs'
@@ -27,23 +28,27 @@ describe('COMMAND_NAMES', () => {
     expect(new Set(COMMAND_NAMES).size).toBe(COMMAND_NAMES.length)
   })
 
-  it('covers every command bound in a keymap', () => {
-    expectKnown(Object.values(KEYMAP), 'KEYMAP')
-    expectKnown(Object.values(SKETCH_KEYMAP), 'SKETCH_KEYMAP')
-    expectKnown(Object.values(FEATURE_KEYMAP), 'FEATURE_KEYMAP')
-    expectKnown(Object.values(ASSEMBLY_KEYMAP), 'ASSEMBLY_KEYMAP')
-    expectKnown(Object.values(DRAWING_KEYMAP), 'DRAWING_KEYMAP')
-  })
-
-  it('covers every command in the Registry binding tables', () => {
-    expectKnown(CORE_KEYBINDINGS.map(b => b.command), 'CORE_KEYBINDINGS')
+  it('covers every command in the binding registry lists', () => {
+    expectKnown(BASE_KEYBINDINGS.map(b => b.command), 'BASE_KEYBINDINGS')
+    expectKnown(PART_KEYBINDINGS.map(b => b.command), 'PART_KEYBINDINGS')
+    expectKnown(GENERATED_PART_KEYBINDINGS.map(b => b.command), 'GENERATED_PART_KEYBINDINGS')
+    expectKnown(SKETCH_KEYBINDINGS.map(b => b.command), 'SKETCH_KEYBINDINGS')
+    expectKnown(FEATURE_KEYBINDINGS.map(b => b.command), 'FEATURE_KEYBINDINGS')
     expectKnown(ASSEMBLY_KEYBINDINGS.map(b => b.command), 'ASSEMBLY_KEYBINDINGS')
     expectKnown(DRAWING_KEYBINDINGS.map(b => b.command), 'DRAWING_KEYBINDINGS')
   })
 
-  it('covers every registry-derived shortcut command', () => {
+  it('covers every generated constraint and entity binding command', () => {
+    expectKnown(CONSTRAINT_KEYBINDINGS.map(b => b.command), 'CONSTRAINT_KEYBINDINGS')
+    expectKnown(ENTITY_KEYBINDINGS.map(b => b.command), 'ENTITY_KEYBINDINGS')
     expectKnown(CONSTRAINT_SHORTCUTS.values(), 'CONSTRAINT_SHORTCUTS')
     expectKnown(ENTITY_SHORTCUTS.values(), 'ENTITY_SHORTCUTS')
+  })
+
+  it('does not include native browser clipboard commands', () => {
+    for (const binding of NATIVE_KEYBINDINGS) {
+      expect(known.has(binding.command), `native "${binding.command}" is in COMMAND_NAMES`).toBe(false)
+    }
   })
 
   it('covers every toolbar command, including the ones with shortcut commands', () => {
