@@ -503,7 +503,9 @@ describe.skipIf(!oc)('extrude up-to termination (real OCC)', () => {
     try {
       const partStore = makeBoxPart(scope, table)
       const loop = bottomLoop(table, partStore.body_b)
-      const cyl = makeCylinder(occ, scope, [40, 0, 0], [0, 0, 1], 5, 10)
+      // z 5..15 keeps every boundary endpoint off the profile plane z = 0 so
+      // this test still reaches the coverage refusal rather than straddling.
+      const cyl = makeCylinder(occ, scope, [40, 0, 5], [0, 0, 1], 5, 10)
       partStore.body_cyl = {
         id: 'body_cyl', created_by: 'cy1', modified_by: [],
         shape: table.register(cyl, 'cy1'), sketch_id: 'skc',

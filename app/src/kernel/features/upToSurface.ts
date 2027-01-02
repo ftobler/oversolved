@@ -29,7 +29,6 @@ import type {
 } from '../occ/occTypes'
 import type { Vec3 } from '../occ/primitives'
 import {
-  faceCentroid,
   faceNormal,
   shapeBndBox,
 } from '../occ/primitives'
@@ -82,11 +81,40 @@ export function toolCaps(oc: OccModule, scope: DisposeScope, tool: OccShape, dir
   return { start, end }
 }
 
-/** Point the sweep at a curved face. The profile centroid is cast along the
- *  nominal direction: a hit ahead keeps it, a hit only behind flips it, and no
- *  hit at all falls back to the face centroid's side (the rule the plane target
- *  has always used). The first crossing wins, so a tool that enters and leaves
- *  a cylinder stops at the near wall. */
+/**
+ * Every edge endpoint of a face, in world coordinates. Degenerated and
+ * unreadable edges are skipped: a sphere pole or a failed curve read has no
+ * boundary position to decide a side from.
+ */
+function faceBoundaryEndpoints(oc: OccModule, scope: DisposeScope, face: OccShape): Vec3[] {
+  const endpoints: Vec3[] = []
+  const exp = scope.track(
+    new oc.TopExp_Explorer_2(face, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE),
+  )
+  for (; exp.More(); exp.Next()) {
+    const raw = scope.track(exp.Current())
+    const edge = scope.track(oc.TopoDS.Edge_1(raw)) as OccSubShape
+    if (oc.BRep_Tool.Degenerated?.(edge)) continue
+    try {
+      const adaptor = scope.track(new oc.BRepAdaptor_Curve_2(edge))
+      for (const u of [adaptor.FirstParameter(), adaptor.LastParameter()]) {
+        const p = adaptor.Value(u)
+        endpoints.push([p.X(), p.Y(), p.Z()])
+        p.delete()
+      }
+    } catch (e) {
+      swallowUnlessTrap(e)
+    }
+  }
+  return endpoints
+}
+
+/** Point the sweep at a curved face. The profile's interior point is cast along
+ *  the nominal direction: a hit ahead keeps it, a hit only behind flips it, and
+ *  no hit at all falls back to the side every edge endpoint of the face agrees
+ *  on (it refuses by name when the endpoints straddle the profile or none is
+ *  usable). The first crossing wins, so a tool that enters and leaves a
+ *  cylinder stops at the near wall. */
 export function orientToFace(
   oc: OccModule,
   scope: DisposeScope,
@@ -124,14 +152,33 @@ export function orientToFace(
     signed = -behind
     sign = -1
   } else {
-    // No crossing: the centroid's side is the same fallback orientToTarget
-    // makes for a plane, and it keeps a barely-covering face usable.
-    const c = faceCentroid(oc, scope, face)
-    signed =
-      (c[0] - profileOrigin[0]) * dir[0] +
-      (c[1] - profileOrigin[1]) * dir[1] +
-      (c[2] - profileOrigin[2]) * dir[2]
-    sign = signed >= 0 ? 1 : -1
+    // No crossing: every edge endpoint of the face must sit on one side of the
+    // profile plane before that side can decide the sweep. A face that
+    // straddles the plane has no side to pick, and one with no usable endpoint
+    // cannot orient at all; refusing names the condition instead of guessing.
+    const endpoints = faceBoundaryEndpoints(oc, scope, face)
+    if (endpoints.length === 0) {
+      throw new Error('extrude up_to: target face has no boundary point to orient from')
+    }
+    let side: 1 | -1 | null = null
+    let distance = Infinity
+    for (const p of endpoints) {
+      const projected =
+        (p[0] - profileOrigin[0]) * dir[0] +
+        (p[1] - profileOrigin[1]) * dir[1] +
+        (p[2] - profileOrigin[2]) * dir[2]
+      if (Math.abs(projected) <= 1e-9) {
+        throw new Error('extrude up_to: target face straddles the profile')
+      }
+      const endpointSide: 1 | -1 = projected > 0 ? 1 : -1
+      if (side === null) side = endpointSide
+      else if (endpointSide !== side) {
+        throw new Error('extrude up_to: target face straddles the profile')
+      }
+      distance = Math.min(distance, Math.abs(projected))
+    }
+    signed = (side as 1 | -1) * distance
+    sign = side as 1 | -1
   }
   if (Math.abs(signed) <= 1e-9) {
     throw new Error('extrude up_to: target passes through the profile; no distance to extrude')

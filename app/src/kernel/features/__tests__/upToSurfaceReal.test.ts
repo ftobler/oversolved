@@ -24,15 +24,20 @@ import {
   makeCylinder,
   makePrism,
   makeWire,
+  faceCentroid,
+  faceNormal,
   faceSurfaceType,
   shapeBndBox,
+  solidCentroid,
   type Vec3,
 } from '../../occ/primitives'
 import { sortedFacesOf } from '../../occ/faceLoops'
 import { booleanWithHistory, volumeOf } from '../../occ/booleans'
 import { volumeForMeasure } from '../../occ/volume'
 import { solidToEdges } from '../../occ/tessellation'
-import { solveExtrude } from '../extrude'
+import { faceLoopOriginPoint, sketchProfileOrigin, solveExtrude } from '../extrude'
+import { CENTROID_ARC_SAMPLES, loopInteriorPoint, loopPts, type LoopEdge } from '../../profileLoops'
+import { sketchToWorld2d } from '../shared/planes'
 import { sketchLoopsToFace } from '../../occ/prismLineage'
 import {
   trimAtFace,
@@ -46,6 +51,8 @@ import type { Repository } from '../../query'
 import type { PartSolid } from '../../types3d'
 import type { OccModule, OccShape } from '../../occ/occTypes'
 import { noProgress } from '../../occ/defaultArgs'
+import { extrudeTestHarness, solveBytes } from '../extrudeRealSupport'
+import { repoFromSnapshot } from '../../builder'
 
 const oc = await loadOcc()
 
@@ -347,6 +354,50 @@ describe.skipIf(!oc)('extrude up_to on curved faces (real OCC)', () => {
       )
       expect(result.status).toBe('ok')
       expect(volumeOfPart(scope, table, store, 'body_ex_plane')).toBeCloseTo(10 * 20 * 8, 6)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('orients a no-crossing face from its agreeing edge endpoints, not its centroid', () => {
+    const scope = new DisposeScope()
+    try {
+      // Cylinder R20 along Z, seam on +X. A ray along +X from y = 25 misses
+      // the lateral face, so the no-crossing rule decides. Every edge endpoint
+      // sits at the seam x = 20 (strictly ahead), while the face centroid sits
+      // on the axis behind: the endpoints must win.
+      const cyl = scope.track(makeCylinder(occ2, scope, [0, 0, 0], [0, 0, 1], 20, 30))
+      const cylFace = sortedFacesOf(occ2, scope, cyl)
+        .find((f) => faceSurfaceType(occ2, scope, f) === 'cylinderface')!
+      expect(cylFace).toBeDefined()
+      const dir = orientToFace(occ2, scope, cylFace, [0.1, 25, 15], [1, 0, 0])
+      expect(dir[0]).toBeCloseTo(1, 6)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('refuses a no-crossing face whose edge endpoints straddle the profile plane', () => {
+    const scope = new DisposeScope()
+    try {
+      // Face x in [-1, 1], z in [-1, 1] in the plane y = 10. The ray along +Z
+      // at x = 5 misses it, and its corners sit on both sides of z = 0.
+      const face = scope.track(topFace(occ2, scope, 10, -1, 1, -1, 1))
+      expect(() => orientToFace(occ2, scope, face, [5, 10, 0], [0, 0, 1]))
+        .toThrow(/target face straddles the profile/)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('refuses a no-crossing face whose edge endpoints all lie on the profile plane', () => {
+    const scope = new DisposeScope()
+    try {
+      // The face lies in y = 10 and the ray along +Y from x = 5 misses it;
+      // every endpoint projects exactly zero onto the sweep direction.
+      const face = scope.track(topFace(occ2, scope, 10, -1, 1, -1, 1))
+      expect(() => orientToFace(occ2, scope, face, [5, 10, 0], [0, 1, 0]))
+        .toThrow(/target face straddles the profile/)
     } finally {
       scope.dispose()
     }
@@ -849,5 +900,311 @@ describe.skipIf(!oc)('extrude up_to on curved faces (real OCC)', () => {
     } finally {
       scope.dispose()
     }
+  })
+})
+
+/** A 270 degree annular sector opening at +X: material in a band whose centroid
+ *  sits in the central hole, outside the loop. */
+function annularCPoints(inner: number, outer: number): number[][] {
+  const angles: number[] = []
+  for (let i = 0; i <= 9; i++) angles.push(45 + i * 30)
+  const pts: number[][] = []
+  const at = (r: number, deg: number): number[] => {
+    const rad = (deg * Math.PI) / 180
+    return [r * Math.cos(rad), r * Math.sin(rad)]
+  }
+  for (const deg of angles) pts.push(at(outer, deg))
+  for (let i = angles.length - 1; i >= 0; i--) pts.push(at(inner, angles[i]))
+  return pts
+}
+
+/** A free line-loop sketch; the sketch is not the subject under test. */
+function polygonSketch(id: string, plane: string, pts: number[][]) {
+  const entities = pts.map((_p, i) => ({ id: `${id}p${i}`, kind: 'line' }))
+  const initial: Record<string, number[]> = {}
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i]
+    const b = pts[(i + 1) % pts.length]
+    initial[`${id}p${i}`] = [a[0], a[1], b[0], b[1]]
+  }
+  return { id, kind: 'sketch', plane, entities, initial, constraints: [] }
+}
+
+describe.skipIf(!oc || !solveBytes)('extrude up_to interior probe (real OCC + Rust solver)', () => {
+  let occ2: OccModule
+  if (oc) occ2 = oc
+  const h = extrudeTestHarness()
+
+  function putPart(
+    scope: DisposeScope,
+    table: HandleTable,
+    store: Record<string, PartSolid>,
+    id: string,
+    shape: OccShape,
+  ): PartSolid {
+    const part: PartSolid = {
+      id,
+      created_by: id.replace(/^body_/, ''),
+      modified_by: [],
+      shape: table.register(scope.track(shape), id),
+      sketch_id: 'sk',
+      brep_diff: null,
+      profile_queries: [],
+    }
+    store[id] = part
+    return part
+  }
+
+  function torusShape(scope: DisposeScope, center: Vec3, major: number, minor: number): OccShape {
+    const frame = scope.track(new occ2.gp_Ax2_4(
+      scope.track(new occ2.gp_Pnt_3(center[0], center[1], center[2])),
+      scope.track(new occ2.gp_Dir_5(0, 0, 1)),
+    ))
+    return scope.track(new occ2.BRepPrimAPI_MakeTorus_5(frame, major, minor)).Shape()
+  }
+
+  /** Real sketch feature topology, so the solve takes the sketch branch with
+   *  the loops the Rust solver published. */
+  function sketchRepository(features: Record<string, unknown>[], sketchId: string): Repository {
+    const result = h.run({ version: 9, kind: 'part', features })
+    const res = h.res(result, sketchId)
+    expect(['ok', 'underconstrained'], String(res.exception)).toContain(res.status)
+    const cp = result._build_state!.checkpoints[sketchId]
+    return repoFromSnapshot(cp.repo_snapshot as Record<string, unknown>)
+  }
+
+  /** Independent oracle: the same prism common with the solid torus, which is
+   *  exactly the part between the profile plane and the torus upper surface. */
+  function referenceVolume(
+    scope: DisposeScope,
+    pts: number[][],
+    center: Vec3,
+    major: number,
+    minor: number,
+  ): number {
+    const torus = scope.track(torusShape(scope, center, major, minor))
+    const loop = pts.map((p, i) => ({
+      kind: 'line',
+      start: p,
+      end: pts[(i + 1) % pts.length],
+    }))
+    const plane = {
+      origin: [0, 0, 5] as Vec3,
+      x_axis: [1, 0, 0] as Vec3,
+      y_axis: [0, 1, 0] as Vec3,
+      normal: [0, 0, 1] as Vec3,
+    }
+    const face = scope.track(sketchLoopsToFace(occ2, scope, [loop], plane))
+    const tool = scope.track(makePrism(occ2, scope, face, [0, 0, 1], UP_TO_REACH))
+    const common = scope.track(booleanWithHistory(occ2, scope, tool, torus, 'common').shape)
+    return volumeOf(occ2, scope, common)
+  }
+
+  it('orients a concave sketch profile from its interior point, not its outside centroid', () => {
+    const pts = annularCPoints(14, 26)
+    const repo = sketchRepository([
+      { id: 'plProfile', kind: 'plane', definition: { mode: 'offset', plane: '@builtin_plane_front', offset: 5 } },
+      polygonSketch('skC', '@plProfile', pts),
+    ], 'skC')
+    const scope = new DisposeScope()
+    const table = new HandleTable()
+    try {
+      const store: Record<string, PartSolid> = {}
+      putPart(scope, table, store, 'body_tor', torusShape(scope, [0, 0, 0], 20, 10))
+      const result = solveExtrude(
+        occ2, scope, table,
+        {
+          id: 'exC',
+          extrude: {
+            sketch: '@skC', operation: 'new', termination: 'up_to', up_to: '@body_tor/face/0',
+          },
+        },
+        repo, store,
+      )
+      expect(result.status, String(result.exception)).toBe('ok')
+      const shape = table.get<OccShape>(store.body_exC.shape!)
+      const volume = volumeOf(occ2, scope, shape)
+      const reference = referenceVolume(scope, pts, [0, 0, 0], 20, 10)
+      expect(Math.abs(volume - reference) / reference).toBeLessThan(1e-6)
+      const box = shapeBndBox(occ2, scope, shape)
+      expect(box.min[2]).toBeCloseTo(5, 4)
+      expect(box.max[2]).toBeGreaterThan(9)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('orients a concave picked face from its interior point, not its outside centroid', () => {
+    const scope = new DisposeScope()
+    const table = new HandleTable()
+    try {
+      const store: Record<string, PartSolid> = {}
+      // A 20 x 20 x 5 block with a corner pocket cut down to z = 2: the top face
+      // at z = 5 is an L whose centroid sits in its own notch.
+      const outer = scope.track(makeBoxAt(occ2, scope, [0, 0, 0], 20, 20, 5))
+      const pocket = scope.track(makeBoxAt(occ2, scope, [5, 5, 2], 15, 15, 5))
+      const base = scope.track(booleanWithHistory(occ2, scope, outer, pocket, 'cut').shape)
+      putPart(scope, table, store, 'body_pocket', base)
+      const faces = sortedFacesOf(occ2, scope, base)
+      let topIdx = -1
+      for (let i = 0; i < faces.length; i++) {
+        const n = faceNormal(occ2, scope, faces[i])
+        const c = faceCentroid(occ2, scope, faces[i])
+        if (n[2] > 0.99 && Math.abs(c[2] - 5) < 1e-6) topIdx = i
+      }
+      expect(topIdx).toBeGreaterThanOrEqual(0)
+      const topFace = faces[topIdx]
+      const centroid = faceCentroid(occ2, scope, topFace)
+      // Torus axis at the L centroid, inner radius 1 (the centroid is in its
+      // hole) and outer radius 17 (covering the L's nearest and farthest
+      // material, 1.786 .. 14.85 away). Its centre sits at z = 2, below the
+      // z = 5 profile plane: the interior point's +Z ray still reaches the tube
+      // ahead (minimum top 5.456), while the old centroid ray misses and the
+      // old face-centroid fallback at z = 2 flips the sweep to -Z.
+      const torusCenter: Vec3 = [centroid[0], centroid[1], 2]
+      putPart(scope, table, store, 'body_tor', torusShape(scope, torusCenter, 9, 8))
+      const result = solveExtrude(
+        occ2, scope, table,
+        {
+          id: 'exFace',
+          extrude: {
+            sketch: `@body_pocket/face/${topIdx}`, operation: 'new',
+            termination: 'up_to', up_to: '@body_tor/face/0',
+          },
+        },
+        { elements: new Map(), queryPlane: () => null } as unknown as Repository, store,
+      )
+      expect(result.status, String(result.exception)).toBe('ok')
+      const shape = table.get<OccShape>(store.body_exFace.shape!)
+      const volume = volumeOf(occ2, scope, shape)
+      const lPts = [[0, 0], [20, 0], [20, 5], [5, 5], [5, 20], [0, 20]]
+      const reference = referenceVolume(scope, lPts, torusCenter, 9, 8)
+      expect(Math.abs(volume - reference) / reference).toBeLessThan(1e-6)
+      // The upward trim starts at z = 5 and ends on the upper torus surface, so
+      // the solid's centroid is above the profile plane; the old -Z flip leaves
+      // a larger solid below z = 5.
+      expect(solidCentroid(occ2, scope, shape)[2]).toBeGreaterThan(5)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('reads the interior point in the up_to_next inside classifier', () => {
+    const pts = annularCPoints(14, 26)
+    const repo = sketchRepository([
+      { id: 'plProfile', kind: 'plane', definition: { mode: 'offset', plane: '@builtin_plane_front', offset: 5 } },
+      polygonSketch('skC', '@plProfile', pts),
+    ], 'skC')
+    const scope = new DisposeScope()
+    const table = new HandleTable()
+    try {
+      const store: Record<string, PartSolid> = {}
+      putPart(scope, table, store, 'body_tor', torusShape(scope, [0, 0, 0], 20, 10))
+      expect(() => solveExtrude(
+        occ2, scope, table,
+        {
+          id: 'exNext',
+          extrude: {
+            sketch: '@skC', operation: 'new', termination: 'up_to_next', distance: 5,
+          },
+        },
+        repo, store,
+      )).toThrow(/profile starts inside body_tor/)
+    } finally {
+      scope.dispose()
+    }
+  })
+})
+
+describe('profile origin fallback selection', () => {
+  const plane = {
+    origin: [0, 0, 5] as Vec3,
+    x_axis: [1, 0, 0] as Vec3,
+    y_axis: [0, 1, 0] as Vec3,
+    normal: [0, 0, 1] as Vec3,
+  }
+  const collinear: LoopEdge[] = [
+    { kind: 'line', start: [1, 2], end: [2, 2] },
+    { kind: 'line', start: [2, 2], end: [3, 2] },
+    { kind: 'line', start: [3, 2], end: [1, 2] },
+  ]
+
+  it('lifts the first loop sample when a degenerate sketch loop has no interior probe', () => {
+    expect(loopInteriorPoint(collinear, CENTROID_ARC_SAMPLES)).toBeNull()
+    const sample = loopPts(collinear, CENTROID_ARC_SAMPLES)[0]
+    expect(sketchProfileOrigin(collinear, plane, [9, 9, 9]))
+      .toEqual(sketchToWorld2d(sample, plane))
+  })
+
+  it('keeps the effective plane origin for an empty or unplaced sketch loop', () => {
+    expect(sketchProfileOrigin([], plane, [7, 8, 9])).toEqual([7, 8, 9])
+    expect(sketchProfileOrigin(undefined, plane, [7, 8, 9])).toEqual([7, 8, 9])
+    expect(sketchProfileOrigin(collinear, null, [7, 8, 9])).toEqual([7, 8, 9])
+  })
+
+  it('lifts the first loop sample when a picked face loop has no interior probe', () => {
+    expect(loopInteriorPoint(collinear, CENTROID_ARC_SAMPLES)).toBeNull()
+    const sample = loopPts(collinear, CENTROID_ARC_SAMPLES)[0]
+    expect(faceLoopOriginPoint(collinear, plane, () => {
+      throw new Error('face centroid fallback must not run')
+    })).toEqual(sketchToWorld2d(sample, plane))
+  })
+
+  it('falls back to the face centroid only when no loop exists', () => {
+    let calls = 0
+    const fallback = (): Vec3 => {
+      calls++
+      return [9, 9, 9]
+    }
+    expect(faceLoopOriginPoint(undefined, plane, fallback)).toEqual([9, 9, 9])
+    expect(faceLoopOriginPoint([], plane, fallback)).toEqual([9, 9, 9])
+    expect(calls).toBe(2)
+  })
+})
+
+describe('orientToFace boundary fallback refusals', () => {
+  const scope = { track: <T>(x: T): T => x } as unknown as DisposeScope
+
+  function fakeOc(edges: 'none' | 'degenerate'): OccModule {
+    const explorer = edges === 'none'
+      ? class {
+          More(): boolean { return false }
+          Next(): void {}
+          Current(): object { return {} }
+        }
+      : class {
+          private done = false
+          More(): boolean { return !this.done }
+          Next(): void { this.done = true }
+          Current(): object { return {} }
+        }
+    return {
+      gp_Lin_3: class {},
+      gp_Pnt_3: class {},
+      gp_Dir_5: class {},
+      IntCurvesFace_ShapeIntersector: class {
+        Load(): void {}
+        Perform_1(): void {}
+        IsDone(): boolean { return false }
+        NbPnt(): number { return 0 }
+      },
+      TopExp_Explorer_2: explorer,
+      TopAbs_ShapeEnum: { TopAbs_EDGE: 0, TopAbs_SHAPE: 0 },
+      TopoDS: { Edge_1: (x: unknown) => x },
+      BRep_Tool: { Degenerated: () => true },
+      BRepAdaptor_Curve_2: class {
+        constructor() { throw new Error('degenerate edges must not reach the curve adaptor') }
+      },
+    } as unknown as OccModule
+  }
+
+  it('refuses a face with no edges instead of guessing a side', () => {
+    expect(() => orientToFace(fakeOc('none'), scope, {} as OccShape, [0, 0, 0], [0, 0, 1]))
+      .toThrow(/target face has no boundary point to orient from/)
+  })
+
+  it('skips degenerated edges and refuses when none is usable', () => {
+    expect(() => orientToFace(fakeOc('degenerate'), scope, {} as OccShape, [0, 0, 0], [0, 0, 1]))
+      .toThrow(/target face has no boundary point to orient from/)
   })
 })

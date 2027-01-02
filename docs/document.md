@@ -354,7 +354,12 @@ longer names a face (the body is gone, the index is out of range, or the remap
 fails) fails the feature instead, since that spelling is a persisted pick rather
 than a query. A face target may be planar or curved: a curved face is split at
 the first crossing, so a tool that enters and leaves a cylinder stops at the
-near wall. The face must cover the
+near wall. When the ray from the profile misses the target face, the sweep is
+oriented from the face's edge endpoints only if every endpoint lies on one side
+of the profile plane: endpoints that straddle the plane (including one on it)
+are refused with `extrude up_to: target face straddles the profile`, and a face
+with no usable boundary endpoint is refused with `extrude up_to: target face
+has no boundary point to orient from`. The face must cover the
 whole profile; a face smaller than the footprint, or shorter than the swept
 profile, first retries on its untrimmed surface extended over the tool (with
 `up_to: the face did not cover the profile; trimmed at its extended surface` in
