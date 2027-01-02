@@ -302,6 +302,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'array_parts_linear',
     label: 'Linear array',
+    category: 'assembly',
     params: noParams(),
     undoable: false,
     run: ctx => {
@@ -312,6 +313,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'array_parts_circular',
     label: 'Circular array',
+    category: 'assembly',
     params: noParams(),
     undoable: false,
     run: ctx => {
@@ -346,6 +348,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   spec({
     id: 'align_part',
     label: 'Align part',
+    category: 'assembly',
     params: objectParams({ handle: Field.string() }),
     run: (ctx, params) => {
       ctx.runOperation('align_part', params)
