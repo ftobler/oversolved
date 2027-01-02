@@ -15,7 +15,14 @@ import {
   type SpineSampler,
   type Vec3,
 } from '../sweepStations'
-import { CENTROID_ARC_SAMPLES, loopCentroid, pointInLoop, type LoopEdge } from '../../profileLoops'
+import {
+  CENTROID_ARC_SAMPLES,
+  loopCentroid,
+  loopInteriorPoint,
+  loopPts,
+  pointInLoop,
+  type LoopEdge,
+} from '../../profileLoops'
 import type { PlaneLike } from '../shared/planes'
 
 function polyline(segments: [Vec3, Vec3][]): SpineSampler {
@@ -31,6 +38,17 @@ function polyline(segments: [Vec3, Vec3][]): SpineSampler {
 /** A plane whose normal is world z, at height z. */
 function planeZ(z: number): PlaneLike {
   return { origin: [0, 0, z], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1] }
+}
+
+/** A C: back bar at x in [0, back], arms reaching to x = w, arm thickness t,
+ *  open to the right. Its area centroid sits in the mouth, outside the loop. */
+function cLoop(w: number, h: number, t: number, back: number): LoopEdge[] {
+  const pts = [
+    [0, 0], [0, h], [w, h], [w, h - t], [back, h - t], [back, t], [w, t], [w, 0],
+  ]
+  return pts.map((p, i) => (
+    { kind: 'line', start: p, end: pts[(i + 1) % pts.length] } as LoopEdge
+  ))
 }
 
 function squareLoop(cx: number, cy: number, half: number): LoopEdge[] {
@@ -151,6 +169,115 @@ describe('sweepStations findStation', () => {
     // The same spine square to the plane is accepted.
     const square: PlaneLike = { origin: [5, 0, 0], x_axis: [0, 1, 0], y_axis: [0, 0, 1], normal: [1, 0, 0] }
     expect(findStation(spine, square, squareLoop(0, 0, 1)).ok).toBe(true)
+  })
+
+  it('picks the arm crossing of a concave C section over a nearer notch crossing', () => {
+    const loop = cLoop(10, 10, 2, 2)
+    expect(pointInLoop(loopCentroid(loop), loop, CENTROID_ARC_SAMPLES)).toBe(false)
+    // The spine crosses the plane in the notch at (6, 5) and in the top arm
+    // at (6, 9). The notch crossing is nearer the area centroid, but it is
+    // outside the loop, so the inside arm crossing must win.
+    const spine = polyline([
+      [[6, 5, 4], [6, 5, 6]],
+      [[6, 5, 6], [6, 9, 6]],
+      [[6, 9, 6], [6, 9, 4]],
+    ])
+    const outcome = findStation(spine, planeZ(5), loop)
+    expect(outcome.ok).toBe(true)
+    if (!outcome.ok) return
+    expect(outcome.station.point[0]).toBeCloseTo(6, 9)
+    expect(outcome.station.point[1]).toBeCloseTo(9, 9)
+    expect(outcome.station.point[2]).toBeCloseTo(5, 9)
+  })
+
+  it('refuses a C section crossed only in its notch, measuring from the interior point', () => {
+    const loop = cLoop(10, 10, 2, 2)
+    const spine = polyline([[[6, 5, 0], [6, 5, 10]]])
+    const outcome = findStation(spine, planeZ(5), loop)
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok) return
+    expect(outcome.reason).toBe('not-on-path')
+    const probe = loopInteriorPoint(loop, CENTROID_ARC_SAMPLES)
+    expect(probe).not.toBeNull()
+    const [ix, iy] = probe as number[]
+    expect(outcome.distance).toBeCloseTo(Math.hypot(6 - ix, 5 - iy), 9)
+    const centroid = loopCentroid(loop)
+    expect(outcome.distance).not.toBeCloseTo(Math.hypot(6 - centroid[0], 5 - centroid[1]), 6)
+  })
+
+  it('reports the inside winner distance on a shallow-angle refusal', () => {
+    const loop = cLoop(10, 10, 2, 2)
+    // A shallow crossing in the top arm and a steep crossing in the notch
+    // near the old centroid. The inside arm crossing is picked before the
+    // slope floor, so the refusal is shallow-angle measured to that crossing.
+    const spine = polyline([
+      [[-4994, 9, 4.9995], [5006, 9, 5.0005]],
+      [[5006, 9, 5.0005], [4.5, 5, 5.0005]],
+      [[4.5, 5, 5.0005], [4.5, 5, 4.9995]],
+    ])
+    const outcome = findStation(spine, planeZ(5), loop)
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok) return
+    expect(outcome.reason).toBe('shallow-angle')
+    const probe = loopInteriorPoint(loop, CENTROID_ARC_SAMPLES) as number[]
+    expect(outcome.distance).toBeCloseTo(Math.hypot(6 - probe[0], 9 - probe[1]), 9)
+  })
+
+  it('falls back to local [0, 0] when the loop has no sampled points', () => {
+    // An empty loop has no interior point and no boundary point, so the
+    // ranking point is the plane origin (local [0, 0]) rather than NaN.
+    const outcome = findStation(STRAIGHT, planeZ(5), [])
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok) return
+    expect(outcome.reason).toBe('not-on-path')
+    expect(outcome.distance).toBe(0)
+  })
+
+  it('ranks two inside crossings by distance to the verified interior point', () => {
+    // The C loop's two arm crossings are both inside the loop. The interior
+    // probe is verified inside (the centroid is not, it sits in the mouth),
+    // and the crossing nearest that probe must win.
+    const loop = cLoop(10, 10, 2, 2)
+    const probe = loopInteriorPoint(loop, CENTROID_ARC_SAMPLES)
+    expect(probe).not.toBeNull()
+    const [px, py] = probe as number[]
+    // Both arm crossings are inside the loop: lower at (4, 1), nearer the
+    // area centroid, and upper at (1, 9), nearer the verified interior probe.
+    const spine = polyline([
+      [[4, 1, 4], [4, 1, 6]],
+      [[4, 1, 6], [1, 9, 6]],
+      [[1, 9, 6], [1, 9, 4]],
+    ])
+    const outcome = findStation(spine, planeZ(5), loop)
+    expect(outcome.ok).toBe(true)
+    if (!outcome.ok) return
+    const lowerDist = Math.hypot(4 - px, 1 - py)
+    const upperDist = Math.hypot(1 - px, 9 - py)
+    expect(lowerDist).not.toBeCloseTo(upperDist, 3)
+    const centroid = loopCentroid(loop)
+    const centroidLower = Math.hypot(4 - centroid[0], 1 - centroid[1])
+    const centroidUpper = Math.hypot(1 - centroid[0], 9 - centroid[1])
+    const nearestToProbe = upperDist < lowerDist ? 9 : 1
+    const nearestToCentroid = centroidUpper < centroidLower ? 9 : 1
+    expect(nearestToCentroid).not.toBe(nearestToProbe)
+    expect(outcome.station.point[0]).toBeCloseTo(nearestToProbe === 9 ? 1 : 4, 9)
+    expect(outcome.station.point[1]).toBeCloseTo(nearestToProbe, 9)
+  })
+
+  it('falls back to the first sampled boundary point for a degenerate loop', () => {
+    const degenerate: LoopEdge[] = [
+      { kind: 'line', start: [10, 10], end: [13, 10] },
+      { kind: 'line', start: [13, 10], end: [16, 10] },
+      { kind: 'line', start: [16, 10], end: [10, 10] },
+    ]
+    expect(loopInteriorPoint(degenerate, CENTROID_ARC_SAMPLES)).toBeNull()
+    const spine = polyline([[[20, 20, 0], [20, 20, 10]]])
+    const outcome = findStation(spine, planeZ(5), degenerate)
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok) return
+    expect(outcome.reason).toBe('not-on-path')
+    const first = loopPts(degenerate, CENTROID_ARC_SAMPLES)[0]
+    expect(outcome.distance).toBeCloseTo(Math.hypot(20 - first[0], 20 - first[1]), 9)
   })
 
   it('refuses a spine lying in the profile plane at exactly zero slope', () => {
@@ -370,6 +497,19 @@ describe('sweepStations one-profile placement', () => {
       'sweep: the profile is too far from the path: the nearest crossing is 1.5 outside it ' +
       "(the band is the profile's own size) (path '$path')",
     )
+  })
+
+  it('accepts a C profile crossed inside an arm despite a shallow notch crossing nearer the centroid', () => {
+    const loop = cLoop(10, 10, 2, 2)
+    // The notch crossing at (6, 5) is shallow and nearest the centroid; the
+    // top-arm crossing at (6, 9) is steep and inside. Inside wins before the
+    // slope floor, and the outside crossing is never band-checked.
+    const spine = polyline([
+      [[-4994, 5, 4.9995], [5006, 5, 5.0005]],
+      [[5006, 5, 5.0005], [6, 9, 5.0005]],
+      [[6, 9, 5.0005], [6, 9, 4.9995]],
+    ])
+    expect(profilePlacement(spine, planeZ(5), loop, [])).toEqual({ ok: true })
   })
 
   it('accepts a start off the plane within the loop size', () => {

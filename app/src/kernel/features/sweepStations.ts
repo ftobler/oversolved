@@ -6,17 +6,23 @@
 //
 // A section's station is derived, never stored: the section is placed where the
 // user drew it, and a stored parameter would be a second truth that drifts as
-// soon as the path is edited. The rule is the plane/spine crossing nearest the
-// loop's own centroid, which must then lie inside the loop.
+// soon as the path is edited. The rule is the plane/spine crossing inside the
+// loop nearest a verified interior point of the loop.
 //
-// The loop polygon, its centroid and the containment test all come from
+// The loop polygon, its interior probe and the containment test all come from
 // profileLoops. A second local copy of the arc rule drifted from the blessed
 // one (it swapped a reversed arc's angles and sampled them increasing, which
 // doubles the arc's area, and it read an ellipse_arc that crosses 0 degrees as
 // the complement), so there is exactly one sampler for every loop question.
 
 import type { PlaneLike } from './shared/planes'
-import { CENTROID_ARC_SAMPLES, loopCentroid, loopPts, pointInLoop, type LoopEdge } from '../profileLoops'
+import {
+  CENTROID_ARC_SAMPLES,
+  loopInteriorPoint,
+  loopPts,
+  pointInLoop,
+  type LoopEdge,
+} from '../profileLoops'
 import { OCC_CONFUSION } from '../solverConstants'
 
 export type Vec3 = [number, number, number]
@@ -63,9 +69,9 @@ export type StationedSection = SectionInput & {
 export type StationMiss = {
   ok: false
   reason: 'not-on-path' | 'shallow-angle'
-  /** The distance from the loop centroid to the crossing nearest it, absent
-   *  when the spine never crosses the plane (so there is no crossing to
-   *  measure). */
+  /** The distance from the loop's verified interior point to the crossing
+   *  nearest it, absent when the spine never crosses the plane (so there is no
+   *  crossing to measure). */
   distance?: number
 }
 
@@ -126,8 +132,9 @@ function signedDistance(frame: { n: Vec3; o: Vec3 }, p: Vec3): number {
  * and cannot say that for a point exactly on an edge, so the boundary is
  * checked within the kernel confusion length before falling back to it.
  *
- * Containment and the centroid use the same CENTROID_ARC_SAMPLES polygon as the
- * rest of the kernel, so a curved section is read as the shape the user drew.
+ * Containment and the interior probe use the same CENTROID_ARC_SAMPLES polygon
+ * as the rest of the kernel, so a curved section is read as the shape the user
+ * drew.
  */
 export function pointOnOrInLoop(loop: LoopEdge[], p: number[]): boolean {
   if (pointInLoop(p, loop, CENTROID_ARC_SAMPLES)) return true
@@ -309,38 +316,69 @@ function scanCrossings(
   return { frame, crossings, edgeLengths }
 }
 
-/** The crossing nearest the loop's own centroid, the station rule's pick. */
-function nearestCrossing(
+/** The loop's ranking point in world coords: a verified interior point, or for
+ *  a degenerate loop its first sampled boundary point, lifted through the plane
+ *  by the inverse of `worldToLocal`. */
+function loopRankPoint(loop: LoopEdge[], plane: PlaneLike, origin: Vec3): Vec3 {
+  const local = loopInteriorPoint(loop, CENTROID_ARC_SAMPLES)
+    ?? loopPts(loop, CENTROID_ARC_SAMPLES)[0]
+    ?? [0, 0]
+  return [
+    origin[0] + local[0] * plane.x_axis[0] + local[1] * plane.y_axis[0],
+    origin[1] + local[0] * plane.x_axis[1] + local[1] * plane.y_axis[1],
+    origin[2] + local[0] * plane.x_axis[2] + local[1] * plane.y_axis[2],
+  ]
+}
+
+type RankedCrossing = { crossing: Crossing; distance: number }
+
+/** The crossing inside the loop nearest its verified interior point, or null
+ *  when no crossing lies inside (the boundary counts as inside). */
+function nearestInsideCrossing(
   crossings: Crossing[],
   loop: LoopEdge[],
   plane: PlaneLike,
   origin: Vec3,
-): Crossing {
-  const centroid2d = loopCentroid(loop)
-  const centroid3d: Vec3 = [
-    origin[0] + centroid2d[0] * plane.x_axis[0] + centroid2d[1] * plane.y_axis[0],
-    origin[1] + centroid2d[0] * plane.x_axis[1] + centroid2d[1] * plane.y_axis[1],
-    origin[2] + centroid2d[0] * plane.x_axis[2] + centroid2d[1] * plane.y_axis[2],
-  ]
-  let best = crossings[0]
-  let bestDist = dist3(best.point, centroid3d)
-  for (const c of crossings.slice(1)) {
-    const d = dist3(c.point, centroid3d)
-    if (d < bestDist) {
-      best = c
-      bestDist = d
-    }
+): RankedCrossing | null {
+  const ref = loopRankPoint(loop, plane, origin)
+  let best: RankedCrossing | null = null
+  for (const crossing of crossings) {
+    const local = worldToLocal(plane, origin, crossing.point)
+    if (!pointOnOrInLoop(loop, local)) continue
+    const distance = dist3(crossing.point, ref)
+    if (best === null || distance < best.distance) best = { crossing, distance }
+  }
+  return best
+}
+
+/** The crossing nearest the loop's verified interior point regardless of
+ *  containment. Used only when no crossing is inside, so a profile carried
+ *  beside the path still measures its real gap. */
+function nearestCrossingToInterior(
+  crossings: Crossing[],
+  loop: LoopEdge[],
+  plane: PlaneLike,
+  origin: Vec3,
+): RankedCrossing {
+  const ref = loopRankPoint(loop, plane, origin)
+  let best: RankedCrossing = {
+    crossing: crossings[0],
+    distance: dist3(crossings[0].point, ref),
+  }
+  for (const crossing of crossings.slice(1)) {
+    const distance = dist3(crossing.point, ref)
+    if (distance < best.distance) best = { crossing, distance }
   }
   return best
 }
 
 /**
- * The station of one section: the plane/spine crossing nearest the loop's
- * centroid, which must lie inside the loop and must not be near-tangent.
- * `sectionIndex` is the 0-based flattened position, only used to name the
- * section in a plane error. `minCrossingSin` is the slope floor; the
- * multisection form keeps its absolute 5 degree bound. The one-profile form has
- * its own rule in `profilePlacement`.
+ * The station of one section: the plane/spine crossing inside the loop nearest
+ * its verified interior point, which must not be near-tangent. An outside
+ * crossing never wins over an inside one. `sectionIndex` is the 0-based
+ * flattened position, only used to name the section in a plane error.
+ * `minCrossingSin` is the slope floor; the multisection form keeps its absolute
+ * 5 degree bound. The one-profile form has its own rule in `profilePlacement`.
  */
 export function findStation(
   sampler: SpineSampler,
@@ -353,18 +391,14 @@ export function findStation(
 
   if (crossings.length === 0) return { ok: false, reason: 'not-on-path' }
 
-  const best = nearestCrossing(crossings, loop, plane, frame.o)
-  const centroid2d = loopCentroid(loop)
-  const centroid3d: Vec3 = [
-    frame.o[0] + centroid2d[0] * plane.x_axis[0] + centroid2d[1] * plane.y_axis[0],
-    frame.o[1] + centroid2d[0] * plane.x_axis[1] + centroid2d[1] * plane.y_axis[1],
-    frame.o[2] + centroid2d[0] * plane.x_axis[2] + centroid2d[1] * plane.y_axis[2],
-  ]
-  const bestDist = dist3(best.point, centroid3d)
-  const local = worldToLocal(plane, frame.o, best.point)
-  if (!pointOnOrInLoop(loop, local)) {
-    return { ok: false, reason: 'not-on-path', distance: bestDist }
+  const inside = nearestInsideCrossing(crossings, loop, plane, frame.o)
+  if (inside === null) {
+    const nearest = nearestCrossingToInterior(crossings, loop, plane, frame.o)
+    return { ok: false, reason: 'not-on-path', distance: nearest.distance }
   }
+  const best = inside.crossing
+  const bestDist = inside.distance
+  const local = worldToLocal(plane, frame.o, best.point)
 
   if (crossingSlope(sampler, best, frame) < minCrossingSin) {
     return { ok: false, reason: 'shallow-angle', distance: bestDist }
@@ -388,7 +422,7 @@ export function findStation(
 export type ProfileMiss = {
   ok: false
   reason: 'not-on-path' | 'shallow-angle'
-  // The crossing nearest the loop is this far outside its boundary.
+  // The crossing nearest the interior point is this far outside the boundary.
   crossingGap?: number
   // The path never crosses the plane; its start is this far from the loop.
   startGap?: number
@@ -424,9 +458,13 @@ export function profilePlacement(
     return { ok: true }
   }
 
-  const best = nearestCrossing(crossings, outer, plane, frame.o)
+  // An inside crossing always wins over an outside one, even when the outside
+  // crossing is nearer the interior point; only with no inside crossing does
+  // the beside-the-path band check see the nearest crossing.
+  const inside = nearestInsideCrossing(crossings, outer, plane, frame.o)
+  const best = (inside ?? nearestCrossingToInterior(crossings, outer, plane, frame.o)).crossing
   const local = worldToLocal(plane, frame.o, best.point)
-  if (pointOnOrInLoop(outer, local)) {
+  if (inside !== null) {
     // A crossing in a hole is the pipe placement, not a miss: the profile is
     // hollow there and MakePipeShell carries the bore along. The hole list is
     // deliberately not tested here; only the slope still matters.
