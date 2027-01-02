@@ -310,6 +310,15 @@ header holds the line format. A test already listed gets its count bumped and it
 updated, never a second line. Fixing a flake is a plan like any bug; its line
 goes when the fix ships.
 
+## feature/phantoms.md
+
+A claim that the MCP is broken, when checking shows it behaved as
+designed, is a phantom. Whoever meets one, agent or subagent, verifies
+it against the code or a fresh server (never reports it unchecked),
+finishes the task, and appends the line to `feature/phantoms.md` itself,
+one line per phantom; A phantom already listed gets its count bumped and its
+last-seen date updated, never a second line.
+
 ## knowledge base
 
 There is a knowledge base in `feature/knowledgebase.agent.md` and `feature/knowledgebase.user.md`.
