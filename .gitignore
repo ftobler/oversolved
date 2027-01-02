@@ -21,6 +21,8 @@ node_modules/
 app/dist/
 app/.vite/
 app/coverage/
+app/dist-electron/
+app/release/
 
 # Env
 *.env

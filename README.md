@@ -57,6 +57,35 @@ just licenses   # verify the third-party notice bundles
 Gates tee their output to a log under `tmp/` so a slow run can be re-read
 without re-running it.
 
+## Desktop builds
+
+The desktop installers wrap the same static `app/dist` build in an Electron
+shell that serves it over `app://oversolved/`; nothing is ported to native
+code and the web build is unchanged. A GitHub-only workflow
+(`.github/workflows/desktop-github.yaml`) builds Windows x64 and Linux x64
+installers on every push to `main` and uploads them as workflow artifacts. It
+does not create releases, publish packages, or ship an auto-updater. `just
+desktop` runs the same chain locally.
+
+The installers are unsigned: Windows shows a SmartScreen warning and Linux
+packages are unsigned. Artifacts expire after 90 days, so download from a fresh
+`main` run and verify `SHA256SUMS` before installing.
+
+An artifact proves that the source at its `github.sha` was built by a
+GitHub-hosted runner, that the OCCT artifact digests hash to
+`app/occ.pin.json` (the manifest itself is version cross-checked, not hashed),
+that the npm tree matches `package-lock.json`, and that the Electron binary was
+hash-verified against its release. It does not prove that electron-builder's
+NSIS/AppImage tool downloads were untampered, that any action was not retagged
+(actions are pinned by SHA), that the installer was not altered beyond TLS, or
+that a rebuild reproduces the same bytes. The checksum detects truncation only:
+it is generated on the same runner and uploaded in the same artifact.
+
+The portable Windows executable is not LGPL-verified; the NSIS installer, deb
+and AppImage carry the OCCT license files and corresponding source. Desktop
+storage is IndexedDB in Electron's own user data directory, separate from the
+web app; move documents with folder/zip import and export.
+
 ## Layout
 
 - `app/` - the React app, which is the whole product

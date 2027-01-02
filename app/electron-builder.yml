@@ -1,0 +1,39 @@
+appId: ch.ftobler.oversolved
+productName: Oversolved
+publish: never
+asar: true
+directories:
+  output: release
+# Only the built renderer and the bundled main-process file ship. Electron's
+# dependency graph is bundled into dist-electron/main.js, so electron-builder's
+# default inclusion of node_modules is not wanted.
+files:
+  - package.json
+  - dist-electron/**
+  - dist/**
+asarUnpack:
+  - dist/**
+# Electron-builder has no ${target} macro, so each target names its own file.
+# The target suffix keeps the NSIS installer and portable exe distinct; the
+# platform suffix also keeps Linux AppImage and deb names predictable.
+artifactName: oversolved-${version}-${platform}-${arch}.${ext}
+nsis:
+  artifactName: oversolved-${version}-${platform}-${arch}-nsis.${ext}
+portable:
+  artifactName: oversolved-${version}-${platform}-${arch}-portable.${ext}
+appImage:
+  artifactName: oversolved-${version}-${platform}-${arch}-AppImage.${ext}
+deb:
+  artifactName: oversolved-${version}-${platform}-${arch}-deb.${ext}
+win:
+  icon: electron/icon.ico
+  target:
+    - nsis
+    - portable
+linux:
+  icon: electron/icon.png
+  category: Graphics
+  maintainer: Florin Tobler <florin.tobler@hotmail.com>
+  target:
+    - AppImage
+    - deb

@@ -61,7 +61,7 @@ jobs:
         working-directory: app
 
       - name: Comment lint (lint.py)
-        run: python lint.py app/src app/scripts app/eslint.config.js app/resolve-alias.loader.mjs app/vite.config.ts app/vitest.config.ts
+        run: python lint.py app/src app/scripts app/electron app/eslint.config.js app/resolve-alias.loader.mjs app/vite.config.ts app/vitest.config.ts
 
       - name: npm build
         run: npm run build

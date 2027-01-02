@@ -1,8 +1,9 @@
 {
   "name": "app",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
+  "main": "dist-electron/main.js",
   "engines": {
     "node": ">=22.12.0",
     "npm": ">=10.8.0"
@@ -31,7 +32,14 @@
     "occ:usage:check": "node scripts/occUsage.mjs --check",
     "drive": "node --experimental-strip-types --import=./scripts/driveCli.register.mjs scripts/driveCli.ts",
     "mcp": "node --experimental-strip-types --import=./scripts/driveCli.register.mjs scripts/mcpServer.ts",
-    "dist-scan": "node scripts/distScan.mjs"
+    "dist-scan": "node scripts/distScan.mjs",
+    "desktop:build": "node scripts/buildElectron.mjs",
+    "desktop:dev": "npm run desktop:build && electron .",
+    "desktop:package": "electron-builder --config electron-builder.yml --publish never",
+    "desktop:verify": "node scripts/verifyDesktopDist.mjs",
+    "desktop:unpack-check": "node scripts/unpackCheck.mjs",
+    "desktop:smoke": "node scripts/desktopSmoke.mjs",
+    "desktop:verify-electron": "node scripts/verifyElectron.mjs"
   },
   "dependencies": {
     "@fontsource/material-icons": "^5.2.7",
@@ -68,6 +76,9 @@
     "@vitejs/plugin-react": "^6.0.1",
     "ajv": "6.14.0",
     "dom-accessibility-api": "^0.5.16",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "eslint": "^9.39.4",
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.5.2",

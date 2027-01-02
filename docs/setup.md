@@ -94,6 +94,48 @@ just serve      # serve app/dist with an SPA-fallback static server
 one artifact, nothing to configure per deployment. Both assume `public/occ` and
 `public/wasm` are already provisioned by `just install`.
 
+## Desktop builds
+
+The desktop package is the same static `app/dist` build served from an Electron
+shell over `app://oversolved/`; the renderer is unchanged and has no Node
+privileges, preload script, or IPC. The shell lives under `app/electron/` and
+is bundled into `app/dist-electron/` by `npm run desktop:build`.
+
+```bash
+just desktop    # build, package, unpack-check and smoke the host installers
+```
+
+`just desktop` mirrors `.github/workflows/desktop-github.yaml`, which runs only
+on GitHub on pushes to `main` (plus manual dispatch from `main`) and uploads the
+Windows x64 and Linux x64 installers as workflow artifacts. `just desktop`
+expects the local host tools: on Linux `dpkg-deb` and `xvfb-run` (for the smoke
+test), and on Windows 7-Zip for the unpack check. electron-builder downloads its
+NSIS and AppImage toolchains during packaging.
+
+For shell development, run `just dev` in one terminal and
+`OVERSOLVED_DESKTOP_DEV=1 npm run desktop:dev` in another; the shell loads the
+Vite dev server at `http://localhost:5173`. `OVERSOLVED_DESKTOP_DEVTOOLS=1`
+enables DevTools in that development run only; a packaged build never has
+DevTools.
+
+The installers are unsigned: Windows shows a SmartScreen warning and Linux
+packages are unsigned. There is no code signing, release publishing, or
+auto-updater in this version. Workflow artifacts expire after 90 days; download
+from a fresh `main` run and verify `SHA256SUMS` before installing.
+
+An artifact proves the source at `github.sha` was built by a GitHub-hosted
+runner, the OCCT artifact digests hash to `app/occ.pin.json` (the manifest
+itself is version cross-checked, not hashed), the npm tree matches
+`package-lock.json`, and the Electron binary was hash-verified against its
+release. It does not prove electron-builder's NSIS/AppImage tool downloads
+were untampered, that an action was not retagged (actions are pinned by SHA),
+that the installer was not altered beyond TLS, or that a rebuild reproduces the
+same bytes. The checksum detects truncation only: it is generated on the same
+runner and uploaded in the same artifact. The portable Windows executable is
+checked for existence and size only and is not LGPL-verified; the NSIS
+installer, deb and AppImage carry the OCCT license files and corresponding
+source.
+
 ## Hosting the OCC payload
 
 The app is static files, and the largest of them is the OCC artifact under
@@ -175,7 +217,9 @@ each moved baseline before re-ratcheting it.
 Documents persist in the browser's IndexedDB, scoped to the origin serving the
 app. Clearing site data deletes them; different origins do not share them.
 Export STEP/STL through the app to get files out; there is nothing on disk to
-back up server-side.
+back up server-side. The desktop app stores its IndexedDB under Electron's user
+data directory for the app, separate from a browser's storage for the web
+build; move documents between them with folder and zip import/export.
 
 ## Just recipes
 
@@ -187,6 +231,7 @@ just wasm-release # the same packages fully optimized, as CI builds them
 just rust-test   # cargo test over the solver workspace
 just icons       # regenerate app/src/assets/icons from oversolved/icons.py
 just icons-check # fail if a committed SVG differs from its generator (writes nothing)
+just desktop     # build, package, verify and smoke the desktop installers for this host
 ```
 
 `just build` packages the WASM that was built last. Run `just wasm-release`

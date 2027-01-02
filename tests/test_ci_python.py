@@ -20,6 +20,7 @@ WORKFLOWS = (
     ".github/workflows/ci-gitea.yaml",
     ".github/workflows/ci-github.yaml",
     ".github/workflows/pages-github.yaml",
+    ".github/workflows/desktop-github.yaml",
 )
 
 _PIN = re.compile(r"^\s*python-version:\s*(.+?)\s*$")

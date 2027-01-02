@@ -35,6 +35,9 @@ export default defineConfig([
   globalIgnores(['dist', 'public/wasm']),  // public/wasm holds wasm-bindgen generated .d.ts files
   {
     files: ['**/*.{ts,tsx}'],
+    // The Electron main process is its own Node block below; keeping it out of
+    // the browser block means ESLint cannot merge the browser globals into it.
+    ignores: ['electron/**'],
     extends: [
       js.configs.recommended,
       tseslint.configs.recommended,
@@ -44,6 +47,21 @@ export default defineConfig([
     languageOptions: {
       ecmaVersion: 'latest',
       globals: globals.browser,
+    },
+    rules: {
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+    },
+  },
+  {
+    // The Electron main process runs in Node with no React renderer code.
+    files: ['electron/**/*.{ts,tsx}'],
+    extends: [
+      js.configs.recommended,
+      tseslint.configs.recommended,
+    ],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      globals: globals.node,
     },
     rules: {
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],

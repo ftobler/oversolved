@@ -104,6 +104,16 @@ export default defineConfig({
     projects: [
       { extends: true, test: { name: 'node', environment: 'node', include: ['src/**/*.test.ts'] } },
       { extends: true, test: { name: 'jsdom', environment: 'jsdom', include: ['src/**/*.test.tsx'] } },
+      // Main-process tests are plain Node tests: they must not inherit the
+      // app setup file, which loads WASM builds and jsdom test helpers.
+      {
+        test: {
+          name: 'electron',
+          environment: 'node',
+          setupFiles: [],
+          include: ['electron/**/*.test.ts'],
+        },
+      },
     ],
   },
 })

@@ -192,6 +192,44 @@ describe('third-party notices', () => {
     }
   })
 
+  // The desktop shell's Electron runtime and bundled esbuild have no generated
+  // notice bundle because they are devDependencies, but the desktop packages
+  // distribute them. The hand-written notice covers the runtime, and the
+  // table must point at it.
+  describe('Electron desktop shell', () => {
+    const lock = JSON.parse(readFileSync(path.join(appDir, 'package-lock.json'), 'utf8')) as {
+      packages: Record<string, { version?: string }>
+    }
+
+    it('publishes the hand-written notices and links them from the index', () => {
+      for (const file of [
+        'electron/README.md',
+        'electron/LICENSE-electron.txt',
+        'electron/LICENSE-chromium.txt',
+        'electron/LICENSE-node.txt',
+        'electron/LICENSE-esbuild.txt',
+      ]) {
+        expect(existsSync(path.join(noticesDir, file)), `${file} is missing`).toBe(true)
+      }
+      const index = readNotices('README.md')
+      const row = index.split('\n').find(line => line.includes('](electron/)'))
+      expect(row, 'the third-party index has no row linking electron/').toBeTruthy()
+      for (const file of ['LICENSE-electron.txt', 'LICENSE-chromium.txt', 'LICENSE-node.txt', 'LICENSE-esbuild.txt']) {
+        expect(row, `${file} is not linked from the electron row`).toContain(`](electron/${file})`)
+      }
+    })
+
+    it('names the locked Electron and esbuild versions', () => {
+      const doc = readNotices('electron', 'README.md')
+      expect(doc).toContain(`| ${lock.packages['node_modules/electron'].version} |`)
+      expect(doc).toContain(`| ${lock.packages['node_modules/esbuild'].version} |`)
+      expect(readNotices('electron', 'LICENSE-electron.txt')).toContain('Permission is hereby granted')
+      expect(readNotices('electron', 'LICENSE-chromium.txt')).toContain('Redistribution and use in source and binary forms')
+      expect(readNotices('electron', 'LICENSE-node.txt')).toContain('Node.js is licensed for use as follows')
+      expect(readNotices('electron', 'LICENSE-esbuild.txt')).toContain('MIT License')
+    })
+  })
+
   // The toolchain credits cover what neither package manager can see: code the
   // compiler linked in that was never a declared dependency of anything.
   it('credit the compiler runtime linked into the WebAssembly', () => {

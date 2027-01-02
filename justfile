@@ -8,7 +8,7 @@
 #              licenses, build, dist-scan), rust-test, rust-lint, rust-fmt
 #   fuzz       fuzz (the full main-gate suite), fuzz-session, action-matrix,
 #              fuzz-geometry, fuzz-sketch
-#   assets     wasm, wasm-release, doc-types, icons
+#   assets     wasm, wasm-release, doc-types, icons, desktop
 #   setup      install (install-npm, install-wasm-pack, install-occ), worktree, mcp-config
 #   occt       occt-repo, occt (build repo recipes), occt-diff
 #   cleanup    clean, deepclean
@@ -166,7 +166,7 @@ licenses:
 app-lint:
     mkdir -p ../tmp
     npm run lint 2>&1 | tee ../tmp/npm_lint.log
-    ../.venv/bin/python ../lint.py src scripts eslint.config.js resolve-alias.loader.mjs vite.config.ts vitest.config.ts 2>&1 | tee ../tmp/lint_ts.log
+    ../.venv/bin/python ../lint.py src scripts electron eslint.config.js resolve-alias.loader.mjs vite.config.ts vitest.config.ts 2>&1 | tee ../tmp/lint_ts.log
 
 # `tsc --noEmit` from app/ checks nothing: the root tsconfig.json has
 # `"files": []` and only `references`, so only `tsc -b` reaches the sources.
@@ -415,6 +415,34 @@ icons:
 icons-check:
     mkdir -p tmp
     .venv/bin/python oversolved/icons.py --check 2>&1 | tee tmp/icons_check.log
+
+# This uses the web WASM targets only, then packages, checks and hashes the
+# installers. The OpenCascade corresponding source is fetched beside the binary
+# before packaging, exactly as the workflow does.
+
+# Build the desktop installers for the host platform, mirroring the desktop workflow.
+desktop:
+    mkdir -p tmp
+    . {{machine_budget}} CARGO_BUILD_JOBS BINARYEN_CORES && { \
+        (cd sketch-solver && {{wasm_pack}} build --target web --out-dir pkg --release) && \
+        (cd mate-solver && {{wasm_pack}} build --target web --out-dir pkg --release) && \
+        (cd doc-wasm && {{wasm_pack}} build --target web --out-dir pkg --release) && \
+        (cd app && node scripts/copyWasm.mjs) && \
+        (cd app && npm ci) && \
+        (cd app && npm run licenses:check) && \
+        (cd app && npm run occ:install) && \
+        (cd app && npm run occ:provision) && \
+        (cd app && npm run build) && \
+        (cd app && npm run dist-scan) && \
+        node app/scripts/fetchOccSource.mjs app/dist/third_party/opencascade/source && \
+        (cd app && npm run desktop:build) && \
+        (cd app && npm run desktop:verify) && \
+        (cd app && npm run desktop:package) && \
+        (cd app && npm run desktop:unpack-check) && \
+        (if [ "$(uname -s)" = Linux ]; then (cd app && xvfb-run -a npm run desktop:smoke); fi) && \
+        (cd app/release && shopt -s nullglob && set -- *.AppImage *.deb *.exe && \
+            if [ "$#" -gt 0 ]; then sha256sum -- "$@" > SHA256SUMS; fi); \
+    } 2>&1 | tee tmp/just_desktop.log
 
 
 # ─── setup ───

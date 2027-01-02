@@ -15,6 +15,7 @@ terms of everything it ships are published here in full.
 | Roboto, Roboto Mono | SIL Open Font License 1.1 | [npm/LICENSES.txt](npm/LICENSES.txt), [roboto-LICENSE.txt](../fonts/roboto-LICENSE.txt) |
 | Material Icons, Material Icons Outlined | Apache License 2.0 | [npm/LICENSES.txt](npm/LICENSES.txt) |
 | Studio Kominka 02 environment map, by Grzegorz Wronkowski | CC0 1.0 | [env_hdr.md](../env_hdr.md) |
+| Electron, Chromium, Node.js and esbuild (desktop shell) | MIT, BSD-3-Clause | [electron/](electron/) ([Electron](electron/LICENSE-electron.txt), [Chromium](electron/LICENSE-chromium.txt), [Node](electron/LICENSE-node.txt), [esbuild](electron/LICENSE-esbuild.txt)) |
 
 Packages that declare a license without shipping its text point at the
 canonical copy in [spdx/](spdx/).

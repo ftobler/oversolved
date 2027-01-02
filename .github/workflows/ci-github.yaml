@@ -109,7 +109,7 @@ jobs:
         working-directory: app
 
       - name: Comment lint (lint.py)
-        run: python lint.py app/src app/scripts app/eslint.config.js app/resolve-alias.loader.mjs app/vite.config.ts app/vitest.config.ts
+        run: python lint.py app/src app/scripts app/electron app/eslint.config.js app/resolve-alias.loader.mjs app/vite.config.ts app/vitest.config.ts
 
       # ~70 test files under src/kernel self-skip when their dependencies are
       # absent: they gate on the provisioned OCC build (describe.skipIf(!oc), or

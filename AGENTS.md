@@ -61,6 +61,12 @@ The live MCP bridge server is started by hand with `just mcpbridge` and never
 by an agent; the human pastes the printed connection string into the browser
 tab. It listens on loopback only and its token is consent for that tab.
 
+The desktop build is an Electron shell over the same `app/dist` served from
+`app://oversolved/`, under `app/electron/` with no renderer fork, preload or
+IPC. `just desktop` mirrors the GitHub-only `.github/workflows/desktop-github.yaml`
+(Windows x64 and Linux x64 unsigned installers as artifacts, main only);
+installers are not shipped from here.
+
 ## Rust Commands
 from the justfile: `just rust`
 
