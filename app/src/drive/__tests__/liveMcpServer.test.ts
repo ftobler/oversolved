@@ -790,7 +790,9 @@ describe('single harness session lock', () => {
 
 describe('WebSocket tab link', () => {
   it('refuses a wrong token, registers distinct ids for correct tokens, and removes a closed tab', async () => {
-    const server = await startServer()
+    // This case tests registration and removal, not heartbeat timing; keep the
+    // heartbeat out of the window so a loaded suite cannot drop the tab first.
+    const server = await startServer({ heartbeatIntervalMs: 5000 })
     const { sessionId } = await initialize(server)
 
     const bad = connectTab(server, { token: 'wrong', origin: 'http://localhost:5173' })
